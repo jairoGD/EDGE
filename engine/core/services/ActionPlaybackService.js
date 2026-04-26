@@ -17,6 +17,12 @@ export class ActionPlaybackService {
         const currentVersion = Number(versionValue) || 0;
         const seenKey = `_EDGEPlayActionSeen${keyPrefix}Version`;
         const seenVersion = Number(nodeData[seenKey]) || 0;
+        if (currentVersion < seenVersion) {
+            // Runtime was reset (new play session/reload) while node data was reused.
+            // Realign counters so future pulses are detected normally.
+            if (markAsSeen) nodeData[seenKey] = currentVersion;
+            return false;
+        }
         const changed = currentVersion > seenVersion;
         if (markAsSeen && changed) nodeData[seenKey] = currentVersion;
         if (!changed && markAsSeen && !Number.isFinite(Number(nodeData[seenKey]))) nodeData[seenKey] = currentVersion;

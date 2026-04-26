@@ -249,13 +249,17 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
     }
 
-    async function apiPostJson(url, payload) {
+    async function apiPostJson(url, payload, options = {}) {
         const response = await windowRef.fetch(url, {
             method: 'POST',
             body: JSON.stringify(payload || {})
         });
 
         if (!response.ok) {
+            const allowConflict = !!(options && options.allowConflict === true);
+            if (allowConflict && response.status === 409) {
+                return response;
+            }
             let details = '';
             try {
                 details = await response.text();
@@ -316,7 +320,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         let directoryCount = 0;
         let skippedBuildDirs = 0;
 
-        await apiPostJson('/api/create_folder', { path: normalizedDestinationDir });
+        await apiPostJson('/api/create_folder', { path: normalizedDestinationDir }, { allowConflict: true });
 
         async function copyDirectoryRecursive(currentSourceDir, currentDestinationDir) {
             const items = await listDirectory(currentSourceDir);
@@ -332,7 +336,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                         continue;
                     }
 
-                    await apiPostJson('/api/create_folder', { path: destinationPath });
+                    await apiPostJson('/api/create_folder', { path: destinationPath }, { allowConflict: true });
                     directoryCount++;
                     await copyDirectoryRecursive(sourcePath, destinationPath);
                     continue;
@@ -495,7 +499,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         async function ensureDestinationDir(dirPath) {
             const normalized = normalizeFsPath(dirPath);
             if (!normalized || createdDirs.has(normalized)) return;
-            await apiPostJson('/api/create_folder', { path: normalized });
+            await apiPostJson('/api/create_folder', { path: normalized }, { allowConflict: true });
             createdDirs.add(normalized);
         }
 
@@ -1381,7 +1385,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 throw new Error('Web build output must stay outside the project folder to avoid recursive copying.');
             }
 
-            await apiPostJson('/api/create_folder', { path: finalBuildRoot });
+            await apiPostJson('/api/create_folder', { path: finalBuildRoot }, { allowConflict: true });
             notifyUser('Copying project files...');
             const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'));
             notifyUser('Packaging runtime files...');

@@ -254,18 +254,21 @@ export class GameObject {
             if (this._loadingActions.has(name)) return null;
             this._loadingActions.add(name);
 
-            if (window.projectRoot) {
-                const actionPath = window.projectRoot + '/actions/' + name + '.action';
+            const engine = window.EDGE ? window.EDGE.engine : null;
+            const engineRoot = engine && engine.projectRoot ? String(engine.projectRoot) : '';
+            const windowRoot = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
+            const projectRoot = (windowRoot || engineRoot).replace(/\\/g, '/').replace(/\/+$/, '');
+            if (projectRoot) {
+                const actionPath = projectRoot + '/actions/' + name + '.action';
 
                 // --- ASSET PRELOADER (SYNC FAST PATH) ---
-                const engine = window.EDGE ? window.EDGE.engine : null;
-                  if (engine && engine.preloader) {
-                      const cachedClip = engine.preloader.getAsset(actionPath);
-                      if (cachedClip) {
-                          if (this.mixer) {
-                              this.actions[name] = this.mixer.clipAction(cachedClip, undefined, requestedBlendMode);
-                          }
-                          this._loadingActions.delete(name);
+                if (engine && engine.preloader) {
+                    const cachedClip = engine.preloader.getAsset(actionPath);
+                    if (cachedClip) {
+                        if (this.mixer) {
+                            this.actions[name] = this.mixer.clipAction(cachedClip, undefined, requestedBlendMode);
+                        }
+                        this._loadingActions.delete(name);
 
                         if (this._activeActionName !== name) return null;
                         if (!this.actions[name]) {
@@ -274,9 +277,9 @@ export class GameObject {
                         }
 
                         // Proceed immediately via FAST PATH
-                          return this._applyActionTransition(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence);
-                      }
-                  }
+                        return this._applyActionTransition(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence);
+                    }
+                }
 
                 // --- ASYNC SLOW PATH (Fallback) ---
                 try {

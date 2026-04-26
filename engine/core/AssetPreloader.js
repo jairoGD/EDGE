@@ -16,8 +16,11 @@ export class AssetPreloader {
         this.registerHandler('EDGE-play-action', (node) => {
             if (node && node.data && node.data.actionName) {
                 const actionName = node.data.actionName;
-                if (window.projectRoot) {
-                    const actionPath = window.projectRoot + '/actions/' + actionName + '.action';
+                const engineRoot = this.engine && this.engine.projectRoot ? String(this.engine.projectRoot) : '';
+                const windowRoot = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
+                const projectRoot = (windowRoot || engineRoot).replace(/\\/g, '/').replace(/\/+$/, '');
+                if (projectRoot) {
+                    const actionPath = projectRoot + '/actions/' + actionName + '.action';
                     return [{
                         url: `/fs/read?path=${encodeURIComponent(actionPath)}`,
                         cacheKey: actionPath,

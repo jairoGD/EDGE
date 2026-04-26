@@ -622,7 +622,8 @@ export class LogicRunner {
         }
 
         const normalizedLegacyTypes = this._normalizeLegacyNodePrefixes(logicData.states);
-        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes) {
+        const sanitizedTransientNodeData = this._sanitizeTransientNodeData(logicData.states);
+        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes || sanitizedTransientNodeData) {
             if (logicData[_cache] && logicData[_cache].source === logicData) {
                 delete logicData[_cache];
             }
@@ -662,6 +663,35 @@ export class LogicRunner {
                 const nextType = this._normalizeNodeTypePrefix(previousType);
                 if (previousType !== nextType) changed = true;
                 node.type = nextType;
+            });
+        });
+
+        return changed;
+    }
+
+    _sanitizeTransientNodeData(states) {
+        if (!Array.isArray(states)) return false;
+        let changed = false;
+        const playActionTransientKeys = [
+            'currentFrame',
+            'finished',
+            '_EDGEPlayActionStatusSerial',
+            '_EDGEPlayActionSelectionKey',
+            '_EDGEPlayActionSeenLoopVersion',
+            '_EDGEPlayActionSeenFinishedVersion',
+            '_EDGEPlayActionPrevFrame'
+        ];
+
+        states.forEach((state) => {
+            if (!state || !Array.isArray(state.nodes)) return;
+            state.nodes.forEach((node) => {
+                if (!node || String(node.type || '') !== 'EDGE-play-action') return;
+                if (!node.data || typeof node.data !== 'object') return;
+                playActionTransientKeys.forEach((key) => {
+                    if (!Object.prototype.hasOwnProperty.call(node.data, key)) return;
+                    delete node.data[key];
+                    changed = true;
+                });
             });
         });
 
@@ -984,6 +1014,7 @@ export class LogicRunner {
             'EDGE-do-once',
             'EDGE-gate',
             'EDGE-flip-flop',
+            'EDGE-play-action',
             'EDGE-stop-action',
             'EDGE-set-action-loop',
             'EDGE-set-action-playback',
@@ -1359,13 +1390,21 @@ export class LogicRunner {
                 const blendMode = getVal('blendMode');
                 const influence = getVal('influence');
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
+                const nid = node.id.replace(/-/g, '_');
                 str += `
 {
+    const playActionName = ${actionName};
     const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
     if (target) {
         const speedValue = Number(${speed});
         const influenceValue = parseFloat(${influence});
-        EDGE.playAction(target, ${actionName}, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, ${blendMode}, Number.isFinite(influenceValue) ? influenceValue : 1.0);
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, ${blendMode}, Number.isFinite(influenceValue) ? influenceValue : 1.0);
+    }
+    if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
+        engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);
+    } else {
+        node_${nid}_data["currentFrame"] = 0;
+        node_${nid}_data["finished"] = false;
     }
 }
 `;
