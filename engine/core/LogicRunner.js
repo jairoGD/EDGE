@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
 import { TargetResolverService } from './services/TargetResolverService.js?v=1';
-import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=1';
+import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=1';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=1';
@@ -14,7 +14,7 @@ import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecu
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
-import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=1';
+import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=4';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
@@ -1387,8 +1387,8 @@ export class LogicRunner {
                 const loop = getVal('loop');
                 const blendIn = getVal('blendIn');
                 const blendOut = getVal('blendOut');
-                const blendMode = getVal('blendMode');
                 const influence = getVal('influence');
+                const mode = getVal('mode');
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 const nid = node.id.replace(/-/g, '_');
                 str += `
@@ -1398,7 +1398,13 @@ export class LogicRunner {
     if (target) {
         const speedValue = Number(${speed});
         const influenceValue = parseFloat(${influence});
-        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, ${blendMode}, Number.isFinite(influenceValue) ? influenceValue : 1.0);
+        const modeValue = String(${mode} || '').trim().toLowerCase();
+        const resolvedMode = modeValue === 'overlay'
+            ? 'Overlay'
+            : (modeValue === 'additive'
+                ? 'Additive'
+                : 'Replace');
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);

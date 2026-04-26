@@ -58,21 +58,68 @@ export class ActionPlaybackService {
         return estimated;
     }
 
+    _resolveBestRunningAction(target) {
+        if (!target || !target.actions) return { name: '', action: null };
+        let bestReplaceName = '';
+        let bestReplaceAction = null;
+        let bestReplaceWeight = -1;
+        let bestOverlayName = '';
+        let bestOverlayAction = null;
+        let bestOverlayWeight = -1;
+
+        Object.keys(target.actions).forEach((actionName) => {
+            const action = target.actions[actionName];
+            if (!action) return;
+            const runtime = target._actionRuntime instanceof Map ? target._actionRuntime.get(actionName) : null;
+            if (runtime && runtime.exiting) return;
+            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            if (!running) return;
+            const weight = (typeof action.getEffectiveWeight === 'function')
+                ? (Number(action.getEffectiveWeight()) || 0)
+                : (Number(action.weight) || 0);
+            if (runtime && runtime.mode === 'overlay') {
+                if (weight > bestOverlayWeight) {
+                    bestOverlayWeight = weight;
+                    bestOverlayName = actionName;
+                    bestOverlayAction = action;
+                }
+            } else if (weight > bestReplaceWeight) {
+                bestReplaceWeight = weight;
+                bestReplaceName = actionName;
+                bestReplaceAction = action;
+            }
+        });
+
+        return {
+            name: bestReplaceName || bestOverlayName,
+            action: bestReplaceAction || bestOverlayAction
+        };
+    }
+
     getPlayActionStatus(target, actionName, nodeData = null) {
         const fallback = { currentFrame: 0, finished: false };
         if (!target || !target.mesh) return fallback;
 
         const resolvedName = actionName == null ? '' : String(actionName).trim();
         let action = null;
+        let inferredActionName = '';
         if (resolvedName && target.actions && target.actions[resolvedName]) {
             action = target.actions[resolvedName];
+            inferredActionName = resolvedName;
         } else if (target._activeAction && (!resolvedName || target._activeActionName === resolvedName)) {
             action = target._activeAction;
+            inferredActionName = typeof target._activeActionName === 'string' ? target._activeActionName : '';
+        } else if (!resolvedName) {
+            const best = this._resolveBestRunningAction(target);
+            action = best.action;
+            inferredActionName = best.name;
         }
         if (!action) return fallback;
         const activeActionName = typeof target._activeActionName === 'string' ? target._activeActionName : '';
-        const inferredActionName = Object.keys(target.actions || {}).find((key) => target.actions[key] === action) || activeActionName;
-        const selectedActionName = resolvedName || inferredActionName;
+        if (!inferredActionName) {
+            inferredActionName = Object.keys(target.actions || {}).find((key) => target.actions[key] === action) || activeActionName;
+        }
+        const selectedActionName = resolvedName || inferredActionName || activeActionName;
 
         if (nodeData) {
             const currentSelectionKey = this._normalizeActionName(selectedActionName || inferredActionName || activeActionName);

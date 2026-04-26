@@ -240,7 +240,7 @@ export class NodeRegistry {
                     { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true },
                     { id: 'blendIn', label: 'Blend In', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
                     { id: 'blendOut', label: 'Blend Out', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
-                    { id: 'blendMode', label: 'Blend Mode', type: 'select', inline: true, options: ['Normal', 'Additive'], defaultValue: 'Normal' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Replace', 'Overlay', 'Additive'], defaultValue: 'Replace' },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 1, step: 0.01 }
                 ],
                 outputs: [

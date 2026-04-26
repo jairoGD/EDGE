@@ -11,6 +11,13 @@ export class ActionNodeExecutionService {
         });
     }
 
+    _resolvePlayActionMode(modeValue) {
+        const normalizedMode = String(modeValue || '').trim().toLowerCase();
+        if (normalizedMode === 'overlay') return 'Overlay';
+        if (normalizedMode === 'additive') return 'Additive';
+        return 'Replace';
+    }
+
     _handlePlayAction(node, runtime) {
         const targetName = runtime.resolveData(node, 'targetName');
         const actionName = runtime.resolveData(node, 'actionName');
@@ -18,12 +25,13 @@ export class ActionNodeExecutionService {
         const loop = runtime.resolveData(node, 'loop');
         const blendIn = runtime.resolveData(node, 'blendIn');
         const blendOut = runtime.resolveData(node, 'blendOut');
-        const blendMode = runtime.resolveData(node, 'blendMode');
         const influence = runtime.resolveData(node, 'influence');
+        const mode = runtime.resolveData(node, 'mode');
+        const finalMode = this._resolvePlayActionMode(mode);
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
 
         if (!runtime.skipFollow && target && this.engine && this.engine.EDGE) {
-            this.engine.EDGE.playAction(target, actionName, speed, loop, blendIn, blendOut, blendMode, influence);
+            this.engine.EDGE.playAction(target, actionName, speed, loop, blendIn, blendOut, influence, finalMode);
         }
 
         runtime.updatePlayActionNodeOutputs(node, target, actionName, runtime.executionSerial);

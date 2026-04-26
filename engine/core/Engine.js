@@ -12,7 +12,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=105'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=114';
+import { GameObject } from './GameObject.js?v=117';
 import { Camera } from './Camera.js?v=106';
 import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -20,11 +20,11 @@ import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=1'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=4'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=181';
+import { LogicRunner } from './LogicRunner.js?v=184';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -137,6 +137,7 @@ export class Engine {
         this._activeTriggerPairs = new Map();
         this.physicsEventQueue = null;
         this._logicMessageIdCounter = 0;
+        this._animationIntentFrame = 0;
 
 
         // API Registration
@@ -417,6 +418,7 @@ export class Engine {
             });
         }
         this.time.reset();
+        this._animationIntentFrame = 0;
         this.isPlaying = true;
         this._startGlobalLogicRuntime();
         this.updateLighting(); // Apply visibility changes
@@ -1272,6 +1274,8 @@ export class Engine {
             let sTime = 0;
 
             const deltaTime = this.time.deltaTime;
+            this._animationIntentFrame = (Number(this._animationIntentFrame) || 0) + 1;
+            const animationIntentFrame = this._animationIntentFrame;
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
                 const globalStart = performance.now();
                 this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'update', {
@@ -1287,6 +1291,9 @@ export class Engine {
 
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                if (typeof go.beginActionPlaybackFrame === 'function') {
+                    go.beginActionPlaybackFrame(animationIntentFrame);
+                }
                 // Update Animation Mixer
                 if (go.mixer) {
                     const aStart = performance.now();
@@ -1310,6 +1317,10 @@ export class Engine {
                             }
                         }
                     });
+                }
+
+                if (typeof go.finalizeActionPlaybackFrame === 'function') {
+                    go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
             });
             this.stats.animations = aTime;
@@ -6589,6 +6600,10 @@ export class Engine {
         // the idempotency guard and failing to play/sample.
         gameObject._activeActionName = null;
         gameObject._activeAction = null;
+        gameObject._actionRuntime = new Map();
+        gameObject._actionRequestFrameSerial = 0;
+        gameObject._actionRequestCount = 0;
+        gameObject._manualActionFrameSerial = 0;
     }
 
     // --- MESH & MATERIAL LOADING ---
