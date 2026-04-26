@@ -586,6 +586,7 @@ export function createPanelContent(type, panel) {
     if (databasePanel) return databasePanel;
 
     const container = document.createElement('div');
+    container.className = 'editor-panel-root';
     container.style.width = '100%';
     container.style.height = '100%';
     container.style.boxSizing = 'border-box';
@@ -595,16 +596,18 @@ export function createPanelContent(type, panel) {
 
     if (type === 'viewport') {
         container.id = 'panel-viewport-container'; // ID for identification
+        container.classList.add('editor-panel-viewport');
         container.style.background = '#000';
 
         // For viewport, we need to grab the globally created canvas
         const canvas = document.querySelector('#gl-canvas');
         if (!canvas) {
             console.error('Canvas #gl-canvas not found!');
-            container.innerHTML = '<div style="color:white; padding:10px;">Viewport not ready</div>';
+            container.innerHTML = '<div class="editor-panel-empty is-error">Viewport not ready</div>';
         } else {
             // Move canvas into this panel
             container.appendChild(canvas);
+            canvas.classList.add('editor-panel-canvas');
             canvas.style.width = '100%';
             canvas.style.height = '100%';
             canvas.style.display = 'block';
@@ -612,7 +615,7 @@ export function createPanelContent(type, panel) {
 
     } else if (type === 'outliner') {
         container.id = 'panel-outliner-container';
-        container.style.overflowY = 'auto'; // Scrollable
+        container.classList.add('editor-panel-scroll-y');
 
         const content = document.createElement('div');
         content.id = 'outliner-content';
@@ -624,8 +627,7 @@ export function createPanelContent(type, panel) {
 
     } else if (type === 'files') {
         container.id = 'panel-files-container';
-        container.style.display = 'flex';
-        container.style.flexDirection = 'row';
+        container.classList.add('editor-panel-row');
 
         const sidebar = document.createElement('div');
         sidebar.id = 'browser-sidebar';
@@ -633,16 +635,12 @@ export function createPanelContent(type, panel) {
 
         const main = document.createElement('div');
         main.id = 'browser-main';
-        main.style.flex = '1';
-        main.style.display = 'flex';
-        main.style.flexDirection = 'column';
-        main.style.minWidth = '0';
+        main.className = 'editor-panel-main-col';
         container.appendChild(main);
 
         const header = document.createElement('div');
         header.id = 'browser-header';
-        header.style.userSelect = 'none';
-        header.style.webkitUserSelect = 'none';
+        header.classList.add('editor-no-select');
         const currentAssetViewMode = String(window.__assetBrowserViewMode || 'large').toLowerCase();
         const assetViewIcon = currentAssetViewMode === 'medium'
             ? 'engine/editor/ui/icons/gridB.svg'
@@ -652,28 +650,23 @@ export function createPanelContent(type, panel) {
             : (currentAssetViewMode === 'list' ? 'List view' : 'Large grid');
         const searchCurrentCategoryOnly = window.__assetBrowserSearchCurrentCategoryOnly !== false;
         const searchScopeTitle = searchCurrentCategoryOnly ? 'Search only current category' : 'Search all project assets';
-        const searchScopeIconColor = searchCurrentCategoryOnly ? 'var(--editor-text-muted)' : 'var(--editor-text-soft)';
-        const searchScopeIconOpacity = searchCurrentCategoryOnly ? '1' : '0.72';
-        const searchScopeBackground = searchCurrentCategoryOnly ? '#1b1b1c' : 'var(--editor-input-bg)';
-        const searchScopeBorder = searchCurrentCategoryOnly ? '#444' : 'var(--editor-border-strong)';
         header.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
-                <span id="browser-path-label" onclick="window.getDefaultAssetBrowserCategoryPath && loadDirectory(window.getDefaultAssetBrowserCategoryPath())" style="cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">logics</span>
+            <div class="browser-header-main">
+                <span id="browser-path-label" class="is-clickable" onclick="window.getDefaultAssetBrowserCategoryPath && loadDirectory(window.getDefaultAssetBrowserCategoryPath())">logics</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <div class="browser-header-actions">
                 <input type="text" id="browser-search-input" placeholder="Search files..." 
                        oninput="window.filterAssetBrowserFiles && window.filterAssetBrowserFiles(this.value)">
                 <label for="browser-search-scope-toggle"
                     id="browser-search-scope-toggle-wrap"
                     title="${searchScopeTitle}"
-                    style="width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 4px; border: 1px solid ${searchScopeBorder}; background: ${searchScopeBackground}; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; position: relative;">
+                    class="${searchCurrentCategoryOnly ? 'is-current-category' : ''}">
                     <input type="checkbox" id="browser-search-scope-toggle"
                         aria-label="${searchScopeTitle}"
                         ${searchCurrentCategoryOnly ? 'checked' : ''}
-                        onchange="window.setAssetBrowserSearchCurrentCategoryOnly && window.setAssetBrowserSearchCurrentCategoryOnly(this.checked, { refreshSearch: true });"
-                        style="position:absolute; inset:0; opacity:0; margin:0; cursor:pointer;">
+                        onchange="window.setAssetBrowserSearchCurrentCategoryOnly && window.setAssetBrowserSearchCurrentCategoryOnly(this.checked, { refreshSearch: true });">
                     <span id="browser-search-scope-icon"
-                        style="width: 13px; height: 13px; display: inline-block; background: ${searchScopeIconColor}; opacity: ${searchScopeIconOpacity}; -webkit-mask-image: url('engine/editor/ui/icons/filter.svg'); -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; mask-image: url('engine/editor/ui/icons/filter.svg'); mask-repeat: no-repeat; mask-position: center; mask-size: contain;"></span>
+                        class="${searchCurrentCategoryOnly ? 'is-current-category' : ''}"></span>
                 </label>
                 <button type="button" id="browser-view-cycle-btn" class="browser-view-cycle-btn" data-mode="${currentAssetViewMode}"
                     title="Asset view: ${assetViewLabel} (click to switch)"
@@ -699,15 +692,11 @@ export function createPanelContent(type, panel) {
 
     } else if (type === 'inspector') {
         container.id = 'panel-inspector-container';
-        container.style.overflowY = 'auto';
-        container.style.padding = '10px 10px 14px';
-        container.style.background = 'var(--editor-surface-1)';
+        container.classList.add('editor-panel-scroll-y', 'editor-panel-pad-md', 'editor-panel-surface');
 
         const content = document.createElement('div');
         content.className = 'inspector-content-area';
-        content.style.color = 'var(--editor-text)';
-        content.style.fontSize = '13px';
-        content.innerHTML = `<div style="padding: 10px; color: var(--editor-text-soft); text-align: center; font-size: 12px;">Select an object to inspect</div>`;
+        content.innerHTML = `<div class="editor-panel-empty">Select an object to inspect</div>`;
         container.appendChild(content);
 
         if (window.refreshInspector) setTimeout(() => window.refreshInspector(), 0);
@@ -718,37 +707,16 @@ export function createPanelContent(type, panel) {
         return createConsolePanel(panel);
     } else if (type === 'gamecontroller') {
         container.id = 'panel-gamecontroller-container';
-        container.style.overflowY = 'auto';
-        container.style.background = 'var(--editor-surface-1)';
+        container.classList.add('editor-panel-scroll-y', 'editor-panel-surface');
 
         const tpl = document.getElementById('tpl-gamecontroller');
         if (tpl) {
             container.appendChild(tpl.cloneNode(true));
-            container.firstChild.style.display = 'block';
-            const gcScrollable = container.querySelector('.gc-content-scrollable');
-            if (gcScrollable && !container.querySelector('#gc-global-logic-path')) {
-                const globalLogicSection = document.createElement('div');
-                globalLogicSection.className = 'gc-section';
-                globalLogicSection.innerHTML = `
-                    <h3>Global Logic</h3>
-                    <div class="gc-row" style="align-items:flex-start; flex-direction:column; gap:8px;">
-                        <span style="font-size:11px; color:var(--editor-text-soft); line-height:1.4;">
-                            Runs independently from scenes and objects. It keeps working even when scenes change.
-                        </span>
-                        <input type="text" id="gc-global-logic-path" class="gc-input" placeholder="logics/global.logic" style="width:100%;">
-                        <div style="display:flex; gap:6px; width:100%;">
-                            <button class="gc-btn-small" style="flex:1;" onclick="window.uiGCOpenGlobalLogic()">Open</button>
-                            <button class="gc-btn-small" style="flex:1;" onclick="window.uiGCBrowseGlobalLogic()">Browse</button>
-                            <button class="gc-btn-small" style="flex:1;" onclick="window.uiGCCreateGlobalLogic()">New</button>
-                        </div>
-                    </div>
-                `;
-                const generalSection = gcScrollable.querySelector('.gc-section');
-                if (generalSection && generalSection.nextSibling) {
-                    gcScrollable.insertBefore(globalLogicSection, generalSection.nextSibling);
-                } else {
-                    gcScrollable.appendChild(globalLogicSection);
-                }
+            if (container.firstChild && container.firstChild.classList) {
+                container.firstChild.classList.add('is-mounted');
+            }
+            if (typeof window.initializeGameControllerTabs === 'function') {
+                window.initializeGameControllerTabs(container);
             }
             if (window.gcData && window.setGCDataToUI) {
                 setTimeout(() => window.setGCDataToUI(window.gcData), 200);
@@ -756,28 +724,20 @@ export function createPanelContent(type, panel) {
                 setTimeout(() => window.populateSceneDropdown(), 200);
             }
         } else {
-            container.innerHTML = '<div style="color:white; padding:10px;">Game Controller Template not found</div>';
+            container.innerHTML = '<div class="editor-panel-empty">Game Controller Template not found</div>';
         }
     } else if (type === 'scripteditor') {
         container.id = 'panel-scripteditor-container';
-        container.style.background = 'var(--editor-surface-1)';
-        container.style.display = 'flex';
-        container.style.flexDirection = 'column';
+        container.classList.add('editor-panel-surface', 'editor-panel-col');
 
         if (panel && !panel.state) panel.state = {};
 
         const toolBar = document.createElement('div');
-        toolBar.style.padding = '5px';
-        toolBar.style.background = 'var(--editor-surface-3)';
-        toolBar.style.borderBottom = '1px solid var(--editor-border)';
-        toolBar.style.display = 'flex';
-        toolBar.style.justifyContent = 'space-between';
-        toolBar.style.alignItems = 'center';
+        toolBar.className = 'editor-panel-toolbar';
 
         const fileInfo = document.createElement('span');
         fileInfo.id = 'script-editor-file-info';
-        fileInfo.style.color = 'var(--editor-text-soft)';
-        fileInfo.style.fontSize = '11px';
+        fileInfo.className = 'editor-panel-toolbar-info';
         fileInfo.innerText = 'No file selected';
         toolBar.appendChild(fileInfo);
 
@@ -791,7 +751,7 @@ export function createPanelContent(type, panel) {
 
         const editorDiv = document.createElement('div');
         editorDiv.id = 'script-editor-ace';
-        editorDiv.style.flex = '1';
+        editorDiv.className = 'editor-panel-fill';
         container.appendChild(editorDiv);
 
         window.uiScriptEditorLoad = function (path) {
@@ -845,12 +805,14 @@ export function createPanelContent(type, panel) {
         }
     } else if (type === 'preferences') {
         container.id = 'panel-preferences-container';
-        container.style.background = 'var(--editor-surface-1)';
+        container.classList.add('editor-panel-surface');
 
         const tpl = document.getElementById('tpl-preferences');
         if (tpl) {
             container.appendChild(tpl.cloneNode(true));
-            container.firstChild.style.display = 'block';
+            if (container.firstChild && container.firstChild.classList) {
+                container.firstChild.classList.add('is-mounted');
+            }
             const objectSlider = container.querySelector('#pref-object-scale');
             const objectValue = container.querySelector('#pref-object-scale-val');
             const transformSlider = container.querySelector('#pref-transform-scale');
@@ -882,108 +844,52 @@ export function createPanelContent(type, panel) {
         }
     } else if (type === 'logiceditor') {
         container.id = 'panel-logiceditor-container';
-        container.style.background = 'var(--editor-bg-elevated)';
-        container.style.display = 'flex';
-        container.style.flexDirection = 'column';
+        container.classList.add('logic-editor-panel');
 
         const toolbar = document.createElement('div');
-        toolbar.style.padding = '5px 10px';
-        toolbar.style.background = 'var(--editor-surface-3)';
-        toolbar.style.borderBottom = '1px solid var(--editor-border)';
-        toolbar.style.display = 'flex';
-        toolbar.style.gap = '12px';
-        toolbar.style.alignItems = 'center';
+        toolbar.className = 'editor-panel-toolbar logic-toolbar';
 
         const logicPicker = document.createElement('div');
-        logicPicker.style.position = 'relative';
+        logicPicker.className = 'logic-picker';
 
         const logicFileSelect = document.createElement('button');
         logicFileSelect.id = 'logic-editor-file-info';
         logicFileSelect.type = 'button';
-        logicFileSelect.style.background = 'var(--editor-surface-1)';
-        logicFileSelect.style.color = 'var(--editor-text-soft)';
-        logicFileSelect.style.border = '1px solid var(--editor-border)';
-        logicFileSelect.style.borderRadius = '4px';
-        logicFileSelect.style.fontSize = '11px';
-        logicFileSelect.style.padding = '4px 30px 4px 8px';
-        logicFileSelect.style.minWidth = '240px';
-        logicFileSelect.style.maxWidth = '340px';
-        logicFileSelect.style.cursor = 'pointer';
-        logicFileSelect.style.position = 'relative';
-        logicFileSelect.style.textAlign = 'left';
-        logicFileSelect.style.whiteSpace = 'nowrap';
-        logicFileSelect.style.overflow = 'hidden';
-        logicFileSelect.style.textOverflow = 'ellipsis';
+        logicFileSelect.className = 'logic-picker-btn';
         logicFileSelect.textContent = 'Select logic...';
         logicPicker.appendChild(logicFileSelect);
 
         const logicFileSelectArrow = document.createElement('span');
-        logicFileSelectArrow.style.position = 'absolute';
-        logicFileSelectArrow.style.right = '10px';
-        logicFileSelectArrow.style.top = '50%';
-        logicFileSelectArrow.style.transform = 'translateY(-35%)';
-        logicFileSelectArrow.style.width = '0';
-        logicFileSelectArrow.style.height = '0';
-        logicFileSelectArrow.style.borderLeft = '5px solid transparent';
-        logicFileSelectArrow.style.borderRight = '5px solid transparent';
-        logicFileSelectArrow.style.borderTop = '7px solid var(--editor-text-soft)';
-        logicFileSelectArrow.style.pointerEvents = 'none';
-        logicFileSelectArrow.style.transition = 'transform 0.15s ease';
+        logicFileSelectArrow.className = 'logic-picker-arrow';
         logicPicker.appendChild(logicFileSelectArrow);
 
 
         const logicFileDropdown = document.createElement('div');
-        logicFileDropdown.style.position = 'absolute';
-        logicFileDropdown.style.top = 'calc(100% + 4px)';
-        logicFileDropdown.style.left = '0';
-        logicFileDropdown.style.width = '340px';
-        logicFileDropdown.style.maxHeight = '320px';
-        logicFileDropdown.style.background = 'var(--editor-surface-2)';
-        logicFileDropdown.style.border = '1px solid var(--editor-border-strong)';
-        logicFileDropdown.style.borderRadius = '6px';
-        logicFileDropdown.style.boxShadow = '0 8px 24px rgba(0,0,0,0.35)';
-        logicFileDropdown.style.padding = '8px';
-        logicFileDropdown.style.display = 'none';
-        logicFileDropdown.style.flexDirection = 'column';
-        logicFileDropdown.style.gap = '8px';
-        logicFileDropdown.style.zIndex = '1002';
+        logicFileDropdown.className = 'logic-picker-dropdown';
         logicPicker.appendChild(logicFileDropdown);
 
         const logicFileSearchInput = document.createElement('input');
         logicFileSearchInput.type = 'text';
         logicFileSearchInput.id = 'logic-editor-file-search';
         logicFileSearchInput.placeholder = 'Search logic...';
-        logicFileSearchInput.style.width = '100%';
-        logicFileSearchInput.style.background = 'var(--editor-surface-1)';
-        logicFileSearchInput.style.color = 'var(--editor-text)';
-        logicFileSearchInput.style.border = '1px solid var(--editor-border)';
-        logicFileSearchInput.style.borderRadius = '4px';
-        logicFileSearchInput.style.fontSize = '11px';
-        logicFileSearchInput.style.padding = '6px 8px';
-        logicFileSearchInput.style.boxSizing = 'border-box';
+        logicFileSearchInput.className = 'logic-picker-search';
         logicFileDropdown.appendChild(logicFileSearchInput);
 
         const logicFileList = document.createElement('div');
-        logicFileList.style.maxHeight = '250px';
-        logicFileList.style.overflowY = 'auto';
-        logicFileList.style.display = 'flex';
-        logicFileList.style.flexDirection = 'column';
-        logicFileList.style.gap = '4px';
+        logicFileList.className = 'logic-picker-list';
         logicFileDropdown.appendChild(logicFileList);
 
         toolbar.appendChild(logicPicker);
 
         const viewContextLabel = document.createElement('span');
-        viewContextLabel.style.color = 'var(--editor-text-soft)';
-        viewContextLabel.style.fontSize = '11px';
-        viewContextLabel.style.marginLeft = '4px';
+        viewContextLabel.className = 'logic-toolbar-context';
         viewContextLabel.innerText = 'State: Main';
         toolbar.appendChild(viewContextLabel);
 
         const backToStateBtn = document.createElement('button');
         backToStateBtn.className = 'gc-btn-small';
         backToStateBtn.innerText = 'Back';
-        backToStateBtn.style.display = 'none';
+        backToStateBtn.hidden = true;
         toolbar.appendChild(backToStateBtn);
 
         const saveBtn = document.createElement('button');
@@ -1017,14 +923,12 @@ export function createPanelContent(type, panel) {
         toolbar.appendChild(collapseAllBtn);
 
         const toolbarSpacer = document.createElement('div');
-        toolbarSpacer.style.flex = '1';
+        toolbarSpacer.className = 'logic-toolbar-spacer';
         toolbar.appendChild(toolbarSpacer);
 
         const deleteSelectedBtn = document.createElement('button');
-        deleteSelectedBtn.className = 'gc-btn-small';
-        deleteSelectedBtn.style.background = 'var(--editor-danger)';
-        deleteSelectedBtn.style.color = '#fff';
-        deleteSelectedBtn.style.display = 'none'; // Hidden by default
+        deleteSelectedBtn.className = 'gc-btn-small logic-btn-danger';
+        deleteSelectedBtn.hidden = true;
         deleteSelectedBtn.innerText = 'Delete Selected';
         toolbar.appendChild(deleteSelectedBtn);
 
@@ -1059,15 +963,14 @@ export function createPanelContent(type, panel) {
 
         const setLogicPickerInteractiveState = (interactive) => {
             logicFileSelect.disabled = false;
-            logicFileSelect.style.opacity = interactive ? '1' : '0.82';
-            logicFileSelect.style.cursor = 'pointer';
+            logicFileSelect.classList.toggle('is-dim', !interactive);
             logicFileSelect.dataset.logicPickerReady = interactive ? 'true' : 'false';
         };
 
         const setLogicDropdownOpen = (open) => {
             logicDropdownOpen = !!open;
-            logicFileDropdown.style.display = logicDropdownOpen ? 'flex' : 'none';
-            logicFileSelectArrow.style.transform = logicDropdownOpen ? 'translateY(-65%) rotate(180deg)' : 'translateY(-35%) rotate(0deg)';
+            logicFileDropdown.classList.toggle('is-open', logicDropdownOpen);
+            logicFileSelectArrow.classList.toggle('is-open', logicDropdownOpen);
             if (logicDropdownOpen) {
                 logicFileSearchInput.focus();
                 logicFileSearchInput.select();
@@ -1084,9 +987,7 @@ export function createPanelContent(type, panel) {
                 setLogicPickerInteractiveState(false);
                 const emptyState = document.createElement('div');
                 emptyState.textContent = 'No logic files found';
-                emptyState.style.color = 'var(--editor-text-dim)';
-                emptyState.style.fontSize = '11px';
-                emptyState.style.padding = '6px 4px';
+                emptyState.className = 'logic-picker-empty';
                 logicFileList.appendChild(emptyState);
                 return;
             }
@@ -1107,9 +1008,7 @@ export function createPanelContent(type, panel) {
             if (filteredEntries.length === 0) {
                 const emptyState = document.createElement('div');
                 emptyState.textContent = 'No matching logics';
-                emptyState.style.color = 'var(--editor-text-dim)';
-                emptyState.style.fontSize = '11px';
-                emptyState.style.padding = '6px 4px';
+                emptyState.className = 'logic-picker-empty';
                 logicFileList.appendChild(emptyState);
                 return;
             }
@@ -1117,19 +1016,9 @@ export function createPanelContent(type, panel) {
             filteredEntries.forEach((filePath) => {
                 const item = document.createElement('button');
                 item.type = 'button';
+                item.className = 'logic-picker-item';
+                if (filePath === normalizedSelectedPath) item.classList.add('is-active');
                 item.textContent = getLogicDisplayPath(filePath);
-                item.style.width = '100%';
-                item.style.background = filePath === normalizedSelectedPath ? 'var(--editor-accent)' : 'var(--editor-surface-1)';
-                item.style.color = filePath === normalizedSelectedPath ? '#fff' : 'var(--editor-text)';
-                item.style.border = '1px solid ' + (filePath === normalizedSelectedPath ? 'var(--editor-accent)' : 'var(--editor-border)');
-                item.style.borderRadius = '4px';
-                item.style.padding = '6px 8px';
-                item.style.fontSize = '11px';
-                item.style.cursor = 'pointer';
-                item.style.textAlign = 'left';
-                item.style.whiteSpace = 'nowrap';
-                item.style.overflow = 'hidden';
-                item.style.textOverflow = 'ellipsis';
                 item.title = filePath;
                 item.onclick = async () => {
                     if (filePath === normalizeLogicPath(logicSystem.currentPath || '')) {
@@ -1182,9 +1071,7 @@ export function createPanelContent(type, panel) {
                 logicFileList.innerHTML = '';
                 const emptyState = document.createElement('div');
                 emptyState.textContent = loadFailed ? 'Failed to load logics' : 'No logic files found';
-                emptyState.style.color = 'var(--editor-text-dim)';
-                emptyState.style.fontSize = '11px';
-                emptyState.style.padding = '6px 4px';
+                emptyState.className = 'logic-picker-empty';
                 logicFileList.appendChild(emptyState);
                 return;
             }
@@ -1268,67 +1155,46 @@ export function createPanelContent(type, panel) {
         };
 
         const logicContentWrapper = document.createElement('div');
-        logicContentWrapper.style.flex = '1';
-        logicContentWrapper.style.display = 'flex';
-        logicContentWrapper.style.flexDirection = 'row';
-        logicContentWrapper.style.minHeight = '0';
+        logicContentWrapper.className = 'logic-content-layout';
         container.appendChild(logicContentWrapper);
 
         // --- STATE SIDEBAR ---
         const stateSidebar = document.createElement('div');
-        stateSidebar.style.width = '160px';
-        stateSidebar.style.background = 'var(--editor-surface-2)';
-        stateSidebar.style.borderRight = '1px solid var(--editor-border)';
-        stateSidebar.style.display = 'flex';
-        stateSidebar.style.flexDirection = 'column';
-        stateSidebar.style.overflowY = 'auto';
+        stateSidebar.className = 'logic-sidebar logic-state-sidebar';
         logicContentWrapper.appendChild(stateSidebar);
 
         const groupSidebar = document.createElement('div');
-        groupSidebar.style.width = '220px';
-        groupSidebar.style.background = 'var(--editor-surface-2)';
-        groupSidebar.style.borderRight = '1px solid var(--editor-border)';
-        groupSidebar.style.display = 'none';
-        groupSidebar.style.flexDirection = 'column';
-        groupSidebar.style.overflowY = 'auto';
+        groupSidebar.className = 'logic-sidebar logic-group-sidebar';
         logicContentWrapper.appendChild(groupSidebar);
 
         const groupHeader = document.createElement('div');
-        groupHeader.style.padding = '8px 10px';
-        groupHeader.style.fontSize = '11px';
-        groupHeader.style.fontWeight = 'bold';
-        groupHeader.style.color = 'var(--editor-text-soft)';
-        groupHeader.style.textTransform = 'uppercase';
-        groupHeader.style.letterSpacing = '0.5px';
+        groupHeader.className = 'logic-sidebar-header';
         groupHeader.innerText = 'Group';
         groupSidebar.appendChild(groupHeader);
 
         const groupBody = document.createElement('div');
-        groupBody.style.padding = '8px';
-        groupBody.style.display = 'flex';
-        groupBody.style.flexDirection = 'column';
-        groupBody.style.gap = '10px';
+        groupBody.className = 'logic-group-body';
         groupSidebar.appendChild(groupBody);
 
         const stateHeader = document.createElement('div');
-        stateHeader.style.padding = '8px 10px';
-        stateHeader.style.fontSize = '11px';
-        stateHeader.style.fontWeight = 'bold';
-        stateHeader.style.color = 'var(--editor-text-soft)';
-        stateHeader.style.textTransform = 'uppercase';
-        stateHeader.style.letterSpacing = '0.5px';
-        stateHeader.style.display = 'flex';
-        stateHeader.style.justifyContent = 'space-between';
-        stateHeader.style.alignItems = 'center';
-        stateHeader.innerHTML = `
-            <span>States</span>
-            <span style="cursor:pointer; font-size:14px; color:var(--editor-text);" onclick="if(window.logicSystemInstance) window.logicSystemInstance.addState()">+</span>
-        `;
+        stateHeader.className = 'logic-sidebar-header logic-sidebar-header-row';
+        const stateHeaderTitle = document.createElement('span');
+        stateHeaderTitle.textContent = 'States';
+        stateHeader.appendChild(stateHeaderTitle);
+        const addStateBtn = document.createElement('button');
+        addStateBtn.type = 'button';
+        addStateBtn.className = 'logic-sidebar-add-btn';
+        addStateBtn.title = 'Add state';
+        addStateBtn.textContent = '+';
+        addStateBtn.onclick = () => {
+            if (window.logicSystemInstance) window.logicSystemInstance.addState();
+        };
+        stateHeader.appendChild(addStateBtn);
         stateSidebar.appendChild(stateHeader);
 
         const stateList = document.createElement('div');
         stateList.id = 'logic-state-list';
-        stateList.style.flex = '1';
+        stateList.className = 'logic-state-list';
         stateSidebar.appendChild(stateList);
 
         window.refreshLogicStates = function () {
@@ -1338,18 +1204,8 @@ export function createPanelContent(type, panel) {
 
             logic.states.forEach(state => {
                 const item = document.createElement('div');
-                Object.assign(item.style, {
-                    margin: '6px 8px',
-                    borderRadius: '4px',
-                    overflow: 'hidden',
-                    background: 'var(--editor-surface-1)',
-                    border: logic.activeStateId === state.id ? '1px solid var(--editor-accent)' : '1px solid var(--editor-border)',
-                    display: 'flex',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.2)',
-                    transition: 'border-color 0.2s',
-                    height: '24px' // Fixed height for single row
-                });
+                item.className = 'logic-state-item';
+                if (logic.activeStateId === state.id) item.classList.add('is-active');
 
                 item.onclick = (e) => {
                     if (e.target.closest('.state-btn')) return;
@@ -1362,19 +1218,14 @@ export function createPanelContent(type, panel) {
                     e.preventDefault();
                     const menu = document.createElement('div');
                     menu.className = 'logic-context-menu';
-                    Object.assign(menu.style, {
-                        position: 'fixed', left: e.clientX + 'px', top: e.clientY + 'px',
-                        background: 'var(--editor-surface-2)', border: '1px solid #454545', zIndex: '10000',
-                        padding: '5px 0', borderRadius: '3px', boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
-                        minWidth: '120px'
-                    });
+                    menu.style.left = e.clientX + 'px';
+                    menu.style.top = e.clientY + 'px';
 
-                    const createItem = (label, action) => {
+                    const createItem = (label, action, danger = false) => {
                         const it = document.createElement('div');
+                        it.className = 'logic-context-menu-item';
+                        if (danger) it.classList.add('is-danger');
                         it.innerText = label;
-                        Object.assign(it.style, { padding: '6px 12px', fontSize: '11px', color: 'var(--editor-text)', cursor: 'pointer' });
-                        it.onmouseover = () => it.style.background = 'var(--editor-surface-hover)';
-                        it.onmouseout = () => it.style.background = 'transparent';
                         it.onclick = action;
                         return it;
                     };
@@ -1406,7 +1257,7 @@ export function createPanelContent(type, panel) {
                     }));
 
                     const hr = document.createElement('div');
-                    hr.style.height = '1px'; hr.style.background = '#454545'; hr.style.margin = '4px 0';
+                    hr.className = 'logic-context-menu-separator';
                     menu.appendChild(hr);
 
                     menu.appendChild(createItem('Delete State', async () => {
@@ -1416,7 +1267,7 @@ export function createPanelContent(type, panel) {
                             window.refreshLogicStates();
                         }
                         menu.remove();
-                    }, '#ff6666'));
+                    }, true));
 
                     document.body.appendChild(menu);
                     const close = (evt) => { if (!menu.contains(evt.target)) { menu.remove(); window.removeEventListener('mousedown', close); } };
@@ -1425,79 +1276,29 @@ export function createPanelContent(type, panel) {
 
                 // Row 1: Header
                 const header = document.createElement('div');
-                Object.assign(header.style, {
-                    background: state.color || '#3498db',
-                    height: '24px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0 8px',
-                    color: '#fff',
-                    fontWeight: 'bold',
-                    fontSize: '11px',
-                    textShadow: '0 1px 2px rgba(0,0,0,0.5)',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    width: '100%',
-                    boxSizing: 'border-box'
-                });
+                header.className = 'logic-state-item-header';
+                header.style.background = state.color || '#3498db';
                 const headerName = document.createElement('span');
-                headerName.style.flex = '1';
-                headerName.style.overflow = 'hidden';
-                headerName.style.textOverflow = 'ellipsis';
+                headerName.className = 'logic-state-item-name';
                 headerName.innerText = state.name;
                 headerName.title = state.name; // Tooltip for full name
-                headerName.style.marginRight = '4px'; // Space before icons/buttons
                 header.appendChild(headerName);
 
                 if (logic.startupStateId === state.id) {
                     const star = document.createElement('span');
-                    const starIcon = 'url("engine/editor/ui/icons/star.svg")';
+                    star.className = 'logic-state-indicator logic-state-indicator-startup';
                     star.title = 'Startup State';
-                    Object.assign(star.style, {
-                        marginLeft: '4px',
-                        width: '13px',
-                        height: '13px',
-                        display: 'inline-block',
-                        flex: '0 0 auto',
-                        backgroundColor: '#f6d365',
-                        WebkitMaskImage: starIcon,
-                        WebkitMaskRepeat: 'no-repeat',
-                        WebkitMaskPosition: 'center',
-                        WebkitMaskSize: 'contain',
-                        maskImage: starIcon,
-                        maskRepeat: 'no-repeat',
-                        maskPosition: 'center',
-                        maskSize: 'contain'
-                    });
                     header.appendChild(star);
                 }
 
                 if (state.comment) {
                     const chat = document.createElement('span');
-                    const messageIcon = 'url("engine/editor/ui/icons/message.svg")';
+                    chat.className = 'logic-state-indicator logic-state-indicator-comment';
                     chat.title = 'View Comment';
                     chat.onclick = (e) => {
                         e.stopPropagation();
                         EditorModal.confirm('State Comment', state.comment);
                     };
-                    Object.assign(chat.style, {
-                        marginLeft: '4px',
-                        width: '13px',
-                        height: '13px',
-                        display: 'inline-block',
-                        flex: '0 0 auto',
-                        cursor: 'pointer',
-                        backgroundColor: '#ffffff',
-                        WebkitMaskImage: messageIcon,
-                        WebkitMaskRepeat: 'no-repeat',
-                        WebkitMaskPosition: 'center',
-                        WebkitMaskSize: 'contain',
-                        maskImage: messageIcon,
-                        maskRepeat: 'no-repeat',
-                        maskPosition: 'center',
-                        maskSize: 'contain'
-                    });
                     header.appendChild(chat);
                 }
 
@@ -1505,45 +1306,20 @@ export function createPanelContent(type, panel) {
 
                 // Right-side controls in header
                 const controls = document.createElement('div');
-                Object.assign(controls.style, {
-                    display: 'flex',
-                    gap: '2px',
-                    alignItems: 'center',
-                    paddingRight: '2px'
-                });
-
-                const btnStyle = `
-                    cursor: pointer;
-                    width: 18px;
-                    height: 18px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    border-radius: 2px;
-                    font-size: 11px;
-                    color: rgba(255,255,255,0.7);
-                    background: rgba(0,0,0,0.2);
-                    transition: background 0.2s, color 0.2s;
-                `;
+                controls.className = 'logic-state-item-controls';
 
                 const upBtn = document.createElement('div');
                 upBtn.textContent = MOVE_UP_ARROW;
-                upBtn.style.cssText = btnStyle;
-                upBtn.className = 'state-btn';
+                upBtn.className = 'state-btn logic-state-icon-btn';
                 upBtn.title = "Move Up";
                 upBtn.onclick = (e) => { e.stopPropagation(); logic.reorderState(state.id, -1); };
-                upBtn.onmouseenter = () => { upBtn.style.background = 'rgba(255,255,255,0.2)'; upBtn.style.color = '#fff'; };
-                upBtn.onmouseleave = () => { upBtn.style.background = 'rgba(0,0,0,0.2)'; upBtn.style.color = 'rgba(255,255,255,0.7)'; };
                 controls.appendChild(upBtn);
 
                 const downBtn = document.createElement('div');
                 downBtn.textContent = DISCLOSURE_DOWN;
-                downBtn.style.cssText = btnStyle;
-                downBtn.className = 'state-btn';
+                downBtn.className = 'state-btn logic-state-icon-btn';
                 downBtn.title = "Move Down";
                 downBtn.onclick = (e) => { e.stopPropagation(); logic.reorderState(state.id, 1); };
-                downBtn.onmouseenter = () => { downBtn.style.background = 'rgba(255,255,255,0.2)'; downBtn.style.color = '#fff'; };
-                downBtn.onmouseleave = () => { downBtn.style.background = 'rgba(0,0,0,0.2)'; downBtn.style.color = 'rgba(255,255,255,0.7)'; };
                 controls.appendChild(downBtn);
 
                 header.appendChild(controls);
@@ -1551,11 +1327,8 @@ export function createPanelContent(type, panel) {
                 // Hidden color picker trigger
                 const colorInput = document.createElement('input');
                 colorInput.type = 'color';
-                colorInput.value = (state.color && state.color.length === 7) ? state.color : 'var(--editor-text-soft)888';
-                colorInput.style.visibility = 'hidden';
-                colorInput.style.position = 'absolute';
-                colorInput.style.width = '0';
-                colorInput.style.height = '0';
+                colorInput.value = (state.color && state.color.length === 7) ? state.color : '#888888';
+                colorInput.className = 'logic-hidden-color-input';
                 item.appendChild(colorInput);
 
                 colorInput.onchange = (e) => {
@@ -1568,8 +1341,7 @@ export function createPanelContent(type, panel) {
         };
 
         const logicSubContainer = document.createElement('div');
-        logicSubContainer.style.flex = '1';
-        logicSubContainer.style.position = 'relative';
+        logicSubContainer.className = 'logic-sub-container';
         logicContentWrapper.appendChild(logicSubContainer);
 
         // Reuse or Initialize our Custom SVG Logic System
@@ -1593,12 +1365,8 @@ export function createPanelContent(type, panel) {
 
         const makeGroupFieldLabel = (text) => {
             const label = document.createElement('div');
+            label.className = 'logic-group-field-label';
             label.innerText = text;
-            label.style.fontSize = '10px';
-            label.style.fontWeight = 'bold';
-            label.style.color = 'var(--editor-text-soft)';
-            label.style.textTransform = 'uppercase';
-            label.style.letterSpacing = '0.04em';
             return label;
         };
 
@@ -1611,30 +1379,20 @@ export function createPanelContent(type, panel) {
 
             if (!group) {
                 const empty = document.createElement('div');
+                empty.className = 'logic-group-empty';
                 empty.innerText = 'No group selected';
-                empty.style.fontSize = '12px';
-                empty.style.color = 'var(--editor-text-soft)';
                 groupBody.appendChild(empty);
                 return;
             }
 
             const nameWrap = document.createElement('div');
-            nameWrap.style.display = 'flex';
-            nameWrap.style.flexDirection = 'column';
-            nameWrap.style.gap = '4px';
+            nameWrap.className = 'logic-group-name-wrap';
             nameWrap.appendChild(makeGroupFieldLabel('Group Name'));
 
             const groupNameInput = document.createElement('input');
             groupNameInput.type = 'text';
+            groupNameInput.className = 'logic-group-input';
             groupNameInput.value = group.name || '';
-            groupNameInput.style.width = '100%';
-            groupNameInput.style.boxSizing = 'border-box';
-            groupNameInput.style.background = 'var(--editor-surface-1)';
-            groupNameInput.style.border = '1px solid var(--editor-border)';
-            groupNameInput.style.color = 'var(--editor-text)';
-            groupNameInput.style.padding = '6px 8px';
-            groupNameInput.style.borderRadius = '4px';
-            groupNameInput.style.fontSize = '12px';
             groupNameInput.onchange = async () => {
                 const savedName = await logicSystem.renameEditingGroup(groupNameInput.value);
                 if (savedName !== null && savedName !== undefined) {
@@ -1648,10 +1406,8 @@ export function createPanelContent(type, panel) {
             const selectedSide = group.selectedSide || null;
             if (selectedSide) {
                 const hint = document.createElement('div');
+                hint.className = 'logic-group-hint';
                 hint.innerText = selectedSide === 'input' ? 'Editing: Inputs node' : 'Editing: Outputs node';
-                hint.style.fontSize = '11px';
-                hint.style.color = 'var(--editor-accent)';
-                hint.style.padding = '2px 0';
                 groupBody.appendChild(hint);
             }
 
@@ -1664,29 +1420,19 @@ export function createPanelContent(type, panel) {
 
             const renderPortList = (entry) => {
                 const section = document.createElement('div');
-                section.style.display = 'flex';
-                section.style.flexDirection = 'column';
-                section.style.gap = '6px';
+                section.className = 'logic-group-section';
 
                 const headerRow = document.createElement('div');
-                headerRow.style.display = 'flex';
-                headerRow.style.alignItems = 'center';
-                headerRow.style.justifyContent = 'space-between';
+                headerRow.className = 'logic-group-section-header';
 
                 const title = makeGroupFieldLabel(entry.title);
                 headerRow.appendChild(title);
 
                 const addBtn = document.createElement('button');
                 addBtn.type = 'button';
+                addBtn.className = 'logic-group-add-btn';
                 addBtn.innerText = '+';
                 addBtn.title = entry.side === 'input' ? 'Add input' : 'Add output';
-                addBtn.style.minWidth = '22px';
-                addBtn.style.height = '20px';
-                addBtn.style.border = '1px solid var(--editor-border)';
-                addBtn.style.background = 'var(--editor-surface-1)';
-                addBtn.style.color = 'var(--editor-text)';
-                addBtn.style.borderRadius = '4px';
-                addBtn.style.cursor = 'pointer';
                 addBtn.onclick = async () => {
                     if (typeof logicSystem.addEditingGroupPort === 'function') {
                         await logicSystem.addEditingGroupPort(entry.side);
@@ -1698,9 +1444,8 @@ export function createPanelContent(type, panel) {
 
                 if (!entry.ports || entry.ports.length === 0) {
                     const empty = document.createElement('div');
+                    empty.className = 'logic-group-none';
                     empty.innerText = 'None';
-                    empty.style.fontSize = '11px';
-                    empty.style.color = 'var(--editor-text-soft)';
                     section.appendChild(empty);
                     groupBody.appendChild(section);
                     return;
@@ -1708,23 +1453,13 @@ export function createPanelContent(type, panel) {
 
                 entry.ports.forEach((port, portIndex) => {
                     const row = document.createElement('div');
-                    row.style.display = 'grid';
-                    row.style.gridTemplateColumns = '1fr 72px 22px 22px';
-                    row.style.gap = '6px';
-                    row.style.alignItems = 'center';
+                    row.className = 'logic-group-port-row';
 
                     const nameInput = document.createElement('input');
                     nameInput.type = 'text';
+                    nameInput.className = 'logic-group-port-input';
                     nameInput.value = port.name || port.id || '';
                     nameInput.title = port.id || '';
-                    nameInput.style.width = '100%';
-                    nameInput.style.boxSizing = 'border-box';
-                    nameInput.style.background = 'var(--editor-surface-1)';
-                    nameInput.style.border = '1px solid var(--editor-border)';
-                    nameInput.style.color = 'var(--editor-text)';
-                    nameInput.style.padding = '5px 7px';
-                    nameInput.style.borderRadius = '4px';
-                    nameInput.style.fontSize = '11px';
                     nameInput.onchange = async () => {
                         await logicSystem.updateEditingGroupPort(entry.side, port.id, { name: nameInput.value });
                         renderGroupEditor();
@@ -1732,14 +1467,7 @@ export function createPanelContent(type, panel) {
                     row.appendChild(nameInput);
 
                     const typeSelect = document.createElement('select');
-                    typeSelect.style.width = '100%';
-                    typeSelect.style.boxSizing = 'border-box';
-                    typeSelect.style.background = 'var(--editor-surface-1)';
-                    typeSelect.style.border = '1px solid var(--editor-border)';
-                    typeSelect.style.color = 'var(--editor-text)';
-                    typeSelect.style.padding = '5px 6px';
-                    typeSelect.style.borderRadius = '4px';
-                    typeSelect.style.fontSize = '11px';
+                    typeSelect.className = 'logic-group-port-type';
 
                     portTypeOptions.forEach((type) => {
                         const option = document.createElement('option');
@@ -1757,19 +1485,11 @@ export function createPanelContent(type, panel) {
 
                     const moveUpBtn = document.createElement('button');
                     moveUpBtn.type = 'button';
+                    moveUpBtn.className = 'logic-group-port-btn';
                     moveUpBtn.innerText = MOVE_UP_ARROW;
                     moveUpBtn.title = 'Move up';
-                    moveUpBtn.style.width = '22px';
-                    moveUpBtn.style.height = '22px';
-                    moveUpBtn.style.border = '1px solid var(--editor-border)';
-                    moveUpBtn.style.background = 'var(--editor-surface-1)';
-                    moveUpBtn.style.color = 'var(--editor-text)';
-                    moveUpBtn.style.borderRadius = '4px';
-                    moveUpBtn.style.cursor = 'pointer';
                     if (portIndex === 0) {
                         moveUpBtn.disabled = true;
-                        moveUpBtn.style.opacity = '0.45';
-                        moveUpBtn.style.cursor = 'default';
                     }
                     moveUpBtn.onclick = async () => {
                         if (moveUpBtn.disabled) return;
@@ -1782,15 +1502,9 @@ export function createPanelContent(type, panel) {
 
                     const removeBtn = document.createElement('button');
                     removeBtn.type = 'button';
+                    removeBtn.className = 'logic-group-port-btn';
                     removeBtn.innerText = 'x';
                     removeBtn.title = 'Remove';
-                    removeBtn.style.width = '22px';
-                    removeBtn.style.height = '22px';
-                    removeBtn.style.border = '1px solid var(--editor-border)';
-                    removeBtn.style.background = 'var(--editor-surface-1)';
-                    removeBtn.style.color = 'var(--editor-text)';
-                    removeBtn.style.borderRadius = '4px';
-                    removeBtn.style.cursor = 'pointer';
                     removeBtn.onclick = async () => {
                         if (typeof logicSystem.removeEditingGroupPort === 'function') {
                             await logicSystem.removeEditingGroupPort(entry.side, port.id);
@@ -1818,7 +1532,7 @@ export function createPanelContent(type, panel) {
             viewContextLabel.innerText = 'State: ' + trail;
 
             const inGroup = !!context.canGoBack;
-            backToStateBtn.style.display = inGroup ? 'inline-flex' : 'none';
+            backToStateBtn.hidden = !inGroup;
             stateSidebar.style.display = inGroup ? 'none' : 'flex';
             groupSidebar.style.display = inGroup ? 'flex' : 'none';
 
@@ -1834,7 +1548,7 @@ export function createPanelContent(type, panel) {
 
         // Selection Change listener
         logicSystem.onSelectionChange = (count) => {
-            deleteSelectedBtn.style.display = count > 0 ? 'block' : 'none';
+            deleteSelectedBtn.hidden = !(count > 0);
             const ctx = (typeof logicSystem.getViewContext === 'function') ? logicSystem.getViewContext() : null;
             if (ctx && ctx.mode === 'group') {
                 renderGroupEditor();

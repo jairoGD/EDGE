@@ -1,7 +1,7 @@
 import { Engine } from '../../core/Engine.js?v=221';
 import { ActionHistory } from '../history/ActionHistory.js';
 import { LayoutManager } from '../ui/PanelManager.js?v=33';
-import { createPanelContent } from '../ui/Panels.js?v=110';
+import { createPanelContent } from '../ui/Panels.js?v=113';
 import { setEditorContextValue } from './EditorContext.js?v=1';
 
 const DEFAULT_LAYOUT_STORAGE_KEY = 'EDGE_editor_layout';

@@ -761,12 +761,10 @@ export function createAssetDirectoryController(options = {}) {
         toggle.setAttribute('aria-label', checked ? 'Search only current category' : 'Search all project assets');
         if (toggleWrap) {
             toggleWrap.title = checked ? 'Search only current category' : 'Search all project assets';
-            toggleWrap.style.background = checked ? '#1b1b1c' : 'var(--editor-input-bg)';
-            toggleWrap.style.borderColor = checked ? '#444' : 'var(--editor-border-strong)';
+            toggleWrap.classList.toggle('is-current-category', checked);
         }
         if (icon) {
-            icon.style.background = checked ? 'var(--editor-text-muted)' : 'var(--editor-text-soft)';
-            icon.style.opacity = checked ? '1' : '0.72';
+            icon.classList.toggle('is-current-category', checked);
         }
     }
 
@@ -1613,30 +1611,30 @@ export function createAssetDirectoryController(options = {}) {
             ? `${currentCategory} / ${relativeWithinCategory}`
             : currentCategory;
         const pathHtml = isCategoryRoot
-            ? `<span id="browser-path-label" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize;">${pathLabel}</span>`
-            : `<span id="browser-path-label" onclick="window.loadDirectory && window.loadDirectory('${escapedParentPath}')" style="cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize;">.. ${pathLabel}</span>`;
+            ? `<span id="browser-path-label">${pathLabel}</span>`
+            : `<span id="browser-path-label" class="is-clickable" onclick="window.loadDirectory && window.loadDirectory('${escapedParentPath}')">.. ${pathLabel}</span>`;
         const createButtonHtml = createActionInfo
-            ? `<button type="button" class="gc-btn-small" onclick="${createActionInfo.action}" title="${pathLabel}" style="white-space:nowrap;">${createActionInfo.label}</button>`
+            ? `<button type="button" class="gc-btn-small browser-create-btn" onclick="${createActionInfo.action}" title="${pathLabel}">${createActionInfo.label}</button>`
             : '';
+        const searchScopeClass = currentAssetSearchCurrentCategoryOnly ? 'is-current-category' : '';
 
         header.innerHTML = `
-            <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
+            <div class="browser-header-main">
                 ${pathHtml}
             </div>
-            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+            <div class="browser-header-actions">
                 ${createButtonHtml}
                 <input type="text" id="browser-search-input" placeholder="${searchPlaceholder}" 
                        oninput="window.filterAssetBrowserFiles && window.filterAssetBrowserFiles(this.value)">
                 <label for="browser-search-scope-toggle"
                     id="browser-search-scope-toggle-wrap"
                     title="Search only current category"
-                    style="width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 4px; border: 1px solid var(--editor-border-strong); background: var(--editor-input-bg); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; position: relative;">
+                    class="${searchScopeClass}">
                     <input type="checkbox" id="browser-search-scope-toggle"
                         aria-label="Search only current category"
-                        onchange="window.setAssetBrowserSearchCurrentCategoryOnly && window.setAssetBrowserSearchCurrentCategoryOnly(this.checked, { refreshSearch: true });"
-                        style="position:absolute; inset:0; opacity:0; margin:0; cursor:pointer;">
+                        onchange="window.setAssetBrowserSearchCurrentCategoryOnly && window.setAssetBrowserSearchCurrentCategoryOnly(this.checked, { refreshSearch: true });">
                     <span id="browser-search-scope-icon"
-                        style="width: 13px; height: 13px; display: inline-block; background: var(--editor-text-soft); opacity: 0.72; -webkit-mask-image: url('engine/editor/ui/icons/filter.svg'); -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; mask-image: url('engine/editor/ui/icons/filter.svg'); mask-repeat: no-repeat; mask-position: center; mask-size: contain;"></span>
+                        class="${searchScopeClass}"></span>
                 </label>
                 <button type="button" id="browser-view-cycle-btn" class="browser-view-cycle-btn" data-mode="${activeMode}"
                     title="Asset view: ${modeMeta.label} (click to switch)"
