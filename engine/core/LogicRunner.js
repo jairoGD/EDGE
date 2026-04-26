@@ -7,7 +7,7 @@ import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=1';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=1';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=2';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=1';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=1';
@@ -1013,6 +1013,7 @@ export class LogicRunner {
             'EDGE-on-trigger-exit',
             'EDGE-do-once',
             'EDGE-gate',
+            'EDGE-time-gate',
             'EDGE-flip-flop',
             'EDGE-play-action',
             'EDGE-stop-action',

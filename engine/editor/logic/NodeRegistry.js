@@ -1587,6 +1587,21 @@ export class NodeRegistry {
                     { id: 'exit', label: 'Exit', type: 'exec' }
                 ]
             },
+            'EDGE-time-gate': {
+                type: 'EDGE-time-gate',
+                title: 'TIME GATE',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'start', label: 'Start (ms)', type: 'float', inline: true, defaultValue: 0.0, min: 0, step: 1, description: 'Time window start in milliseconds.' },
+                    { id: 'end', label: 'End (ms)', type: 'float', inline: true, defaultValue: 1000.0, min: 0, step: 1, description: 'Time window end in milliseconds.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Out', type: 'boolean' }
+                ]
+            },
             'EDGE-flip-flop': {
                 type: 'EDGE-flip-flop',
                 title: 'FLIP FLOP',
