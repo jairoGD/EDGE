@@ -14,7 +14,7 @@ import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecu
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
-import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=4';
+import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
@@ -1390,6 +1390,7 @@ export class LogicRunner {
                 const blendOut = getVal('blendOut');
                 const influence = getVal('influence');
                 const mode = getVal('mode');
+                const interruptMode = getVal('interruptMode');
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 const nid = node.id.replace(/-/g, '_');
                 str += `
@@ -1405,7 +1406,15 @@ export class LogicRunner {
             : (modeValue === 'additive'
                 ? 'Additive'
                 : 'Replace');
-        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode);
+        const interruptModeRaw = ${interruptMode};
+        const interruptModeValue = (typeof interruptModeRaw === 'boolean')
+            ? interruptModeRaw
+            : (() => {
+                const normalized = String(interruptModeRaw || '').trim().toLowerCase();
+                return normalized === 'true' || normalized === '1' || normalized === 'instant';
+            })();
+        const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);

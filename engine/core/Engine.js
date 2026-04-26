@@ -12,7 +12,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=105'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=118';
+import { GameObject } from './GameObject.js?v=119';
 import { Camera } from './Camera.js?v=106';
 import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -20,11 +20,11 @@ import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=4'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=185';
+import { LogicRunner } from './LogicRunner.js?v=187';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';

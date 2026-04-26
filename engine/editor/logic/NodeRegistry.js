@@ -241,6 +241,7 @@ export class NodeRegistry {
                     { id: 'blendIn', label: 'Blend In', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
                     { id: 'blendOut', label: 'Blend Out', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
                     { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Replace', 'Overlay', 'Additive'], defaultValue: 'Replace' },
+                    { id: 'interruptMode', label: 'Instant Interrupt', type: 'toggle', inline: true, defaultValue: false, description: 'When enabled, the previous replace action is cut immediately. The new action still respects its Blend In.' },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 1, step: 0.01 }
                 ],
                 outputs: [

@@ -203,6 +203,7 @@ export class GameObject {
                 blendIn: 0.2,
                 influence: 1.0,
                 mode: 'replace',
+                interruptMode: 'smooth',
                 requestOrder: 0
             });
         }
@@ -213,6 +214,13 @@ export class GameObject {
         return String(modeValue || 'Replace').trim().toLowerCase() === 'overlay'
             ? 'overlay'
             : 'replace';
+    }
+
+    _normalizeInterruptMode(modeValue) {
+        const normalized = String(modeValue || 'Smooth').trim().toLowerCase();
+        if (normalized === 'instant') return 'instant';
+        if (normalized === 'responsive') return 'responsive';
+        return 'smooth';
     }
 
     _refreshActiveAction() {
@@ -289,7 +297,7 @@ export class GameObject {
         return '';
     }
 
-    async playAction(name, loop = true, blendSpeed = 1.0, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace') {
+    async playAction(name, loop = true, blendSpeed = 1.0, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace', interruptMode = 'Smooth') {
         const resolvedName = String(name || '').trim();
         if (!resolvedName) return null;
 
@@ -317,6 +325,7 @@ export class GameObject {
         const finalPlaybackMode = wantsAdditive
             ? 'overlay'
             : this._normalizePlaybackMode(playbackMode);
+        const finalInterruptMode = this._normalizeInterruptMode(interruptMode);
         const isLoop = !!loop;
         const wrapMode = isLoop ? THREE.LoopRepeat : THREE.LoopOnce;
         const requestedBlendMode = wantsAdditive
@@ -366,6 +375,7 @@ export class GameObject {
                             finalBlendOut,
                             finalInfluence,
                             finalPlaybackMode,
+                            finalInterruptMode,
                             requestedBlendMode,
                             frameSerial
                         );
@@ -405,12 +415,13 @@ export class GameObject {
             finalBlendOut,
             finalInfluence,
             finalPlaybackMode,
+            finalInterruptMode,
             requestedBlendMode,
             frameSerial
         );
     }
 
-    _applyActionIntent(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence, finalPlaybackMode, blendMode, frameSerial = null) {
+    _applyActionIntent(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence, finalPlaybackMode, finalInterruptMode, blendMode, frameSerial = null) {
         const resolvedFrame = this._ensureActionFrameContext(frameSerial);
         const action = this.actions[name];
         if (!action) return null;
@@ -433,6 +444,7 @@ export class GameObject {
         runtime.blendIn = finalBlendIn;
         runtime.influence = finalInfluence;
         runtime.mode = finalPlaybackMode;
+        runtime.interruptMode = finalInterruptMode;
         runtime.requestOrder = this._actionRequestCount;
 
         action.setLoop(wrapMode);
@@ -488,6 +500,9 @@ export class GameObject {
         }
 
         const hasReplaceRequests = keepReplaceActionName !== '';
+        const keepRuntime = hasReplaceRequests ? this._getOrCreateActionRuntime(keepReplaceActionName) : null;
+        const incomingInterruptMode = this._normalizeInterruptMode(keepRuntime && keepRuntime.interruptMode);
+        const incomingBlendIn = Math.max(0, Number(keepRuntime && keepRuntime.blendIn) || 0);
 
         Object.keys(this.actions || {}).forEach((actionName) => {
             const action = this.actions[actionName];
@@ -500,12 +515,19 @@ export class GameObject {
             const keepThisReplaceAction = requestedThisFrame && actionName === keepReplaceActionName;
 
             if (hasFrameRequests && hasReplaceRequests && !isOverlay && running && runtime && !runtime.exiting && !keepThisReplaceAction) {
-                const safeBlendOut = Math.max(0, Number(runtime.blendOut) || 0);
+                let safeBlendOut = Math.max(0, Number(runtime.blendOut) || 0);
+                if (incomingInterruptMode === 'instant') {
+                    safeBlendOut = 0;
+                } else if (incomingInterruptMode === 'responsive') {
+                    safeBlendOut = incomingBlendIn;
+                }
+
                 if (safeBlendOut > 0 && typeof action.fadeOut === 'function') {
                     if (typeof action.stopFading === 'function') action.stopFading();
                     action.fadeOut(safeBlendOut);
                     runtime.exiting = true;
                 } else {
+                    if (typeof action.stopFading === 'function') action.stopFading();
                     try { action.stop(); } catch (_error) { /* ignored */ }
                     runtime.exiting = false;
                 }

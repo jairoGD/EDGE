@@ -67,7 +67,7 @@ export class EDGEAPI {
         this._syncPhysics(obj);
     }
 
-    playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace') {
+    playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth') {
         if (obj && obj.playAction) {
             const nextSpeed = Number(speed);
             return obj.playAction(
@@ -77,7 +77,8 @@ export class EDGEAPI {
                 parseFloat(blendIn) || 0,
                 parseFloat(blendOut) || 0,
                 Number.isFinite(Number(influence)) ? Number(influence) : 1.0,
-                mode
+                mode,
+                interruptMode
             );
         }
         return null;
