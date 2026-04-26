@@ -829,18 +829,24 @@ export class GameObject {
 
         // Apply Axis Locks (Rapier approach)
         if (this.physicsType === 'DYNAMIC') {
+            const txEnabled = Math.abs(Number(this.linearFactor?.x ?? 1)) > 0.000001;
+            const tyEnabled = Math.abs(Number(this.linearFactor?.y ?? 1)) > 0.000001;
+            const tzEnabled = Math.abs(Number(this.linearFactor?.z ?? 1)) > 0.000001;
             this.body.setEnabledRotations(
                 this.angularFactor.x > 0,
                 this.angularFactor.y > 0,
                 this.angularFactor.z > 0
             );
-            this.body.lockTranslations(
-                this.linearFactor.x === 0,
-                this.linearFactor.y === 0,
-                this.linearFactor.z === 0,
+            this.body.setEnabledTranslations(
+                txEnabled,
+                tyEnabled,
+                tzEnabled,
                 true
             );
         } else if (this.physicsType === 'CHARACTER') {
+            const txEnabled = Math.abs(Number(this.linearFactor?.x ?? 1)) > 0.000001;
+            const tyEnabled = Math.abs(Number(this.linearFactor?.y ?? 1)) > 0.000001;
+            const tzEnabled = Math.abs(Number(this.linearFactor?.z ?? 1)) > 0.000001;
             // CHARACTER: X and Z MUST always be locked to keep the character upright.
             // Y is always enabled at init; the anti-spin logic in Engine.js manages it per-frame.
             this.body.setEnabledRotations(
@@ -849,10 +855,10 @@ export class GameObject {
                 false,  // Z: always locked
                 true
             );
-            this.body.lockTranslations(
-                this.linearFactor.x === 0,
-                this.linearFactor.y === 0,
-                this.linearFactor.z === 0,
+            this.body.setEnabledTranslations(
+                txEnabled,
+                tyEnabled,
+                tzEnabled,
                 true
             );
             this.body.setGravityScale(0, true);
