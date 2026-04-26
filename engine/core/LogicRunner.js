@@ -134,6 +134,136 @@ export class LogicRunner {
         });
     }
 
+    _getEditorBridgeChannelName() {
+        if (typeof window === 'undefined') return 'EDGE-editor-console:default';
+        const root = String(window.projectRoot || 'default').replace(/\\/g, '/').trim().toLowerCase();
+        return `EDGE-editor-console:${root || 'default'}`;
+    }
+
+    _getEditorBridgeChannel() {
+        if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;
+        const channelName = this._getEditorBridgeChannelName();
+        if (
+            this._editorBridgeChannel
+            && this._editorBridgeChannelName === channelName
+        ) {
+            return this._editorBridgeChannel;
+        }
+
+        if (this._editorBridgeChannel) {
+            try {
+                this._editorBridgeChannel.close();
+            } catch (_error) {
+                // ignore close failures
+            }
+            this._editorBridgeChannel = null;
+        }
+
+        try {
+            const channel = new BroadcastChannel(channelName);
+            channel.onmessage = (event) => {
+                const payload = event && event.data ? event.data : null;
+                if (!payload || payload.type !== 'logic-trace-subscription') return;
+                this._logicTraceSubscriptionExpiryMs = Date.now() + 4000;
+            };
+            this._editorBridgeChannel = channel;
+            this._editorBridgeChannelName = channelName;
+            return channel;
+        } catch (_error) {
+            return null;
+        }
+    }
+
+    _postEditorBridgeMessage(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        const channel = this._getEditorBridgeChannel();
+        if (channel) {
+            try {
+                channel.postMessage(payload);
+            } catch (_error) {
+                // ignore bridge failures
+            }
+        }
+
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            try {
+                if (payload.type === 'logic-link-trace' && payload.trace) {
+                    window.dispatchEvent(new CustomEvent('logic-link-trace', { detail: payload.trace }));
+                }
+            } catch (_error) {
+                // Ignore dispatch failures.
+            }
+        }
+    }
+
+    _isLogicWireTraceEnabled() {
+        if (this.engine && this.engine.isEditorMode) return true;
+        if (typeof window === 'undefined') return false;
+        if (window.__EDGELogicWireTraceEnabled === true) return true;
+        if (Number(this._logicTraceSubscriptionExpiryMs) > Date.now()) return true;
+        try {
+            if (!window.localStorage) return false;
+            const heartbeatRaw = window.localStorage.getItem('EDGE_logic_wire_trace_heartbeat');
+            const heartbeatMs = Number(heartbeatRaw);
+            if (Number.isFinite(heartbeatMs) && (Date.now() - heartbeatMs) <= 4000) {
+                return true;
+            }
+        } catch (_error) {
+            // Ignore storage access failures.
+        }
+        return false;
+    }
+
+    _cleanupLogicWireTraceCache(nowMs) {
+        if (!this._logicWireTraceLastByKey || this._logicWireTraceLastByKey.size === 0) return;
+        if (this._logicWireTraceLastByKey.size < 1024 && (nowMs - (this._logicWireTraceLastCleanupMs || 0)) < 2000) return;
+        this._logicWireTraceLastCleanupMs = nowMs;
+        const minAllowed = nowMs - 5000;
+        this._logicWireTraceLastByKey.forEach((stamp, key) => {
+            if (Number(stamp) < minAllowed) this._logicWireTraceLastByKey.delete(key);
+        });
+    }
+
+    _emitLogicLinkTrace(link, kind = 'exec') {
+        if (!this._isLogicWireTraceEnabled()) return;
+        if (!link) return;
+
+        const sNode = String(link.sNode || '').trim();
+        const sPort = String(link.sPort || '').trim();
+        const tNode = String(link.tNode || '').trim();
+        const tPort = String(link.tPort || '').trim();
+        if (!sNode || !tNode || !sPort || !tPort) return;
+
+        const now = Date.now();
+        if (!this._logicWireTraceLastByKey) this._logicWireTraceLastByKey = new Map();
+        const scriptPath = this.context && this.context.script && this.context.script.path
+            ? String(this.context.script.path).replace(/\\/g, '/')
+            : '';
+        const normalizedKind = String(kind || 'exec').trim().toLowerCase() === 'data' ? 'data' : 'exec';
+        const dedupeKey = `${scriptPath}::${normalizedKind}::${sNode}.${sPort}->${tNode}.${tPort}`;
+        const minIntervalMs = normalizedKind === 'exec' ? 12 : 24;
+        const lastTime = Number(this._logicWireTraceLastByKey.get(dedupeKey)) || 0;
+        if ((now - lastTime) < minIntervalMs) return;
+        this._logicWireTraceLastByKey.set(dedupeKey, now);
+        this._cleanupLogicWireTraceCache(now);
+
+        this._postEditorBridgeMessage({
+            type: 'logic-link-trace',
+            trace: {
+                time: now,
+                kind: normalizedKind,
+                scriptPath,
+                objectName: this.gameObject && this.gameObject.name ? String(this.gameObject.name) : '',
+                eventType: this.context && this.context.eventType ? String(this.context.eventType) : '',
+                executionSerial: Number(this.context && this.context.executionSerial) || 0,
+                sNode,
+                sPort,
+                tNode,
+                tPort
+            }
+        });
+    }
+
     _getCurrentGlobalVariables() {
         if (this.engine && typeof this.engine._getCurrentGlobalLogicVariables === 'function') {
             const variables = this.engine._getCurrentGlobalLogicVariables();
@@ -2571,8 +2701,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this._resetStateTimers(gameObject, logicData, stateId);
         }
 
-        // Try JIT
-        const compiled = this.compile(logicData, eventType, stateId);
+        // Keep interpreter path when wire-trace debug is active so links can be highlighted precisely.
+        const wireTraceEnabled = this._isLogicWireTraceEnabled();
+        const compiled = wireTraceEnabled ? null : this.compile(logicData, eventType, stateId);
         if (compiled) {
             try {
                 compiled(this.engine, gameObject, { ...context, logicData });
@@ -3073,6 +3204,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
             let val;
             if (link) {
+                this._emitLogicLinkTrace(link, 'data');
                 const sNode = index.nodes.get(link.sNode);
                 if (sNode) {
                     const sourcePortId = String(link.sPort || '').trim();
@@ -5051,6 +5183,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
         if (!Array.isArray(links) || links.length === 0) return;
         links.forEach(link => {
+            this._emitLogicLinkTrace(link, 'exec');
             const targetNode = index.nodes.get(link.tNode);
             if (targetNode) this._executeNodeSafely(targetNode, logicData, index, false, link.tPort);
         });
