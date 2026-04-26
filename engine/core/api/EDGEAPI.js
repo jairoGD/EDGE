@@ -1,0 +1,723 @@
+import * as THREE from 'three';
+import { ObjectAPI } from './ObjectAPI.js?v=1';
+import { AudioAPI } from './AudioAPI.js?v=1';
+import { CameraAPI } from './CameraAPI.js?v=1';
+import { SystemAPI } from './SystemAPI.js?v=1';
+import { CharacterAPI } from './CharacterAPI.js?v=1';
+import { AnimationAPI } from './AnimationAPI.js?v=1';
+import { SpriteAPI } from './SpriteAPI.js?v=1';
+
+export class EDGEAPI {
+    constructor(engine) {
+        this.engine = engine;
+        this.Input = engine.input;
+        this.Object = new ObjectAPI(engine);
+        this.Audio = new AudioAPI(engine);
+        this.Camera = new CameraAPI(engine);
+        this.System = new SystemAPI(engine);
+        this.Character = new CharacterAPI(engine);
+        this.Animation = new AnimationAPI(engine);
+        this.Sprite = new SpriteAPI(engine);
+
+        // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
+        this._tmpThreeVec = new THREE.Vector3();
+        this._tmpThreeQuat = new THREE.Quaternion();
+        this._tmpOffsetVec = new THREE.Vector3();
+    }
+
+    // --- TRANSFORMS ---
+
+    move(obj, x, y, z, isGlobal = true) {
+        if (!obj) return;
+        const dtRaw = this.engine && this.engine.time ? Number(this.engine.time.deltaTime) : 0;
+        const dt = Number.isFinite(dtRaw) ? dtRaw : 0;
+        const dx = Number(x);
+        const dy = Number(y);
+        const dz = Number(z);
+        const mx = Number.isFinite(dx) ? dx : 0;
+        const my = Number.isFinite(dy) ? dy : 0;
+        const mz = Number.isFinite(dz) ? dz : 0;
+        if (isGlobal) {
+            obj.position.x += mx * dt;
+            obj.position.y += my * dt;
+            obj.position.z += mz * dt;
+        } else {
+            // Local translation (along objects own axes) - translateX is on Object3D (mesh)
+            const mesh = obj.mesh || obj;
+            mesh.translateX(mx * dt);
+            mesh.translateY(my * dt);
+            mesh.translateZ(mz * dt);
+        }
+        this._syncPhysics(obj);
+    }
+
+    rotate(obj, x, y, z, isGlobal = true) {
+        if (!obj) return;
+        const dt = this.engine.time.deltaTime;
+        if (isGlobal) {
+            obj.rotation.x += (x || 0) * dt;
+            obj.rotation.y += (y || 0) * dt;
+            obj.rotation.z += (z || 0) * dt;
+        } else {
+            const mesh = obj.mesh || obj;
+            mesh.rotateX((x || 0) * dt);
+            mesh.rotateY((y || 0) * dt);
+            mesh.rotateZ((z || 0) * dt);
+        }
+        this._syncPhysics(obj);
+    }
+
+    playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, blendMode = 'Normal', influence = 1.0) {
+        if (obj && obj.playAction) {
+            const nextSpeed = Number(speed);
+            return obj.playAction(
+                actionName,
+                !!loop,
+                Number.isFinite(nextSpeed) ? nextSpeed : 1,
+                parseFloat(blendIn) || 0,
+                parseFloat(blendOut) || 0,
+                blendMode,
+                Number.isFinite(Number(influence)) ? Number(influence) : 1.0
+            );
+        }
+        return null;
+    }
+
+    getCurrentAction(targetReference) {
+        return this.Animation.getCurrentAction(targetReference);
+    }
+
+    stopAction(targetReference, actionName = '', fadeTime = 0) {
+        return this.Animation.stopAction(targetReference, actionName, fadeTime);
+    }
+
+    setActionSpeed(targetReference, actionName = '', speed = 1.0) {
+        return this.Animation.setActionSpeed(targetReference, actionName, speed);
+    }
+
+    setActionLoop(targetReference, actionName = '', loop = true) {
+        return this.Animation.setActionLoop(targetReference, actionName, loop);
+    }
+
+    setActionPlayback(targetReference, actionName = '', isPlaying = true) {
+        return this.Animation.setActionPlayback(targetReference, actionName, isPlaying);
+    }
+
+    set2DAnimation(materialName, animationName, options = {}) {
+        return this.Sprite.set2DAnimation(materialName, animationName, options);
+    }
+
+    set2DFrameRange(materialName, animationName, startFrame, endFrame, options = {}) {
+        return this.Sprite.set2DFrameRange(materialName, animationName, startFrame, endFrame, options);
+    }
+
+    set2DFps(materialName, animationName, fps, options = {}) {
+        return this.Sprite.set2DFps(materialName, animationName, fps, options);
+    }
+
+    set2DLoop(materialName, animationName, loop = true, options = {}) {
+        return this.Sprite.set2DLoop(materialName, animationName, loop, options);
+    }
+
+    set2DFlip(materialName, flipX = false, flipY = false, options = {}) {
+        return this.Sprite.set2DFlip(materialName, flipX, flipY, options);
+    }
+
+    set2DFrame(materialName, animationName, frame, options = {}) {
+        return this.Sprite.set2DFrame(materialName, animationName, frame, options);
+    }
+
+    stop2DAnimation(materialName, animationName, options = {}) {
+        return this.Sprite.stop2DAnimation(materialName, animationName, options);
+    }
+
+    set2DAnimationPlayback(materialName, animationName, modeOrPlaying = 'Pause', options = {}) {
+        return this.Sprite.set2DAnimationPlayback(materialName, animationName, modeOrPlaying, options);
+    }
+
+    get2DCurrentFrame(materialName, animationName, options = {}) {
+        return this.Sprite.get2DCurrentFrame(materialName, animationName, options);
+    }
+
+    setScale(obj, x, y, z, influence = 1) {
+        if (!obj) return false;
+        const mesh = obj.mesh || obj;
+        if (!mesh || !mesh.scale) return false;
+
+        const alpha = THREE.MathUtils.clamp(Number.isFinite(Number(influence)) ? Number(influence) : 1, 0, 1);
+        const targetScale = this._tmpThreeVec.set(
+            Number(x) || 0,
+            Number(y) || 0,
+            Number(z) || 0
+        );
+
+        if (alpha >= 0.999) {
+            mesh.scale.copy(targetScale);
+        } else {
+            mesh.scale.lerp(targetScale, alpha);
+        }
+
+        this._syncPhysics(obj);
+        return true;
+    }
+
+    getPosition(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || typeof mesh.getWorldPosition !== 'function') return { x: 0, y: 0, z: 0 };
+        mesh.getWorldPosition(this._tmpThreeVec);
+        return {
+            x: Number(this._tmpThreeVec.x) || 0,
+            y: Number(this._tmpThreeVec.y) || 0,
+            z: Number(this._tmpThreeVec.z) || 0
+        };
+    }
+
+    getRotation(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || !mesh.rotation) return { x: 0, y: 0, z: 0 };
+        return {
+            x: Number(mesh.rotation.x) || 0,
+            y: Number(mesh.rotation.y) || 0,
+            z: Number(mesh.rotation.z) || 0
+        };
+    }
+
+    getScale(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || !mesh.scale) return { x: 0, y: 0, z: 0 };
+        return {
+            x: Number(mesh.scale.x) || 0,
+            y: Number(mesh.scale.y) || 0,
+            z: Number(mesh.scale.z) || 0
+        };
+    }
+
+    setMaterialSlot(obj, slotIndex, materialRef) {
+        if (!this.engine || typeof this.engine.setGameObjectMaterialSlotRuntime !== 'function') return false;
+        return this.engine.setGameObjectMaterialSlotRuntime(obj, slotIndex, materialRef);
+    }
+
+    setMaterialColor(obj, slotIndex, color, influence = 1) {
+        if (!this.engine || typeof this.engine.setGameObjectMaterialSlotColor !== 'function') return false;
+        return this.engine.setGameObjectMaterialSlotColor(obj, slotIndex, color, { influence });
+    }
+
+    getMaterialColor(obj, slotIndex) {
+        if (!this.engine || typeof this.engine.getGameObjectMaterialSlotColor !== 'function') {
+            return { x: 0, y: 0, z: 0 };
+        }
+        return this.engine.getGameObjectMaterialSlotColor(obj, slotIndex);
+    }
+
+    playSound(soundPath, origin = null, options = {}) {
+        return this.Audio.play(soundPath, origin, options);
+    }
+
+    spawnPrefab(prefabPath, options = {}) {
+        return this.Object.spawnPrefab(prefabPath, options);
+    }
+
+    setVisibility(target, notVisible = false, options = {}) {
+        return this.Object.setVisibility(target, notVisible, options);
+    }
+
+    setActive(target, active = true, options = {}) {
+        return this.Object.setActive(target, active, options);
+    }
+
+    destroyObject(target, options = {}) {
+        return this.Object.destroy(target, options);
+    }
+
+    setDynamics(target, options = {}) {
+        return this.Object.setDynamics(target, options);
+    }
+
+    setValue(target, valueType, value, influence = 1) {
+        return this.Object.setValue(target, valueType, value, influence);
+    }
+
+    getValue(target, valueType = 'World Position') {
+        return this.Object.getValue(target, valueType);
+    }
+
+    setParent(target, parent, options = {}) {
+        return this.Object.setParent(target, parent, options);
+    }
+
+    clearParent(target, options = {}) {
+        return this.Object.clearParent(target, options);
+    }
+
+    lookAt(target, options = {}) {
+        return this.Object.lookAt(target, options);
+    }
+
+    faceTarget(target, options = {}) {
+        return this.Object.faceTarget(target, options);
+    }
+
+    setMaterial(target, slotIndex, materialRef) {
+        return this.Object.setMaterial(target, slotIndex, materialRef);
+    }
+
+    setColor(target, slotIndex, color, influence = 1) {
+        return this.Object.setColor(target, slotIndex, color, influence);
+    }
+
+    getColor(target, slotIndex = 0) {
+        return this.Object.getColor(target, slotIndex);
+    }
+
+    getOwner() {
+        return this.Object.getOwner();
+    }
+
+    getObject(reference) {
+        return this.Object.getObject(reference);
+    }
+
+    getObjects() {
+        return this.Object.getObjects();
+    }
+
+    getObjectByTag(tag) {
+        return this.Object.getObjectByTag(tag);
+    }
+
+    getObjectsByTag(tag) {
+        return this.Object.getObjectsByTag(tag);
+    }
+
+    getAxisVector(targetOrAxis, axisName = '+X Axis') {
+        return this.Object.getAxisVector(targetOrAxis, axisName);
+    }
+
+    raycast(targetOrOptions, options = {}) {
+        return this.Object.raycast(targetOrOptions, options);
+    }
+
+    setPosition(targetReference, value, options = {}) {
+        return this.Object.setPosition(targetReference, value, options);
+    }
+
+    setRotation(targetReference, value, options = {}) {
+        return this.Object.setRotation(targetReference, value, options);
+    }
+
+    moveTo(targetReference, destination, options = {}) {
+        return this.Object.moveTo(targetReference, destination, options);
+    }
+
+    motionSensor(targetOrOptions, options = {}) {
+        return this.Object.motionSensor(targetOrOptions, options);
+    }
+
+    getScreenPosition(targetReference) {
+        return this.Object.getScreenPosition(targetReference);
+    }
+
+    isOnScreen(targetOrOptions, options = {}) {
+        return this.Object.isOnScreen(targetOrOptions, options);
+    }
+
+    onScreen(targetOrOptions, options = {}) {
+        return this.Object.onScreen(targetOrOptions, options);
+    }
+
+    getBone(target, boneName) {
+        return this.Object.getBone(target, boneName);
+    }
+
+    isValid(target) {
+        return this.Object.isValid(target);
+    }
+
+    checkTag(target, tag) {
+        return this.Object.checkTag(target, tag);
+    }
+
+    getName(target) {
+        return this.Object.getName(target);
+    }
+
+    getVisibility(target) {
+        return this.Object.getVisibility(target);
+    }
+
+    getParent(target) {
+        return this.Object.getParent(target);
+    }
+
+    getChild(target) {
+        return this.Object.getChild(target);
+    }
+
+    getChildAt(target, index = 0) {
+        return this.Object.getChildAt(target, index);
+    }
+
+    getChildCount(target) {
+        return this.Object.getChildCount(target);
+    }
+
+    getChildList(target) {
+        return this.Object.getChildList(target);
+    }
+
+    getDistance(a, b, is2D = false) {
+        return this.Object.getDistance(a, b, is2D);
+    }
+
+    getAngleBy(reference, target, options = {}) {
+        return this.Object.getAngleBy(reference, target, options);
+    }
+
+    replaceMesh(target, srcModelRef, srcMeshName, targetMeshName, options = {}) {
+        return this.Object.replaceMesh(target, srcModelRef, srcMeshName, targetMeshName, options);
+    }
+
+    isGround(target, distance = 0.1) {
+        return this.Character.isGround(target, distance);
+    }
+
+    characterController(target, options = {}) {
+        return this.Character.characterController(target, options);
+    }
+
+    thirdPersonCamera(camera, player, options = {}) {
+        return this.Character.thirdPersonCamera(camera, player, options);
+    }
+
+    saveGame(fileName, slot = 0) {
+        if (!this.engine || typeof this.engine.saveGame !== 'function') return Promise.resolve(null);
+        return this.engine.saveGame(fileName, slot);
+    }
+
+    loadGame(fileName, slot = 0) {
+        if (!this.engine || typeof this.engine.loadGame !== 'function') return Promise.resolve(null);
+        return this.engine.loadGame(fileName, slot);
+    }
+
+    applyImpulse(obj, x, y, z) {
+        if (!obj || !obj.body) return;
+        if (obj.physicsType !== 'DYNAMIC' && obj.physicsType !== 'CHARACTER') return;
+
+        obj.body.wakeUp();
+        obj.body.applyImpulse({ x: x || 0, y: y || 0, z: z || 0 }, true);
+    }
+
+    applyForce(obj, x, y, z) {
+        if (!obj || !obj.body) return;
+        if (obj.physicsType !== 'DYNAMIC' && obj.physicsType !== 'CHARACTER') return;
+
+        obj.body.wakeUp();
+        obj.body.addForce({ x: x || 0, y: y || 0, z: z || 0 }, true);
+    }
+
+    jump(obj, force = 5, maxJumps = 1) {
+        if (!obj || !obj.body) return;
+
+        const grounded = this.isGrounded(obj);
+        if (grounded) {
+            obj._jumpCount = 0;
+            obj._vVel = 0;
+        }
+
+        if ((obj._jumpCount || 0) < maxJumps) {
+            obj._jumpCount = (obj._jumpCount || 0) + 1;
+            obj.body.wakeUp();
+
+            obj._vVel = force;
+            obj._kineticActive = true;
+            obj.body.setGravityScale(0, true); // Ensure custom arc takes over immediately
+        }
+    }
+
+    setVelocity(obj, x, y, z, isGlobal = true) {
+        if (!obj || !obj.body) return;
+        if (obj.physicsType === 'NONE') return;
+
+        obj.body.wakeUp();
+        let vx = x || 0;
+        let vy = y || 0;
+        let vz = z || 0;
+
+        if (!isGlobal) {
+            const q = obj.mesh ? obj.mesh.quaternion : (obj.quaternion || new THREE.Quaternion());
+            const v = new THREE.Vector3(vx, vy, vz).applyQuaternion(q);
+            vx = v.x; vy = v.y; vz = v.z;
+        }
+
+        // --- GROUNDED PINNING FIX ---
+        // If we are a character on the ground and trying to set Y=0, 
+        // preserve the current vertical velocity (which might be platform pinning gravity).
+        if (obj.physicsType === 'CHARACTER' && Math.abs(vy) < 0.001) {
+            if (this.isGrounded(obj)) {
+                vy = obj.body.linvel().y;
+            }
+        }
+
+        obj.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+    }
+
+    setAngularVelocity(obj, x, y, z, isGlobal = true) {
+        if (!obj || !obj.body) return;
+        if (obj.physicsType === 'NONE') return;
+
+        obj.body.wakeUp();
+        let ax = x || 0;
+        let ay = y || 0;
+        let az = z || 0;
+
+        if (!isGlobal) {
+            const q = obj.mesh ? obj.mesh.quaternion : (obj.quaternion || new THREE.Quaternion());
+            const v = new THREE.Vector3(ax, ay, az).applyQuaternion(q);
+            ax = v.x; ay = v.y; az = v.z;
+        }
+
+        obj.body.setAngvel({ x: ax, y: ay, z: az }, true);
+    }
+
+    isGrounded(obj, distance = 0.1) {
+        if (!obj || !obj.body || !this.engine.physicsWorld) return false;
+
+        // Use the body translation (center of the collider) as the ray origin
+        const pos = obj.body.translation();
+        const startPos = new THREE.Vector3(pos.x, pos.y, pos.z);
+
+        // Calculate distance from center to bottom
+        let halfHeight = 0;
+        if (obj.physicsSize) {
+            halfHeight = obj.physicsSize.y * 0.5;
+        } else {
+            // Fallback for sphere or other types if physicsSize isn't set
+            // (though it should be in GameObject)
+        }
+
+        const castDist = halfHeight + distance;
+
+        const ray = new RAPIER.Ray(startPos, new THREE.Vector3(0, -1, 0));
+        // castRay(ray, maxToi, solid, filterGroups, filterPredicate, filterExcludeCollider, filterExcludeRigidBody)
+        const hitInfo = this.engine.physicsWorld.castRay(ray, castDist, true, null, null, null, obj.body);
+
+        return hitInfo !== null;
+    }
+
+    getWidget(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+    }
+
+    setWidgetText(ref, text) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetText(ref, text) : false;
+    }
+
+    getWidgetText(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetText(ref) : '';
+    }
+
+    getWidgetValue(ref, valueType) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetValue(ref, valueType) : 0;
+    }
+
+    setWidgetValue(ref, valueType, value) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetValue(ref, valueType, value) : false;
+    }
+
+    setWidgetVisible(ref, visible) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetVisible(ref, visible) : false;
+    }
+
+    setWidgetEnabled(ref, enabled) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetEnabled(ref, enabled) : false;
+    }
+
+    getSwitchWidgetValue(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getSwitchWidgetValue(ref) : false;
+    }
+
+    setSwitchWidgetValue(ref, checked) {
+        return this.engine.guiManager ? this.engine.guiManager.setSwitchWidgetValue(ref, checked) : false;
+    }
+
+    getSliderWidgetPercent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getSliderWidgetPercent(ref) : 0;
+    }
+
+    setSliderWidgetPercent(ref, percent) {
+        return this.engine.guiManager ? this.engine.guiManager.setSliderWidgetPercent(ref, percent) : false;
+    }
+
+    getGridLayoutWidgetChildCount(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildCount(ref) : 0;
+    }
+
+    getGridLayoutWidgetChildByIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildByIndex(ref, index) : null;
+    }
+
+    getGridLayoutWidgetChildByName(ref, name) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildByName(ref, name) : null;
+    }
+
+    setSpriteWidgetAnimation(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetActiveAnimation(ref, animationName) : false;
+    }
+
+    setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFrameRange(ref, animationName, startFrame, endFrame) : false;
+    }
+
+    setSpriteWidgetAnimationFps(ref, animationName, fps) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFps(ref, animationName, fps) : false;
+    }
+
+    setSpriteWidgetLoop(ref, animationName, loop) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationLoop(ref, animationName, loop) : false;
+    }
+
+    setSpriteWidgetFlip(ref, flipX, flipY) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetFlip(ref, flipX, flipY) : false;
+    }
+
+    getSpriteWidgetCurrentFrame(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.getSpriteWidgetCurrentFrame(ref, animationName) : 0;
+    }
+
+    setSpriteWidgetFrame(ref, frame, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetFrame(ref, frame, options) : false;
+    }
+
+    stopSpriteWidgetAnimation(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.stopSpriteWidgetAnimation(ref, animationName) : false;
+    }
+
+    setSpriteWidgetPlayback(ref, isPlaying, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationPlayback(ref, isPlaying, options) : false;
+    }
+
+    getProgressBarWidgetPercent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getProgressBarWidgetPercent(ref) : 0;
+    }
+
+    setProgressBarWidgetPercent(ref, percent) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetPercent(ref, percent) : false;
+    }
+
+    getProgressBarWidgetFillEnd(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getProgressBarWidgetFillEnd(ref) : { x: 0, y: 0 };
+    }
+
+    setProgressBarWidgetMin(ref, minValue) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetMin(ref, minValue) : false;
+    }
+
+    setProgressBarWidgetMax(ref, maxValue) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetMax(ref, maxValue) : false;
+    }
+
+    setInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setInterface === 'function') {
+            return manager.setInterface(ref);
+        }
+        return false;
+    }
+
+    addInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.addInterface === 'function') {
+            return manager.addInterface(ref);
+        }
+        return false;
+    }
+
+    removeInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.removeInterface === 'function') {
+            return manager.removeInterface(ref);
+        }
+        return false;
+    }
+
+    setCursorVisible(visible) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursorVisible === 'function') {
+            return manager.setCursorVisible(!!visible);
+        }
+
+        const isVisible = !!visible;
+        const cursorStyle = isVisible ? '' : 'none';
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+
+        if (canvas?.style) {
+            canvas.style.cursor = cursorStyle;
+        }
+
+        if (typeof document !== 'undefined' && document.body?.style) {
+            document.body.style.cursor = cursorStyle;
+        }
+
+        return true;
+    }
+
+    setCursor(texturePath) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursor === 'function') {
+            return manager.setCursor(texturePath);
+        }
+        return false;
+    }
+
+    setMousePosition(x, y) {
+        const nx = Number(x);
+        const ny = Number(y);
+        const safeX = Number.isFinite(nx) ? nx : 0;
+        const safeY = Number.isFinite(ny) ? ny : 0;
+
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursorPosition === 'function') {
+            return manager.setCursorPosition(safeX, safeY);
+        }
+
+        const input = this.engine?.input;
+        if (!input || !input.mouse) return false;
+
+        input.mouse.x = safeX;
+        input.mouse.y = safeY;
+        return true;
+    }
+
+    getMousePosition() {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.getCursorPosition === 'function') {
+            return manager.getCursorPosition();
+        }
+
+        const input = this.engine?.input;
+        if (!input || !input.mouse) return { x: 0, y: 0 };
+
+        return {
+            x: Number(input.mouse.x) || 0,
+            y: Number(input.mouse.y) || 0
+        };
+    }
+    // --- UTILS ---
+
+    _syncPhysics(obj) {
+        if (obj.body && obj.physicsType !== 'NONE' && obj.syncPhysicsToMesh) {
+            obj.syncPhysicsToMesh();
+        }
+    }
+}
+
+
+
+
+
+
+
+

@@ -1,0 +1,804 @@
+import * as THREE from 'three';
+import { SceneQueryService } from '../services/SceneQueryService.js?v=1';
+import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
+
+export class ObjectAPI {
+    constructor(engine) {
+        this.engine = engine;
+        this.sceneQuery = new SceneQueryService(engine, {
+            resolveGameObject: (reference) => this._resolveGameObject(reference),
+            getObject3D: (target) => this._getObject3D(target),
+            toVector3: (value, fallback) => this._toVector3(value, fallback),
+            resolveAxisVector: (axisName) => this._resolveAxisVector(axisName),
+            getWorldPositionVector: (target) => this._getWorldPositionVector(target),
+            isRuntimeVisibleGameObject: (target) => this._isRuntimeVisibleGameObject(target),
+            resolveHitGameObjectFromObject3D: (object3d) => this._resolveHitGameObjectFromObject3D(object3d),
+            getCanvasViewportSize: () => this._getCanvasViewportSize()
+        });
+        this.transformOps = new TransformOpsService(engine, {
+            resolveGameObject: (reference) => this._resolveGameObject(reference),
+            toVector3: (value, fallback) => this._toVector3(value, fallback),
+            getValue: (target, valueType) => this.getValue(target, valueType),
+            setValue: (target, valueType, value, influence) => this.setValue(target, valueType, value, influence),
+            getWorldPositionVector: (target) => this._getWorldPositionVector(target),
+            setWorldPositionVector: (target, worldPos) => this._setWorldPositionVector(target, worldPos)
+        });
+    }
+
+    _getLogicRunner() {
+        return this.engine && this.engine.logicRunner ? this.engine.logicRunner : null;
+    }
+
+    _resolveGameObject(reference) {
+        if (!reference) return null;
+        if (typeof reference !== 'string') return reference;
+
+        const engine = this.engine;
+        if (!engine) return null;
+
+        const trimmed = String(reference).trim();
+        if (!trimmed) return null;
+
+        if (trimmed === '@camera') {
+            if (typeof engine._resolveActiveCameraReference === 'function') {
+                const activeRef = engine._resolveActiveCameraReference(engine.camera);
+                if (activeRef && activeRef.gameObject) return activeRef.gameObject;
+            }
+            if (!engine._apiCameraProxy) engine._apiCameraProxy = { name: '@camera', mesh: engine.camera };
+            engine._apiCameraProxy.mesh = engine.camera;
+            return engine._apiCameraProxy;
+        }
+
+        if (typeof engine.getGameObjectByUUID === 'function') {
+            const byUuid = engine.getGameObjectByUUID(trimmed);
+            if (byUuid) return byUuid;
+        }
+        if (typeof engine.getGameObjectByName === 'function') {
+            const byName = engine.getGameObjectByName(trimmed);
+            if (byName) return byName;
+        }
+        return null;
+    }
+
+    _getObject3D(target) {
+        if (!target) return null;
+        if (target.isObject3D) return target;
+        if (target.mesh && target.mesh.isObject3D) return target.mesh;
+        return null;
+    }
+
+    _isRuntimeVisibleGameObject(target) {
+        return !!(
+            target
+            && target.enabled !== false
+            && !target.invisible
+        );
+    }
+
+    _resolveHitGameObjectFromObject3D(object3d) {
+        let cursor = object3d || null;
+        while (cursor) {
+            if (cursor.userData && cursor.userData.gameObject) return cursor.userData.gameObject;
+            cursor = cursor.parent || null;
+        }
+        return null;
+    }
+
+    _getCanvasViewportSize() {
+        const canvas = this.engine && this.engine.canvas
+            ? this.engine.canvas
+            : (this.engine && this.engine.renderer ? this.engine.renderer.domElement : null);
+        const rect = canvas && typeof canvas.getBoundingClientRect === 'function'
+            ? canvas.getBoundingClientRect()
+            : null;
+        const width = Math.max(1, Number(rect && rect.width) || Number(canvas && canvas.clientWidth) || window.innerWidth || 1);
+        const height = Math.max(1, Number(rect && rect.height) || Number(canvas && canvas.clientHeight) || window.innerHeight || 1);
+        return { width, height };
+    }
+
+    _setWorldPositionVector(target, worldPosition) {
+        const object3d = this._getObject3D(target);
+        if (!object3d || !worldPosition) return false;
+
+        const next = worldPosition.clone();
+        const parent = object3d.parent;
+        if (parent && parent.type !== 'Scene') {
+            parent.updateMatrixWorld(true);
+            parent.worldToLocal(next);
+        }
+
+        object3d.position.copy(next);
+        object3d.updateMatrixWorld(true);
+        if (target && typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+        return true;
+    }
+
+    _toVector3(value, fallback = { x: 0, y: 0, z: 0 }) {
+        if (value instanceof THREE.Vector3) return value.clone();
+        const source = value && typeof value === 'object' ? value : fallback;
+        return new THREE.Vector3(
+            Number(source && source.x) || 0,
+            Number(source && source.y) || 0,
+            Number(source && source.z) || 0
+        );
+    }
+
+    _resolveFocusPosition(options = {}) {
+        if (options.atObject !== undefined && options.atObject !== null && options.atObject !== '') {
+            const atObject = this._resolveGameObject(options.atObject);
+            if (!atObject) return null;
+            return this._getWorldPositionVector(atObject);
+        }
+
+        if (options.position !== undefined && options.position !== null) {
+            return this._toVector3(options.position);
+        }
+
+        return null;
+    }
+
+    _getWorldPositionVector(target) {
+        const object3d = this._getObject3D(target);
+        const out = new THREE.Vector3();
+        if (object3d && typeof object3d.getWorldPosition === 'function') {
+            object3d.getWorldPosition(out);
+            return out;
+        }
+        if (target && target.position) {
+            out.set(
+                Number(target.position.x) || 0,
+                Number(target.position.y) || 0,
+                Number(target.position.z) || 0
+            );
+        }
+        return out;
+    }
+
+    _resolveAxisVector(axisName) {
+        const axis = String(axisName || '-Z Axis').trim();
+        if (axis === '+X Axis' || axis === '+X') return new THREE.Vector3(1, 0, 0);
+        if (axis === '-X Axis' || axis === '-X') return new THREE.Vector3(-1, 0, 0);
+        if (axis === '+Y Axis' || axis === '+Y') return new THREE.Vector3(0, 1, 0);
+        if (axis === '-Y Axis' || axis === '-Y') return new THREE.Vector3(0, -1, 0);
+        if (axis === '+Z Axis' || axis === '+Z') return new THREE.Vector3(0, 0, 1);
+        return new THREE.Vector3(0, 0, -1);
+    }
+
+    _resolvePlanarFrontAxis(axisName) {
+        const axis = String(axisName || '-Z Axis').trim();
+        if (axis === '+X Axis' || axis === '+X') return new THREE.Vector3(1, 0, 0);
+        if (axis === '-X Axis' || axis === '-X') return new THREE.Vector3(-1, 0, 0);
+        if (axis === '+Z Axis' || axis === '+Z') return new THREE.Vector3(0, 0, 1);
+        return new THREE.Vector3(0, 0, -1);
+    }
+
+    _setWorldQuaternion(target, worldQuat) {
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._setWorldQuaternion === 'function') {
+            runner._setWorldQuaternion(target, worldQuat);
+            return;
+        }
+
+        const object3d = this._getObject3D(target);
+        if (!object3d || !(worldQuat instanceof THREE.Quaternion)) return;
+
+        const localQuat = worldQuat.clone();
+        const parent = object3d.parent;
+        if (parent && parent.type !== 'Scene') {
+            parent.updateMatrixWorld(true);
+            const parentQuat = new THREE.Quaternion();
+            parent.getWorldQuaternion(parentQuat);
+            localQuat.premultiply(parentQuat.invert());
+        }
+
+        object3d.quaternion.copy(localQuat.normalize());
+        object3d.updateMatrixWorld(true);
+        if (target && typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+    }
+
+    _applyVisibility(target, invisible) {
+        const object3d = this._getObject3D(target);
+        if (!object3d) return false;
+
+        if (target && Object.prototype.hasOwnProperty.call(target, 'invisible')) {
+            target.invisible = !!invisible;
+        }
+        object3d.visible = !invisible;
+        return true;
+    }
+
+    spawnPrefab(prefabPath, options = {}) {
+        const runner = this._getLogicRunner();
+        if (!runner || typeof runner.spawnPrefabFromLogic !== 'function') return null;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const atObject = this._resolveGameObject(opts.atObject || null);
+        const position = this._toVector3(opts.position || { x: 0, y: 0, z: 0 });
+        const offsetAdjust = this._toVector3(opts.offsetAdjust || { x: 0, y: 0, z: 0 });
+        const local = !!opts.local;
+        const lifeTimeMs = Number(opts.lifeTimeMs);
+
+        return runner.spawnPrefabFromLogic(
+            prefabPath,
+            atObject,
+            position,
+            offsetAdjust,
+            local,
+            Number.isFinite(lifeTimeMs) ? lifeTimeMs : 0,
+            null
+        );
+    }
+
+    getObject(reference) {
+        return this.sceneQuery.getObject(reference);
+    }
+
+    getObjects() {
+        return this.sceneQuery.getObjects();
+    }
+
+    getObjectByTag(tag) {
+        return this.sceneQuery.getObjectByTag(tag);
+    }
+
+    getObjectsByTag(tag) {
+        return this.sceneQuery.getObjectsByTag(tag);
+    }
+
+    getAxisVector(targetOrAxis, axisName = '+X Axis') {
+        return this.sceneQuery.getAxisVector(targetOrAxis, axisName);
+    }
+
+    setPosition(targetReference, value, options = {}) {
+        return this.transformOps.setPosition(targetReference, value, options);
+    }
+
+    setRotation(targetReference, value, options = {}) {
+        return this.transformOps.setRotation(targetReference, value, options);
+    }
+
+    moveTo(targetReference, destination, options = {}) {
+        return this.transformOps.moveTo(targetReference, destination, options);
+    }
+
+    motionSensor(targetOrOptions, maybeOptions = {}) {
+        return this.sceneQuery.motionSensor(targetOrOptions, maybeOptions);
+    }
+
+    raycast(targetOrOptions, maybeOptions = {}) {
+        return this.sceneQuery.raycast(targetOrOptions, maybeOptions);
+    }
+
+    getScreenPosition(targetReference) {
+        return this.sceneQuery.getScreenPosition(targetReference);
+    }
+
+    isOnScreen(targetOrOptions, maybeOptions = {}) {
+        return this.sceneQuery.isOnScreen(targetOrOptions, maybeOptions);
+    }
+
+    onScreen(targetOrOptions, maybeOptions = {}) {
+        return this.sceneQuery.onScreen(targetOrOptions, maybeOptions);
+    }
+
+    setVisibility(targetReference, invisible = false, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const includeChildren = !!(options && options.includeChildren);
+        const applied = this._applyVisibility(target, invisible);
+        if (!applied || !includeChildren) return applied;
+
+        const rootObject3D = this._getObject3D(target);
+        if (!rootObject3D || typeof rootObject3D.traverse !== 'function') return applied;
+
+        rootObject3D.traverse((node) => {
+            if (!node || !node.userData) return;
+            const childTarget = node.userData.gameObject;
+            if (!childTarget || childTarget === target) return;
+            this._applyVisibility(childTarget, invisible);
+        });
+
+        return true;
+    }
+
+    setActive(targetReference, active = true, options = {}) {
+        return this.setEnabled(targetReference, !!active, options);
+    }
+
+    setEnabled(targetReference, enabled, options = {}) {
+        const engine = this.engine;
+        if (!engine || typeof engine.setGameObjectEnabled !== 'function') return false;
+
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        return !!engine.setGameObjectEnabled(target, !!enabled, options || {});
+    }
+
+    destroy(targetReference, options = {}) {
+        const engine = this.engine;
+        if (!engine) return false;
+
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const includeChildren = !!(options && options.includeChildren);
+        if (includeChildren && typeof engine.removeGameObjectRecursive === 'function') {
+            engine.removeGameObjectRecursive(target);
+            return true;
+        }
+        if (typeof engine.removeGameObject === 'function') {
+            engine.removeGameObject(target);
+            return true;
+        }
+        return false;
+    }
+
+    setDynamics(targetReference, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const suspend = !!opts.suspend;
+        const ghost = !!opts.ghost;
+        const runner = this._getLogicRunner();
+
+        if (runner && typeof runner._setSuspendState === 'function') {
+            runner._setSuspendState(target, suspend);
+        } else if (target.body && typeof target.body.setEnabled === 'function') {
+            target.body.setEnabled(!suspend);
+            if (!suspend && typeof target.body.wakeUp === 'function') target.body.wakeUp();
+            if (suspend && typeof target.body.sleep === 'function') target.body.sleep();
+        }
+
+        if (runner && typeof runner._setGhostState === 'function') {
+            runner._setGhostState(target, ghost);
+        }
+
+        return true;
+    }
+
+    setValue(targetReference, valueType, value, influence = 1) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const runner = this._getLogicRunner();
+        const vec = this._toVector3(value);
+        const type = String(valueType || 'World Position');
+
+        if (runner && typeof runner._applySetValue === 'function') {
+            runner._applySetValue(target, type, vec, influence);
+            return true;
+        }
+
+        const object3d = this._getObject3D(target);
+        if (!object3d) return false;
+
+        if (type === 'Local Position' || type === 'Local Transform') {
+            object3d.position.copy(vec);
+            if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+            return true;
+        }
+
+        if (type === 'Scale') {
+            object3d.scale.copy(vec);
+            if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+            return true;
+        }
+
+        if (type === 'World Position' || type === 'World Transform') {
+            this._setWorldPositionVector(target, vec);
+            return true;
+        }
+
+        if (type === 'Local Angle') {
+            object3d.rotation.set(vec.x, vec.y, vec.z);
+            object3d.updateMatrixWorld(true);
+            if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+            return true;
+        }
+
+        if (type === 'World Angle') {
+            const worldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(vec.x, vec.y, vec.z, 'XYZ'));
+            this._setWorldQuaternion(target, worldQuat);
+            return true;
+        }
+
+        return false;
+    }
+
+    getValue(targetReference, valueType = 'World Position') {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return { x: 0, y: 0, z: 0 };
+
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._readValueFromTarget === 'function') {
+            return runner._readValueFromTarget(target, valueType);
+        }
+
+        const object3d = this._getObject3D(target);
+        if (!object3d) return { x: 0, y: 0, z: 0 };
+
+        if (valueType === 'Scale') {
+            return {
+                x: Number(object3d.scale.x) || 0,
+                y: Number(object3d.scale.y) || 0,
+                z: Number(object3d.scale.z) || 0
+            };
+        }
+
+        return {
+            x: Number(object3d.position.x) || 0,
+            y: Number(object3d.position.y) || 0,
+            z: Number(object3d.position.z) || 0
+        };
+    }
+
+    setMaterial(targetReference, slotIndex, materialRef) {
+        const engine = this.engine;
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !engine || typeof engine.setGameObjectMaterialSlotRuntime !== 'function') return false;
+        return engine.setGameObjectMaterialSlotRuntime(target, slotIndex, materialRef);
+    }
+
+    setColor(targetReference, slotIndex, color, influence = 1) {
+        const engine = this.engine;
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !engine || typeof engine.setGameObjectMaterialSlotColor !== 'function') return false;
+        return engine.setGameObjectMaterialSlotColor(target, slotIndex, color, { influence });
+    }
+
+    getColor(targetReference, slotIndex) {
+        const engine = this.engine;
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !engine || typeof engine.getGameObjectMaterialSlotColor !== 'function') {
+            return { x: 0, y: 0, z: 0 };
+        }
+        return engine.getGameObjectMaterialSlotColor(target, slotIndex);
+    }
+
+    getOwner() {
+        const runner = this._getLogicRunner();
+        return runner && runner.gameObject ? runner.gameObject : null;
+    }
+
+    getBone(targetReference, boneName) {
+        const name = String(boneName || '').trim();
+        if (!name) return null;
+
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        const root = this._getObject3D(target);
+        if (!root || typeof root.traverse !== 'function') return null;
+
+        let found = null;
+        root.traverse((node) => {
+            if (found || !node || !node.isBone) return;
+            if (String(node.name || '').trim() === name) {
+                found = node.userData && node.userData.gameObject ? node.userData.gameObject : node;
+            }
+        });
+
+        return found;
+    }
+
+    isValid(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const engine = this.engine;
+        if (engine && Array.isArray(engine.gameObjects) && engine.gameObjects.includes(target)) return true;
+
+        const object3d = this._getObject3D(target);
+        return !!(object3d && object3d.parent);
+    }
+
+    checkTag(targetReference, tag) {
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        const tagText = String(tag || '').trim();
+
+        if (!target || !tagText || !Array.isArray(target.tags)) {
+            return { output: false, object: target || null };
+        }
+
+        return {
+            output: target.tags.includes(tagText),
+            object: target
+        };
+    }
+
+    getName(targetReference) {
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        return target && target.name ? String(target.name) : '';
+    }
+
+    getVisibility(targetReference) {
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        const object3d = this._getObject3D(target);
+        return !!(object3d && object3d.visible);
+    }
+
+    getParent(targetReference) {
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        const object3d = this._getObject3D(target);
+        if (!object3d || !object3d.parent || object3d.parent.type === 'Scene') return null;
+
+        const parent = object3d.parent;
+        if (parent.userData && parent.userData.gameObject) return parent.userData.gameObject;
+
+        const engine = this.engine;
+        if (engine && Array.isArray(engine.gameObjects)) {
+            return engine.gameObjects.find((go) => go && go.mesh === parent) || null;
+        }
+        return null;
+    }
+
+    _getChildren(targetReference) {
+        const fallbackOwner = this.getOwner();
+        const target = this._resolveGameObject(targetReference) || fallbackOwner;
+        if (!target) return [];
+
+        if (Array.isArray(target.children)) return target.children.slice();
+
+        const object3d = this._getObject3D(target);
+        if (!object3d || !Array.isArray(object3d.children)) return [];
+
+        return object3d.children
+            .map((child) => (child && child.userData ? child.userData.gameObject : null) || child)
+            .filter(Boolean);
+    }
+
+    getChild(targetReference) {
+        const children = this._getChildren(targetReference);
+        return children.length > 0 ? children[0] : null;
+    }
+
+    getChildAt(targetReference, childIndex = 0) {
+        const index = Math.max(0, Math.floor(Number(childIndex) || 0));
+        const children = this._getChildren(targetReference);
+        return children[index] || null;
+    }
+
+    getChildCount(targetReference) {
+        return this._getChildren(targetReference).length;
+    }
+
+    getChildList(targetReference) {
+        return this._getChildren(targetReference);
+    }
+
+    getDistance(aReference, bReference, is2D = false) {
+        const owner = this.getOwner();
+        const a = this._resolveGameObject(aReference) || owner;
+        const b = this._resolveGameObject(bReference) || owner;
+        if (!a || !b) return 0;
+
+        const aPos = this._getWorldPositionVector(a);
+        const bPos = this._getWorldPositionVector(b);
+        if (is2D) {
+            aPos.y = 0;
+            bPos.y = 0;
+        }
+
+        return aPos.distanceTo(bPos);
+    }
+
+    getAngleBy(referenceReference, targetReference, options = {}) {
+        const owner = this.getOwner();
+        const reference = this._resolveGameObject(referenceReference) || owner;
+        const target = this._resolveGameObject(targetReference) || owner;
+        if (!reference || !target) return 0;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const frontAxis = String(opts.front || '-Z Axis').trim();
+        const upAxis = String(opts.up || '+Y Axis').trim();
+
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._readAngleByTarget === 'function') {
+            return Number(runner._readAngleByTarget(reference, target, frontAxis, upAxis)) || 0;
+        }
+
+        const refPos = this._getWorldPositionVector(reference);
+        const targetPos = this._getWorldPositionVector(target);
+        const delta = targetPos.sub(refPos);
+        delta.y = 0;
+        if (delta.lengthSq() <= 1e-10) return 0;
+
+        const front = this._resolveAxisVector(frontAxis).setY(0).normalize();
+        const right = new THREE.Vector3().crossVectors(front, new THREE.Vector3(0, 1, 0)).normalize();
+        delta.normalize();
+        const angle = Math.atan2(delta.dot(right), delta.dot(front));
+        let deg = THREE.MathUtils.radToDeg(angle) % 360;
+        if (deg < 0) deg += 360;
+        return deg;
+    }
+
+    lookAt(targetReference, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        const targetObject3D = this._getObject3D(target);
+        if (!target || !targetObject3D) return false;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const focus = this._resolveFocusPosition(opts);
+        if (!focus) return false;
+
+        const weightRaw = Number(opts.weight);
+        const weight = THREE.MathUtils.clamp(Number.isFinite(weightRaw) ? weightRaw : 1, 0, 1);
+        const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
+        const rotAxis = String(opts.rotAxis || 'All Axis').trim();
+        const frontAxis = String(opts.front || '-Z Axis').trim();
+
+        const worldPos = this._getWorldPositionVector(target);
+        const lookDirection = focus.clone().sub(worldPos);
+        if (lookDirection.lengthSq() <= 1e-10) return false;
+
+        const frontVector = this._resolveAxisVector(frontAxis);
+        if (frontVector.lengthSq() <= 1e-10) frontVector.set(0, 0, -1);
+        else frontVector.normalize();
+
+        const tempObject = new THREE.Object3D();
+        tempObject.position.copy(worldPos);
+        tempObject.lookAt(focus);
+
+        const desiredWorldQuat = tempObject.quaternion.clone();
+        const frontOffset = new THREE.Quaternion().setFromUnitVectors(frontVector, new THREE.Vector3(0, 0, -1));
+        desiredWorldQuat.multiply(frontOffset).normalize();
+
+        const parent = targetObject3D.parent || null;
+        const desiredLocalQuat = desiredWorldQuat.clone();
+        if (parent && parent.type !== 'Scene') {
+            parent.updateMatrixWorld(true);
+            const parentWorldQuat = new THREE.Quaternion();
+            parent.getWorldQuaternion(parentWorldQuat);
+            desiredLocalQuat.premultiply(parentWorldQuat.invert()).normalize();
+        }
+
+        const dt = this.engine && this.engine.time ? Math.max(0, Number(this.engine.time.deltaTime) || 0) : 0;
+        const maxStep = turnSpeed > 0 ? THREE.MathUtils.degToRad(turnSpeed) * dt : Infinity;
+
+        const baseLocalQuat = targetObject3D.quaternion.clone();
+        const blendedDesiredQuat = baseLocalQuat.clone().slerp(desiredLocalQuat, weight).normalize();
+        const currentLocalQuat = targetObject3D.quaternion.clone();
+
+        if (rotAxis === 'All Axis') {
+            if (Number.isFinite(maxStep)) currentLocalQuat.rotateTowards(blendedDesiredQuat, maxStep);
+            else currentLocalQuat.copy(blendedDesiredQuat);
+            targetObject3D.quaternion.copy(currentLocalQuat);
+        } else {
+            const axisVector = rotAxis === 'X Axis'
+                ? new THREE.Vector3(1, 0, 0)
+                : (rotAxis === 'Y Axis' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1));
+
+            const currentFrontProjected = frontVector.clone().applyQuaternion(currentLocalQuat).projectOnPlane(axisVector);
+            const desiredProjected = frontVector.clone().applyQuaternion(blendedDesiredQuat).projectOnPlane(axisVector);
+
+            if (currentFrontProjected.lengthSq() > 1e-10 && desiredProjected.lengthSq() > 1e-10) {
+                currentFrontProjected.normalize();
+                desiredProjected.normalize();
+
+                let deltaAngle = Math.atan2(
+                    axisVector.dot(currentFrontProjected.clone().cross(desiredProjected)),
+                    currentFrontProjected.dot(desiredProjected)
+                );
+
+                while (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+                while (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+
+                if (Number.isFinite(maxStep)) {
+                    const limitedStep = Math.min(Math.abs(deltaAngle), maxStep);
+                    deltaAngle = Math.sign(deltaAngle) * limitedStep;
+                }
+
+                const deltaQuat = new THREE.Quaternion().setFromAxisAngle(axisVector, deltaAngle);
+                targetObject3D.quaternion.copy(currentLocalQuat.multiply(deltaQuat).normalize());
+            }
+        }
+
+        targetObject3D.updateMatrixWorld(true);
+        if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+        return true;
+    }
+
+    faceTarget(targetReference, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const focus = this._resolveFocusPosition(opts);
+        if (!focus) return false;
+
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._faceTarget2D === 'function') {
+            return !!runner._faceTarget2D(target, focus, {
+                influence: opts.influence,
+                turnSpeed: opts.turnSpeed,
+                frontAxis: opts.front
+            });
+        }
+
+        const object3d = this._getObject3D(target);
+        if (!object3d) return false;
+
+        const worldPos = this._getWorldPositionVector(target);
+        const flatDirection = focus.clone().sub(worldPos);
+        flatDirection.y = 0;
+        if (flatDirection.lengthSq() <= 1e-10) return false;
+        flatDirection.normalize();
+
+        const planarFront = this._resolvePlanarFrontAxis(opts.front);
+        const desiredYaw = Math.atan2(flatDirection.x, flatDirection.z) - Math.atan2(planarFront.x, planarFront.z);
+
+        const influenceRaw = Number(opts.influence);
+        const influence = THREE.MathUtils.clamp(Number.isFinite(influenceRaw) ? influenceRaw : 1, 0, 1);
+        const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
+        const dt = this.engine && this.engine.time ? Math.max(0, Number(this.engine.time.deltaTime) || 0) : 0;
+
+        let nextYaw = desiredYaw;
+        if (turnSpeed > 0 && dt > 0) {
+            let diff = desiredYaw - object3d.rotation.y;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            const maxStep = THREE.MathUtils.degToRad(turnSpeed) * dt;
+            nextYaw = object3d.rotation.y + THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+        }
+
+        object3d.rotation.y = THREE.MathUtils.lerp(object3d.rotation.y, nextYaw, influence);
+        object3d.updateMatrixWorld(true);
+        if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+        return true;
+    }
+
+    async replaceMesh(targetReference, srcModelRef, srcMeshName, targetMeshName, options = {}) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.mesh) {
+            return { success: false, reason: 'Target object is invalid' };
+        }
+
+        const runner = this._getLogicRunner();
+        if (!runner || typeof runner._runReplaceMeshNode !== 'function') {
+            return { success: false, reason: 'replaceMesh is unavailable' };
+        }
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const targetModelRef = opts.targetModelRef || target.meshPath;
+        if (!targetModelRef) {
+            return { success: false, reason: 'Target object has no .model (meshPath)' };
+        }
+
+        if (!srcModelRef) return { success: false, reason: 'Src model is required' };
+
+        return runner._runReplaceMeshNode(
+            { id: 'api-replace-mesh', type: 'api-replace-mesh', data: {} },
+            target,
+            srcModelRef,
+            srcMeshName,
+            targetModelRef,
+            targetMeshName
+        );
+    }
+
+    setParent(targetReference, parentReference = null, options = {}) {
+        const engine = this.engine;
+        if (!engine || typeof engine.reparentGameObject !== 'function') return false;
+
+        const target = this._resolveGameObject(targetReference);
+        const parent = parentReference == null ? null : this._resolveGameObject(parentReference);
+        if (!target) return false;
+        if (parentReference != null && !parent) return false;
+
+        const keepWorldTransform = options && Object.prototype.hasOwnProperty.call(options, 'keepWorldTransform')
+            ? !!options.keepWorldTransform
+            : true;
+
+        return !!engine.reparentGameObject(target, parent, { keepWorldTransform });
+    }
+
+    clearParent(targetReference, options = {}) {
+        return this.setParent(targetReference, null, options);
+    }
+}

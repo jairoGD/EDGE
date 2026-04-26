@@ -1,0 +1,353 @@
+﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+import {
+    filterRequiredProjectRootFolders,
+    getAssetProjectRoot,
+    getProjectAssetCategoryLabel,
+    isRequiredProjectRootFolder,
+    splitCompatibleAssetPaths
+} from './AssetProtectedFolders.js?v=4';
+
+export function createAssetFileOperationsController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const documentRef = options.documentRef || globalThis.document;
+
+    if (!windowRef || !documentRef) return null;
+    if (windowRef.__assetFileOperationsController) return windowRef.__assetFileOperationsController;
+
+    const normalizePath = (...args) => {
+        if (typeof options.normalizePath === 'function') return options.normalizePath(...args);
+        if (typeof windowRef.normalizePath === 'function') return windowRef.normalizePath(...args);
+        return String(args[0] || '').replace(/\\/g, '/');
+    };
+    const getSelectedFilePaths = () => (typeof options.getSelectedFilePaths === 'function' ? options.getSelectedFilePaths() : []);
+    const getSelectedFilePath = () => (typeof options.getSelectedFilePath === 'function' ? options.getSelectedFilePath() : null);
+    const getClipboard = () => (typeof options.getClipboard === 'function' ? options.getClipboard() : null);
+    const getProjectRoot = () => (typeof options.getProjectRoot === 'function'
+        ? options.getProjectRoot()
+        : getAssetProjectRoot(windowRef));
+    const setClipboard = (value) => {
+        if (typeof options.setClipboard === 'function') return options.setClipboard(value);
+        return value;
+    };
+    const getEditorModal = () => (typeof options.getEditorModal === 'function' ? options.getEditorModal() : windowRef.EditorModal);
+    const loadDirectory = (...args) => {
+        if (typeof options.loadDirectory === 'function') return options.loadDirectory(...args);
+        if (typeof windowRef.loadDirectory === 'function') return windowRef.loadDirectory(...args);
+        return undefined;
+    };
+    const selectFile = (...args) => {
+        if (typeof options.selectFile === 'function') return options.selectFile(...args);
+        if (typeof windowRef.selectFile === 'function') return windowRef.selectFile(...args);
+        return undefined;
+    };
+    const refreshAssetSelection = (...args) => {
+        if (typeof options.refreshAssetSelection === 'function') return options.refreshAssetSelection(...args);
+        if (typeof windowRef.refreshAssetSelection === 'function') return windowRef.refreshAssetSelection(...args);
+        return undefined;
+    };
+    const refreshAssetSidebar = (...args) => {
+        if (typeof options.refreshAssetSidebar === 'function') return options.refreshAssetSidebar(...args);
+        if (typeof windowRef.refreshAssetSidebar === 'function') return windowRef.refreshAssetSidebar(...args);
+        return undefined;
+    };
+    const showToast = (...args) => {
+        if (typeof options.showToast === 'function') {
+            options.showToast(...args);
+            return;
+        }
+        if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
+    };
+
+    function alertUser(message) {
+        if (typeof options.alertUser === 'function') {
+            options.alertUser(message);
+            return;
+        }
+        if (typeof windowRef.alert === 'function') windowRef.alert(message);
+    }
+
+    function getPathsForOperation(path) {
+        const normalizedPath = normalizePath(path);
+        const selected = getSelectedFilePaths() || [];
+        return selected.includes(normalizedPath) ? [...selected] : [normalizedPath];
+    }
+
+    function getProtectedFolderMessage(action, count = 1) {
+        const folderText = count > 1 ? 'default project folders' : 'this default project folder';
+        return `Cannot ${action} ${folderText}. These folders are required by the engine.`;
+    }
+
+    function warnProtectedFolders(action, protectedPaths) {
+        if (!Array.isArray(protectedPaths) || protectedPaths.length === 0) return;
+        showToast(getProtectedFolderMessage(action, protectedPaths.length), 'warning');
+    }
+
+    function splitEditablePaths(paths) {
+        return filterRequiredProjectRootFolders(paths, getAssetProjectRoot(windowRef, getProjectRoot()));
+    }
+
+    function getIncompatibleAssetMessage(action, targetDir, count = 1) {
+        const projectRoot = getAssetProjectRoot(windowRef, getProjectRoot());
+        const { targetCategory } = splitCompatibleAssetPaths([], targetDir, projectRoot);
+        const categoryLabel = getProjectAssetCategoryLabel(targetCategory || '');
+        const itemLabel = count === 1 ? 'asset' : 'assets';
+        return `Cannot ${action} ${count} ${itemLabel} to ${categoryLabel}. Assets can only stay inside their own library.`;
+    }
+
+    function warnIncompatiblePaths(action, targetDir, incompatiblePaths) {
+        if (!Array.isArray(incompatiblePaths) || incompatiblePaths.length === 0) return;
+        showToast(getIncompatibleAssetMessage(action, targetDir, incompatiblePaths.length), 'warning');
+    }
+
+    function splitCompatiblePaths(paths, targetDir) {
+        return splitCompatibleAssetPaths(paths, targetDir, getAssetProjectRoot(windowRef, getProjectRoot()));
+    }
+
+    function canPastePathsIntoTarget(paths, targetDir) {
+        const { compatiblePaths, incompatiblePaths } = splitCompatiblePaths(paths, targetDir);
+        return compatiblePaths.length > 0 && incompatiblePaths.length === 0;
+    }
+
+    async function uiCreateFolder(parentPath) {
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Folder Name:', 'New Folder')
+            : null;
+        if (!name) return;
+
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + name;
+        try {
+            const response = await windowRef.fetch('/api/create_folder', {
+                method: 'POST',
+                body: JSON.stringify({ path: fullPath })
+            });
+            if (!response.ok) {
+                const message = await response.text();
+                showToast(message || 'Folder already exists.', response.status === 409 ? 'warning' : 'error');
+                return;
+            }
+            loadDirectory(parentPath);
+        } catch (error) {
+            showToast('Error creating folder: ' + error, 'error');
+        }
+    }
+
+    async function uiRenameFile(oldPath) {
+        if (isRequiredProjectRootFolder(oldPath, getAssetProjectRoot(windowRef, getProjectRoot()))) {
+            warnProtectedFolders('rename', [oldPath]);
+            return;
+        }
+
+        const parts = String(oldPath || '').replace(/\\/g, '/').split('/');
+        const oldName = parts.pop();
+        const parentDir = parts.join('/');
+
+        const editorModal = getEditorModal();
+        const newName = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Rename to:', oldName)
+            : null;
+        if (!newName || newName === oldName) return;
+
+        const newPath = parentDir + '/' + newName;
+
+        try {
+            const res = await windowRef.fetch('/api/rename', {
+                method: 'POST',
+                body: JSON.stringify({ oldPath, newPath })
+            });
+            if (res.ok) {
+                loadDirectory(parentDir);
+                if (getSelectedFilePath() === oldPath) selectFile(newPath);
+            } else {
+                const err = await res.text();
+                showToast('Rename failed: ' + err, 'error');
+            }
+        } catch (error) {
+            showToast('Error renaming: ' + error, 'error');
+        }
+    }
+
+    async function uiShowInExplorer(path) {
+        const normalizedPath = normalizePath(path);
+        try {
+            const response = await windowRef.fetch('/api/show_in_explorer', {
+                method: 'POST',
+                body: JSON.stringify({ path: normalizedPath })
+            });
+
+            if (!response.ok) {
+                alertUser('Failed to show in explorer: ' + await response.text());
+            }
+        } catch (error) {
+            console.error('Error showing in explorer:', error);
+            alertUser('Error: ' + error);
+        }
+    }
+
+    async function uiDeleteFile(path) {
+        const { editablePaths: pathsToDelete, protectedPaths } = splitEditablePaths(getPathsForOperation(path));
+        warnProtectedFolders('delete', protectedPaths);
+        if (pathsToDelete.length === 0) return;
+
+        const editorModal = getEditorModal();
+        const confirmed = editorModal && typeof editorModal.confirm === 'function'
+            ? await editorModal.confirm(
+                'Delete ' + (pathsToDelete.length > 1 ? pathsToDelete.length + ' items' : 'item'),
+                'Are you sure you want to delete this?\n' + (pathsToDelete.length === 1 ? pathsToDelete[0] : ''),
+                true
+            )
+            : false;
+        if (!confirmed) return;
+
+        try {
+            for (const targetPath of pathsToDelete) {
+                const res = await windowRef.fetch('/api/delete', {
+                    method: 'POST',
+                    body: JSON.stringify({ path: normalizePath(targetPath) })
+                });
+                if (!res.ok) {
+                    const err = await res.text();
+                    console.error('Delete failed for ' + targetPath + ': ' + err);
+                }
+            }
+
+            const explorer = documentRef.getElementById('browser-content');
+            if (explorer && explorer.dataset.currentPath) {
+                loadDirectory(explorer.dataset.currentPath);
+            }
+            selectFile(null);
+        } catch (error) {
+            showToast('Error deleting: ' + error, 'error');
+        }
+    }
+
+    async function uiMoveFile(sourcePath, targetFolderPath) {
+        const { editablePaths: editablePaths, protectedPaths } = splitEditablePaths(getPathsForOperation(sourcePath));
+        warnProtectedFolders('move', protectedPaths);
+        const { compatiblePaths: sourcePaths, incompatiblePaths } = splitCompatiblePaths(editablePaths, targetFolderPath);
+        warnIncompatiblePaths('move', targetFolderPath, incompatiblePaths);
+        if (sourcePaths.length === 0) return;
+
+        try {
+            for (const src of sourcePaths) {
+                const fileName = src.split('/').pop();
+                const newPath = targetFolderPath.replace(/\/$/, '') + '/' + fileName;
+
+                if (src === newPath) continue;
+
+                const res = await windowRef.fetch('/api/rename', {
+                    method: 'POST',
+                    body: JSON.stringify({ oldPath: src, newPath })
+                });
+                if (!res.ok) {
+                    const err = await res.text();
+                    console.error('Move failed for ' + src + ': ' + err);
+                }
+            }
+
+            const browserElement = documentRef.getElementById('browser-content');
+            if (browserElement && browserElement.dataset.currentPath) {
+                loadDirectory(browserElement.dataset.currentPath);
+            }
+            if (targetFolderPath !== (browserElement && browserElement.dataset.currentPath)) {
+                loadDirectory(targetFolderPath);
+            }
+            selectFile(null);
+        } catch (error) {
+            showToast('Error moving file: ' + error, 'error');
+        }
+    }
+
+    function uiCopy(path) {
+        const paths = getPathsForOperation(path);
+        setClipboard({ paths, type: 'copy' });
+        showToast('Copied ' + paths.length + ' item(s)');
+        refreshAssetSelection();
+    }
+
+    function uiCut(path) {
+        const { editablePaths: paths, protectedPaths } = splitEditablePaths(getPathsForOperation(path));
+        warnProtectedFolders('cut', protectedPaths);
+        if (paths.length === 0) return;
+        setClipboard({ paths, type: 'cut' });
+        showToast('Cut ' + paths.length + ' item(s)');
+        refreshAssetSelection();
+    }
+
+    async function uiPaste(targetDir) {
+        const clipboard = getClipboard();
+        if (!clipboard || !clipboard.paths || clipboard.paths.length === 0) return;
+
+        const targetDirPath = normalizePath(targetDir);
+        const sourcePaths = clipboard.type === 'cut'
+            ? splitEditablePaths(clipboard.paths)
+            : { editablePaths: clipboard.paths, protectedPaths: [] };
+        warnProtectedFolders('move', sourcePaths.protectedPaths);
+        const { compatiblePaths, incompatiblePaths } = splitCompatiblePaths(sourcePaths.editablePaths, targetDirPath);
+        warnIncompatiblePaths(clipboard.type === 'copy' ? 'paste' : 'move', targetDirPath, incompatiblePaths);
+        if (compatiblePaths.length === 0) return;
+
+        try {
+            for (const sourcePath of compatiblePaths) {
+                const fileName = sourcePath.split('/').pop();
+                const destinationPath = targetDirPath + '/' + fileName;
+
+                if (sourcePath === destinationPath) continue;
+
+                let res;
+                if (clipboard.type === 'copy') {
+                    res = await windowRef.fetch('/api/copy', {
+                        method: 'POST',
+                        body: JSON.stringify({ sourcePath, destinationPath })
+                    });
+                } else {
+                    res = await windowRef.fetch('/api/rename', {
+                        method: 'POST',
+                        body: JSON.stringify({ oldPath: sourcePath, newPath: destinationPath })
+                    });
+                }
+
+                if (!res.ok) {
+                    const err = await res.text();
+                    console.error('Paste failed for ' + sourcePath + ': ' + err);
+                }
+            }
+
+            if (clipboard.type === 'cut') setClipboard(null);
+            loadDirectory(targetDirPath);
+            refreshAssetSidebar();
+        } catch (error) {
+            showToast('Error during paste: ' + error, 'error');
+        }
+    }
+
+    const controller = {
+        uiCreateFolder,
+        uiRenameFile,
+        uiShowInExplorer,
+        uiDeleteFile,
+        uiMoveFile,
+        uiCopy,
+        uiCut,
+        uiPaste,
+        canPastePathsIntoTarget,
+        installGlobals() {
+            windowRef.uiCreateFolder = uiCreateFolder;
+            windowRef.uiRenameFile = uiRenameFile;
+            windowRef.uiShowInExplorer = uiShowInExplorer;
+            windowRef.uiDeleteFile = uiDeleteFile;
+            windowRef.uiMoveFile = uiMoveFile;
+            windowRef.uiCopy = uiCopy;
+            windowRef.uiCut = uiCut;
+            windowRef.uiPaste = uiPaste;
+            windowRef.canPastePathsIntoTarget = canPastePathsIntoTarget;
+            return controller;
+        }
+    };
+
+    controller.installGlobals();
+    windowRef.__assetFileOperationsController = controller;
+    setEditorContextValue('assetFileOperationsController', controller);
+    return controller;
+}

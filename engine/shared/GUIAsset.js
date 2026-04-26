@@ -1,0 +1,2502 @@
+export const PROJECT_GUI_FILENAME = '.project.gui';
+export const PROJECT_GUI_LABEL = 'Project GUI';
+export const GUI_ASSET_TYPE = 'EDGEProjectGUI';
+export const GUI_ASSET_VERSION = 1;
+
+const DEFAULT_VIEWPORT_WIDTH = 1280;
+const DEFAULT_VIEWPORT_HEIGHT = 720;
+const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
+const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
+const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
+const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
+const GRID_LAYOUT_START_AXES = new Set(['horizontal', 'vertical']);
+const GRID_LAYOUT_START_CORNERS = new Set(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
+const GRID_LAYOUT_CHILD_SIZING = new Set(['stretch', 'contain', 'none']);
+const PANEL_SCROLLBAR_SIDES = new Set(['none', 'right', 'left', 'up', 'down']);
+const TEXT_LAYOUT_MODES = new Set(['horizontal', 'vertical-rl', 'vertical-lr']);
+const PROGRESS_BAR_FILL_MODES = new Set(['linear', 'circular']);
+const PROGRESS_BAR_DIRECTIONS = new Set(['clockwise', 'counter-clockwise']);
+const COLOR_TEXTURE_BLEND_MODES = new Set([
+    'normal',
+    'multiply',
+    'screen',
+    'overlay',
+    'darken',
+    'lighten',
+    'color-dodge',
+    'color-burn',
+    'hard-light',
+    'soft-light',
+    'difference',
+    'exclusion'
+]);
+const LAYOUT_EPSILON = 0.0001;
+const DEFAULT_WIDGET_ANCHOR = [0, 0, 0, 0];
+const DEFAULT_WIDGET_PIVOT = [0, 0];
+const DEFAULT_WIDGET_MARGIN = [0, 0, 0, 0];
+const DEFAULT_GRID_LAYOUT_PADDING = [8, 8, 8, 8];
+const DEFAULT_GRID_LAYOUT_SPACING = [8, 8];
+const DEFAULT_GRID_LAYOUT_CHILD_ALIGNMENT = [0.5, 0.5];
+const LEGACY_PANEL_SCROLLBAR_ARROW_COLOR = 'rgba(40, 56, 84, 0.92)';
+const LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR = 'rgba(74, 101, 145, 0.97)';
+const DEFAULT_PANEL_SCROLLBAR_COLORS = Object.freeze({
+    panelScrollbarTrackColor: 'rgba(14, 22, 37, 0.72)',
+    panelScrollbarTrackRadius: 999,
+    panelScrollbarTrackBorderWidth: 0,
+    panelScrollbarTrackBorderColor: 'rgba(0, 0, 0, 0)',
+    panelScrollbarThumbColor: 'rgba(124, 171, 252, 0.92)',
+    panelScrollbarThumbHoverColor: 'rgba(158, 197, 255, 0.96)',
+    panelScrollbarThumbRadius: 999,
+    panelScrollbarThumbBorderWidth: 1,
+    panelScrollbarThumbBorderColor: 'rgba(8, 13, 22, 0.5)',
+    panelScrollbarArrowColor: 'rgba(255, 255, 255, 0.96)',
+    panelScrollbarArrowHoverColor: LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR,
+    panelScrollbarArrowShape: 'arrow',
+    panelScrollbarArrowRadius: 999,
+    panelScrollbarArrowBorderWidth: 0,
+    panelScrollbarArrowBorderColor: 'rgba(0, 0, 0, 0)'
+});
+const DEFAULT_TABS = ['Tab 1', 'Tab 2', 'Tab 3'];
+const MAX_COLOR_TEXTURE_LAYER_COUNT = 24;
+const TRANSPARENT_PIXEL_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+let supportsColorLayerCrossFadeCache = null;
+
+export const GUI_WIDGET_ANCHOR_PRESETS = Object.freeze({
+    'top-left': Object.freeze({ anchor: [0, 0, 0, 0], pivot: [0, 0] }),
+    'top-right': Object.freeze({ anchor: [1, 0, 1, 0], pivot: [1, 0] }),
+    'bottom-left': Object.freeze({ anchor: [0, 1, 0, 1], pivot: [0, 1] }),
+    'bottom-right': Object.freeze({ anchor: [1, 1, 1, 1], pivot: [1, 1] }),
+    center: Object.freeze({ anchor: [0.5, 0.5, 0.5, 0.5], pivot: [0.5, 0.5] })
+});
+
+function nearlyEqual(a, b, epsilon = LAYOUT_EPSILON) {
+    return Math.abs(Number(a) - Number(b)) <= epsilon;
+}
+
+function clampUnit(value, fallback = 0) {
+    return clampNumber(value, fallback, 0, 1);
+}
+
+function normalizeVec(value, length, fallback, normalizer = (entry, index) => clampNumber(entry, fallback[index])) {
+    const source = Array.isArray(value) ? value : [];
+    const out = new Array(length);
+    for (let i = 0; i < length; i += 1) {
+        out[i] = normalizer(source[i], i);
+    }
+    return out;
+}
+
+function buildLegacyMargin(raw = {}, fallbackWidth = 1, fallbackHeight = 1) {
+    const width = Math.max(1, clampNumber(raw.width, fallbackWidth, 1));
+    const height = Math.max(1, clampNumber(raw.height, fallbackHeight, 1));
+    const x = clampNumber(raw.x, 120);
+    const y = clampNumber(raw.y, 120);
+    return [x, y, -x - width, -y - height];
+}
+
+function normalizeMarginSource(rawMargin, legacyMargin) {
+    const hasLegacyEdges = (
+        Number.isFinite(Number(rawMargin?.left))
+        || Number.isFinite(Number(rawMargin?.top))
+        || Number.isFinite(Number(rawMargin?.right))
+        || Number.isFinite(Number(rawMargin?.bottom))
+    );
+    if (Array.isArray(rawMargin) && rawMargin.length >= 4) return rawMargin;
+    if (hasLegacyEdges) {
+        return [
+            rawMargin.left,
+            rawMargin.top,
+            rawMargin.right,
+            rawMargin.bottom
+        ];
+    }
+    return legacyMargin;
+}
+
+function getPresetByAnchorPivot(anchor, pivot) {
+    const names = Object.keys(GUI_WIDGET_ANCHOR_PRESETS);
+    for (let i = 0; i < names.length; i += 1) {
+        const name = names[i];
+        const preset = GUI_WIDGET_ANCHOR_PRESETS[name];
+        if (
+            preset
+            && preset.anchor.every((value, index) => nearlyEqual(value, anchor[index]))
+            && preset.pivot.every((value, index) => nearlyEqual(value, pivot[index]))
+        ) {
+            return name;
+        }
+    }
+    for (let i = 0; i < names.length; i += 1) {
+        const name = names[i];
+        const preset = GUI_WIDGET_ANCHOR_PRESETS[name];
+        if (
+            preset
+            && preset.anchor.every((value, index) => nearlyEqual(value, anchor[index]))
+        ) {
+            return name;
+        }
+    }
+    return 'custom';
+}
+
+export function normalizeWidgetAnchor(anchor, fallback = DEFAULT_WIDGET_ANCHOR) {
+    const safeFallback = normalizeVec(fallback, 4, DEFAULT_WIDGET_ANCHOR, (entry, index) => clampUnit(entry, DEFAULT_WIDGET_ANCHOR[index]));
+    return normalizeVec(anchor, 4, safeFallback, (entry, index) => clampUnit(entry, safeFallback[index]));
+}
+
+export function normalizeWidgetPivot(pivot, fallback = DEFAULT_WIDGET_PIVOT) {
+    const safeFallback = normalizeVec(fallback, 2, DEFAULT_WIDGET_PIVOT, (entry, index) => clampUnit(entry, DEFAULT_WIDGET_PIVOT[index]));
+    return normalizeVec(pivot, 2, safeFallback, (entry, index) => clampUnit(entry, safeFallback[index]));
+}
+
+export function normalizeWidgetMargin(margin, fallback = DEFAULT_WIDGET_MARGIN) {
+    const safeFallback = normalizeVec(fallback, 4, DEFAULT_WIDGET_MARGIN, (entry, index) => clampNumber(entry, DEFAULT_WIDGET_MARGIN[index]));
+    return normalizeVec(margin, 4, safeFallback, (entry, index) => clampNumber(entry, safeFallback[index]));
+}
+
+function normalizeGridLayoutConstraint(value, fallback = 'fixed-columns') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return GRID_LAYOUT_CONSTRAINTS.has(raw) ? raw : fallback;
+}
+
+function normalizeGridLayoutStartAxis(value, fallback = 'horizontal') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return GRID_LAYOUT_START_AXES.has(raw) ? raw : fallback;
+}
+
+function normalizeGridLayoutStartCorner(value, fallback = 'top-left') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return GRID_LAYOUT_START_CORNERS.has(raw) ? raw : fallback;
+}
+
+function normalizeGridLayoutChildSizing(value, fallback = 'stretch') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return GRID_LAYOUT_CHILD_SIZING.has(raw) ? raw : fallback;
+}
+
+function normalizeGridLayoutPadding(value, fallback = DEFAULT_GRID_LAYOUT_PADDING) {
+    const safeFallback = normalizeVec(
+        fallback,
+        4,
+        DEFAULT_GRID_LAYOUT_PADDING,
+        (entry, index) => Math.max(0, clampNumber(entry, DEFAULT_GRID_LAYOUT_PADDING[index], 0))
+    );
+    return normalizeVec(value, 4, safeFallback, (entry, index) => Math.max(0, clampNumber(entry, safeFallback[index], 0)));
+}
+
+function normalizeGridLayoutSpacing(value, fallback = DEFAULT_GRID_LAYOUT_SPACING) {
+    const safeFallback = normalizeVec(
+        fallback,
+        2,
+        DEFAULT_GRID_LAYOUT_SPACING,
+        (entry, index) => Math.max(0, clampNumber(entry, DEFAULT_GRID_LAYOUT_SPACING[index], 0))
+    );
+    return normalizeVec(value, 2, safeFallback, (entry, index) => Math.max(0, clampNumber(entry, safeFallback[index], 0)));
+}
+
+function normalizeGridLayoutChildAlignment(value, fallback = DEFAULT_GRID_LAYOUT_CHILD_ALIGNMENT) {
+    const safeFallback = normalizeVec(
+        fallback,
+        2,
+        DEFAULT_GRID_LAYOUT_CHILD_ALIGNMENT,
+        (entry, index) => clampUnit(entry, DEFAULT_GRID_LAYOUT_CHILD_ALIGNMENT[index])
+    );
+    return normalizeVec(value, 2, safeFallback, (entry, index) => clampUnit(entry, safeFallback[index]));
+}
+
+export function normalizePanelScrollbarSide(value, fallback = 'none') {
+    const fallbackValue = PANEL_SCROLLBAR_SIDES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'none';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return PANEL_SCROLLBAR_SIDES.has(raw) ? raw : fallbackValue;
+}
+
+export function resolvePanelScrollbarBehavior(value, fallback = 'none') {
+    const side = normalizePanelScrollbarSide(value, fallback);
+    const enabled = side !== 'none';
+    const vertical = side === 'left' || side === 'right';
+    const horizontal = side === 'up' || side === 'down';
+    return {
+        side,
+        enabled,
+        vertical,
+        horizontal,
+        axis: vertical ? 'y' : (horizontal ? 'x' : 'none'),
+        startSide: side === 'left' || side === 'up'
+    };
+}
+
+export function normalizeProgressBarFillMode(value, fallback = 'linear') {
+    const fallbackValue = PROGRESS_BAR_FILL_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'linear';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return PROGRESS_BAR_FILL_MODES.has(raw) ? raw : fallbackValue;
+}
+
+export function normalizeProgressBarDirection(value, fallback = 'clockwise') {
+    const fallbackValue = PROGRESS_BAR_DIRECTIONS.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'clockwise';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return PROGRESS_BAR_DIRECTIONS.has(raw) ? raw : fallbackValue;
+}
+
+export function normalizeGridLayoutSettings(widget = {}, fallback = {}) {
+    const source = widget && typeof widget === 'object' ? widget : {};
+    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
+
+    const constraint = normalizeGridLayoutConstraint(
+        source.gridConstraint,
+        normalizeGridLayoutConstraint(fallbackSource.gridConstraint, 'fixed-columns')
+    );
+    const constraintCount = clampInteger(
+        source.gridConstraintCount,
+        clampInteger(fallbackSource.gridConstraintCount, 4, 1),
+        1
+    );
+    const startAxis = normalizeGridLayoutStartAxis(
+        source.gridStartAxis,
+        normalizeGridLayoutStartAxis(fallbackSource.gridStartAxis, 'horizontal')
+    );
+    const startCorner = normalizeGridLayoutStartCorner(
+        source.gridStartCorner,
+        normalizeGridLayoutStartCorner(fallbackSource.gridStartCorner, 'top-left')
+    );
+    const childSizing = normalizeGridLayoutChildSizing(
+        source.gridChildSizing,
+        normalizeGridLayoutChildSizing(fallbackSource.gridChildSizing, 'stretch')
+    );
+    const containWidth = Math.max(
+        0,
+        clampNumber(
+            source.gridContainWidth ?? source.gridChildContainWidth ?? source.childContainWidth,
+            clampNumber(
+                fallbackSource.gridContainWidth ?? fallbackSource.gridChildContainWidth ?? fallbackSource.childContainWidth,
+                0,
+                0
+            ),
+            0
+        )
+    );
+    const containHeight = Math.max(
+        0,
+        clampNumber(
+            source.gridContainHeight ?? source.gridChildContainHeight ?? source.childContainHeight,
+            clampNumber(
+                fallbackSource.gridContainHeight ?? fallbackSource.gridChildContainHeight ?? fallbackSource.childContainHeight,
+                0,
+                0
+            ),
+            0
+        )
+    );
+
+    return {
+        gridConstraint: constraint,
+        gridConstraintCount: constraintCount,
+        gridStartAxis: startAxis,
+        gridStartCorner: startCorner,
+        gridPadding: normalizeGridLayoutPadding(source.gridPadding, fallbackSource.gridPadding),
+        gridSpacing: normalizeGridLayoutSpacing(source.gridSpacing, fallbackSource.gridSpacing),
+        gridChildSizing: childSizing,
+        gridChildAlignment: normalizeGridLayoutChildAlignment(source.gridChildAlignment, fallbackSource.gridChildAlignment),
+        gridContainWidth: containWidth,
+        gridContainHeight: containHeight
+    };
+}
+
+export function getGridLayoutChildLocalRects(layoutWidget, childWidgets, containerWidth, containerHeight) {
+    const rectsById = new Map();
+    const children = Array.isArray(childWidgets) ? childWidgets.filter(Boolean) : [];
+    if (children.length === 0) return rectsById;
+
+    const settings = normalizeGridLayoutSettings(layoutWidget, layoutWidget);
+    const scrollBehavior = resolvePanelScrollbarBehavior(layoutWidget?.panelScrollbarSide, 'none');
+    const lockToVerticalScroll = !!scrollBehavior.enabled && scrollBehavior.axis === 'y';
+    const lockToHorizontalScroll = !!scrollBehavior.enabled && scrollBehavior.axis === 'x';
+    const safeWidth = Math.max(1, Number(containerWidth) || 1);
+    const safeHeight = Math.max(1, Number(containerHeight) || 1);
+    const [paddingLeft, paddingTop, paddingRight, paddingBottom] = settings.gridPadding;
+    const [spacingX, spacingY] = settings.gridSpacing;
+    const innerWidth = Math.max(1, safeWidth - paddingLeft - paddingRight);
+    const innerHeight = Math.max(1, safeHeight - paddingTop - paddingBottom);
+    const childCount = children.length;
+    const maxBaseChildWidth = Math.max(1, ...children.map((child) => Math.max(1, Number(child?.width) || 1)));
+    const maxBaseChildHeight = Math.max(1, ...children.map((child) => Math.max(1, Number(child?.height) || 1)));
+    const containCellWidth = Number(settings.gridContainWidth) > 0
+        ? Math.max(1, Number(settings.gridContainWidth))
+        : maxBaseChildWidth;
+    const containCellHeight = Number(settings.gridContainHeight) > 0
+        ? Math.max(1, Number(settings.gridContainHeight))
+        : maxBaseChildHeight;
+    const fitItemsOnAxis = (availableSize, itemSize, gap, itemLimit) => {
+        const safeAvailable = Math.max(1, Number(availableSize) || 1);
+        const safeItem = Math.max(1, Number(itemSize) || 1);
+        const safeGap = Math.max(0, Number(gap) || 0);
+        const maxItems = Math.max(1, Number(itemLimit) || 1);
+        const fitted = Math.floor((safeAvailable + safeGap) / (safeItem + safeGap));
+        return Math.max(1, Math.min(maxItems, fitted));
+    };
+
+    let columns = 1;
+    let rows = 1;
+
+    if (lockToVerticalScroll) {
+        const fitWidth = settings.gridChildSizing === 'contain' ? containCellWidth : maxBaseChildWidth;
+        columns = fitItemsOnAxis(innerWidth, fitWidth, spacingX, childCount);
+        rows = Math.max(1, Math.ceil(childCount / columns));
+    } else if (lockToHorizontalScroll) {
+        const fitHeight = settings.gridChildSizing === 'contain' ? containCellHeight : maxBaseChildHeight;
+        rows = fitItemsOnAxis(innerHeight, fitHeight, spacingY, childCount);
+        columns = Math.max(1, Math.ceil(childCount / rows));
+    } else if (settings.gridConstraint === 'fixed-rows') {
+        rows = Math.max(1, settings.gridConstraintCount);
+        columns = Math.max(1, Math.ceil(childCount / rows));
+    } else if (settings.gridConstraint === 'flexible') {
+        const estimatedColumns = Math.ceil(Math.sqrt((childCount * innerWidth) / Math.max(1, innerHeight)));
+        columns = Math.max(1, Math.min(childCount, estimatedColumns));
+        rows = Math.max(1, Math.ceil(childCount / columns));
+    } else {
+        columns = Math.max(1, settings.gridConstraintCount);
+        rows = Math.max(1, Math.ceil(childCount / columns));
+    }
+
+    let cellWidth = 1;
+    let cellHeight = 1;
+    if (settings.gridChildSizing === 'contain') {
+        cellWidth = containCellWidth;
+        cellHeight = containCellHeight;
+    } else {
+        const rawCellWidth = (innerWidth - spacingX * Math.max(0, columns - 1)) / columns;
+        const rawCellHeight = (innerHeight - spacingY * Math.max(0, rows - 1)) / rows;
+        cellWidth = Math.max(1, rawCellWidth);
+        cellHeight = Math.max(1, rawCellHeight);
+    }
+    const alignX = clampUnit(settings.gridChildAlignment[0], 0.5);
+    const alignY = clampUnit(settings.gridChildAlignment[1], 0.5);
+    const reverseX = settings.gridStartCorner.endsWith('right');
+    const reverseY = settings.gridStartCorner.startsWith('bottom');
+
+    for (let index = 0; index < childCount; index += 1) {
+        const child = children[index];
+
+        let colIndex = 0;
+        let rowIndex = 0;
+        if (settings.gridStartAxis === 'vertical') {
+            colIndex = Math.floor(index / rows);
+            rowIndex = index % rows;
+        } else {
+            colIndex = index % columns;
+            rowIndex = Math.floor(index / columns);
+        }
+
+        if (reverseX) colIndex = Math.max(0, columns - 1 - colIndex);
+        if (reverseY) rowIndex = Math.max(0, rows - 1 - rowIndex);
+
+        const cellX = paddingLeft + colIndex * (cellWidth + spacingX);
+        const cellY = paddingTop + rowIndex * (cellHeight + spacingY);
+        const baseWidth = Math.max(1, Number(child.width) || 1);
+        const baseHeight = Math.max(1, Number(child.height) || 1);
+
+        let childWidth = baseWidth;
+        let childHeight = baseHeight;
+        if (settings.gridChildSizing === 'stretch') {
+            childWidth = cellWidth;
+            childHeight = cellHeight;
+        } else if (settings.gridChildSizing === 'contain') {
+            // In contain mode, child size is fixed by Grid Layout contain dimensions.
+            // This keeps layout deterministic and allows overflow/scrollbars to be meaningful.
+            childWidth = cellWidth;
+            childHeight = cellHeight;
+        }
+
+        // When a one-axis scrollbar is active, keep children fully reachable on the cross-axis.
+        // In contain mode, child dimensions are fixed and must not be auto-resized.
+        if (settings.gridChildSizing !== 'contain') {
+            if (lockToVerticalScroll) {
+                childWidth = Math.min(childWidth, innerWidth);
+            } else if (lockToHorizontalScroll) {
+                childHeight = Math.min(childHeight, innerHeight);
+            }
+        }
+
+        const childX = cellX + (cellWidth - childWidth) * alignX;
+        const childY = cellY + (cellHeight - childHeight) * alignY;
+
+        rectsById.set(child.id, {
+            x: childX,
+            y: childY,
+            width: childWidth,
+            height: childHeight,
+            row: rowIndex,
+            column: colIndex,
+            index
+        });
+    }
+
+    return rectsById;
+}
+
+export function resolveWidgetAnchorPreset(presetName) {
+    const key = typeof presetName === 'string' ? presetName.trim().toLowerCase() : '';
+    const preset = GUI_WIDGET_ANCHOR_PRESETS[key];
+    if (!preset) return null;
+    return {
+        name: key,
+        anchor: [...preset.anchor],
+        pivot: [...preset.pivot]
+    };
+}
+
+function getDefaultPivotForAnchor(anchor) {
+    const safeAnchor = normalizeWidgetAnchor(anchor, DEFAULT_WIDGET_ANCHOR);
+    const presetNames = Object.keys(GUI_WIDGET_ANCHOR_PRESETS);
+    for (let i = 0; i < presetNames.length; i += 1) {
+        const preset = GUI_WIDGET_ANCHOR_PRESETS[presetNames[i]];
+        if (preset.anchor.every((value, index) => nearlyEqual(value, safeAnchor[index]))) {
+            return [...preset.pivot];
+        }
+    }
+    if (nearlyEqual(safeAnchor[0], safeAnchor[2]) && nearlyEqual(safeAnchor[1], safeAnchor[3])) {
+        return [safeAnchor[0], safeAnchor[1]];
+    }
+    return [...DEFAULT_WIDGET_PIVOT];
+}
+
+export function getWidgetAnchorPreset(widget) {
+    const anchor = normalizeWidgetAnchor(widget?.anchor, DEFAULT_WIDGET_ANCHOR);
+    const pivot = normalizeWidgetPivot(widget?.pivot, DEFAULT_WIDGET_PIVOT);
+    return getPresetByAnchorPivot(anchor, pivot);
+}
+
+export function getWidgetAnchorEdges(anchor, containerWidth, containerHeight) {
+    const safeAnchor = normalizeWidgetAnchor(anchor, DEFAULT_WIDGET_ANCHOR);
+    const width = Math.max(1, Number(containerWidth) || 1);
+    const height = Math.max(1, Number(containerHeight) || 1);
+    return {
+        left: safeAnchor[0] * width,
+        top: safeAnchor[1] * height,
+        right: safeAnchor[2] * width,
+        bottom: safeAnchor[3] * height
+    };
+}
+
+export function getWidgetAnchorOffsets(anchor, localX, localY, widgetWidth, widgetHeight, containerWidth, containerHeight) {
+    const edges = getWidgetAnchorEdges(anchor, containerWidth, containerHeight);
+    const width = Math.max(1, Number(widgetWidth) || 1);
+    const height = Math.max(1, Number(widgetHeight) || 1);
+    const x = Number(localX) || 0;
+    const y = Number(localY) || 0;
+    return [
+        x - edges.left,
+        y - edges.top,
+        edges.right - (x + width),
+        edges.bottom - (y + height)
+    ];
+}
+
+export function getWidgetLocalRect(widget, containerWidth, containerHeight) {
+    const safeWidth = Math.max(1, Number(containerWidth) || 1);
+    const safeHeight = Math.max(1, Number(containerHeight) || 1);
+    const anchor = normalizeWidgetAnchor(widget?.anchor, DEFAULT_WIDGET_ANCHOR);
+    const pivot = normalizeWidgetPivot(widget?.pivot, DEFAULT_WIDGET_PIVOT);
+    const legacyMargin = buildLegacyMargin(widget || {}, Number(widget?.width) || 1, Number(widget?.height) || 1);
+    const margin = normalizeWidgetMargin(widget?.margin, legacyMargin);
+    const edges = getWidgetAnchorEdges(anchor, safeWidth, safeHeight);
+    const x = edges.left + margin[0];
+    const y = edges.top + margin[1];
+    const width = Math.max(1, edges.right - edges.left - margin[0] - margin[2]);
+    const height = Math.max(1, edges.bottom - edges.top - margin[1] - margin[3]);
+    return { x, y, width, height, anchor, pivot, margin };
+}
+
+export function getWidgetOffsetXY(widget, containerWidth, containerHeight, localX, localY, widgetWidth, widgetHeight) {
+    const anchor = normalizeWidgetAnchor(widget?.anchor, DEFAULT_WIDGET_ANCHOR);
+    const pivot = normalizeWidgetPivot(widget?.pivot, DEFAULT_WIDGET_PIVOT);
+    const edges = getWidgetAnchorEdges(anchor, containerWidth, containerHeight);
+    const width = Math.max(1, Number(widgetWidth) || 1);
+    const height = Math.max(1, Number(widgetHeight) || 1);
+    const x = Number(localX) || 0;
+    const y = Number(localY) || 0;
+    const anchorPivotX = edges.left + (edges.right - edges.left) * pivot[0];
+    const anchorPivotY = edges.top + (edges.bottom - edges.top) * pivot[1];
+    const widgetPivotX = x + width * pivot[0];
+    const widgetPivotY = y + height * pivot[1];
+    return {
+        x: widgetPivotX - anchorPivotX,
+        y: widgetPivotY - anchorPivotY
+    };
+}
+
+export function getWidgetLocalRectFromOffsetXY(widget, containerWidth, containerHeight, offsetX, offsetY, widgetWidth, widgetHeight) {
+    const anchor = normalizeWidgetAnchor(widget?.anchor, DEFAULT_WIDGET_ANCHOR);
+    const pivot = normalizeWidgetPivot(widget?.pivot, DEFAULT_WIDGET_PIVOT);
+    const edges = getWidgetAnchorEdges(anchor, containerWidth, containerHeight);
+    const width = Math.max(1, Number(widgetWidth) || 1);
+    const height = Math.max(1, Number(widgetHeight) || 1);
+    const anchorPivotX = edges.left + (edges.right - edges.left) * pivot[0];
+    const anchorPivotY = edges.top + (edges.bottom - edges.top) * pivot[1];
+    const widgetPivotX = anchorPivotX + (Number(offsetX) || 0);
+    const widgetPivotY = anchorPivotY + (Number(offsetY) || 0);
+    return {
+        x: widgetPivotX - width * pivot[0],
+        y: widgetPivotY - height * pivot[1],
+        width,
+        height
+    };
+}
+
+function clampNumber(value, fallback, min = -Infinity, max = Infinity) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(min, Math.min(max, parsed));
+}
+
+function normalizeString(value, fallback = '') {
+    return typeof value === 'string' ? value : fallback;
+}
+
+function normalizeAssetRelativePath(value, fallback = '') {
+    const raw = typeof value === 'string' ? value.trim().replace(/\\/g, '/') : '';
+    if (!raw) return fallback;
+    if (/^(?:data:|https?:)/i.test(raw)) return raw;
+    return raw.replace(/^\/+/, '');
+}
+
+function normalizeBoolean(value, fallback = true) {
+    return typeof value === 'boolean' ? value : fallback;
+}
+
+function clampInteger(value, fallback, min = -Infinity, max = Infinity) {
+    return Math.floor(clampNumber(value, fallback, min, max));
+}
+
+function normalizeButtonAppearanceMode(value, fallback = 'default') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return BUTTON_APPEARANCE_MODES.has(raw) ? raw : fallback;
+}
+
+function normalizeTextLayout(value, fallback = 'horizontal') {
+    const fallbackValue = TEXT_LAYOUT_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'horizontal';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return TEXT_LAYOUT_MODES.has(raw) ? raw : fallbackValue;
+}
+
+function normalizeWidgetType(value, fallback = 'panel') {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (raw === 'checkbox' || raw === 'toggle') return 'switch';
+    if (raw === 'textinput' || raw === 'input-text') return 'text-input';
+    if (raw === 'drop-down' || raw === 'dropdown' || raw === 'dropdownmenu') return 'dropdown';
+    if (raw === 'sprite-mask' || raw === 'imagemask') return 'mask';
+    if (WIDGET_TYPES.has(raw)) return raw;
+    return fallback;
+}
+
+export function normalizeSwitchAppearance(value, fallback = 'toggle') {
+    const fallbackValue = SWITCH_APPEARANCE_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'toggle';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return SWITCH_APPEARANCE_MODES.has(raw) ? raw : fallbackValue;
+}
+
+function normalizeColor(value, fallback) {
+    if (typeof value !== 'string') return fallback;
+    const trimmed = value.trim();
+    if (!trimmed) return fallback;
+    if (trimmed === 'transparent') return trimmed;
+    if (trimmed.startsWith('#')) return trimmed;
+    if (trimmed.startsWith('rgb(') || trimmed.startsWith('rgba(')) return trimmed;
+    return fallback;
+}
+
+function normalizePanelScrollbarColors(raw = {}, fallback = {}) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
+    const normalized = {
+        panelScrollbarTrackColor: normalizeColor(
+            source.panelScrollbarTrackColor
+            ?? source.scrollbarTrackColor
+            ?? source.trackColor,
+            normalizeColor(fallbackSource.panelScrollbarTrackColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackColor)
+        ),
+        panelScrollbarTrackRadius: Math.max(0, clampNumber(
+            source.panelScrollbarTrackRadius
+            ?? source.scrollbarTrackRadius,
+            clampNumber(fallbackSource.panelScrollbarTrackRadius, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackRadius, 0, 999),
+            0,
+            999
+        )),
+        panelScrollbarTrackBorderWidth: Math.max(0, clampNumber(
+            source.panelScrollbarTrackBorderWidth
+            ?? source.scrollbarTrackBorderWidth,
+            clampNumber(fallbackSource.panelScrollbarTrackBorderWidth, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderWidth, 0, 64),
+            0,
+            64
+        )),
+        panelScrollbarTrackBorderColor: normalizeColor(
+            source.panelScrollbarTrackBorderColor
+            ?? source.scrollbarTrackBorderColor,
+            normalizeColor(fallbackSource.panelScrollbarTrackBorderColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderColor)
+        ),
+        panelScrollbarThumbColor: normalizeColor(
+            source.panelScrollbarThumbColor
+            ?? source.scrollbarThumbColor,
+            normalizeColor(fallbackSource.panelScrollbarThumbColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbColor)
+        ),
+        panelScrollbarThumbHoverColor: normalizeColor(
+            source.panelScrollbarThumbHoverColor
+            ?? source.scrollbarThumbHoverColor
+            ?? source.thumbHoverColor,
+            normalizeColor(fallbackSource.panelScrollbarThumbHoverColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbHoverColor)
+        ),
+        panelScrollbarThumbRadius: Math.max(0, clampNumber(
+            source.panelScrollbarThumbRadius
+            ?? source.scrollbarThumbRadius,
+            clampNumber(fallbackSource.panelScrollbarThumbRadius, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbRadius, 0, 999),
+            0,
+            999
+        )),
+        panelScrollbarThumbBorderWidth: Math.max(0, clampNumber(
+            source.panelScrollbarThumbBorderWidth
+            ?? source.scrollbarThumbBorderWidth,
+            clampNumber(fallbackSource.panelScrollbarThumbBorderWidth, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderWidth, 0, 64),
+            0,
+            64
+        )),
+        panelScrollbarThumbBorderColor: normalizeColor(
+            source.panelScrollbarThumbBorderColor
+            ?? source.scrollbarThumbBorderColor,
+            normalizeColor(fallbackSource.panelScrollbarThumbBorderColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderColor)
+        ),
+        panelScrollbarArrowColor: normalizeColor(
+            source.panelScrollbarArrowColor
+            ?? source.scrollbarArrowColor
+            ?? source.arrowColor,
+            normalizeColor(fallbackSource.panelScrollbarArrowColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowColor)
+        ),
+        panelScrollbarArrowHoverColor: normalizeColor(
+            source.panelScrollbarArrowHoverColor
+            ?? source.scrollbarArrowHoverColor
+            ?? source.arrowHoverColor,
+            normalizeColor(fallbackSource.panelScrollbarArrowHoverColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowHoverColor)
+        ),
+        panelScrollbarArrowShape: (
+            ((typeof source.panelScrollbarArrowShape === 'string' ? source.panelScrollbarArrowShape : source.scrollbarArrowShape) || '')
+                .trim()
+                .toLowerCase() === 'square'
+        ) ? 'square' : (
+            ((typeof fallbackSource.panelScrollbarArrowShape === 'string' ? fallbackSource.panelScrollbarArrowShape : '') || '')
+                .trim()
+                .toLowerCase() === 'square'
+                ? 'square'
+                : DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowShape
+        ),
+        panelScrollbarArrowRadius: Math.max(0, clampNumber(
+            source.panelScrollbarArrowRadius
+            ?? source.scrollbarArrowRadius,
+            clampNumber(fallbackSource.panelScrollbarArrowRadius, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowRadius, 0, 999),
+            0,
+            999
+        )),
+        panelScrollbarArrowBorderWidth: Math.max(0, clampNumber(
+            source.panelScrollbarArrowBorderWidth
+            ?? source.scrollbarArrowBorderWidth,
+            clampNumber(fallbackSource.panelScrollbarArrowBorderWidth, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderWidth, 0, 64),
+            0,
+            64
+        )),
+        panelScrollbarArrowBorderColor: normalizeColor(
+            source.panelScrollbarArrowBorderColor
+            ?? source.scrollbarArrowBorderColor,
+            normalizeColor(fallbackSource.panelScrollbarArrowBorderColor, DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor)
+        )
+    };
+
+    if (
+        normalized.panelScrollbarArrowColor === LEGACY_PANEL_SCROLLBAR_ARROW_COLOR
+        && normalized.panelScrollbarArrowHoverColor === LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR
+    ) {
+        normalized.panelScrollbarArrowColor = DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowColor;
+    }
+
+    return normalized;
+}
+
+function normalizeColorTextureBlendMode(value, fallback = 'normal') {
+    const fallbackMode = COLOR_TEXTURE_BLEND_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'normal';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return COLOR_TEXTURE_BLEND_MODES.has(raw) ? raw : fallbackMode;
+}
+
+function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
+    const source = rawLayer && typeof rawLayer === 'object' ? rawLayer : {};
+    const parsedScaleX = Number(source.scaleX);
+    const parsedScaleY = Number(source.scaleY);
+    const parsedOpacity = Number(source.opacity);
+    const parsedMoveSpeedX = Number(source.moveSpeedX ?? source.speedX ?? source.velocityX);
+    const parsedMoveSpeedY = Number(source.moveSpeedY ?? source.speedY ?? source.velocityY);
+    const parsedMoveRotation = Number(source.moveRotation ?? source.rotation);
+    const rawNineSliceBorders = Array.isArray(source.nineSliceBorders)
+        ? source.nineSliceBorders
+        : [
+            source.nineSliceLeft,
+            source.nineSliceTop,
+            source.nineSliceRight,
+            source.nineSliceBottom
+        ];
+    return {
+        id: normalizeString(source.id, createId(`colorlayer${index}`)),
+        texturePath: normalizeAssetRelativePath(source.texturePath ?? source.path ?? source.texture, ''),
+        blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
+        scaleX: Number.isFinite(parsedScaleX) ? clampNumber(parsedScaleX, 1, -64, 64) : 1,
+        scaleY: Number.isFinite(parsedScaleY) ? clampNumber(parsedScaleY, 1, -64, 64) : 1,
+        opacity: Number.isFinite(parsedOpacity) ? clampNumber(parsedOpacity, 1, 0, 1) : 1,
+        moveTexture: normalizeBoolean(source.moveTexture ?? source.animate, false),
+        moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clampNumber(parsedMoveSpeedX, 0, -4096, 4096) : 0,
+        moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clampNumber(parsedMoveSpeedY, 0, -4096, 4096) : 0,
+        moveRotation: Number.isFinite(parsedMoveRotation) ? clampNumber(parsedMoveRotation, 0, -360000, 360000) : 0,
+        nineSliceEnabled: normalizeBoolean(source.nineSliceEnabled ?? source.nineSlice ?? source.borderMode, false),
+        nineSliceBorders: normalizeVec(
+            rawNineSliceBorders,
+            4,
+            [0, 0, 0, 0],
+            (entry, borderIndex) => Math.max(0, clampNumber(entry, 0, 0, 16384))
+        ),
+        textureWidth: Math.max(0, clampInteger(source.textureWidth ?? source.imageWidth, 0, 0, 16384)),
+        textureHeight: Math.max(0, clampInteger(source.textureHeight ?? source.imageHeight, 0, 0, 16384))
+    };
+}
+
+function normalizeColorTextureLayersMap(rawMap) {
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return {};
+    const out = {};
+    const keys = Object.keys(rawMap);
+    for (let i = 0; i < keys.length; i += 1) {
+        const key = keys[i];
+        if (typeof key !== 'string') continue;
+        const safeKey = key.trim();
+        if (!safeKey) continue;
+        const rawLayers = Array.isArray(rawMap[key]) ? rawMap[key] : [];
+        if (rawLayers.length === 0) continue;
+        const layers = [];
+        for (let j = 0; j < rawLayers.length; j += 1) {
+            if (layers.length >= MAX_COLOR_TEXTURE_LAYER_COUNT) break;
+            layers.push(normalizeColorTextureLayer(rawLayers[j], j));
+        }
+        if (layers.length > 0) out[safeKey] = layers;
+    }
+    return out;
+}
+
+export function getWidgetColorTextureLayers(widget = {}, bindingKey = '') {
+    const safeBindingKey = typeof bindingKey === 'string' ? bindingKey.trim() : '';
+    if (!safeBindingKey) return [];
+    const map = normalizeColorTextureLayersMap(widget?.colorTextureLayers);
+    const layers = map[safeBindingKey];
+    return Array.isArray(layers) ? layers : [];
+}
+
+export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', resolveTexturePath = null, targetMetrics = null) {
+    const layers = getWidgetColorTextureLayers(widget, bindingKey);
+    if (layers.length === 0) return null;
+
+    const imageParts = [];
+    const sizeParts = [];
+    const positionParts = [];
+    const repeatParts = [];
+    const blendParts = [];
+
+    let hasAnimatedLayer = false;
+
+    const supportsColorLayerCrossFade = () => {
+        if (supportsColorLayerCrossFadeCache !== null) return supportsColorLayerCrossFadeCache;
+        const css = typeof globalThis !== 'undefined' ? globalThis.CSS : null;
+        if (!css || typeof css.supports !== 'function') {
+            supportsColorLayerCrossFadeCache = false;
+            return false;
+        }
+        try {
+            supportsColorLayerCrossFadeCache = css.supports(
+                'background-image',
+                `-webkit-cross-fade(url("${TRANSPARENT_PIXEL_DATA_URL}"), url("${TRANSPARENT_PIXEL_DATA_URL}"), 50%)`
+            );
+        } catch (_error) {
+            supportsColorLayerCrossFadeCache = false;
+        }
+        return supportsColorLayerCrossFadeCache;
+    };
+
+    const buildLayerImageUrl = (path, opacity) => {
+        const safePath = String(path || '');
+        const safeOpacity = clampNumber(opacity, 1, 0, 1);
+        if (!safePath) return '';
+        if (safeOpacity <= 0.001) return '';
+        const cssUrl = safePath.replace(/"/g, '\\"');
+        if (safeOpacity >= 0.999) {
+            return `url("${cssUrl}")`;
+        }
+        if (supportsColorLayerCrossFade()) {
+            // In -webkit-cross-fade, 0% means first image and 100% means second image.
+            // We fade from texture -> transparent, so we invert opacity into fade progress.
+            const fadeProgressPercent = ((1 - safeOpacity) * 100).toFixed(3);
+            return `-webkit-cross-fade(url("${cssUrl}"), url("${TRANSPARENT_PIXEL_DATA_URL}"), ${fadeProgressPercent}%)`;
+        }
+        return `url("${cssUrl}")`;
+    };
+
+    const timeSeconds = Number(widget?.__colorLayerTimeSeconds);
+    const safeTimeSeconds = Number.isFinite(timeSeconds) ? timeSeconds : 0;
+
+    for (let i = 0; i < layers.length; i += 1) {
+        const layer = layers[i];
+        const rawPath = normalizeAssetRelativePath(layer?.texturePath, '');
+        if (!rawPath) continue;
+        const resolvedValue = typeof resolveTexturePath === 'function'
+            ? resolveTexturePath(rawPath, layer)
+            : rawPath;
+        const resolvedPath = typeof resolvedValue === 'string'
+            ? resolvedValue
+            : (
+                resolvedValue && typeof resolvedValue === 'object'
+                    ? String(resolvedValue.url || resolvedValue.path || '')
+                    : ''
+            );
+        const forceTargetFillImage = !!(resolvedValue && typeof resolvedValue === 'object' && resolvedValue.targetFill === true);
+        if (!resolvedPath) continue;
+
+        const scaleX = Math.max(0.01, Math.abs(clampNumber(layer?.scaleX, 1, -64, 64)));
+        const scaleY = Math.max(0.01, Math.abs(clampNumber(layer?.scaleY, 1, -64, 64)));
+        const opacity = clampNumber(layer?.opacity, 1, 0, 1);
+        const blendMode = normalizeColorTextureBlendMode(layer?.blendMode, 'normal');
+        const moveTexture = normalizeBoolean(layer?.moveTexture, false);
+        const speedX = clampNumber(layer?.moveSpeedX, 0, -4096, 4096);
+        const speedY = clampNumber(layer?.moveSpeedY, 0, -4096, 4096);
+        const moveRotation = clampNumber(layer?.moveRotation, 0, -360000, 360000);
+        const angle = (moveRotation * Math.PI) / 180;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const rotatedSpeedX = speedX * cos - speedY * sin;
+        const rotatedSpeedY = speedX * sin + speedY * cos;
+        const offsetX = moveTexture ? rotatedSpeedX * safeTimeSeconds : 0;
+        const offsetY = moveTexture ? rotatedSpeedY * safeTimeSeconds : 0;
+
+        const useNineSlice = normalizeBoolean(layer?.nineSliceEnabled, false);
+        const canUseNineSliceImage = useNineSlice && /^(?:data:)/i.test(String(resolvedPath || ''));
+        const useTargetFillImage = forceTargetFillImage || canUseNineSliceImage;
+        const image = buildLayerImageUrl(resolvedPath, opacity);
+        if (!image) continue;
+
+        imageParts.push(image);
+        sizeParts.push(useTargetFillImage ? '100% 100%' : `${(scaleX * 100).toFixed(3)}% ${(scaleY * 100).toFixed(3)}%`);
+        positionParts.push(useTargetFillImage ? 'center center' : (moveTexture ? `${offsetX.toFixed(3)}px ${offsetY.toFixed(3)}px` : 'center center'));
+        repeatParts.push(useTargetFillImage ? 'no-repeat' : 'repeat');
+        blendParts.push(blendMode);
+        if (!useTargetFillImage && moveTexture && (Math.abs(rotatedSpeedX) > 0.0001 || Math.abs(rotatedSpeedY) > 0.0001)) {
+            hasAnimatedLayer = true;
+        }
+    }
+
+    if (imageParts.length === 0) return null;
+
+    return {
+        backgroundImage: imageParts.join(', '),
+        backgroundSize: sizeParts.join(', '),
+        backgroundPosition: positionParts.join(', '),
+        backgroundRepeat: repeatParts.join(', '),
+        backgroundBlendMode: blendParts.join(', '),
+        animated: hasAnimatedLayer
+    };
+}
+
+function createId(prefix) {
+    return `${prefix}-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
+}
+
+function createDefaultButtonVisualState() {
+    return {
+        color: '#ffffff',
+        backgroundColor: '#3b82f6',
+        borderColor: '#8db8ff',
+        borderWidth: 1,
+        radius: 8,
+        fontSize: 18,
+        fontWeight: 700,
+        textShadowColor: 'rgba(0, 0, 0, 0)',
+        textShadowX: 0,
+        textShadowY: 0,
+        textShadowBlur: 0,
+        textStrokeColor: 'rgba(0, 0, 0, 0)',
+        textStrokeWidth: 0,
+        boxShadowColor: 'rgba(0, 0, 0, 0)',
+        boxShadowX: 0,
+        boxShadowY: 0,
+        boxShadowBlur: 0,
+        boxShadowSpread: 0
+    };
+}
+
+function createDefaultButtonSpriteState() {
+    return {
+        startFrame: 1,
+        endFrame: 1,
+        speed: 8,
+        loop: false
+    };
+}
+
+function createDefaultButtonSpriteSheet() {
+    return {
+        texturePath: '',
+        columns: 1,
+        rows: 1
+    };
+}
+
+function createDefaultSpriteWidgetAnimation(index = 1, totalFrames = 1) {
+    const safeTotalFrames = Math.max(1, Number(totalFrames) || 1);
+    return {
+        name: `Animation ${Math.max(1, Math.floor(Number(index) || 1))}`,
+        startFrame: 1,
+        endFrame: safeTotalFrames,
+        fps: 8,
+        loop: true
+    };
+}
+
+function sanitizeButtonVisualState(rawState = {}, fallbackState = createDefaultButtonVisualState()) {
+    const source = rawState && typeof rawState === 'object' ? rawState : {};
+    const fallback = fallbackState && typeof fallbackState === 'object' ? fallbackState : createDefaultButtonVisualState();
+    return {
+        color: normalizeColor(source.color, fallback.color),
+        backgroundColor: normalizeColor(source.backgroundColor, fallback.backgroundColor),
+        borderColor: normalizeColor(source.borderColor, fallback.borderColor),
+        borderWidth: clampNumber(source.borderWidth, fallback.borderWidth, 0),
+        radius: clampNumber(source.radius, fallback.radius, 0),
+        fontSize: clampNumber(source.fontSize, fallback.fontSize, 1),
+        fontWeight: clampNumber(source.fontWeight, fallback.fontWeight, 100),
+        textShadowColor: normalizeColor(
+            source.textShadowColor ?? source.shadowTextColor ?? source.textShadow,
+            fallback.textShadowColor
+        ),
+        textShadowX: clampNumber(
+            source.textShadowX ?? source.shadowTextX ?? source.textShadowOffsetX,
+            fallback.textShadowX,
+            -2048,
+            2048
+        ),
+        textShadowY: clampNumber(
+            source.textShadowY ?? source.shadowTextY ?? source.textShadowOffsetY,
+            fallback.textShadowY,
+            -2048,
+            2048
+        ),
+        textShadowBlur: clampNumber(
+            source.textShadowBlur ?? source.shadowTextBlur ?? source.textShadowRadius,
+            fallback.textShadowBlur,
+            0,
+            4096
+        ),
+        textStrokeColor: normalizeColor(
+            source.textStrokeColor ?? source.strokeColor ?? source.textOutlineColor,
+            fallback.textStrokeColor
+        ),
+        textStrokeWidth: clampNumber(
+            source.textStrokeWidth ?? source.strokeWidth ?? source.textOutlineWidth,
+            fallback.textStrokeWidth,
+            0,
+            256
+        ),
+        boxShadowColor: normalizeColor(
+            source.boxShadowColor ?? source.shadowColor,
+            fallback.boxShadowColor
+        ),
+        boxShadowX: clampNumber(
+            source.boxShadowX ?? source.shadowX ?? source.boxShadowOffsetX,
+            fallback.boxShadowX,
+            -2048,
+            2048
+        ),
+        boxShadowY: clampNumber(
+            source.boxShadowY ?? source.shadowY ?? source.boxShadowOffsetY,
+            fallback.boxShadowY,
+            -2048,
+            2048
+        ),
+        boxShadowBlur: clampNumber(
+            source.boxShadowBlur ?? source.shadowBlur ?? source.boxShadowRadius,
+            fallback.boxShadowBlur,
+            0,
+            4096
+        ),
+        boxShadowSpread: clampNumber(
+            source.boxShadowSpread ?? source.shadowSpread,
+            fallback.boxShadowSpread,
+            -1024,
+            1024
+        )
+    };
+}
+
+function sanitizeButtonSpriteSheet(rawSheet = {}, fallbackSheet = createDefaultButtonSpriteSheet()) {
+    const source = rawSheet && typeof rawSheet === 'object' ? rawSheet : {};
+    const fallback = fallbackSheet && typeof fallbackSheet === 'object' ? fallbackSheet : createDefaultButtonSpriteSheet();
+
+    return {
+        texturePath: normalizeString(source.texturePath ?? source.path ?? source.texture, fallback.texturePath),
+        columns: clampInteger(source.columns ?? source.spriteSheetColumns, fallback.columns, 1),
+        rows: clampInteger(source.rows ?? source.spriteSheetRows, fallback.rows, 1)
+    };
+}
+
+function sanitizeButtonSpriteState(rawState = {}, fallbackState = createDefaultButtonSpriteState(), totalFrames = 1) {
+    const source = rawState && typeof rawState === 'object' ? rawState : {};
+    const fallback = fallbackState && typeof fallbackState === 'object' ? fallbackState : createDefaultButtonSpriteState();
+
+    const frameCount = Math.max(1, Number(totalFrames) || 1);
+
+    const startFrame = clampInteger(source.startFrame, fallback.startFrame, 1, frameCount);
+    const rawEndFrame = clampInteger(source.endFrame, fallback.endFrame, startFrame, frameCount);
+
+    const speedSource = source.speed ?? source.fps;
+    const speedValue = Number(speedSource);
+    const fallbackSpeed = Math.max(0.1, Number(fallback.speed) || 8);
+
+    return {
+        startFrame,
+        endFrame: Math.max(startFrame, rawEndFrame),
+        speed: Number.isFinite(speedValue) ? Math.max(0.1, speedValue) : fallbackSpeed,
+        loop: normalizeBoolean(source.loop, fallback.loop)
+    };
+}
+
+function sanitizeSpriteWidgetAnimation(rawAnimation = {}, fallbackAnimation = createDefaultSpriteWidgetAnimation(), totalFrames = 1, index = 0) {
+    const source = rawAnimation && typeof rawAnimation === 'object' ? rawAnimation : {};
+    const fallback = fallbackAnimation && typeof fallbackAnimation === 'object'
+        ? fallbackAnimation
+        : createDefaultSpriteWidgetAnimation(index + 1, totalFrames);
+
+    const frameCount = Math.max(1, Number(totalFrames) || 1);
+    const startFrame = clampInteger(source.startFrame, fallback.startFrame, 1, frameCount);
+    const requestedEndFrame = clampInteger(source.endFrame, fallback.endFrame, startFrame, frameCount);
+    const fpsValue = Number(source.fps ?? source.speed);
+    const fallbackFps = Math.max(0.1, Number(fallback.fps ?? fallback.speed) || 8);
+
+    return {
+        name: normalizeString(source.name, fallback.name || `Animation ${index + 1}`) || `Animation ${index + 1}`,
+        startFrame,
+        endFrame: Math.max(startFrame, requestedEndFrame),
+        fps: Number.isFinite(fpsValue) ? Math.max(0.1, fpsValue) : fallbackFps,
+        loop: normalizeBoolean(source.loop, fallback.loop)
+    };
+}
+
+function normalizeWidgetRange(rawMinValue, rawMaxValue, fallbackMin = 0, fallbackMax = 1) {
+    let minValue = Number.isFinite(Number(rawMinValue)) ? Number(rawMinValue) : fallbackMin;
+    let maxValue = Number.isFinite(Number(rawMaxValue)) ? Number(rawMaxValue) : fallbackMax;
+    if (maxValue < minValue) {
+        const swap = minValue;
+        minValue = maxValue;
+        maxValue = swap;
+    }
+    if (Math.abs(maxValue - minValue) <= LAYOUT_EPSILON) {
+        maxValue = minValue + 1;
+    }
+    return { minValue, maxValue };
+}
+
+function clampWidgetRangeValue(value, minValue, maxValue, fallbackValue = minValue) {
+    const numeric = Number(value);
+    const fallback = Number.isFinite(Number(fallbackValue)) ? Number(fallbackValue) : minValue;
+    if (!Number.isFinite(numeric)) return clampNumber(fallback, minValue, minValue, maxValue);
+    return clampNumber(numeric, fallback, minValue, maxValue);
+}
+
+function normalizeWidgetRangeSettings(raw = {}, fallback = {}) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
+    const fallbackRange = normalizeWidgetRange(
+        fallbackSource.minValue ?? fallbackSource.min ?? 0,
+        fallbackSource.maxValue ?? fallbackSource.max ?? 1,
+        0,
+        1
+    );
+    const range = normalizeWidgetRange(
+        source.minValue ?? source.min,
+        source.maxValue ?? source.max,
+        fallbackRange.minValue,
+        fallbackRange.maxValue
+    );
+    const fallbackValue = clampWidgetRangeValue(
+        fallbackSource.value,
+        range.minValue,
+        range.maxValue,
+        range.minValue
+    );
+    const value = clampWidgetRangeValue(
+        source.value,
+        range.minValue,
+        range.maxValue,
+        fallbackValue
+    );
+    const rawStep = Number(source.step ?? fallbackSource.step ?? 0);
+    const step = Number.isFinite(rawStep) ? Math.max(0, rawStep) : 0;
+    return {
+        minValue: range.minValue,
+        maxValue: range.maxValue,
+        value,
+        step
+    };
+}
+
+function normalizeTabsList(rawTabs, fallbackTabs = DEFAULT_TABS) {
+    const fallback = Array.isArray(fallbackTabs) && fallbackTabs.length > 0
+        ? fallbackTabs
+        : DEFAULT_TABS;
+    const source = Array.isArray(rawTabs) ? rawTabs : fallback;
+    const tabs = source
+        .map((entry, index) => {
+            if (typeof entry !== 'string') return '';
+            const trimmed = entry.trim();
+            if (!trimmed) return '';
+            const capped = trimmed.slice(0, 48);
+            return capped || `Tab ${index + 1}`;
+        })
+        .filter(Boolean);
+    return tabs.length > 0 ? tabs : [...fallback];
+}
+
+function getWidgetDefaults(type) {
+    if (type === 'button') {
+        const normalState = createDefaultButtonVisualState();
+        const overState = {
+            ...normalState,
+            backgroundColor: '#4d93ff',
+            borderColor: '#a8caff'
+        };
+        const clickState = {
+            ...normalState,
+            backgroundColor: '#2f70dc',
+            borderColor: '#75a9ff'
+        };
+
+        const idleSprite = createDefaultButtonSpriteState();
+        const overSprite = createDefaultButtonSpriteState();
+        const clickSprite = createDefaultButtonSpriteState();
+        const spriteSheet = createDefaultButtonSpriteSheet();
+
+        return {
+            width: 180,
+            height: 48,
+            text: 'Button',
+            color: '#ffffff',
+            backgroundColor: '#3b82f6',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 8,
+            fontSize: 18,
+            fontWeight: 700,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            clickScale: 0.92,
+            clickScaleAnimate: false,
+            clickScaleSpeed: 12,
+            appearanceMode: 'default',
+            buttonStates: {
+                normal: normalState,
+                over: overState,
+                click: clickState
+            },
+            spriteSheet,
+            spriteStates: {
+                idle: idleSprite,
+                over: overSprite,
+                click: clickSprite
+            }
+        };
+    }
+    if (type === 'label') {
+        return {
+            width: 240,
+            height: 42,
+            text: 'Label',
+            color: '#f4f6fb',
+            backgroundColor: 'transparent',
+            borderColor: '#d9e4ff',
+            borderWidth: 0,
+            radius: 0,
+            fontSize: 24,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1
+        };
+    }
+    if (type === 'sprite') {
+        return {
+            width: 128,
+            height: 128,
+            text: 'Sprite',
+            color: '#ffffff',
+            backgroundColor: 'transparent',
+            borderColor: '#ffffff',
+            borderWidth: 0,
+            radius: 0,
+            fontSize: 16,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            texturePath: '',
+            animateTexture: false,
+            flipX: false,
+            flipY: false,
+            spriteSheetColumns: 1,
+            spriteSheetRows: 1,
+            spriteAnimations: [],
+            activeAnimationIndex: -1
+        };
+    }
+    if (type === 'mask') {
+        return {
+            width: 128,
+            height: 128,
+            text: 'Mask',
+            color: '#ffffff',
+            backgroundColor: 'transparent',
+            borderColor: '#8db8ff',
+            borderWidth: 0,
+            radius: 0,
+            fontSize: 16,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            texturePath: '',
+            animateTexture: false,
+            spriteSheetColumns: 1,
+            spriteSheetRows: 1,
+            spriteAnimations: [],
+            activeAnimationIndex: -1
+        };
+    }
+    if (type === 'grid-layout') {
+        return {
+            width: 420,
+            height: 260,
+            text: '',
+            color: '#f4f6fb',
+            backgroundColor: '#1d2433cc',
+            borderColor: '#e4b554',
+            borderWidth: 1,
+            radius: 12,
+            fontSize: 16,
+            fontWeight: 500,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            gridConstraint: 'fixed-columns',
+            gridConstraintCount: 4,
+            gridStartAxis: 'horizontal',
+            gridStartCorner: 'top-left',
+            gridPadding: [8, 8, 8, 8],
+            gridSpacing: [8, 8],
+            gridChildSizing: 'contain',
+            gridChildAlignment: [0.5, 0.5],
+            gridContainWidth: 100,
+            gridContainHeight: 100,
+            panelScrollbarSide: 'right',
+            panelScrollbarTrackColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackColor,
+            panelScrollbarTrackRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackRadius,
+            panelScrollbarTrackBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderWidth,
+            panelScrollbarTrackBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderColor,
+            panelScrollbarThumbColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbColor,
+            panelScrollbarThumbHoverColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbHoverColor,
+            panelScrollbarThumbRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbRadius,
+            panelScrollbarThumbBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderWidth,
+            panelScrollbarThumbBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderColor,
+            panelScrollbarArrowColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowColor,
+            panelScrollbarArrowHoverColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowHoverColor,
+            panelScrollbarArrowShape: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowShape,
+            panelScrollbarArrowRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowRadius,
+            panelScrollbarArrowBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderWidth,
+            panelScrollbarArrowBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor
+        };
+    }
+    if (type === 'slider') {
+        return {
+            width: 260,
+            height: 34,
+            text: '',
+            color: '#f4f6fb',
+            backgroundColor: '#1e2a3f',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 8,
+            fontSize: 14,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            minValue: 0,
+            maxValue: 1,
+            value: 0.5,
+            step: 0,
+            fillColor: '#4d93ff',
+            handleColor: '#f4f6fb',
+            sliderHandleSize: 0,
+            sliderHandleRadius: 999,
+            sliderHandleBorderWidth: 1,
+            sliderHandleBorderColor: 'rgba(8, 13, 21, 0.48)',
+            sliderHandleShadowColor: 'rgba(0, 0, 0, 0.35)',
+            sliderHandleShadowX: 0,
+            sliderHandleShadowY: 1,
+            sliderHandleShadowBlur: 4,
+            sliderHandleShadowSpread: 0
+        };
+    }
+    if (type === 'progress-bar') {
+        return {
+            width: 260,
+            height: 28,
+            text: '',
+            color: '#f4f6fb',
+            backgroundColor: '#1e2a3f',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 8,
+            fontSize: 14,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            minValue: 0,
+            maxValue: 1,
+            value: 0.65,
+            step: 0,
+            fillColor: '#4d93ff',
+            progressFillMode: 'linear',
+            progressDirection: 'clockwise'
+        };
+    }
+    if (type === 'switch') {
+        const offSprite = createDefaultButtonSpriteState();
+        const onSprite = createDefaultButtonSpriteState();
+        const switchSpriteSheet = createDefaultButtonSpriteSheet();
+        return {
+            width: 200,
+            height: 38,
+            text: 'Switch',
+            color: '#f4f6fb',
+            backgroundColor: 'transparent',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 10,
+            fontSize: 16,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            switchAppearance: 'toggle',
+            checked: false,
+            checkedBackgroundColor: '#4d93ff',
+            checkmarkColor: '#ffffff',
+            switchCheckmarkStrokeColor: 'rgba(0, 0, 0, 0)',
+            switchCheckmarkStrokeWidth: 0,
+            switchBoxBorderColor: '#8db8ff',
+            switchBoxBorderWidth: 1,
+            switchBoxRadius: 6,
+            switchBoxShadowColor: 'rgba(0, 0, 0, 0)',
+            switchBoxShadowX: 0,
+            switchBoxShadowY: 0,
+            switchBoxShadowBlur: 0,
+            switchBoxShadowSpread: 0,
+            onColor: '#4d93ff',
+            offColor: '#3b475d',
+            switchTrackBorderColor: '#8db8ff',
+            switchTrackBorderWidth: 1,
+            switchTrackRadius: 999,
+            switchTrackShadowColor: 'rgba(0, 0, 0, 0)',
+            switchTrackShadowX: 0,
+            switchTrackShadowY: 0,
+            switchTrackShadowBlur: 0,
+            switchTrackShadowSpread: 0,
+            thumbColor: '#ffffff',
+            switchThumbBorderColor: 'rgba(8, 13, 21, 0.48)',
+            switchThumbBorderWidth: 1,
+            switchThumbRadius: 999,
+            switchThumbShadowColor: 'rgba(0, 0, 0, 0.35)',
+            switchThumbShadowX: 0,
+            switchThumbShadowY: 1,
+            switchThumbShadowBlur: 4,
+            switchThumbShadowSpread: 0,
+            switchSpriteSheet,
+            switchSpriteStates: {
+                off: offSprite,
+                on: onSprite
+            }
+        };
+    }
+    if (type === 'tabs') {
+        return {
+            width: 360,
+            height: 220,
+            text: '',
+            color: '#f4f6fb',
+            backgroundColor: '#1d2433',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 10,
+            fontSize: 14,
+            fontWeight: 600,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            tabs: [...DEFAULT_TABS],
+            activeTabIndex: 0,
+            tabBarBackgroundColor: '#111a2d',
+            tabActiveColor: '#4d93ff',
+            tabInactiveColor: '#28344a',
+            tabTextColor: '#eef2f8'
+        };
+    }
+    if (type === 'text-input') {
+        return {
+            width: 280,
+            height: 40,
+            text: '',
+            placeholder: 'Enter text...',
+            placeholderColor: 'rgba(229, 236, 250, 0.46)',
+            maxLength: 0,
+            color: '#f4f6fb',
+            backgroundColor: '#1a2333',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 8,
+            fontSize: 16,
+            fontWeight: 500,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            textShadowColor: 'rgba(0, 0, 0, 0)',
+            textShadowX: 0,
+            textShadowY: 0,
+            textShadowBlur: 0,
+            textStrokeColor: 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: 0
+        };
+    }
+    if (type === 'dropdown') {
+        return {
+            width: 240,
+            height: 40,
+            text: 'Select...',
+            color: '#f4f6fb',
+            backgroundColor: '#1a2333',
+            borderColor: '#8db8ff',
+            borderWidth: 1,
+            radius: 8,
+            fontSize: 16,
+            fontWeight: 500,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 1,
+            activeOptionIndex: -1,
+            dropdownArrowColor: '#dce8ff',
+            textShadowColor: 'rgba(0, 0, 0, 0)',
+            textShadowX: 0,
+            textShadowY: 0,
+            textShadowBlur: 0,
+            textStrokeColor: 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: 0
+        };
+    }
+    return {
+        width: 320,
+        height: 180,
+        text: '',
+        color: '#f4f6fb',
+        backgroundColor: '#1d2433cc',
+        borderColor: '#e4b554',
+        borderWidth: 1,
+        radius: 12,
+        fontSize: 16,
+        fontWeight: 500,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        panelScrollbarSide: 'right',
+        panelScrollbarTrackColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackColor,
+        panelScrollbarTrackRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackRadius,
+        panelScrollbarTrackBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderWidth,
+        panelScrollbarTrackBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarTrackBorderColor,
+        panelScrollbarThumbColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbColor,
+        panelScrollbarThumbHoverColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbHoverColor,
+        panelScrollbarThumbRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbRadius,
+        panelScrollbarThumbBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderWidth,
+        panelScrollbarThumbBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarThumbBorderColor,
+        panelScrollbarArrowColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowColor,
+        panelScrollbarArrowHoverColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowHoverColor,
+        panelScrollbarArrowShape: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowShape,
+        panelScrollbarArrowRadius: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowRadius,
+        panelScrollbarArrowBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderWidth,
+        panelScrollbarArrowBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor
+    };
+}
+
+export function sanitizeWidget(raw = {}) {
+    const legacyRawType = typeof raw?.type === 'string' ? raw.type.trim().toLowerCase() : '';
+    const type = normalizeWidgetType(raw.type, 'panel');
+    const defaults = getWidgetDefaults(type);
+    const defaultName = (
+        type === 'panel'
+            ? 'Panel'
+            : (
+                type === 'grid-layout'
+                    ? 'Grid Layout'
+                    : (
+                        (typeof defaults.text === 'string' && defaults.text.trim())
+                            ? defaults.text
+                            : String(type || 'widget')
+                                .split('-')
+                                .filter(Boolean)
+                                .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+                                .join(' ')
+                    )
+            )
+    ) || 'Widget';
+    const width = clampNumber(raw.width, defaults.width, 1);
+    const height = clampNumber(raw.height, defaults.height, 1);
+
+    let presetAnchor = null;
+    let presetPivot = null;
+    if (typeof raw.anchorPreset === 'string') {
+        const preset = resolveWidgetAnchorPreset(raw.anchorPreset);
+        if (preset) {
+            presetAnchor = preset.anchor;
+            presetPivot = preset.pivot;
+        }
+    }
+
+    const anchor = normalizeWidgetAnchor(raw.anchor, presetAnchor || DEFAULT_WIDGET_ANCHOR);
+    const pivotFallback = presetPivot || getDefaultPivotForAnchor(anchor);
+    const pivot = normalizeWidgetPivot(raw.pivot, pivotFallback);
+    const legacyMargin = buildLegacyMargin(raw, width, height);
+    const marginSource = normalizeMarginSource(raw.margin, legacyMargin);
+    const margin = normalizeWidgetMargin(marginSource, legacyMargin);
+    const offsetXY = getWidgetOffsetXY(
+        { anchor, pivot },
+        1,
+        1,
+        margin[0],
+        margin[1],
+        Math.max(1, width),
+        Math.max(1, height)
+    );
+
+    const sanitized = {
+        id: normalizeString(raw.id, createId('widget')),
+        type,
+        parentId: raw.parentId ? normalizeString(raw.parentId, null) : null,
+        name: normalizeString(raw.name, defaultName),
+        x: clampNumber(raw.x, offsetXY.x),
+        y: clampNumber(raw.y, offsetXY.y),
+        width,
+        height,
+        anchor,
+        pivot,
+        margin,
+        text: normalizeString(raw.text, defaults.text),
+        visible: normalizeBoolean(raw.visible, true),
+        enabled: normalizeBoolean(raw.enabled, true),
+        logicName: normalizeString(raw.logicName, ''),
+        action: normalizeString(raw.action, ''),
+        color: normalizeColor(raw.color, defaults.color),
+        backgroundColor: normalizeColor(raw.backgroundColor, defaults.backgroundColor),
+        borderColor: normalizeColor(raw.borderColor, defaults.borderColor),
+        borderWidth: clampNumber(raw.borderWidth, defaults.borderWidth, 0),
+        radius: clampNumber(raw.radius, defaults.radius, 0),
+        fontSize: clampNumber(raw.fontSize, defaults.fontSize, 1),
+        fontWeight: clampNumber(raw.fontWeight, defaults.fontWeight, 100),
+        textLayout: normalizeTextLayout(
+            raw.textLayout ?? raw.textFlow ?? raw.writingMode,
+            defaults.textLayout ?? 'horizontal'
+        ),
+        fontItalic: normalizeBoolean(raw.fontItalic, false),
+        fontPath: normalizeAssetRelativePath(raw.fontPath ?? raw.fontFile, ''),
+        textShadowColor: normalizeColor(
+            raw.textShadowColor ?? raw.shadowTextColor ?? raw.textShadow,
+            defaults.textShadowColor ?? 'rgba(0, 0, 0, 0)'
+        ),
+        textShadowX: clampNumber(
+            raw.textShadowX ?? raw.shadowTextX ?? raw.textShadowOffsetX,
+            Number.isFinite(Number(defaults.textShadowX)) ? Number(defaults.textShadowX) : 0,
+            -2048,
+            2048
+        ),
+        textShadowY: clampNumber(
+            raw.textShadowY ?? raw.shadowTextY ?? raw.textShadowOffsetY,
+            Number.isFinite(Number(defaults.textShadowY)) ? Number(defaults.textShadowY) : 0,
+            -2048,
+            2048
+        ),
+        textShadowBlur: clampNumber(
+            raw.textShadowBlur ?? raw.shadowTextBlur ?? raw.textShadowRadius,
+            Number.isFinite(Number(defaults.textShadowBlur)) ? Number(defaults.textShadowBlur) : 0,
+            0,
+            4096
+        ),
+        textStrokeColor: normalizeColor(
+            raw.textStrokeColor ?? raw.strokeColor ?? raw.textOutlineColor,
+            defaults.textStrokeColor ?? 'rgba(0, 0, 0, 0)'
+        ),
+        textStrokeWidth: clampNumber(
+            raw.textStrokeWidth ?? raw.strokeWidth ?? raw.textOutlineWidth,
+            Number.isFinite(Number(defaults.textStrokeWidth)) ? Number(defaults.textStrokeWidth) : 0,
+            0,
+            256
+        ),
+        rotation: clampNumber(raw.rotation, defaults.rotation, -360000, 360000),
+        scaleX: clampNumber(raw.scaleX, defaults.scaleX, 0.01, 100),
+        scaleY: clampNumber(raw.scaleY, defaults.scaleY, 0.01, 100),
+        opacity: clampNumber(raw.opacity, defaults.opacity, 0, 1),
+        colorTextureLayers: normalizeColorTextureLayersMap(raw.colorTextureLayers)
+    };
+
+    if (type === 'button') {
+        const appearanceMode = normalizeButtonAppearanceMode(
+            raw.appearanceMode ?? raw.buttonAppearanceMode ?? raw.buttonAppearance,
+            defaults.appearanceMode
+        );
+
+        const rawButtonStates = raw.buttonStates && typeof raw.buttonStates === 'object' ? raw.buttonStates : {};
+        const fallbackNormalState = sanitizeButtonVisualState({
+            color: sanitized.color,
+            backgroundColor: sanitized.backgroundColor,
+            borderColor: sanitized.borderColor,
+            borderWidth: sanitized.borderWidth,
+            radius: sanitized.radius,
+            fontSize: sanitized.fontSize,
+            fontWeight: sanitized.fontWeight,
+            textShadowColor: raw.textShadowColor,
+            textShadowX: raw.textShadowX,
+            textShadowY: raw.textShadowY,
+            textShadowBlur: raw.textShadowBlur,
+            textStrokeColor: raw.textStrokeColor,
+            textStrokeWidth: raw.textStrokeWidth,
+            boxShadowColor: raw.boxShadowColor,
+            boxShadowX: raw.boxShadowX,
+            boxShadowY: raw.boxShadowY,
+            boxShadowBlur: raw.boxShadowBlur,
+            boxShadowSpread: raw.boxShadowSpread
+        }, defaults.buttonStates.normal);
+
+        const normalState = sanitizeButtonVisualState(rawButtonStates.normal, fallbackNormalState);
+        const overState = sanitizeButtonVisualState(rawButtonStates.over, defaults.buttonStates.over || normalState);
+        const clickState = sanitizeButtonVisualState(rawButtonStates.click, defaults.buttonStates.click || normalState);
+
+        const rawSpriteStates = raw.spriteStates && typeof raw.spriteStates === 'object' ? raw.spriteStates : {};
+        const legacySheetSource = (
+            rawSpriteStates.idle && typeof rawSpriteStates.idle === 'object'
+                ? rawSpriteStates.idle
+                : {}
+        );
+        const rawSpriteSheet = raw.spriteSheet && typeof raw.spriteSheet === 'object' ? raw.spriteSheet : {};
+        const spriteSheet = sanitizeButtonSpriteSheet({
+            texturePath: rawSpriteSheet.texturePath ?? rawSpriteSheet.path ?? rawSpriteSheet.texture ?? legacySheetSource.texturePath ?? legacySheetSource.path ?? legacySheetSource.texture,
+            columns: rawSpriteSheet.columns ?? rawSpriteSheet.spriteSheetColumns ?? raw.spriteSheetColumns ?? legacySheetSource.columns ?? legacySheetSource.spriteSheetColumns,
+            rows: rawSpriteSheet.rows ?? rawSpriteSheet.spriteSheetRows ?? raw.spriteSheetRows ?? legacySheetSource.rows ?? legacySheetSource.spriteSheetRows
+        }, defaults.spriteSheet || createDefaultButtonSpriteSheet());
+        const totalFrames = Math.max(1, spriteSheet.columns * spriteSheet.rows);
+
+        const idleSprite = sanitizeButtonSpriteState(rawSpriteStates.idle, defaults.spriteStates.idle, totalFrames);
+        const overSprite = sanitizeButtonSpriteState(rawSpriteStates.over, defaults.spriteStates.over || idleSprite, totalFrames);
+        const clickSprite = sanitizeButtonSpriteState(rawSpriteStates.click, defaults.spriteStates.click || idleSprite, totalFrames);
+
+        sanitized.appearanceMode = appearanceMode;
+        sanitized.clickScale = clampNumber(raw.clickScale, defaults.clickScale, 0.5, 1.0);
+        sanitized.clickScaleAnimate = normalizeBoolean(
+            raw.clickScaleAnimate ?? raw.clickScaleAnimated ?? raw.animateClickScale,
+            defaults.clickScaleAnimate
+        );
+        sanitized.clickScaleSpeed = clampNumber(
+            raw.clickScaleSpeed ?? raw.clickScaleAnimSpeed,
+            defaults.clickScaleSpeed,
+            0.01,
+            1000
+        );
+        sanitized.buttonStates = {
+            normal: normalState,
+            over: overState,
+            click: clickState
+        };
+        sanitized.spriteSheet = spriteSheet;
+        sanitized.spriteStates = {
+            idle: idleSprite,
+            over: overSprite,
+            click: clickSprite
+        };
+    } else if (type === 'sprite' || type === 'mask') {
+        const columns = clampInteger(
+            raw.spriteSheetColumns ?? raw.columns ?? raw.spriteSheet?.columns,
+            defaults.spriteSheetColumns,
+            1
+        );
+        const rows = clampInteger(
+            raw.spriteSheetRows ?? raw.rows ?? raw.spriteSheet?.rows,
+            defaults.spriteSheetRows,
+            1
+        );
+        const totalFrames = Math.max(1, columns * rows);
+        const rawAnimations = Array.isArray(raw.spriteAnimations) ? raw.spriteAnimations : [];
+        const spriteAnimations = rawAnimations.map((animation, animationIndex) => (
+            sanitizeSpriteWidgetAnimation(
+                animation,
+                createDefaultSpriteWidgetAnimation(animationIndex + 1, totalFrames),
+                totalFrames,
+                animationIndex
+            )
+        ));
+
+        const maxAnimationIndex = spriteAnimations.length > 0 ? spriteAnimations.length - 1 : -1;
+        const requestedAnimationIndex = clampInteger(
+            raw.activeAnimationIndex,
+            defaults.activeAnimationIndex,
+            -1,
+            Math.max(-1, maxAnimationIndex)
+        );
+
+        sanitized.texturePath = normalizeString(
+            raw.texturePath
+            ?? raw.path
+            ?? raw.texture
+            ?? raw.spriteSheet?.texturePath
+            ?? raw.spriteSheet?.path
+            ?? raw.spriteSheet?.texture,
+            defaults.texturePath
+        );
+        sanitized.animateTexture = normalizeBoolean(raw.animateTexture, defaults.animateTexture);
+        sanitized.flipX = normalizeBoolean(raw.flipX, defaults.flipX);
+        sanitized.flipY = normalizeBoolean(raw.flipY, defaults.flipY);
+        sanitized.spriteSheetColumns = columns;
+        sanitized.spriteSheetRows = rows;
+        sanitized.spriteAnimations = spriteAnimations;
+        sanitized.activeAnimationIndex = spriteAnimations.length > 0 ? requestedAnimationIndex : -1;
+    } else if (type === 'grid-layout') {
+        const gridSettings = normalizeGridLayoutSettings(raw, defaults);
+        const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
+        sanitized.gridConstraint = gridSettings.gridConstraint;
+        sanitized.gridConstraintCount = gridSettings.gridConstraintCount;
+        sanitized.gridStartAxis = gridSettings.gridStartAxis;
+        sanitized.gridStartCorner = gridSettings.gridStartCorner;
+        sanitized.gridPadding = gridSettings.gridPadding;
+        sanitized.gridSpacing = gridSettings.gridSpacing;
+        sanitized.gridChildSizing = gridSettings.gridChildSizing;
+        sanitized.gridChildAlignment = gridSettings.gridChildAlignment;
+        sanitized.gridContainWidth = gridSettings.gridContainWidth;
+        sanitized.gridContainHeight = gridSettings.gridContainHeight;
+        sanitized.panelScrollbarSide = normalizePanelScrollbarSide(
+            raw.panelScrollbarSide
+            ?? raw.scrollbarSide
+            ?? raw.scrollbar
+            ?? raw.scrollSide
+            ?? raw.panelScroll,
+            defaults.panelScrollbarSide
+        );
+        sanitized.panelScrollbarTrackColor = scrollbarColors.panelScrollbarTrackColor;
+        sanitized.panelScrollbarTrackRadius = scrollbarColors.panelScrollbarTrackRadius;
+        sanitized.panelScrollbarTrackBorderWidth = scrollbarColors.panelScrollbarTrackBorderWidth;
+        sanitized.panelScrollbarTrackBorderColor = scrollbarColors.panelScrollbarTrackBorderColor;
+        sanitized.panelScrollbarThumbColor = scrollbarColors.panelScrollbarThumbColor;
+        sanitized.panelScrollbarThumbHoverColor = scrollbarColors.panelScrollbarThumbHoverColor;
+        sanitized.panelScrollbarThumbRadius = scrollbarColors.panelScrollbarThumbRadius;
+        sanitized.panelScrollbarThumbBorderWidth = scrollbarColors.panelScrollbarThumbBorderWidth;
+        sanitized.panelScrollbarThumbBorderColor = scrollbarColors.panelScrollbarThumbBorderColor;
+        sanitized.panelScrollbarArrowColor = scrollbarColors.panelScrollbarArrowColor;
+        sanitized.panelScrollbarArrowHoverColor = scrollbarColors.panelScrollbarArrowHoverColor;
+        sanitized.panelScrollbarArrowShape = scrollbarColors.panelScrollbarArrowShape;
+        sanitized.panelScrollbarArrowRadius = scrollbarColors.panelScrollbarArrowRadius;
+        sanitized.panelScrollbarArrowBorderWidth = scrollbarColors.panelScrollbarArrowBorderWidth;
+        sanitized.panelScrollbarArrowBorderColor = scrollbarColors.panelScrollbarArrowBorderColor;
+    } else if (type === 'panel') {
+        const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
+        sanitized.panelScrollbarSide = normalizePanelScrollbarSide(
+            raw.panelScrollbarSide
+            ?? raw.scrollbarSide
+            ?? raw.scrollbar
+            ?? raw.scrollSide
+            ?? raw.panelScroll,
+            defaults.panelScrollbarSide
+        );
+        sanitized.panelScrollbarTrackColor = scrollbarColors.panelScrollbarTrackColor;
+        sanitized.panelScrollbarTrackRadius = scrollbarColors.panelScrollbarTrackRadius;
+        sanitized.panelScrollbarTrackBorderWidth = scrollbarColors.panelScrollbarTrackBorderWidth;
+        sanitized.panelScrollbarTrackBorderColor = scrollbarColors.panelScrollbarTrackBorderColor;
+        sanitized.panelScrollbarThumbColor = scrollbarColors.panelScrollbarThumbColor;
+        sanitized.panelScrollbarThumbHoverColor = scrollbarColors.panelScrollbarThumbHoverColor;
+        sanitized.panelScrollbarThumbRadius = scrollbarColors.panelScrollbarThumbRadius;
+        sanitized.panelScrollbarThumbBorderWidth = scrollbarColors.panelScrollbarThumbBorderWidth;
+        sanitized.panelScrollbarThumbBorderColor = scrollbarColors.panelScrollbarThumbBorderColor;
+        sanitized.panelScrollbarArrowColor = scrollbarColors.panelScrollbarArrowColor;
+        sanitized.panelScrollbarArrowHoverColor = scrollbarColors.panelScrollbarArrowHoverColor;
+        sanitized.panelScrollbarArrowShape = scrollbarColors.panelScrollbarArrowShape;
+        sanitized.panelScrollbarArrowRadius = scrollbarColors.panelScrollbarArrowRadius;
+        sanitized.panelScrollbarArrowBorderWidth = scrollbarColors.panelScrollbarArrowBorderWidth;
+        sanitized.panelScrollbarArrowBorderColor = scrollbarColors.panelScrollbarArrowBorderColor;
+    } else if (type === 'slider') {
+        const range = normalizeWidgetRangeSettings(raw, defaults);
+        sanitized.minValue = range.minValue;
+        sanitized.maxValue = range.maxValue;
+        sanitized.value = range.value;
+        sanitized.step = range.step;
+        sanitized.fillColor = normalizeColor(raw.fillColor ?? raw.progressColor, defaults.fillColor);
+        sanitized.handleColor = normalizeColor(raw.handleColor ?? raw.knobColor, defaults.handleColor);
+        sanitized.sliderHandleSize = clampNumber(
+            raw.sliderHandleSize ?? raw.handleSize ?? raw.knobSize,
+            Number.isFinite(Number(defaults.sliderHandleSize)) ? Number(defaults.sliderHandleSize) : 0,
+            0,
+            1024
+        );
+        sanitized.sliderHandleRadius = clampNumber(
+            raw.sliderHandleRadius ?? raw.handleRadius ?? raw.knobRadius,
+            Number.isFinite(Number(defaults.sliderHandleRadius)) ? Number(defaults.sliderHandleRadius) : 999,
+            0,
+            999
+        );
+        sanitized.sliderHandleBorderWidth = clampNumber(
+            raw.sliderHandleBorderWidth ?? raw.handleBorderWidth ?? raw.knobBorderWidth,
+            Number.isFinite(Number(defaults.sliderHandleBorderWidth)) ? Number(defaults.sliderHandleBorderWidth) : 1,
+            0,
+            64
+        );
+        sanitized.sliderHandleBorderColor = normalizeColor(
+            raw.sliderHandleBorderColor ?? raw.handleBorderColor ?? raw.knobBorderColor,
+            defaults.sliderHandleBorderColor ?? 'rgba(8, 13, 21, 0.48)'
+        );
+        sanitized.sliderHandleShadowColor = normalizeColor(
+            raw.sliderHandleShadowColor ?? raw.handleShadowColor ?? raw.knobShadowColor,
+            defaults.sliderHandleShadowColor ?? 'rgba(0, 0, 0, 0.35)'
+        );
+        sanitized.sliderHandleShadowX = clampNumber(
+            raw.sliderHandleShadowX ?? raw.handleShadowX ?? raw.knobShadowX,
+            Number.isFinite(Number(defaults.sliderHandleShadowX)) ? Number(defaults.sliderHandleShadowX) : 0,
+            -1024,
+            1024
+        );
+        sanitized.sliderHandleShadowY = clampNumber(
+            raw.sliderHandleShadowY ?? raw.handleShadowY ?? raw.knobShadowY,
+            Number.isFinite(Number(defaults.sliderHandleShadowY)) ? Number(defaults.sliderHandleShadowY) : 1,
+            -1024,
+            1024
+        );
+        sanitized.sliderHandleShadowBlur = clampNumber(
+            raw.sliderHandleShadowBlur ?? raw.handleShadowBlur ?? raw.knobShadowBlur,
+            Number.isFinite(Number(defaults.sliderHandleShadowBlur)) ? Number(defaults.sliderHandleShadowBlur) : 4,
+            0,
+            1024
+        );
+        sanitized.sliderHandleShadowSpread = clampNumber(
+            raw.sliderHandleShadowSpread ?? raw.handleShadowSpread ?? raw.knobShadowSpread,
+            Number.isFinite(Number(defaults.sliderHandleShadowSpread)) ? Number(defaults.sliderHandleShadowSpread) : 0,
+            -1024,
+            1024
+        );
+    } else if (type === 'progress-bar') {
+        const range = normalizeWidgetRangeSettings(raw, defaults);
+        sanitized.minValue = range.minValue;
+        sanitized.maxValue = range.maxValue;
+        sanitized.value = range.value;
+        sanitized.step = range.step;
+        sanitized.fillColor = normalizeColor(raw.fillColor ?? raw.progressColor ?? raw.barColor, defaults.fillColor);
+        sanitized.progressFillMode = normalizeProgressBarFillMode(
+            raw.progressFillMode
+            ?? raw.fillMode
+            ?? raw.progressMode,
+            defaults.progressFillMode
+        );
+        sanitized.progressDirection = normalizeProgressBarDirection(
+            raw.progressDirection
+            ?? raw.fillDirection
+            ?? raw.direction,
+            defaults.progressDirection
+        );
+    } else if (type === 'switch') {
+        const legacyAppearance = legacyRawType === 'checkbox'
+            ? 'checkbox'
+            : (legacyRawType === 'toggle' ? 'toggle' : null);
+        const rawSwitchSpriteStates = raw.switchSpriteStates && typeof raw.switchSpriteStates === 'object'
+            ? raw.switchSpriteStates
+            : {};
+        const rawLegacySpriteStates = raw.spriteStates && typeof raw.spriteStates === 'object'
+            ? raw.spriteStates
+            : {};
+        const rawSwitchSpriteSheet = raw.switchSpriteSheet && typeof raw.switchSpriteSheet === 'object'
+            ? raw.switchSpriteSheet
+            : {};
+        const rawLegacySpriteSheet = raw.spriteSheet && typeof raw.spriteSheet === 'object'
+            ? raw.spriteSheet
+            : {};
+        const legacyOffState = (
+            rawSwitchSpriteStates.off && typeof rawSwitchSpriteStates.off === 'object'
+                ? rawSwitchSpriteStates.off
+                : (
+                    rawLegacySpriteStates.off && typeof rawLegacySpriteStates.off === 'object'
+                        ? rawLegacySpriteStates.off
+                        : (
+                            rawLegacySpriteStates.idle && typeof rawLegacySpriteStates.idle === 'object'
+                                ? rawLegacySpriteStates.idle
+                                : {}
+                        )
+                )
+        );
+        const switchSpriteSheet = sanitizeButtonSpriteSheet({
+            texturePath: rawSwitchSpriteSheet.texturePath
+                ?? rawSwitchSpriteSheet.path
+                ?? rawSwitchSpriteSheet.texture
+                ?? rawLegacySpriteSheet.texturePath
+                ?? rawLegacySpriteSheet.path
+                ?? rawLegacySpriteSheet.texture
+                ?? legacyOffState.texturePath
+                ?? legacyOffState.path
+                ?? legacyOffState.texture,
+            columns: rawSwitchSpriteSheet.columns
+                ?? rawSwitchSpriteSheet.spriteSheetColumns
+                ?? raw.switchSpriteSheetColumns
+                ?? rawLegacySpriteSheet.columns
+                ?? rawLegacySpriteSheet.spriteSheetColumns
+                ?? raw.spriteSheetColumns
+                ?? legacyOffState.columns
+                ?? legacyOffState.spriteSheetColumns,
+            rows: rawSwitchSpriteSheet.rows
+                ?? rawSwitchSpriteSheet.spriteSheetRows
+                ?? raw.switchSpriteSheetRows
+                ?? rawLegacySpriteSheet.rows
+                ?? rawLegacySpriteSheet.spriteSheetRows
+                ?? raw.spriteSheetRows
+                ?? legacyOffState.rows
+                ?? legacyOffState.spriteSheetRows
+        }, defaults.switchSpriteSheet || createDefaultButtonSpriteSheet());
+        const switchTotalFrames = Math.max(1, switchSpriteSheet.columns * switchSpriteSheet.rows);
+        const offSprite = sanitizeButtonSpriteState(
+            rawSwitchSpriteStates.off ?? rawLegacySpriteStates.off ?? rawLegacySpriteStates.idle,
+            defaults.switchSpriteStates?.off || createDefaultButtonSpriteState(),
+            switchTotalFrames
+        );
+        const onSprite = sanitizeButtonSpriteState(
+            rawSwitchSpriteStates.on ?? rawLegacySpriteStates.on ?? rawLegacySpriteStates.click,
+            defaults.switchSpriteStates?.on || offSprite,
+            switchTotalFrames
+        );
+
+        sanitized.switchAppearance = normalizeSwitchAppearance(
+            raw.switchAppearance
+            ?? raw.switchMode
+            ?? raw.appearance
+            ?? legacyAppearance,
+            defaults.switchAppearance
+        );
+        sanitized.checked = normalizeBoolean(raw.checked, defaults.checked);
+        sanitized.checkedBackgroundColor = normalizeColor(raw.checkedBackgroundColor ?? raw.onColor, defaults.checkedBackgroundColor);
+        sanitized.checkmarkColor = normalizeColor(raw.checkmarkColor ?? raw.checkColor, defaults.checkmarkColor);
+        sanitized.switchCheckmarkStrokeColor = normalizeColor(
+            raw.switchCheckmarkStrokeColor ?? raw.checkmarkStrokeColor ?? raw.checkStrokeColor,
+            defaults.switchCheckmarkStrokeColor ?? 'rgba(0, 0, 0, 0)'
+        );
+        sanitized.switchCheckmarkStrokeWidth = clampNumber(
+            raw.switchCheckmarkStrokeWidth ?? raw.checkmarkStrokeWidth ?? raw.checkStrokeWidth,
+            Number.isFinite(Number(defaults.switchCheckmarkStrokeWidth)) ? Number(defaults.switchCheckmarkStrokeWidth) : 0,
+            0,
+            256
+        );
+        sanitized.switchBoxBorderColor = normalizeColor(
+            raw.switchBoxBorderColor ?? raw.checkboxBorderColor ?? raw.boxBorderColor ?? raw.borderColor,
+            defaults.switchBoxBorderColor ?? sanitized.borderColor
+        );
+        sanitized.switchBoxBorderWidth = clampNumber(
+            raw.switchBoxBorderWidth ?? raw.checkboxBorderWidth ?? raw.boxBorderWidth ?? raw.borderWidth,
+            Number.isFinite(Number(defaults.switchBoxBorderWidth)) ? Number(defaults.switchBoxBorderWidth) : sanitized.borderWidth,
+            0,
+            256
+        );
+        sanitized.switchBoxRadius = clampNumber(
+            raw.switchBoxRadius ?? raw.checkboxRadius ?? raw.boxRadius ?? raw.radius,
+            Number.isFinite(Number(defaults.switchBoxRadius)) ? Number(defaults.switchBoxRadius) : sanitized.radius,
+            0,
+            4096
+        );
+        sanitized.switchBoxShadowColor = normalizeColor(
+            raw.switchBoxShadowColor ?? raw.checkboxShadowColor ?? raw.boxShadowColor,
+            defaults.switchBoxShadowColor ?? 'rgba(0, 0, 0, 0)'
+        );
+        sanitized.switchBoxShadowX = clampNumber(
+            raw.switchBoxShadowX ?? raw.checkboxShadowX ?? raw.boxShadowX,
+            Number.isFinite(Number(defaults.switchBoxShadowX)) ? Number(defaults.switchBoxShadowX) : 0,
+            -2048,
+            2048
+        );
+        sanitized.switchBoxShadowY = clampNumber(
+            raw.switchBoxShadowY ?? raw.checkboxShadowY ?? raw.boxShadowY,
+            Number.isFinite(Number(defaults.switchBoxShadowY)) ? Number(defaults.switchBoxShadowY) : 0,
+            -2048,
+            2048
+        );
+        sanitized.switchBoxShadowBlur = clampNumber(
+            raw.switchBoxShadowBlur ?? raw.checkboxShadowBlur ?? raw.boxShadowBlur,
+            Number.isFinite(Number(defaults.switchBoxShadowBlur)) ? Number(defaults.switchBoxShadowBlur) : 0,
+            0,
+            4096
+        );
+        sanitized.switchBoxShadowSpread = clampNumber(
+            raw.switchBoxShadowSpread ?? raw.checkboxShadowSpread ?? raw.boxShadowSpread,
+            Number.isFinite(Number(defaults.switchBoxShadowSpread)) ? Number(defaults.switchBoxShadowSpread) : 0,
+            -1024,
+            1024
+        );
+        sanitized.onColor = normalizeColor(raw.onColor ?? raw.checkedBackgroundColor, defaults.onColor);
+        sanitized.offColor = normalizeColor(raw.offColor ?? raw.uncheckedBackgroundColor, defaults.offColor);
+        sanitized.switchTrackBorderColor = normalizeColor(
+            raw.switchTrackBorderColor ?? raw.toggleBorderColor ?? raw.trackBorderColor ?? raw.borderColor,
+            defaults.switchTrackBorderColor ?? sanitized.borderColor
+        );
+        sanitized.switchTrackBorderWidth = clampNumber(
+            raw.switchTrackBorderWidth ?? raw.toggleBorderWidth ?? raw.trackBorderWidth ?? raw.borderWidth,
+            Number.isFinite(Number(defaults.switchTrackBorderWidth)) ? Number(defaults.switchTrackBorderWidth) : sanitized.borderWidth,
+            0,
+            256
+        );
+        sanitized.switchTrackRadius = clampNumber(
+            raw.switchTrackRadius ?? raw.toggleRadius ?? raw.trackRadius ?? defaults.switchTrackRadius,
+            Number.isFinite(Number(defaults.switchTrackRadius)) ? Number(defaults.switchTrackRadius) : 999,
+            0,
+            4096
+        );
+        sanitized.switchTrackShadowColor = normalizeColor(
+            raw.switchTrackShadowColor ?? raw.toggleShadowColor ?? raw.trackShadowColor,
+            defaults.switchTrackShadowColor ?? 'rgba(0, 0, 0, 0)'
+        );
+        sanitized.switchTrackShadowX = clampNumber(
+            raw.switchTrackShadowX ?? raw.toggleShadowX ?? raw.trackShadowX,
+            Number.isFinite(Number(defaults.switchTrackShadowX)) ? Number(defaults.switchTrackShadowX) : 0,
+            -2048,
+            2048
+        );
+        sanitized.switchTrackShadowY = clampNumber(
+            raw.switchTrackShadowY ?? raw.toggleShadowY ?? raw.trackShadowY,
+            Number.isFinite(Number(defaults.switchTrackShadowY)) ? Number(defaults.switchTrackShadowY) : 0,
+            -2048,
+            2048
+        );
+        sanitized.switchTrackShadowBlur = clampNumber(
+            raw.switchTrackShadowBlur ?? raw.toggleShadowBlur ?? raw.trackShadowBlur,
+            Number.isFinite(Number(defaults.switchTrackShadowBlur)) ? Number(defaults.switchTrackShadowBlur) : 0,
+            0,
+            4096
+        );
+        sanitized.switchTrackShadowSpread = clampNumber(
+            raw.switchTrackShadowSpread ?? raw.toggleShadowSpread ?? raw.trackShadowSpread,
+            Number.isFinite(Number(defaults.switchTrackShadowSpread)) ? Number(defaults.switchTrackShadowSpread) : 0,
+            -1024,
+            1024
+        );
+        sanitized.thumbColor = normalizeColor(raw.thumbColor ?? raw.handleColor, defaults.thumbColor);
+        sanitized.switchThumbBorderColor = normalizeColor(
+            raw.switchThumbBorderColor ?? raw.thumbBorderColor,
+            defaults.switchThumbBorderColor ?? 'rgba(8, 13, 21, 0.48)'
+        );
+        sanitized.switchThumbBorderWidth = clampNumber(
+            raw.switchThumbBorderWidth ?? raw.thumbBorderWidth,
+            Number.isFinite(Number(defaults.switchThumbBorderWidth)) ? Number(defaults.switchThumbBorderWidth) : 1,
+            0,
+            256
+        );
+        sanitized.switchThumbRadius = clampNumber(
+            raw.switchThumbRadius ?? raw.thumbRadius ?? defaults.switchThumbRadius,
+            Number.isFinite(Number(defaults.switchThumbRadius)) ? Number(defaults.switchThumbRadius) : 999,
+            0,
+            4096
+        );
+        sanitized.switchThumbShadowColor = normalizeColor(
+            raw.switchThumbShadowColor ?? raw.thumbShadowColor,
+            defaults.switchThumbShadowColor ?? 'rgba(0, 0, 0, 0.35)'
+        );
+        sanitized.switchThumbShadowX = clampNumber(
+            raw.switchThumbShadowX ?? raw.thumbShadowX,
+            Number.isFinite(Number(defaults.switchThumbShadowX)) ? Number(defaults.switchThumbShadowX) : 0,
+            -2048,
+            2048
+        );
+        sanitized.switchThumbShadowY = clampNumber(
+            raw.switchThumbShadowY ?? raw.thumbShadowY,
+            Number.isFinite(Number(defaults.switchThumbShadowY)) ? Number(defaults.switchThumbShadowY) : 1,
+            -2048,
+            2048
+        );
+        sanitized.switchThumbShadowBlur = clampNumber(
+            raw.switchThumbShadowBlur ?? raw.thumbShadowBlur,
+            Number.isFinite(Number(defaults.switchThumbShadowBlur)) ? Number(defaults.switchThumbShadowBlur) : 4,
+            0,
+            4096
+        );
+        sanitized.switchThumbShadowSpread = clampNumber(
+            raw.switchThumbShadowSpread ?? raw.thumbShadowSpread,
+            Number.isFinite(Number(defaults.switchThumbShadowSpread)) ? Number(defaults.switchThumbShadowSpread) : 0,
+            -1024,
+            1024
+        );
+        sanitized.switchSpriteSheet = switchSpriteSheet;
+        sanitized.switchSpriteStates = {
+            off: offSprite,
+            on: onSprite
+        };
+    } else if (type === 'tabs') {
+        const tabs = normalizeTabsList(raw.tabs ?? raw.tabLabels, defaults.tabs);
+        sanitized.tabs = tabs;
+        sanitized.activeTabIndex = clampInteger(raw.activeTabIndex, defaults.activeTabIndex, 0, Math.max(0, tabs.length - 1));
+        sanitized.tabBarBackgroundColor = normalizeColor(raw.tabBarBackgroundColor ?? raw.tabStripColor, defaults.tabBarBackgroundColor);
+        sanitized.tabActiveColor = normalizeColor(raw.tabActiveColor ?? raw.activeTabColor, defaults.tabActiveColor);
+        sanitized.tabInactiveColor = normalizeColor(raw.tabInactiveColor ?? raw.inactiveTabColor, defaults.tabInactiveColor);
+        sanitized.tabTextColor = normalizeColor(raw.tabTextColor, defaults.tabTextColor);
+    } else if (type === 'text-input') {
+        sanitized.placeholder = normalizeString(raw.placeholder, defaults.placeholder);
+        sanitized.placeholderColor = normalizeColor(raw.placeholderColor, defaults.placeholderColor);
+        sanitized.maxLength = clampInteger(
+            raw.maxLength,
+            Number.isFinite(Number(defaults.maxLength)) ? Number(defaults.maxLength) : 0,
+            0,
+            1000000
+        );
+    } else if (type === 'dropdown') {
+        sanitized.activeOptionIndex = clampInteger(
+            raw.activeOptionIndex,
+            Number.isFinite(Number(defaults.activeOptionIndex)) ? Number(defaults.activeOptionIndex) : -1,
+            -1,
+            1000000
+        );
+        sanitized.dropdownArrowColor = normalizeColor(raw.dropdownArrowColor, defaults.dropdownArrowColor);
+    }
+
+    return sanitized;
+}
+
+export function createWidget(type = 'panel', overrides = {}) {
+    const requestedType = typeof type === 'string' ? type.trim().toLowerCase() : '';
+    const normalizedType = normalizeWidgetType(type, 'panel');
+    const legacySwitchAppearance = requestedType === 'checkbox'
+        ? 'checkbox'
+        : (requestedType === 'toggle' ? 'toggle' : null);
+    const defaults = getWidgetDefaults(normalizedType);
+    const defaultName = (
+        normalizedType === 'panel'
+            ? 'Panel'
+            : (
+                normalizedType === 'grid-layout'
+                    ? 'Grid Layout'
+                    : (
+                        (typeof defaults.text === 'string' && defaults.text.trim())
+                            ? defaults.text
+                            : String(normalizedType || 'widget')
+                                .split('-')
+                                .filter(Boolean)
+                                .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+                                .join(' ')
+                    )
+            )
+    ) || 'Widget';
+    const width = overrides.width ?? defaults.width;
+    const height = overrides.height ?? defaults.height;
+    const x = overrides.x ?? 120;
+    const y = overrides.y ?? 120;
+    const preset = resolveWidgetAnchorPreset(overrides.anchorPreset);
+    const anchor = overrides.anchor ?? preset?.anchor ?? DEFAULT_WIDGET_ANCHOR;
+    const pivot = overrides.pivot ?? preset?.pivot ?? getDefaultPivotForAnchor(anchor);
+    const margin = overrides.margin ?? buildLegacyMargin({ x, y, width, height }, width, height);
+
+    return sanitizeWidget({
+        id: overrides.id || createId('widget'),
+        type: normalizedType,
+        parentId: overrides.parentId || null,
+        name: overrides.name || defaultName,
+        x,
+        y,
+        width,
+        height,
+        anchor,
+        pivot,
+        margin,
+        text: overrides.text ?? defaults.text,
+        visible: overrides.visible ?? true,
+        enabled: overrides.enabled ?? true,
+        logicName: overrides.logicName || '',
+        action: overrides.action || '',
+        color: overrides.color ?? defaults.color,
+        backgroundColor: overrides.backgroundColor ?? defaults.backgroundColor,
+        borderColor: overrides.borderColor ?? defaults.borderColor,
+        borderWidth: overrides.borderWidth ?? defaults.borderWidth,
+        radius: overrides.radius ?? defaults.radius,
+        fontSize: overrides.fontSize ?? defaults.fontSize,
+        fontWeight: overrides.fontWeight ?? defaults.fontWeight,
+        textLayout: overrides.textLayout ?? defaults.textLayout,
+        textShadowColor: overrides.textShadowColor ?? defaults.textShadowColor,
+        textShadowX: overrides.textShadowX ?? defaults.textShadowX,
+        textShadowY: overrides.textShadowY ?? defaults.textShadowY,
+        textShadowBlur: overrides.textShadowBlur ?? defaults.textShadowBlur,
+        textStrokeColor: overrides.textStrokeColor ?? defaults.textStrokeColor,
+        textStrokeWidth: overrides.textStrokeWidth ?? defaults.textStrokeWidth,
+        boxShadowColor: overrides.boxShadowColor,
+        boxShadowX: overrides.boxShadowX,
+        boxShadowY: overrides.boxShadowY,
+        boxShadowBlur: overrides.boxShadowBlur,
+        boxShadowSpread: overrides.boxShadowSpread,
+        fontItalic: overrides.fontItalic ?? false,
+        fontPath: overrides.fontPath ?? '',
+        rotation: overrides.rotation ?? defaults.rotation,
+        scaleX: overrides.scaleX ?? defaults.scaleX,
+        scaleY: overrides.scaleY ?? defaults.scaleY,
+        opacity: overrides.opacity ?? defaults.opacity,
+        colorTextureLayers: overrides.colorTextureLayers ?? {},
+        clickScale: overrides.clickScale ?? defaults.clickScale,
+        clickScaleAnimate: overrides.clickScaleAnimate ?? defaults.clickScaleAnimate,
+        clickScaleSpeed: overrides.clickScaleSpeed ?? defaults.clickScaleSpeed,
+        appearanceMode: overrides.appearanceMode ?? defaults.appearanceMode,
+        buttonStates: overrides.buttonStates ?? defaults.buttonStates,
+        spriteSheet: overrides.spriteSheet ?? defaults.spriteSheet,
+        spriteStates: overrides.spriteStates ?? defaults.spriteStates,
+        texturePath: overrides.texturePath ?? defaults.texturePath,
+        animateTexture: overrides.animateTexture ?? defaults.animateTexture,
+        flipX: overrides.flipX ?? defaults.flipX,
+        flipY: overrides.flipY ?? defaults.flipY,
+        spriteSheetColumns: overrides.spriteSheetColumns ?? defaults.spriteSheetColumns,
+        spriteSheetRows: overrides.spriteSheetRows ?? defaults.spriteSheetRows,
+        spriteAnimations: overrides.spriteAnimations ?? defaults.spriteAnimations,
+        activeAnimationIndex: overrides.activeAnimationIndex ?? defaults.activeAnimationIndex,
+        gridConstraint: overrides.gridConstraint ?? defaults.gridConstraint,
+        gridConstraintCount: overrides.gridConstraintCount ?? defaults.gridConstraintCount,
+        gridStartAxis: overrides.gridStartAxis ?? defaults.gridStartAxis,
+        gridStartCorner: overrides.gridStartCorner ?? defaults.gridStartCorner,
+        gridPadding: overrides.gridPadding ?? defaults.gridPadding,
+        gridSpacing: overrides.gridSpacing ?? defaults.gridSpacing,
+        gridChildSizing: overrides.gridChildSizing ?? defaults.gridChildSizing,
+        gridChildAlignment: overrides.gridChildAlignment ?? defaults.gridChildAlignment,
+        gridContainWidth: overrides.gridContainWidth ?? overrides.gridChildContainWidth ?? defaults.gridContainWidth,
+        gridContainHeight: overrides.gridContainHeight ?? overrides.gridChildContainHeight ?? defaults.gridContainHeight,
+        panelScrollbarSide: overrides.panelScrollbarSide ?? overrides.scrollbarSide ?? defaults.panelScrollbarSide,
+        panelScrollbarTrackColor: overrides.panelScrollbarTrackColor ?? overrides.scrollbarTrackColor ?? defaults.panelScrollbarTrackColor,
+        panelScrollbarTrackRadius: overrides.panelScrollbarTrackRadius ?? overrides.scrollbarTrackRadius ?? defaults.panelScrollbarTrackRadius,
+        panelScrollbarTrackBorderWidth: overrides.panelScrollbarTrackBorderWidth ?? overrides.scrollbarTrackBorderWidth ?? defaults.panelScrollbarTrackBorderWidth,
+        panelScrollbarTrackBorderColor: overrides.panelScrollbarTrackBorderColor ?? overrides.scrollbarTrackBorderColor ?? defaults.panelScrollbarTrackBorderColor,
+        panelScrollbarThumbColor: overrides.panelScrollbarThumbColor ?? overrides.scrollbarThumbColor ?? defaults.panelScrollbarThumbColor,
+        panelScrollbarThumbHoverColor: overrides.panelScrollbarThumbHoverColor ?? overrides.scrollbarThumbHoverColor ?? defaults.panelScrollbarThumbHoverColor,
+        panelScrollbarThumbRadius: overrides.panelScrollbarThumbRadius ?? overrides.scrollbarThumbRadius ?? defaults.panelScrollbarThumbRadius,
+        panelScrollbarThumbBorderWidth: overrides.panelScrollbarThumbBorderWidth ?? overrides.scrollbarThumbBorderWidth ?? defaults.panelScrollbarThumbBorderWidth,
+        panelScrollbarThumbBorderColor: overrides.panelScrollbarThumbBorderColor ?? overrides.scrollbarThumbBorderColor ?? defaults.panelScrollbarThumbBorderColor,
+        panelScrollbarArrowColor: overrides.panelScrollbarArrowColor ?? overrides.scrollbarArrowColor ?? defaults.panelScrollbarArrowColor,
+        panelScrollbarArrowHoverColor: overrides.panelScrollbarArrowHoverColor ?? overrides.scrollbarArrowHoverColor ?? defaults.panelScrollbarArrowHoverColor,
+        panelScrollbarArrowShape: overrides.panelScrollbarArrowShape ?? overrides.scrollbarArrowShape ?? defaults.panelScrollbarArrowShape,
+        panelScrollbarArrowRadius: overrides.panelScrollbarArrowRadius ?? overrides.scrollbarArrowRadius ?? defaults.panelScrollbarArrowRadius,
+        panelScrollbarArrowBorderWidth: overrides.panelScrollbarArrowBorderWidth ?? overrides.scrollbarArrowBorderWidth ?? defaults.panelScrollbarArrowBorderWidth,
+        panelScrollbarArrowBorderColor: overrides.panelScrollbarArrowBorderColor ?? overrides.scrollbarArrowBorderColor ?? defaults.panelScrollbarArrowBorderColor,
+        minValue: overrides.minValue ?? overrides.min ?? defaults.minValue,
+        maxValue: overrides.maxValue ?? overrides.max ?? defaults.maxValue,
+        value: overrides.value ?? defaults.value,
+        step: overrides.step ?? defaults.step,
+        fillColor: overrides.fillColor ?? overrides.progressColor ?? defaults.fillColor,
+        progressFillMode: overrides.progressFillMode ?? overrides.fillMode ?? defaults.progressFillMode,
+        progressDirection: overrides.progressDirection ?? overrides.fillDirection ?? overrides.direction ?? defaults.progressDirection,
+        handleColor: overrides.handleColor ?? overrides.knobColor ?? defaults.handleColor,
+        sliderHandleSize: overrides.sliderHandleSize ?? overrides.handleSize ?? overrides.knobSize ?? defaults.sliderHandleSize,
+        sliderHandleRadius: overrides.sliderHandleRadius ?? overrides.handleRadius ?? overrides.knobRadius ?? defaults.sliderHandleRadius,
+        sliderHandleBorderWidth: overrides.sliderHandleBorderWidth ?? overrides.handleBorderWidth ?? overrides.knobBorderWidth ?? defaults.sliderHandleBorderWidth,
+        sliderHandleBorderColor: overrides.sliderHandleBorderColor ?? overrides.handleBorderColor ?? overrides.knobBorderColor ?? defaults.sliderHandleBorderColor,
+        sliderHandleShadowColor: overrides.sliderHandleShadowColor ?? overrides.handleShadowColor ?? overrides.knobShadowColor ?? defaults.sliderHandleShadowColor,
+        sliderHandleShadowX: overrides.sliderHandleShadowX ?? overrides.handleShadowX ?? overrides.knobShadowX ?? defaults.sliderHandleShadowX,
+        sliderHandleShadowY: overrides.sliderHandleShadowY ?? overrides.handleShadowY ?? overrides.knobShadowY ?? defaults.sliderHandleShadowY,
+        sliderHandleShadowBlur: overrides.sliderHandleShadowBlur ?? overrides.handleShadowBlur ?? overrides.knobShadowBlur ?? defaults.sliderHandleShadowBlur,
+        sliderHandleShadowSpread: overrides.sliderHandleShadowSpread ?? overrides.handleShadowSpread ?? overrides.knobShadowSpread ?? defaults.sliderHandleShadowSpread,
+        checked: overrides.checked ?? defaults.checked,
+        switchAppearance: overrides.switchAppearance ?? overrides.switchMode ?? overrides.appearance ?? legacySwitchAppearance ?? defaults.switchAppearance,
+        checkedBackgroundColor: overrides.checkedBackgroundColor ?? overrides.onColor ?? defaults.checkedBackgroundColor,
+        checkmarkColor: overrides.checkmarkColor ?? overrides.checkColor ?? defaults.checkmarkColor,
+        switchCheckmarkStrokeColor: overrides.switchCheckmarkStrokeColor ?? overrides.checkmarkStrokeColor ?? defaults.switchCheckmarkStrokeColor,
+        switchCheckmarkStrokeWidth: overrides.switchCheckmarkStrokeWidth ?? overrides.checkmarkStrokeWidth ?? defaults.switchCheckmarkStrokeWidth,
+        switchBoxBorderColor: overrides.switchBoxBorderColor ?? overrides.checkboxBorderColor ?? defaults.switchBoxBorderColor,
+        switchBoxBorderWidth: overrides.switchBoxBorderWidth ?? overrides.checkboxBorderWidth ?? defaults.switchBoxBorderWidth,
+        switchBoxRadius: overrides.switchBoxRadius ?? overrides.checkboxRadius ?? defaults.switchBoxRadius,
+        switchBoxShadowColor: overrides.switchBoxShadowColor ?? overrides.checkboxShadowColor ?? defaults.switchBoxShadowColor,
+        switchBoxShadowX: overrides.switchBoxShadowX ?? overrides.checkboxShadowX ?? defaults.switchBoxShadowX,
+        switchBoxShadowY: overrides.switchBoxShadowY ?? overrides.checkboxShadowY ?? defaults.switchBoxShadowY,
+        switchBoxShadowBlur: overrides.switchBoxShadowBlur ?? overrides.checkboxShadowBlur ?? defaults.switchBoxShadowBlur,
+        switchBoxShadowSpread: overrides.switchBoxShadowSpread ?? overrides.checkboxShadowSpread ?? defaults.switchBoxShadowSpread,
+        onColor: overrides.onColor ?? defaults.onColor,
+        offColor: overrides.offColor ?? defaults.offColor,
+        switchTrackBorderColor: overrides.switchTrackBorderColor ?? overrides.toggleBorderColor ?? defaults.switchTrackBorderColor,
+        switchTrackBorderWidth: overrides.switchTrackBorderWidth ?? overrides.toggleBorderWidth ?? defaults.switchTrackBorderWidth,
+        switchTrackRadius: overrides.switchTrackRadius ?? overrides.toggleRadius ?? defaults.switchTrackRadius,
+        switchTrackShadowColor: overrides.switchTrackShadowColor ?? overrides.toggleShadowColor ?? defaults.switchTrackShadowColor,
+        switchTrackShadowX: overrides.switchTrackShadowX ?? overrides.toggleShadowX ?? defaults.switchTrackShadowX,
+        switchTrackShadowY: overrides.switchTrackShadowY ?? overrides.toggleShadowY ?? defaults.switchTrackShadowY,
+        switchTrackShadowBlur: overrides.switchTrackShadowBlur ?? overrides.toggleShadowBlur ?? defaults.switchTrackShadowBlur,
+        switchTrackShadowSpread: overrides.switchTrackShadowSpread ?? overrides.toggleShadowSpread ?? defaults.switchTrackShadowSpread,
+        thumbColor: overrides.thumbColor ?? defaults.thumbColor,
+        switchThumbBorderColor: overrides.switchThumbBorderColor ?? overrides.thumbBorderColor ?? defaults.switchThumbBorderColor,
+        switchThumbBorderWidth: overrides.switchThumbBorderWidth ?? overrides.thumbBorderWidth ?? defaults.switchThumbBorderWidth,
+        switchThumbRadius: overrides.switchThumbRadius ?? overrides.thumbRadius ?? defaults.switchThumbRadius,
+        switchThumbShadowColor: overrides.switchThumbShadowColor ?? overrides.thumbShadowColor ?? defaults.switchThumbShadowColor,
+        switchThumbShadowX: overrides.switchThumbShadowX ?? overrides.thumbShadowX ?? defaults.switchThumbShadowX,
+        switchThumbShadowY: overrides.switchThumbShadowY ?? overrides.thumbShadowY ?? defaults.switchThumbShadowY,
+        switchThumbShadowBlur: overrides.switchThumbShadowBlur ?? overrides.thumbShadowBlur ?? defaults.switchThumbShadowBlur,
+        switchThumbShadowSpread: overrides.switchThumbShadowSpread ?? overrides.thumbShadowSpread ?? defaults.switchThumbShadowSpread,
+        switchSpriteSheet: overrides.switchSpriteSheet ?? overrides.spriteSheet ?? defaults.switchSpriteSheet,
+        switchSpriteStates: overrides.switchSpriteStates ?? overrides.spriteStates ?? defaults.switchSpriteStates,
+        tabs: overrides.tabs ?? overrides.tabLabels ?? defaults.tabs,
+        activeTabIndex: overrides.activeTabIndex ?? defaults.activeTabIndex,
+        tabBarBackgroundColor: overrides.tabBarBackgroundColor ?? overrides.tabStripColor ?? defaults.tabBarBackgroundColor,
+        tabActiveColor: overrides.tabActiveColor ?? overrides.activeTabColor ?? defaults.tabActiveColor,
+        tabInactiveColor: overrides.tabInactiveColor ?? overrides.inactiveTabColor ?? defaults.tabInactiveColor,
+        tabTextColor: overrides.tabTextColor ?? defaults.tabTextColor,
+        activeOptionIndex: overrides.activeOptionIndex ?? defaults.activeOptionIndex,
+        dropdownArrowColor: overrides.dropdownArrowColor ?? defaults.dropdownArrowColor
+    });
+}
+
+export function sanitizeInterface(raw = {}, index = 0) {
+    const widgets = Array.isArray(raw.widgets) ? raw.widgets.map((widget) => sanitizeWidget(widget)) : [];
+    const validIds = new Set(widgets.map((widget) => widget.id));
+    const seenIds = new Set();
+    const sanitizedWidgets = widgets.map((widget) => {
+        let nextWidget = widget;
+        if (!nextWidget.id || seenIds.has(nextWidget.id)) {
+            nextWidget = { ...nextWidget, id: createId('widget') };
+        }
+        seenIds.add(nextWidget.id);
+        if (nextWidget.parentId && !validIds.has(nextWidget.parentId)) {
+            nextWidget = { ...nextWidget, parentId: null };
+        }
+        return nextWidget;
+    });
+
+    return {
+        id: normalizeString(raw.id, createId('interface')),
+        name: normalizeString(raw.name, index === 0 ? 'Main Interface' : `Interface ${index + 1}`),
+        layer: clampNumber(raw.layer, index, -9999, 9999),
+        visible: normalizeBoolean(raw.visible, true),
+        interactive: normalizeBoolean(raw.interactive, true),
+        widgets: sanitizedWidgets
+    };
+}
+
+export function createInterface(overrides = {}) {
+    return sanitizeInterface({
+        id: overrides.id || createId('interface'),
+        name: overrides.name || 'Interface',
+        layer: overrides.layer ?? 0,
+        visible: overrides.visible ?? true,
+        interactive: overrides.interactive ?? true,
+        widgets: overrides.widgets || []
+    });
+}
+
+function sanitizeWidgetTemplate(raw = {}, index = 0) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const widgets = Array.isArray(source.widgets) ? source.widgets.map((widget) => sanitizeWidget(widget)) : [];
+    const seenIds = new Set();
+    const sanitizedWidgets = widgets.map((widget) => {
+        let nextWidget = widget;
+        if (!nextWidget.id || seenIds.has(nextWidget.id)) {
+            nextWidget = { ...nextWidget, id: createId('widget') };
+        }
+        seenIds.add(nextWidget.id);
+        return nextWidget;
+    }).map((widget) => {
+        if (widget.parentId && !seenIds.has(widget.parentId)) {
+            return { ...widget, parentId: null };
+        }
+        return widget;
+    });
+    const fallbackRootId = sanitizedWidgets[0]?.id || '';
+    const rawRootId = normalizeString(source.rootId, fallbackRootId);
+    const rootId = sanitizedWidgets.some((widget) => widget.id === rawRootId) ? rawRootId : fallbackRootId;
+
+    return {
+        id: normalizeString(source.id, createId('widget-template')),
+        name: normalizeString(source.name, `Template ${index + 1}`),
+        rootId,
+        widgets: sanitizedWidgets
+    };
+}
+
+export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, viewportHeight = DEFAULT_VIEWPORT_HEIGHT) {
+    return {
+        metadata: {
+            type: GUI_ASSET_TYPE,
+            version: GUI_ASSET_VERSION,
+            viewportWidth: clampNumber(viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1),
+            viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
+            widgetTemplates: []
+        },
+        interfaces: [createInterface({ name: 'Main Interface', layer: 0 })]
+    };
+}
+
+export function sanitizeGUIAsset(raw) {
+    const metadata = raw && typeof raw === 'object' && raw.metadata && typeof raw.metadata === 'object'
+        ? raw.metadata
+        : {};
+    const viewportWidth = clampNumber(metadata.viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1);
+    const viewportHeight = clampNumber(metadata.viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1);
+    const inputInterfaces = Array.isArray(raw?.interfaces) ? raw.interfaces : [];
+    const interfaces = inputInterfaces.length > 0
+        ? inputInterfaces.map((guiInterface, index) => sanitizeInterface(guiInterface, index))
+        : [createInterface({ name: 'Main Interface', layer: 0 })];
+    const inputTemplates = Array.isArray(metadata.widgetTemplates) ? metadata.widgetTemplates : [];
+    const seenTemplateIds = new Set();
+    const widgetTemplates = inputTemplates
+        .map((template, index) => sanitizeWidgetTemplate(template, index))
+        .map((template, index) => {
+            if (!template.id || seenTemplateIds.has(template.id)) {
+                return sanitizeWidgetTemplate({ ...template, id: createId('widget-template') }, index);
+            }
+            seenTemplateIds.add(template.id);
+            return template;
+        });
+
+    const seenInterfaceIds = new Set();
+    const dedupedInterfaces = interfaces.map((guiInterface, index) => {
+        if (!guiInterface.id || seenInterfaceIds.has(guiInterface.id)) {
+            return sanitizeInterface({ ...guiInterface, id: createId('interface') }, index);
+        }
+        seenInterfaceIds.add(guiInterface.id);
+        return guiInterface;
+    });
+
+    return {
+        metadata: {
+            type: GUI_ASSET_TYPE,
+            version: GUI_ASSET_VERSION,
+            viewportWidth,
+            viewportHeight,
+            widgetTemplates
+        },
+        interfaces: dedupedInterfaces
+    };
+}
+
+

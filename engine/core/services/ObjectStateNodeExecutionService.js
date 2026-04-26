@@ -1,0 +1,265 @@
+export class ObjectStateNodeExecutionService {
+    constructor(engine) {
+        this.engine = engine;
+    }
+
+    _ensureNodeData(node) {
+        if (!node.data) node.data = {};
+        return node.data;
+    }
+
+    _emitUnavailableApi(runtime, node, apiName) {
+        runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
+            api: apiName
+        }, {
+            nodeLabel: runtime.describeNode(node)
+        });
+    }
+
+    handleNode(node, runtime = {}) {
+        if (!node || !node.type) return { handled: false, stop: false };
+        runtime.node = node;
+
+        if (node.type === 'EDGE-set-var' || node.type === 'EDGE-set-object-var') {
+            const targetName = runtime.resolveData(node, 'target');
+            const varName = runtime.resolveData(node, 'varName');
+            const value = runtime.resolveData(node, 'value');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetName, true);
+            if (target && target.vars) {
+                const variable = target.vars.find((entry) => entry && entry.name === varName);
+                if (variable) variable.value = runtime.coerceLogicVariableValue(variable.type, value);
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-global-var') {
+            const varName = runtime.resolveData(node, 'varName');
+            const value = runtime.resolveData(node, 'value');
+            runtime.setGlobalVariableValue(varName, value);
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-visibility') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const notVisible = !!runtime.resolveData(node, 'notVisible');
+            const includeChildren = !!runtime.resolveData(node, 'includeChildren');
+            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            if (target) {
+                if (objectApi && typeof objectApi.setVisibility === 'function') {
+                    objectApi.setVisibility(target, notVisible, { includeChildren });
+                } else {
+                    this._emitUnavailableApi(runtime, node, 'EDGE.Object.setVisibility');
+                }
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-active') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const active = !!runtime.resolveData(node, 'active');
+            const includeChildren = !!runtime.resolveData(node, 'includeChildren');
+            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+
+            if (target && objectApi && typeof objectApi.setEnabled === 'function') {
+                objectApi.setEnabled(target, active, { includeChildren });
+            } else if (target) {
+                this._emitUnavailableApi(runtime, node, 'EDGE.Object.setEnabled');
+            } else {
+                runtime.emitLogicDiagnostic('warn', 'logic.setActive.invalidTarget', {}, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+            }
+
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-destroy-object') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const includeChildren = !!runtime.resolveData(node, 'includeChildren');
+            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+
+            if (target && objectApi && typeof objectApi.destroy === 'function') {
+                objectApi.destroy(target, { includeChildren });
+            } else if (target) {
+                this._emitUnavailableApi(runtime, node, 'EDGE.Object.destroy');
+            } else {
+                runtime.emitLogicDiagnostic('warn', 'logic.destroy.invalidTarget', {}, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+            }
+
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-dynamics') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const suspend = !!runtime.resolveData(node, 'suspend');
+            const ghost = !!runtime.resolveData(node, 'ghost');
+            if (target) {
+                runtime.setSuspendState(target, suspend);
+                runtime.setGhostState(target, ghost);
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-get-value') {
+            const valueType = runtime.resolveData(node, 'valueType') || 'World Position';
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const data = this._ensureNodeData(node);
+            data.value = runtime.readValueFromTarget(target, valueType);
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-get-color') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
+            const data = this._ensureNodeData(node);
+            data.color = this.engine && this.engine.EDGE
+                ? this.engine.EDGE.getMaterialColor(target, slotIndex)
+                : { x: 0, y: 0, z: 0 };
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-get-current-action') {
+            const targetName = runtime.resolveData(node, 'targetName');
+            const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
+            const data = this._ensureNodeData(node);
+            data.actionName = target && typeof target.getCurrentActionName === 'function'
+                ? target.getCurrentActionName()
+                : (target && typeof target._activeActionName === 'string' ? target._activeActionName : '');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-get-angle-by') {
+            const referenceInput = runtime.resolveData(node, 'reference');
+            const targetInput = runtime.resolveData(node, 'target');
+            const frontAxis = String(runtime.resolveData(node, 'front') || '-Z Axis').trim();
+            const upAxis = String(runtime.resolveData(node, 'up') || '+Y Axis').trim();
+            const reference = runtime.resolveTargetFromInput(node, 'reference', referenceInput, true);
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const data = this._ensureNodeData(node);
+            data.output = runtime.readAngleByTarget(reference, target, frontAxis, upAxis);
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-value') {
+            const valueType = runtime.resolveData(node, 'valueType') || 'World Position';
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const influenceRaw = Number(runtime.resolveData(node, 'influence'));
+            const influence = Number.isFinite(influenceRaw) ? influenceRaw : 1;
+            const value = {
+                x: Number(runtime.resolveData(node, 'value', 'x')) || 0,
+                y: Number(runtime.resolveData(node, 'value', 'y')) || 0,
+                z: Number(runtime.resolveData(node, 'value', 'z')) || 0
+            };
+            if (target) runtime.applySetValue(target, valueType, value, influence);
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-material') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
+            const materialPath = runtime.resolveData(node, 'materialPath');
+            if (target && this.engine && this.engine.EDGE) {
+                const operation = this.engine.EDGE.setMaterialSlot(target, slotIndex, materialPath);
+                if (operation && typeof operation.catch === 'function') {
+                    operation.catch((error) => console.error('[EDGE] SET MATERIAL node failed:', error));
+                }
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-color') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
+            const influenceRaw = Number(runtime.resolveData(node, 'influence'));
+            const influence = Number.isFinite(influenceRaw) ? influenceRaw : 1;
+            const color = {
+                x: Number(runtime.resolveData(node, 'color', 'x')) || 0,
+                y: Number(runtime.resolveData(node, 'color', 'y')) || 0,
+                z: Number(runtime.resolveData(node, 'color', 'z')) || 0
+            };
+            if (target && this.engine && this.engine.EDGE) {
+                this.engine.EDGE.setMaterialColor(target, slotIndex, color, influence);
+            }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-set-parent') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const parentInput = runtime.resolveData(node, 'parent');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const parent = runtime.resolveTargetFromInput(node, 'parent', parentInput, false);
+            const keepWorld = !!runtime.resolveData(node, 'keepWorld');
+            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+
+            if (!target) {
+                runtime.followExec('execOut');
+                return { handled: true, stop: true };
+            }
+
+            if (!parent) {
+                runtime.emitLogicDiagnostic('warn', 'logic.setParent.invalidParent', {}, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+            } else if (target === parent) {
+                runtime.emitLogicDiagnostic('warn', 'logic.setParent.invalidHierarchy', {}, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+            } else if (objectApi && typeof objectApi.setParent === 'function') {
+                const changed = objectApi.setParent(target, parent, { keepWorldTransform: keepWorld });
+                if (!changed) {
+                    runtime.emitLogicDiagnostic('warn', 'logic.setParent.invalidHierarchy', {}, {
+                        nodeLabel: runtime.describeNode(node)
+                    });
+                }
+            } else {
+                this._emitUnavailableApi(runtime, node, 'EDGE.Object.setParent');
+            }
+
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-clear-parent') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const keepWorld = !!runtime.resolveData(node, 'keepWorld');
+            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+
+            if (!target) {
+                runtime.followExec('execOut');
+                return { handled: true, stop: true };
+            }
+
+            if (objectApi && typeof objectApi.clearParent === 'function') {
+                objectApi.clearParent(target, { keepWorldTransform: keepWorld });
+            } else {
+                this._emitUnavailableApi(runtime, node, 'EDGE.Object.clearParent');
+            }
+
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        return { handled: false, stop: false };
+    }
+}

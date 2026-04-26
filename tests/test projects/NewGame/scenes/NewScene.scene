@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "type": "LonoaScene",
+    "version": 1
+  },
+  "gravity": -50,
+  "ambientIntensity": 2,
+  "ambientColor": "#ffffff",
+  "isLit": true,
+  "sceneBackground": {
+    "mode": "solid",
+    "solidColor": 3552837,
+    "gradientTopColor": 8227760,
+    "gradientBottomColor": 2829120,
+    "gradientMode": "dynamic",
+    "gradientSharpness": 0.35,
+    "panoramicTexturePath": ""
+  },
+  "sceneMist": {
+    "enabled": false,
+    "falloff": "quadratic",
+    "start": 5,
+    "depth": 25,
+    "minimumIntensity": 0
+  },
+  "sceneDirectionalLight": {
+    "enabled": true,
+    "color": 16777215,
+    "intensity": 1,
+    "castShadow": true,
+    "shadowDistance": 120,
+    "shadowResolution": 2048,
+    "shadowBias": -0.0001,
+    "shadowRadius": 1,
+    "shadowStaticCache": true,
+    "shadowCasterCulling": true,
+    "rotation": {
+      "x": -0.7853981633974483,
+      "y": 0.7853981633974483,
+      "z": 0
+    }
+  },
+  "scenePostProcessStack": [],
+  "objects": [
+    {
+      "uuid": "83bf2553-b0ea-4a43-9987-cde9a1626d49",
+      "name": "New Camera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "parentUUID": null,
+      "projectionType": "perspective",
+      "orthographicSize": 10,
+      "focalLength": 12.82862476390562,
+      "fov": 75,
+      "aspect": 1.7777777777777777,
+      "fixedAspect": true,
+      "resolutionWidth": 1280,
+      "resolutionHeight": 720,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    }
+  ],
+  "initialCamera": "New Camera"
+}

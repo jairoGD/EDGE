@@ -1,0 +1,10265 @@
+
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
+import {
+    getGridLayoutChildLocalRects,
+    PROJECT_GUI_LABEL,
+    getWidgetAnchorPreset,
+    getWidgetColorTextureLayers,
+    getWidgetColorTextureLayerStyle,
+    getWidgetLocalRect as computeWidgetLocalRect,
+    getWidgetOffsetXY,
+    normalizeProgressBarDirection,
+    normalizeProgressBarFillMode,
+    normalizeSwitchAppearance,
+    resolvePanelScrollbarBehavior,
+    resolveWidgetAnchorPreset
+} from '../../shared/GUIAsset.js?v=32';
+import { SnapshotCommand } from '../history/Commands.js?v=13';
+
+const GUI_EDITOR_VERSION = 'v54';
+const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
+const WIDGET_TYPE_ICON_PATHS = Object.freeze({
+    button: 'engine/editor/ui/icons/button.svg',
+    label: 'engine/editor/ui/icons/label.svg',
+    panel: 'engine/editor/ui/icons/panel.svg',
+    sprite: 'engine/editor/ui/icons/sprite.svg',
+    mask: 'engine/editor/ui/icons/mask.svg',
+    'grid-layout': 'engine/editor/ui/icons/grid.svg',
+    slider: 'engine/editor/ui/icons/slider.svg',
+    'progress-bar': 'engine/editor/ui/icons/progressbar.svg',
+    switch: 'engine/editor/ui/icons/toggle.svg',
+    tabs: 'engine/editor/ui/icons/tabs.svg',
+    'text-input': 'engine/editor/ui/icons/textInput.svg',
+    dropdown: 'engine/editor/ui/icons/dropdown.svg'
+});
+const BUTTON_APPEARANCE_MODES = ['default', 'sprite'];
+const GRID_LAYOUT_CONSTRAINT_OPTIONS = [
+    { value: 'fixed-columns', label: 'Fixed Columns' },
+    { value: 'fixed-rows', label: 'Fixed Rows' },
+    { value: 'flexible', label: 'Flexible' }
+];
+const GRID_LAYOUT_AXIS_OPTIONS = [
+    { value: 'horizontal', label: 'Horizontal' },
+    { value: 'vertical', label: 'Vertical' }
+];
+const GRID_LAYOUT_CORNER_OPTIONS = [
+    { value: 'top-left', label: 'Top Left' },
+    { value: 'top-right', label: 'Top Right' },
+    { value: 'bottom-left', label: 'Bottom Left' },
+    { value: 'bottom-right', label: 'Bottom Right' }
+];
+const GRID_LAYOUT_SIZING_OPTIONS = [
+    { value: 'stretch', label: 'Stretch' },
+    { value: 'contain', label: 'Contain' },
+    { value: 'none', label: 'None' }
+];
+const PANEL_SCROLLBAR_OPTIONS = [
+    { value: 'none', label: 'None' },
+    { value: 'right', label: 'Right' },
+    { value: 'left', label: 'Left' },
+    { value: 'up', label: 'Up' },
+    { value: 'down', label: 'Down' }
+];
+const PANEL_SCROLLBAR_ARROW_SHAPE_OPTIONS = [
+    { value: 'arrow', label: 'Arrow' },
+    { value: 'square', label: 'Square' }
+];
+const PROGRESS_BAR_FILL_MODE_OPTIONS = [
+    { value: 'linear', label: 'Linear' },
+    { value: 'circular', label: 'Circular' }
+];
+const PROGRESS_BAR_DIRECTION_OPTIONS = [
+    { value: 'clockwise', label: 'Clockwise' },
+    { value: 'counter-clockwise', label: 'Counter-Clockwise' }
+];
+const SWITCH_APPEARANCE_OPTIONS = [
+    { value: 'checkbox', label: 'Checkbox' },
+    { value: 'toggle', label: 'Toggle' },
+    { value: 'sprite', label: 'Sprite' }
+];
+const BUTTON_SPRITE_STATES = [
+    { key: 'idle', label: 'Idle' },
+    { key: 'over', label: 'Over' },
+    { key: 'click', label: 'Click' }
+];
+const SWITCH_SPRITE_STATES = [
+    { key: 'off', label: 'Off' },
+    { key: 'on', label: 'On' }
+];
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4;
+const FIT_PADDING = 72;
+const DRAG_THRESHOLD = 5;
+const ROTATION_SNAP_DEGREES = 15;
+const VIEWPORT_INPUT_IDS = new Set(['gc-window-width', 'gc-window-height']);
+const DISCLOSURE_RIGHT = '\u25B8';
+const DISCLOSURE_DOWN = '\u25BE';
+const GUI_SCROLLBAR_STYLE_TAG_ID = 'EDGE-gui-scrollbar-style';
+const LEGACY_PANEL_SCROLLBAR_ARROW_COLOR = 'rgba(40, 56, 84, 0.92)';
+const LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR = 'rgba(74, 101, 145, 0.97)';
+const DEFAULT_PANEL_SCROLLBAR_STYLE = Object.freeze({
+    trackColor: 'rgba(14, 22, 37, 0.72)',
+    trackRadius: 999,
+    trackBorderWidth: 0,
+    trackBorderColor: 'rgba(0, 0, 0, 0)',
+    thumbColor: 'rgba(124, 171, 252, 0.92)',
+    thumbHoverColor: 'rgba(158, 197, 255, 0.96)',
+    thumbRadius: 999,
+    thumbBorderWidth: 1,
+    thumbBorderColor: 'rgba(8, 13, 22, 0.5)',
+    arrowColor: 'rgba(255, 255, 255, 0.96)',
+    arrowHoverColor: 'rgba(74, 101, 145, 0.97)',
+    arrowShape: 'arrow',
+    arrowRadius: 999,
+    arrowBorderWidth: 0,
+    arrowBorderColor: 'rgba(0, 0, 0, 0)'
+});
+const PANEL_SCROLLBAR_THICKNESS = 12;
+const PANEL_SCROLLBAR_BUTTON_SIZE = 14;
+
+function getScrollbarArrowClipPath(axis = 'y', direction = 'start') {
+    if (axis === 'x') {
+        return direction === 'start'
+            ? 'polygon(100% 0, 0 50%, 100% 100%)'
+            : 'polygon(0 0, 100% 50%, 0 100%)';
+    }
+    return direction === 'start'
+        ? 'polygon(50% 0, 0 100%, 100% 100%)'
+        : 'polygon(0 0, 100% 0, 50% 100%)';
+}
+const ANCHOR_PRESET_OPTIONS = [
+    { value: 'top-left', label: 'Top Left' },
+    { value: 'top-right', label: 'Top Right' },
+    { value: 'bottom-left', label: 'Bottom Left' },
+    { value: 'bottom-right', label: 'Bottom Right' },
+    { value: 'center', label: 'Center' },
+    { value: 'custom', label: 'Custom' }
+];
+const TEXT_LAYOUT_OPTIONS = [
+    { value: 'horizontal', label: 'Horizontal' },
+    { value: 'vertical-rl', label: 'Vertical (Right-to-Left)' },
+    { value: 'vertical-lr', label: 'Vertical (Left-to-Right)' }
+];
+const DEFAULT_GUI_SNAP_SETTINGS = Object.freeze({
+    showGrid: true,
+    snapToGrid: false,
+    gridX: 32,
+    gridY: 32
+});
+const DEFAULT_GUI_SIDE_PANE_LAYOUT = Object.freeze({
+    outlinerWidth: 270,
+    inspectorWidth: 320
+});
+const GUI_SIDE_PANE_LIMITS = Object.freeze({
+    outliner: Object.freeze({ min: 10, max: 420 }),
+    inspector: Object.freeze({ min: 10, max: 460 }),
+    resizeHandle: 5
+});
+const COLOR_TEXTURE_BLEND_MODES = Object.freeze([
+    'normal',
+    'multiply',
+    'screen',
+    'overlay',
+    'darken',
+    'lighten',
+    'color-dodge',
+    'color-burn',
+    'hard-light',
+    'soft-light',
+    'difference',
+    'exclusion'
+]);
+const COLOR_TEXTURE_BLEND_MODE_OPTIONS = Object.freeze(COLOR_TEXTURE_BLEND_MODES.map((value) => ({
+    value,
+    label: value
+        .split('-')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ')
+})));
+const MAX_COLOR_TEXTURE_LAYERS = 24;
+
+let viewportInputsBound = false;
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function clampInt(value, min, max, fallback = min) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return Math.floor(fallback);
+    return Math.floor(clamp(numeric, min, max));
+}
+
+function normalizeGUISnapSettings(value) {
+    const source = value && typeof value === 'object' ? value : {};
+    const showGrid = source.showGrid !== false;
+    const snapToGrid = source.snapToGrid === true;
+    const gridX = clampInt(source.gridX, 2, 4096, DEFAULT_GUI_SNAP_SETTINGS.gridX);
+    const gridY = clampInt(source.gridY, 2, 4096, DEFAULT_GUI_SNAP_SETTINGS.gridY);
+    return { showGrid, snapToGrid, gridX, gridY };
+}
+
+function normalizeGUISidePaneLayout(value) {
+    const source = value && typeof value === 'object' ? value : {};
+    return {
+        outlinerWidth: clampInt(source.outlinerWidth, GUI_SIDE_PANE_LIMITS.outliner.min, GUI_SIDE_PANE_LIMITS.outliner.max, DEFAULT_GUI_SIDE_PANE_LAYOUT.outlinerWidth),
+        inspectorWidth: clampInt(source.inspectorWidth, GUI_SIDE_PANE_LIMITS.inspector.min, GUI_SIDE_PANE_LIMITS.inspector.max, DEFAULT_GUI_SIDE_PANE_LAYOUT.inspectorWidth)
+    };
+}
+
+function normalizeButtonAppearanceMode(value) {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return BUTTON_APPEARANCE_MODES.includes(raw) ? raw : 'default';
+}
+
+function normalizeProjectRoot(projectRoot) {
+    return typeof projectRoot === 'string'
+        ? projectRoot.replace(/\\/g, '/').replace(/\/$/, '')
+        : '';
+}
+
+function formatWidgetTypeLabel(type) {
+    return String(type || '')
+        .split('-')
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
+}
+
+function getWidgetTypeIconPath(type) {
+    const key = typeof type === 'string' ? type.trim().toLowerCase() : '';
+    return WIDGET_TYPE_ICON_PATHS[key] || '';
+}
+
+function createElement(tag, styles = {}, text = '') {
+    const element = document.createElement(tag);
+    Object.assign(element.style, styles);
+    if (text) element.textContent = text;
+    return element;
+}
+
+function createMaskedIcon(path, options = {}) {
+    const iconPath = typeof path === 'string' ? path.trim() : '';
+    const size = Math.max(8, Number(options.size) || 14);
+    const color = options.color || 'var(--editor-text)';
+    const icon = createElement('span', {
+        width: `${size}px`,
+        height: `${size}px`,
+        display: 'inline-block',
+        flex: `0 0 ${size}px`,
+        backgroundColor: color
+    });
+    if (!iconPath) return icon;
+
+    const iconUrl = `url("${iconPath}")`;
+    icon.style.WebkitMaskImage = iconUrl;
+    icon.style.WebkitMaskRepeat = 'no-repeat';
+    icon.style.WebkitMaskPosition = 'center';
+    icon.style.WebkitMaskSize = 'contain';
+    icon.style.maskImage = iconUrl;
+    icon.style.maskRepeat = 'no-repeat';
+    icon.style.maskPosition = 'center';
+    icon.style.maskSize = 'contain';
+    return icon;
+}
+
+function toHexByte(value) {
+    return clampInt(Math.round(Number(value) || 0), 0, 255, 0).toString(16).padStart(2, '0');
+}
+
+function parseRgbChannel(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.endsWith('%')) {
+        const percent = Number(trimmed.slice(0, -1));
+        if (!Number.isFinite(percent)) return null;
+        return clampInt(Math.round((percent / 100) * 255), 0, 255, 0);
+    }
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric)) return null;
+    return clampInt(Math.round(numeric), 0, 255, 0);
+}
+
+function parseAlphaChannel(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.endsWith('%')) {
+        const percent = Number(trimmed.slice(0, -1));
+        if (!Number.isFinite(percent)) return null;
+        return clamp(percent / 100, 0, 1);
+    }
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric)) return null;
+    return clamp(numeric, 0, 1);
+}
+
+function parseHexColorValue(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed.startsWith('#')) return null;
+    const hex = trimmed.slice(1);
+    if (!/^[0-9a-fA-F]+$/.test(hex)) return null;
+    if (hex.length === 3 || hex.length === 4) {
+        const expanded = hex.split('').map((char) => char + char).join('');
+        return parseHexColorValue(`#${expanded}`);
+    }
+    if (hex.length !== 6 && hex.length !== 8) return null;
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    const a = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1;
+    if (![r, g, b, a].every((entry) => Number.isFinite(entry))) return null;
+    return {
+        r: clampInt(r, 0, 255, 0),
+        g: clampInt(g, 0, 255, 0),
+        b: clampInt(b, 0, 255, 0),
+        a: clamp(a, 0, 1)
+    };
+}
+
+function parseRgbColorValue(value) {
+    if (typeof value !== 'string') return null;
+    const match = value.trim().match(/^rgba?\(([^)]+)\)$/i);
+    if (!match) return null;
+    const parts = match[1].split(',').map((part) => part.trim());
+    if (parts.length < 3) return null;
+    const r = parseRgbChannel(parts[0]);
+    const g = parseRgbChannel(parts[1]);
+    const b = parseRgbChannel(parts[2]);
+    if (r === null || g === null || b === null) return null;
+    const alphaPart = parts.length >= 4 ? parseAlphaChannel(parts[3]) : 1;
+    if (alphaPart === null) return null;
+    return { r, g, b, a: clamp(alphaPart, 0, 1) };
+}
+
+function parseColorWithAlpha(value, fallback = '#000000') {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) {
+        if (fallback === null) return { r: 0, g: 0, b: 0, a: 1 };
+        return parseColorWithAlpha(fallback, null);
+    }
+    if (raw.toLowerCase() === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    return parseHexColorValue(raw)
+        || parseRgbColorValue(raw)
+        || (fallback !== null ? parseColorWithAlpha(fallback, null) : { r: 0, g: 0, b: 0, a: 1 });
+}
+
+function formatAlphaNumber(value) {
+    const rounded = Math.round(clamp(Number(value) || 0, 0, 1) * 1000) / 1000;
+    return String(rounded).replace(/\.?0+$/, '');
+}
+
+function composeColorValue(hexColor, alpha) {
+    const parsed = parseColorWithAlpha(hexColor, '#000000');
+    const safeAlpha = clamp(Number(alpha) || 0, 0, 1);
+    if (safeAlpha >= 0.999) {
+        return `#${toHexByte(parsed.r)}${toHexByte(parsed.g)}${toHexByte(parsed.b)}`;
+    }
+    const alphaHex = toHexByte(Math.round(safeAlpha * 255));
+    return `#${toHexByte(parsed.r)}${toHexByte(parsed.g)}${toHexByte(parsed.b)}${alphaHex}`;
+}
+
+function normalizeColorTextureBlendMode(value, fallback = 'normal') {
+    const fallbackMode = COLOR_TEXTURE_BLEND_MODES.includes(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'normal';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return COLOR_TEXTURE_BLEND_MODES.includes(raw) ? raw : fallbackMode;
+}
+
+function normalizeColorTextureLayerPath(value) {
+    if (typeof value !== 'string') return '';
+    return value.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+}
+
+function createColorTextureLayerId() {
+    return `color-layer-${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`;
+}
+
+function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
+    const source = rawLayer && typeof rawLayer === 'object' ? rawLayer : {};
+    const parsedScaleX = Number(source.scaleX);
+    const parsedScaleY = Number(source.scaleY);
+    const parsedOpacity = Number(source.opacity);
+    const parsedMoveSpeedX = Number(source.moveSpeedX ?? source.speedX ?? source.velocityX);
+    const parsedMoveSpeedY = Number(source.moveSpeedY ?? source.speedY ?? source.velocityY);
+    const parsedMoveRotation = Number(source.moveRotation ?? source.rotation);
+    const rawNineSliceBorders = Array.isArray(source.nineSliceBorders)
+        ? source.nineSliceBorders
+        : [
+            source.nineSliceLeft,
+            source.nineSliceTop,
+            source.nineSliceRight,
+            source.nineSliceBottom
+        ];
+    return {
+        id: (typeof source.id === 'string' && source.id.trim()) ? source.id.trim() : `${createColorTextureLayerId()}-${index}`,
+        texturePath: normalizeColorTextureLayerPath(source.texturePath ?? source.path ?? source.texture),
+        blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
+        scaleX: Number.isFinite(parsedScaleX) ? clamp(parsedScaleX, -64, 64) : 1,
+        scaleY: Number.isFinite(parsedScaleY) ? clamp(parsedScaleY, -64, 64) : 1,
+        opacity: Number.isFinite(parsedOpacity) ? clamp(parsedOpacity, 0, 1) : 1,
+        moveTexture: source.moveTexture === true,
+        moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clamp(parsedMoveSpeedX, -4096, 4096) : 0,
+        moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clamp(parsedMoveSpeedY, -4096, 4096) : 0,
+        moveRotation: Number.isFinite(parsedMoveRotation) ? clamp(parsedMoveRotation, -360000, 360000) : 0,
+        nineSliceEnabled: source.nineSliceEnabled === true || source.nineSlice === true,
+        nineSliceBorders: [
+            Math.max(0, Number(rawNineSliceBorders?.[0]) || 0),
+            Math.max(0, Number(rawNineSliceBorders?.[1]) || 0),
+            Math.max(0, Number(rawNineSliceBorders?.[2]) || 0),
+            Math.max(0, Number(rawNineSliceBorders?.[3]) || 0)
+        ],
+        textureWidth: Math.max(0, Math.floor(Number(source.textureWidth ?? source.imageWidth) || 0)),
+        textureHeight: Math.max(0, Math.floor(Number(source.textureHeight ?? source.imageHeight) || 0))
+    };
+}
+
+function sanitizeColorTextureLayerListForEditor(rawLayers) {
+    if (!Array.isArray(rawLayers)) return [];
+    const output = [];
+    for (let i = 0; i < rawLayers.length; i += 1) {
+        if (output.length >= MAX_COLOR_TEXTURE_LAYERS) break;
+        output.push(sanitizeColorTextureLayerForEditor(rawLayers[i], i));
+    }
+    return output;
+}
+
+function getColorTextureLayerDisplayName(layer, index = 0) {
+    const texturePath = normalizeColorTextureLayerPath(layer?.texturePath);
+    if (!texturePath) return `Layer ${index + 1}`;
+    const normalized = texturePath.replace(/\/+$/, '');
+    const slash = normalized.lastIndexOf('/');
+    return slash >= 0 ? normalized.slice(slash + 1) : normalized;
+}
+
+function drawNineSliceToCanvas(ctx, image, layer, targetWidth, targetHeight, options = {}) {
+    if (!ctx || !image) return false;
+    const fitNineSliceEdgePair = (startSize, endSize, totalSize) => {
+        const safeStart = Math.max(0, Math.floor(Number(startSize) || 0));
+        const safeEnd = Math.max(0, Math.floor(Number(endSize) || 0));
+        const safeTotal = Math.max(0, Math.floor(Number(totalSize) || 0));
+        if (safeTotal <= 0) return [0, 0];
+        const pairTotal = safeStart + safeEnd;
+        if (pairTotal <= safeTotal) return [safeStart, safeEnd];
+        if (pairTotal <= 0) return [0, 0];
+
+        const scale = safeTotal / pairTotal;
+        let fittedStart = Math.floor(safeStart * scale);
+        let fittedEnd = Math.floor(safeEnd * scale);
+        let remainder = safeTotal - fittedStart - fittedEnd;
+
+        if (remainder > 0 && safeStart >= safeEnd) {
+            fittedStart += 1;
+            remainder -= 1;
+        }
+        if (remainder > 0) {
+            fittedEnd += remainder;
+        }
+        return [fittedStart, fittedEnd];
+    };
+
+    const sourceWidth = Math.max(0, Math.floor(Number(layer?.textureWidth) || Number(image.naturalWidth) || Number(image.width) || 0));
+    const sourceHeight = Math.max(0, Math.floor(Number(layer?.textureHeight) || Number(image.naturalHeight) || Number(image.height) || 0));
+    const dstWidth = Math.max(0, Math.floor(Number(targetWidth) || 0));
+    const dstHeight = Math.max(0, Math.floor(Number(targetHeight) || 0));
+    if (sourceWidth <= 0 || sourceHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) return false;
+
+    const borders = Array.isArray(layer?.nineSliceBorders) ? layer.nineSliceBorders : [0, 0, 0, 0];
+    const srcLeft = clamp(Number(borders[0]) || 0, 0, sourceWidth);
+    const srcTop = clamp(Number(borders[1]) || 0, 0, sourceHeight);
+    const srcRight = clamp(Number(borders[2]) || 0, 0, Math.max(0, sourceWidth - srcLeft));
+    const srcBottom = clamp(Number(borders[3]) || 0, 0, Math.max(0, sourceHeight - srcTop));
+    const srcCenterWidth = Math.max(0, sourceWidth - srcLeft - srcRight);
+    const srcCenterHeight = Math.max(0, sourceHeight - srcTop - srcBottom);
+
+    const [dstLeft, dstRight] = fitNineSliceEdgePair(srcLeft, srcRight, dstWidth);
+    const [dstTop, dstBottom] = fitNineSliceEdgePair(srcTop, srcBottom, dstHeight);
+    const dstCenterWidth = Math.max(0, dstWidth - dstLeft - dstRight);
+    const dstCenterHeight = Math.max(0, dstHeight - dstTop - dstBottom);
+
+    const cells = [
+        [0, 0, srcLeft, srcTop, 0, 0, dstLeft, dstTop],
+        [srcLeft, 0, srcCenterWidth, srcTop, dstLeft, 0, dstCenterWidth, dstTop],
+        [sourceWidth - srcRight, 0, srcRight, srcTop, dstWidth - dstRight, 0, dstRight, dstTop],
+        [0, srcTop, srcLeft, srcCenterHeight, 0, dstTop, dstLeft, dstCenterHeight],
+        [srcLeft, srcTop, srcCenterWidth, srcCenterHeight, dstLeft, dstTop, dstCenterWidth, dstCenterHeight],
+        [sourceWidth - srcRight, srcTop, srcRight, srcCenterHeight, dstWidth - dstRight, dstTop, dstRight, dstCenterHeight],
+        [0, sourceHeight - srcBottom, srcLeft, srcBottom, 0, dstHeight - dstBottom, dstLeft, dstBottom],
+        [srcLeft, sourceHeight - srcBottom, srcCenterWidth, srcBottom, dstLeft, dstHeight - dstBottom, dstCenterWidth, dstBottom],
+        [sourceWidth - srcRight, sourceHeight - srcBottom, srcRight, srcBottom, dstWidth - dstRight, dstHeight - dstBottom, dstRight, dstBottom]
+    ];
+
+    ctx.clearRect(0, 0, dstWidth, dstHeight);
+    const smoothingEnabled = options?.smoothingEnabled !== false;
+    ctx.imageSmoothingEnabled = smoothingEnabled;
+    if ('imageSmoothingQuality' in ctx) {
+        ctx.imageSmoothingQuality = smoothingEnabled ? 'high' : 'low';
+    }
+    cells.forEach(([sx, sy, sw, sh, dx, dy, dw, dh]) => {
+        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+        ctx.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+    });
+    return true;
+}
+
+function resolveRelativeStyleDimension(rawValue, referenceSize = 0) {
+    const text = typeof rawValue === 'string' ? rawValue.trim() : '';
+    const safeReference = Math.max(0, Number(referenceSize) || 0);
+    if (!text) return 0;
+    if (text.endsWith('%')) {
+        const percent = Number.parseFloat(text.slice(0, -1));
+        if (!Number.isFinite(percent)) return 0;
+        return Math.max(0, (percent / 100) * safeReference);
+    }
+    const numeric = Number.parseFloat(text);
+    return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
+}
+
+function resolveInsetConstrainedDimension(startValue, endValue, referenceSize = 0) {
+    const safeReference = Math.max(0, Number(referenceSize) || 0);
+    if (safeReference <= 0) return 0;
+    const start = resolveRelativeStyleDimension(startValue, safeReference);
+    const end = resolveRelativeStyleDimension(endValue, safeReference);
+    const hasStart = start > 0 || String(startValue || '').trim() === '0' || String(startValue || '').trim() === '0px' || String(startValue || '').trim() === '0%';
+    const hasEnd = end > 0 || String(endValue || '').trim() === '0' || String(endValue || '').trim() === '0px' || String(endValue || '').trim() === '0%';
+    if (!hasStart || !hasEnd) return 0;
+    return Math.max(0, safeReference - start - end);
+}
+
+function resolveColorLayerTargetMetrics(target, widget) {
+    const styleWidth = String(target?.style?.width || '').trim();
+    const styleHeight = String(target?.style?.height || '').trim();
+    const styleMinWidth = String(target?.style?.minWidth || '').trim();
+    const styleMinHeight = String(target?.style?.minHeight || '').trim();
+    const rect = typeof target?.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+    const parent = target?.parentElement || null;
+    const parentRect = typeof parent?.getBoundingClientRect === 'function' ? parent.getBoundingClientRect() : null;
+    const widgetWidth = Math.max(0, Number(widget?.width) || 0);
+    const widgetHeight = Math.max(0, Number(widget?.height) || 0);
+    const referenceWidth = Math.max(
+        0,
+        Number(parent?.clientWidth)
+        || Number(parent?.offsetWidth)
+        || Number(parentRect?.width)
+        || widgetWidth
+        || 0
+    );
+    const referenceHeight = Math.max(
+        0,
+        Number(parent?.clientHeight)
+        || Number(parent?.offsetHeight)
+        || Number(parentRect?.height)
+        || widgetHeight
+        || 0
+    );
+
+    const width = Math.max(
+        0,
+        Number(target?.clientWidth)
+        || Number(target?.offsetWidth)
+        || Number(rect?.width)
+        || resolveRelativeStyleDimension(styleWidth, referenceWidth || widgetWidth)
+        || resolveInsetConstrainedDimension(target?.style?.left, target?.style?.right, referenceWidth || widgetWidth)
+        || resolveRelativeStyleDimension(styleMinWidth, referenceWidth || widgetWidth)
+        || widgetWidth
+        || 0
+    );
+    const height = Math.max(
+        0,
+        Number(target?.clientHeight)
+        || Number(target?.offsetHeight)
+        || Number(rect?.height)
+        || resolveRelativeStyleDimension(styleHeight, referenceHeight || widgetHeight)
+        || resolveInsetConstrainedDimension(target?.style?.top, target?.style?.bottom, referenceHeight || widgetHeight)
+        || resolveRelativeStyleDimension(styleMinHeight, referenceHeight || widgetHeight)
+        || widgetHeight
+        || 0
+    );
+    return { width, height };
+}
+
+function applyPreviewTextColor(target, color) {
+    if (!target?.style) return;
+    const safeColor = typeof color === 'string' ? color : '';
+    target.style.color = safeColor;
+    target.style.webkitTextFillColor = safeColor;
+}
+
+function isTextEditingTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT' || target.isContentEditable;
+}
+
+function getGameControllerViewportSize() {
+    const panel = document.getElementById('panel-gamecontroller-container');
+    const widthInput = panel?.querySelector('#gc-window-width') || document.getElementById('gc-window-width');
+    const heightInput = panel?.querySelector('#gc-window-height') || document.getElementById('gc-window-height');
+    const width = Math.max(1, Number(widthInput?.value || window.gcData?.windowWidth || 1280) || 1280);
+    const height = Math.max(1, Number(heightInput?.value || window.gcData?.windowHeight || 720) || 720);
+    return { width, height };
+}
+
+function getOpenGUIControllers() {
+    if (!window.layoutMgr || !window.layoutMgr.panels) return [];
+    return Array.from(window.layoutMgr.panels)
+        .map((panel) => panel?.state?.guiEditorController)
+        .filter(Boolean);
+}
+
+function isScrollableGUIWidgetType(type) {
+    return type === 'panel' || type === 'grid-layout';
+}
+
+function bindViewportInputsOnce() {
+    if (viewportInputsBound) return;
+    viewportInputsBound = true;
+
+    document.addEventListener('input', (event) => {
+        const target = event.target;
+        if (!target || !VIEWPORT_INPUT_IDS.has(target.id)) return;
+        if (window.uiRefreshProjectGUIViewport) window.uiRefreshProjectGUIViewport(true);
+    }, true);
+
+    document.addEventListener('change', (event) => {
+        const target = event.target;
+        if (!target || !VIEWPORT_INPUT_IDS.has(target.id)) return;
+        if (window.uiRefreshProjectGUIViewport) window.uiRefreshProjectGUIViewport(true);
+    }, true);
+}
+
+class GUIEditorPanelController {
+    constructor(panel) {
+        this.panel = panel;
+        this.panel.state = this.panel.state || {};
+        this.editor = getProjectGUIEditorSingleton();
+        this.collapsedInterfaceIds = new Set();
+        this.collapsedWidgetIds = new Set();
+        this.contextMenu = null;
+        this.buttonTexturePickerMenu = null;
+        this.buttonTexturePickerAnchor = null;
+        this.colorLayerEditorMenu = null;
+        this.colorLayerEditorAnchor = null;
+        this.colorLayerEditorContext = null;
+        this.colorLayerEditorDrag = null;
+        this.snapMenu = null;
+        this.snapMenuAnchor = null;
+        this.widgetElementMap = new Map();
+        this.stageWorld = null;
+        this.artboard = null;
+        this.activeScope = false;
+        this.loadedProjectRoot = '';
+        this.camera = {
+            panX: 0,
+            panY: 0,
+            zoom: 1
+        };
+        this.pointerPan = null;
+        this.widgetDrag = null;
+        this.stageSelectionMode = 'interface';
+        this.suppressWidgetClick = false;
+        this.widgetClipboard = null;
+        this.inspectorLiveFields = {};
+        this.guiFontItemsCache = null;
+        this.guiFontItemsCacheRoot = '';
+        this.guiFontItemsLoadingPromise = null;
+        this.textureDimensionsByPath = new Map();
+        this.textureDimensionPromises = new Map();
+        this.textureDataUrlsByPath = new Map();
+        this.textureDataUrlPromises = new Map();
+        this.textureImagesByPath = new Map();
+        this.textureImagePromises = new Map();
+        this.nineSliceTextureUrlsByKey = new Map();
+        this.nineSliceTextureUrlPromises = new Map();
+        this.pixelatedTextureUrlsByKey = new Map();
+        this.pixelatedTextureUrlPromises = new Map();
+        this.pixelatedSpriteSheetUrlsByKey = new Map();
+        this.pixelatedSpriteSheetUrlPromises = new Map();
+        this.colorLayerResizeObserverByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
+        this.pendingColorLayerRefreshByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
+        this.guiFontFamilyByPath = new Map();
+        this.guiFontLoadPromises = new Map();
+        this.stageColorLayerAnimationTime = 0;
+        this.stageHasAnimatedColorLayers = false;
+        this.colorLayerPreviewRaf = null;
+        this.stageScrollbarStates = [];
+        this.stageScrollbarSyncHandle = null;
+        this.boundStagePointerMove = this.onGlobalPointerMove.bind(this);
+        this.boundStagePointerUp = this.onGlobalPointerUp.bind(this);
+        this.boundOutsidePointerDown = this.onDocumentPointerDown.bind(this);
+        this.boundKeyDown = this.onRootKeyDown.bind(this);
+        this.boundResize = this.onViewportResized.bind(this);
+        this.boundColorLayerPreviewTick = this.onColorLayerPreviewTick.bind(this);
+        this.boundColorLayerEditorDragMove = this.onColorLayerEditorDragMove.bind(this);
+        this.boundColorLayerEditorDragEnd = this.onColorLayerEditorDragEnd.bind(this);
+        this.panel.state.guiSidePaneLayout = normalizeGUISidePaneLayout(this.panel.state.guiSidePaneLayout);
+        this.sidePaneLayout = this.panel.state.guiSidePaneLayout;
+        this.root = this.buildShell();
+        if (!this.panel.state.guiInspectorSectionCollapse || typeof this.panel.state.guiInspectorSectionCollapse !== 'object' || Array.isArray(this.panel.state.guiInspectorSectionCollapse)) {
+            this.panel.state.guiInspectorSectionCollapse = {};
+        }
+        this.inspectorSectionCollapse = this.panel.state.guiInspectorSectionCollapse;
+        this.panel.state.guiSnapSettings = normalizeGUISnapSettings(this.panel.state.guiSnapSettings);
+        this.snapSettings = this.panel.state.guiSnapSettings;
+        this.panel.state.guiEditorController = this;
+        this.ensureSharedScrollbarStyleTag();
+        bindViewportInputsOnce();
+        document.addEventListener('pointerdown', this.boundOutsidePointerDown, true);
+        this.root.addEventListener('keydown', this.boundKeyDown);
+        this.resizeObserver = new ResizeObserver(this.boundResize);
+        this.resizeObserver.observe(this.stageViewport);
+        this.applySidePaneLayout();
+        this.loadCurrentProject();
+    }
+
+    getHistory() {
+        if (typeof window === 'undefined') return null;
+        const history = window.historyRef;
+        if (!history || typeof history.execute !== 'function') return null;
+        return history;
+    }
+
+    cloneSnapshotValue(value) {
+        if (typeof globalThis.structuredClone === 'function') {
+            return globalThis.structuredClone(value);
+        }
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    captureEditorSnapshot() {
+        return {
+            asset: this.cloneSnapshotValue(this.editor.asset),
+            selectedInterfaceId: this.editor.selectedInterfaceId,
+            selectedWidgetId: this.editor.selectedWidgetId,
+            dirty: !!this.editor.dirty
+        };
+    }
+
+    snapshotsEqual(a, b) {
+        try {
+            return JSON.stringify(a) === JSON.stringify(b);
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    applyEditorSnapshot(snapshot) {
+        if (!snapshot || typeof snapshot !== 'object') return;
+        this.editor.asset = this.cloneSnapshotValue(snapshot.asset || this.editor.asset);
+        this.editor.selectedInterfaceId = snapshot.selectedInterfaceId || null;
+        this.editor.selectedWidgetId = snapshot.selectedWidgetId || null;
+        this.editor.dirty = !!snapshot.dirty;
+        this.editor.ensureSelection();
+
+        const controllers = getOpenGUIControllers();
+        if (controllers.length === 0) {
+            this.renderAll();
+            return;
+        }
+        controllers.forEach((controller) => controller.renderAll());
+    }
+
+    pushEditorSnapshot(name, beforeSnapshot) {
+        if (!beforeSnapshot) return;
+        const history = this.getHistory();
+        if (!history || !SnapshotCommand) return;
+
+        const afterSnapshot = this.captureEditorSnapshot();
+        if (this.snapshotsEqual(beforeSnapshot, afterSnapshot)) return;
+
+        history.execute(new SnapshotCommand(
+            name,
+            (snapshot) => this.applyEditorSnapshot(snapshot),
+            beforeSnapshot,
+            afterSnapshot,
+            { alreadyApplied: true }
+        ));
+    }
+
+    recordEditorMutation(name, mutator) {
+        const beforeSnapshot = this.captureEditorSnapshot();
+        const result = mutator();
+        this.pushEditorSnapshot(name, beforeSnapshot);
+        return result;
+    }
+
+    ensureSharedScrollbarStyleTag() {
+        if (typeof document === 'undefined') return;
+        if (document.getElementById(GUI_SCROLLBAR_STYLE_TAG_ID)) return;
+
+        const styleTag = document.createElement('style');
+        styleTag.id = GUI_SCROLLBAR_STYLE_TAG_ID;
+        styleTag.textContent = `
+            .EDGE-gui-scrollbar {
+                --EDGE-scrollbar-size: 12px;
+                --EDGE-scrollbar-radius: 999px;
+                --EDGE-scrollbar-track-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.trackColor};
+                --EDGE-scrollbar-track-image: none;
+                --EDGE-scrollbar-track-size: 100% 100%;
+                --EDGE-scrollbar-track-position: center center;
+                --EDGE-scrollbar-track-repeat: no-repeat;
+                --EDGE-scrollbar-track-blend: normal;
+                --EDGE-scrollbar-thumb-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.thumbColor};
+                --EDGE-scrollbar-thumb-hover-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.thumbHoverColor};
+                --EDGE-scrollbar-thumb-image: none;
+                --EDGE-scrollbar-thumb-size: 100% 100%;
+                --EDGE-scrollbar-thumb-position: center center;
+                --EDGE-scrollbar-thumb-repeat: no-repeat;
+                --EDGE-scrollbar-thumb-blend: normal;
+                --EDGE-scrollbar-thumb-hover-image: var(--EDGE-scrollbar-thumb-image);
+                --EDGE-scrollbar-thumb-hover-size: var(--EDGE-scrollbar-thumb-size);
+                --EDGE-scrollbar-thumb-hover-position: var(--EDGE-scrollbar-thumb-position);
+                --EDGE-scrollbar-thumb-hover-repeat: var(--EDGE-scrollbar-thumb-repeat);
+                --EDGE-scrollbar-thumb-hover-blend: var(--EDGE-scrollbar-thumb-blend);
+                --EDGE-scrollbar-arrow-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor};
+                --EDGE-scrollbar-arrow-hover-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.arrowHoverColor};
+                --EDGE-scrollbar-arrow-image: none;
+                --EDGE-scrollbar-arrow-size: 100% 100%;
+                --EDGE-scrollbar-arrow-position: center center;
+                --EDGE-scrollbar-arrow-repeat: no-repeat;
+                --EDGE-scrollbar-arrow-blend: normal;
+                --EDGE-scrollbar-arrow-hover-image: var(--EDGE-scrollbar-arrow-image);
+                --EDGE-scrollbar-arrow-hover-size: var(--EDGE-scrollbar-arrow-size);
+                --EDGE-scrollbar-arrow-hover-position: var(--EDGE-scrollbar-arrow-position);
+                --EDGE-scrollbar-arrow-hover-repeat: var(--EDGE-scrollbar-arrow-repeat);
+                --EDGE-scrollbar-arrow-hover-blend: var(--EDGE-scrollbar-arrow-blend);
+                scrollbar-width: thin;
+                scrollbar-color: var(--EDGE-scrollbar-thumb-color) var(--EDGE-scrollbar-track-color);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar {
+                width: var(--EDGE-scrollbar-size);
+                height: var(--EDGE-scrollbar-size);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-track {
+                background-color: var(--EDGE-scrollbar-track-color);
+                background-image: var(--EDGE-scrollbar-track-image);
+                background-size: var(--EDGE-scrollbar-track-size);
+                background-position: var(--EDGE-scrollbar-track-position);
+                background-repeat: var(--EDGE-scrollbar-track-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-track-blend);
+                border-radius: var(--EDGE-scrollbar-radius);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-thumb {
+                background-color: var(--EDGE-scrollbar-thumb-color);
+                background-image: var(--EDGE-scrollbar-thumb-image);
+                background-size: var(--EDGE-scrollbar-thumb-size);
+                background-position: var(--EDGE-scrollbar-thumb-position);
+                background-repeat: var(--EDGE-scrollbar-thumb-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-thumb-blend);
+                border-radius: var(--EDGE-scrollbar-radius);
+                border: 1px solid rgba(8, 13, 22, 0.5);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-thumb:hover {
+                background-color: var(--EDGE-scrollbar-thumb-hover-color);
+                background-image: var(--EDGE-scrollbar-thumb-hover-image);
+                background-size: var(--EDGE-scrollbar-thumb-hover-size);
+                background-position: var(--EDGE-scrollbar-thumb-hover-position);
+                background-repeat: var(--EDGE-scrollbar-thumb-hover-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-thumb-hover-blend);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button:double-button {
+                display: none;
+                width: 0;
+                height: 0;
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button {
+                display: block;
+                min-width: var(--EDGE-scrollbar-size);
+                min-height: var(--EDGE-scrollbar-size);
+                background-color: var(--EDGE-scrollbar-arrow-color);
+                background-image: var(--EDGE-scrollbar-arrow-image);
+                background-size: var(--EDGE-scrollbar-arrow-size);
+                background-position: var(--EDGE-scrollbar-arrow-position);
+                background-repeat: var(--EDGE-scrollbar-arrow-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-arrow-blend);
+                border: none;
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button:hover {
+                background-color: var(--EDGE-scrollbar-arrow-hover-color);
+                background-image: var(--EDGE-scrollbar-arrow-hover-image);
+                background-size: var(--EDGE-scrollbar-arrow-hover-size);
+                background-position: var(--EDGE-scrollbar-arrow-hover-position);
+                background-repeat: var(--EDGE-scrollbar-arrow-hover-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-arrow-hover-blend);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-corner {
+                background-color: var(--EDGE-scrollbar-track-color);
+                background-image: var(--EDGE-scrollbar-track-image);
+                background-size: var(--EDGE-scrollbar-track-size);
+                background-position: var(--EDGE-scrollbar-track-position);
+                background-repeat: var(--EDGE-scrollbar-track-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-track-blend);
+            }
+            .EDGE-gui-scroll-host {
+                scrollbar-width: none !important;
+                -ms-overflow-style: none;
+            }
+            .EDGE-gui-scroll-host::-webkit-scrollbar {
+                width: 0 !important;
+                height: 0 !important;
+                display: none;
+            }
+        `;
+        document.head.appendChild(styleTag);
+    }
+
+    syncTabsForSelectedWidget(interfaceId, widgetId) {
+        if (!interfaceId || !widgetId) return false;
+        let current = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!current) return false;
+
+        let changed = false;
+        const visited = new Set();
+        while (current && current.parentId) {
+            if (visited.has(current.id)) break;
+            visited.add(current.id);
+
+            const parent = this.editor.getWidgetById(interfaceId, current.parentId);
+            if (!parent) break;
+
+            if (parent.type === 'tabs') {
+                const pageWidgets = this.editor.getWidgetChildren(interfaceId, parent.id);
+                if (pageWidgets.length > 0) {
+                    const nextIndex = pageWidgets.findIndex((entry) => entry.id === current.id);
+                    if (nextIndex >= 0) {
+                        const clampedNextIndex = clampInt(nextIndex, 0, pageWidgets.length - 1, 0);
+                        const currentActiveIndex = clampInt(Number(parent.activeTabIndex), 0, pageWidgets.length - 1, 0);
+                        if (currentActiveIndex !== clampedNextIndex) {
+                            parent.activeTabIndex = clampedNextIndex;
+                            changed = true;
+                        }
+                    }
+                }
+            } else if (parent.type === 'dropdown') {
+                const optionWidgets = this.editor.getWidgetChildren(interfaceId, parent.id);
+                if (optionWidgets.length > 0) {
+                    const nextIndex = optionWidgets.findIndex((entry) => entry.id === current.id);
+                    if (nextIndex >= 0) {
+                        const clampedNextIndex = clampInt(nextIndex, 0, optionWidgets.length - 1, 0);
+                        const currentActiveIndex = clampInt(Number(parent.activeOptionIndex), -1, optionWidgets.length - 1, -1);
+                        if (currentActiveIndex !== clampedNextIndex) {
+                            parent.activeOptionIndex = clampedNextIndex;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+
+            current = parent;
+        }
+
+        return changed;
+    }
+
+    selectWidgetAndSyncTabs(interfaceId, widgetId) {
+        const widget = this.editor.selectWidget(interfaceId, widgetId);
+        if (!widget) return null;
+        this.stageSelectionMode = 'widget';
+        this.syncTabsForSelectedWidget(interfaceId, widget.id);
+        return widget;
+    }
+
+    showInterfaceSelection() {
+        this.stageSelectionMode = 'interface';
+    }
+
+    clearStageSelection() {
+        this.editor.clearSelection();
+        this.stageSelectionMode = 'none';
+    }
+
+    isInterfaceSelectionActive(interfaceId = this.editor.selectedInterfaceId) {
+        return (
+            this.stageSelectionMode === 'interface'
+            && !this.editor.selectedWidgetId
+            && !!interfaceId
+            && this.editor.selectedInterfaceId === interfaceId
+        );
+    }
+
+    destroy() {
+        this.hideContextMenu();
+        this.hideButtonTexturePicker();
+        this.hideColorLayerEditor();
+        this.hideSnapMenu();
+        this.stopColorLayerPreviewLoop();
+        this.stopColorLayerEditorDrag();
+        document.removeEventListener('pointerdown', this.boundOutsidePointerDown, true);
+        window.removeEventListener('pointermove', this.boundStagePointerMove);
+        window.removeEventListener('pointerup', this.boundStagePointerUp);
+        this.root.removeEventListener('keydown', this.boundKeyDown);
+        this.resizeObserver?.disconnect();
+        if (this.panel?.state?.guiEditorController === this) {
+            delete this.panel.state.guiEditorController;
+        }
+    }
+
+    startColorLayerPreviewLoop() {
+        if (this.colorLayerPreviewRaf !== null) return;
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+        this.colorLayerPreviewRaf = window.requestAnimationFrame(this.boundColorLayerPreviewTick);
+    }
+
+    stopColorLayerPreviewLoop() {
+        if (this.colorLayerPreviewRaf === null) return;
+        if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(this.colorLayerPreviewRaf);
+        }
+        this.colorLayerPreviewRaf = null;
+    }
+
+    onColorLayerPreviewTick(_timestamp) {
+        this.colorLayerPreviewRaf = null;
+        if (!this.stageHasAnimatedColorLayers || !this.root?.isConnected) {
+            this.stopColorLayerPreviewLoop();
+            return;
+        }
+        this.renderStage();
+    }
+
+    syncColorLayerPreviewLoop() {
+        if (this.stageHasAnimatedColorLayers) {
+            this.startColorLayerPreviewLoop();
+            return;
+        }
+        this.stopColorLayerPreviewLoop();
+    }
+
+    applySidePaneLayout() {
+        if (!this.outlinerPane || !this.inspectorPane || !this.stagePane) return;
+
+        const leftWidth = clampInt(this.sidePaneLayout.outlinerWidth, GUI_SIDE_PANE_LIMITS.outliner.min, GUI_SIDE_PANE_LIMITS.outliner.max, DEFAULT_GUI_SIDE_PANE_LAYOUT.outlinerWidth);
+        const rightWidth = clampInt(this.sidePaneLayout.inspectorWidth, GUI_SIDE_PANE_LIMITS.inspector.min, GUI_SIDE_PANE_LIMITS.inspector.max, DEFAULT_GUI_SIDE_PANE_LAYOUT.inspectorWidth);
+
+        this.sidePaneLayout.outlinerWidth = leftWidth;
+        this.sidePaneLayout.inspectorWidth = rightWidth;
+
+        this.outlinerPane.style.display = 'flex';
+        this.outlinerPane.style.width = `${leftWidth}px`;
+        this.outlinerPane.style.minWidth = `${leftWidth}px`;
+        this.outlinerPane.style.maxWidth = `${leftWidth}px`;
+
+        this.inspectorPane.style.display = 'flex';
+        this.inspectorPane.style.width = `${rightWidth}px`;
+        this.inspectorPane.style.minWidth = `${rightWidth}px`;
+        this.inspectorPane.style.maxWidth = `${rightWidth}px`;
+
+        if (this.outlinerResizeHandle) {
+            this.outlinerResizeHandle.style.display = 'block';
+        }
+        if (this.inspectorResizeHandle) {
+            this.inspectorResizeHandle.style.display = 'block';
+        }
+
+        this.onViewportResized();
+    }
+
+    setSidePaneWidth(side, width) {
+        const limits = side === 'outliner' ? GUI_SIDE_PANE_LIMITS.outliner : GUI_SIDE_PANE_LIMITS.inspector;
+        const key = side === 'outliner' ? 'outlinerWidth' : 'inspectorWidth';
+        this.sidePaneLayout[key] = clampInt(width, limits.min, limits.max, DEFAULT_GUI_SIDE_PANE_LAYOUT[key]);
+        this.applySidePaneLayout();
+    }
+
+    initSidePaneResize(handle, side) {
+        if (!handle) return;
+        handle.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) return;
+
+            const startX = event.clientX;
+            const startWidth = side === 'outliner'
+                ? this.outlinerPane.getBoundingClientRect().width
+                : this.inspectorPane.getBoundingClientRect().width;
+            const limits = side === 'outliner' ? GUI_SIDE_PANE_LIMITS.outliner : GUI_SIDE_PANE_LIMITS.inspector;
+
+            const onPointerMove = (moveEvent) => {
+                const delta = moveEvent.clientX - startX;
+                const nextWidth = side === 'outliner'
+                    ? startWidth + delta
+                    : startWidth - delta;
+                this.sidePaneLayout[side === 'outliner' ? 'outlinerWidth' : 'inspectorWidth'] = clampInt(nextWidth, limits.min, limits.max, startWidth);
+                this.applySidePaneLayout();
+            };
+
+            const onPointerUp = () => {
+                window.removeEventListener('pointermove', onPointerMove);
+                window.removeEventListener('pointerup', onPointerUp);
+                document.body.style.cursor = '';
+            };
+
+            document.body.style.cursor = 'col-resize';
+            window.addEventListener('pointermove', onPointerMove);
+            window.addEventListener('pointerup', onPointerUp);
+            event.preventDefault();
+        });
+    }
+
+    buildShell() {
+        const root = createElement('div', {
+            position: 'absolute',
+            inset: '0',
+            display: 'flex',
+            flexDirection: 'column',
+            background: 'var(--editor-bg-elevated)',
+            color: 'var(--editor-text)',
+            fontSize: '12px',
+            userSelect: 'none',
+            overflow: 'hidden',
+            outline: 'none',
+            boxShadow: 'none'
+        });
+        root.classList.add('panel-gui-editor-container');
+        root.tabIndex = 0;
+
+        root.addEventListener('pointerdown', (event) => {
+            if (!isTextEditingTarget(event.target)) {
+                root.focus({ preventScroll: true });
+            }
+            this.activeScope = true;
+        });
+
+        this.toolbar = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '8px 10px',
+            borderBottom: '1px solid var(--editor-border)',
+            background: 'var(--editor-toolbar-bg)',
+            flexShrink: '0'
+        });
+        root.appendChild(this.toolbar);
+
+        this.body = createElement('div', {
+            display: 'flex',
+            minHeight: '0',
+            flex: '1'
+        });
+        root.appendChild(this.body);
+
+        this.outlinerPane = createElement('div', {
+            width: `${this.sidePaneLayout.outlinerWidth}px`,
+            minWidth: `${this.sidePaneLayout.outlinerWidth}px`,
+            maxWidth: `${this.sidePaneLayout.outlinerWidth}px`,
+            borderRight: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-1)',
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '0',
+            flex: '0 0 auto'
+        });
+        this.body.appendChild(this.outlinerPane);
+
+        const outlinerHeader = createElement('div', {
+            padding: '10px 12px',
+            borderBottom: '1px solid var(--editor-border)',
+            color: 'var(--editor-text-muted)',
+            fontSize: '11px',
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase'
+        }, 'Interfaces');
+        this.outlinerPane.appendChild(outlinerHeader);
+
+        this.outlinerContent = createElement('div', {
+            flex: '1',
+            minHeight: '0',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            padding: '8px'
+        });
+        this.outlinerPane.appendChild(this.outlinerContent);
+
+        this.outlinerResizeHandle = createElement('div', {
+            width: `${GUI_SIDE_PANE_LIMITS.resizeHandle}px`,
+            cursor: 'col-resize',
+            background: 'var(--editor-bg)',
+            flex: `0 0 ${GUI_SIDE_PANE_LIMITS.resizeHandle}px`
+        });
+        this.body.appendChild(this.outlinerResizeHandle);
+        this.initSidePaneResize(this.outlinerResizeHandle, 'outliner');
+
+        this.stagePane = createElement('div', {
+            flex: '1',
+            minWidth: '0',
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '0',
+            background: 'var(--editor-bg)'
+        });
+        this.body.appendChild(this.stagePane);
+
+        this.stageHeader = createElement('div', {
+            padding: '8px 12px',
+            borderBottom: '1px solid var(--editor-border)',
+            color: 'var(--editor-text-muted)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexShrink: '0'
+        });
+        this.stagePane.appendChild(this.stageHeader);
+
+        this.stageHeaderLeft = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            minWidth: '0'
+        });
+        this.stageHeader.appendChild(this.stageHeaderLeft);
+
+        this.stageHeaderRight = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            color: 'var(--editor-text-soft)'
+        });
+        this.stageHeader.appendChild(this.stageHeaderRight);
+
+        this.stageViewport = createElement('div', {
+            position: 'relative',
+            flex: '1',
+            minHeight: '0',
+            overflow: 'hidden',
+            background: 'radial-gradient(circle at 50% 45%, #1b2230 0%, #11141a 65%, #0d1015 100%)',
+            cursor: 'default'
+        });
+        this.stagePane.appendChild(this.stageViewport);
+
+        this.stageScene = createElement('div', {
+            position: 'absolute',
+            inset: '0',
+            overflow: 'hidden'
+        });
+        this.stageViewport.appendChild(this.stageScene);
+
+        this.stageViewport.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            this.openAddWidgetMenu(event.clientX, event.clientY, this.editor.selectedInterfaceId, null);
+        });
+
+        this.stageViewport.addEventListener('pointerdown', (event) => {
+            if (event.button === 1) {
+                event.preventDefault();
+                this.startMiddlePan(event);
+            }
+        });
+
+        this.stageViewport.addEventListener('click', (event) => {
+            if (event.target !== this.stageViewport && event.target !== this.stageScene && event.target !== this.artboard) return;
+            this.clearStageSelection();
+            this.renderAll();
+        });
+
+        this.stageViewport.addEventListener('wheel', (event) => {
+            event.preventDefault();
+            const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
+            this.zoomAt(event.clientX, event.clientY, factor);
+        }, { passive: false });
+
+        this.inspectorResizeHandle = createElement('div', {
+            width: `${GUI_SIDE_PANE_LIMITS.resizeHandle}px`,
+            cursor: 'col-resize',
+            background: 'var(--editor-bg)',
+            flex: `0 0 ${GUI_SIDE_PANE_LIMITS.resizeHandle}px`
+        });
+        this.body.appendChild(this.inspectorResizeHandle);
+        this.initSidePaneResize(this.inspectorResizeHandle, 'inspector');
+
+        this.inspectorPane = createElement('div', {
+            width: `${this.sidePaneLayout.inspectorWidth}px`,
+            minWidth: `${this.sidePaneLayout.inspectorWidth}px`,
+            maxWidth: `${this.sidePaneLayout.inspectorWidth}px`,
+            borderLeft: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-1)',
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '0',
+            flex: '0 0 auto'
+        });
+        this.body.appendChild(this.inspectorPane);
+
+        const inspectorHeader = createElement('div', {
+            padding: '10px 12px',
+            borderBottom: '1px solid var(--editor-border)',
+            color: 'var(--editor-text-muted)',
+            fontSize: '11px',
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase'
+        }, 'Inspector');
+        this.inspectorPane.appendChild(inspectorHeader);
+
+        this.inspectorContent = createElement('div', {
+            flex: '1',
+            minHeight: '0',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            padding: '10px 10px 14px',
+            display: 'block'
+        });
+        this.inspectorContent.classList.add('EDGE-gui-scrollbar');
+        this.inspectorPane.appendChild(this.inspectorContent);
+
+        this.buildToolbar();
+        return root;
+    }
+
+    buildToolbar() {
+        this.toolbar.innerHTML = '';
+
+        const makeButton = (label, onClick) => {
+            const button = createElement('button', {
+                height: '28px',
+                padding: '0 10px',
+                border: '1px solid #3a4252',
+                borderRadius: '6px',
+                background: 'var(--editor-surface-3)',
+                color: '#eef2f8',
+                cursor: 'pointer',
+                fontSize: '12px'
+            }, label);
+            button.type = 'button';
+            button.addEventListener('click', onClick);
+            return button;
+        };
+
+        this.saveButton = makeButton('Save GUI', async () => {
+            await this.saveGUI();
+        });
+        this.toolbar.appendChild(this.saveButton);
+
+        this.addInterfaceButton = makeButton('Add Interface', () => {
+            this.recordEditorMutation('GUI: Add Interface', () => {
+                this.editor.addInterface();
+            });
+            this.renderAll();
+        });
+        this.toolbar.appendChild(this.addInterfaceButton);
+
+        this.addWidgetButton = makeButton('Add Widget', (event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            this.openAddWidgetMenu(rect.left, rect.bottom + 4, this.editor.selectedInterfaceId, null);
+        });
+        this.toolbar.appendChild(this.addWidgetButton);
+
+        this.templatesButton = makeButton('Templates', (event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            this.openWidgetTemplateMenu(rect.left, rect.bottom + 4, this.editor.selectedInterfaceId, null);
+        });
+        this.toolbar.appendChild(this.templatesButton);
+
+        this.snapButton = makeButton('Snap', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.toggleSnapMenu(event.currentTarget);
+        });
+        this.toolbar.appendChild(this.snapButton);
+
+        const spacer = createElement('div', { flex: '1' });
+        this.toolbar.appendChild(spacer);
+
+        this.projectLabel = createElement('div', {
+            color: '#96a3b9',
+            fontSize: '12px',
+            marginRight: '10px'
+        });
+        this.toolbar.appendChild(this.projectLabel);
+
+        this.zoomOutButton = makeButton('-', () => this.setZoomFromCenter(this.camera.zoom / 1.1));
+        this.zoomOutButton.style.width = '28px';
+        this.zoomOutButton.style.padding = '0';
+        this.toolbar.appendChild(this.zoomOutButton);
+
+        this.zoomLabel = createElement('div', {
+            width: '56px',
+            textAlign: 'center',
+            color: '#cbd5e1'
+        }, '100%');
+        this.toolbar.appendChild(this.zoomLabel);
+
+        this.zoomInButton = makeButton('+', () => this.setZoomFromCenter(this.camera.zoom * 1.1));
+        this.zoomInButton.style.width = '28px';
+        this.zoomInButton.style.padding = '0';
+        this.toolbar.appendChild(this.zoomInButton);
+
+        this.fitButton = makeButton('Fit', () => this.fitZoom());
+        this.toolbar.appendChild(this.fitButton);
+    }
+    resetProjectViewState() {
+        this.collapsedInterfaceIds.clear();
+        this.collapsedWidgetIds.clear();
+        this.hideContextMenu();
+        this.hideButtonTexturePicker();
+        this.hideSnapMenu();
+        this.hideColorLayerEditor();
+        this.pointerPan = null;
+        this.widgetDrag = null;
+        this.suppressWidgetClick = false;
+        this.activeScope = false;
+        this.stageSelectionMode = 'interface';
+        this.camera.panX = 0;
+        this.camera.panY = 0;
+        this.camera.zoom = 1;
+        if (this.stageWorld && this.zoomLabel) this.updateStageCamera();
+    }
+    async loadCurrentProject(options = {}) {
+        const normalizedRoot = normalizeProjectRoot(window.projectRoot || null);
+        const projectChanged = normalizedRoot !== this.loadedProjectRoot;
+        if (projectChanged || options.resetView === true) {
+            this.resetProjectViewState();
+        }
+        this.loadedProjectRoot = normalizedRoot;
+
+        await this.editor.ensureLoaded(normalizedRoot || null);
+        const viewport = getGameControllerViewportSize();
+        this.editor.syncViewportSize(viewport.width, viewport.height, false);
+        this.stageSelectionMode = this.editor.selectedWidgetId ? 'widget' : 'interface';
+        if (window.projectRoot && !this.editor.fileExists) {
+            try {
+                await this.editor.save();
+            } catch (error) {
+                console.warn('[GUI Editor] Failed to save initial project GUI.', error);
+            }
+        }
+        this.renderAll();
+        requestAnimationFrame(() => this.fitZoom());
+    }
+
+    handleViewportChanged() {
+        this.renderToolbarState();
+        this.renderStageHeader();
+        this.renderStage();
+        this.renderInspector();
+    }
+
+    async saveGUI() {
+        try {
+            await this.editor.save();
+            this.renderToolbarState();
+            if (window.showToast) window.showToast('Project GUI saved', 'success');
+        } catch (error) {
+            console.error(error);
+            if (window.showToast) window.showToast('Failed to save Project GUI', 'error');
+        }
+    }
+
+    renderAll() {
+        this.renderToolbarState();
+        this.renderStageHeader();
+        this.renderOutliner();
+        this.renderStage();
+        this.renderInspector();
+    }
+
+    renderToolbarState() {
+        this.projectLabel.textContent = `${PROJECT_GUI_LABEL} ${GUI_EDITOR_VERSION}${this.editor.dirty ? ' ? unsaved' : ''}`;
+        this.zoomLabel.textContent = `${Math.round(this.camera.zoom * 100)}%`;
+    }
+
+    renderStageHeader() {
+        const selectedInterface = this.editor.getSelectedInterface();
+        const selectedWidget = this.editor.getSelectedWidget();
+        const viewport = this.editor.getViewportSize();
+        this.stageHeaderLeft.innerHTML = '';
+        this.stageHeaderRight.innerHTML = '';
+
+        this.stageHeaderLeft.appendChild(createElement('div', { color: '#d9e2f2', fontWeight: '600' }, selectedInterface?.name || 'No interface'));
+        this.stageHeaderLeft.appendChild(createElement('div', { color: '#70809b' }, selectedWidget ? `Widget: ${selectedWidget.name}` : 'No widget selected'));
+        this.stageHeaderRight.appendChild(createElement('div', {}, `Viewport ${viewport.width}x${viewport.height}`));
+        this.stageHeaderRight.appendChild(createElement('div', {}, `${this.editor.asset.interfaces.length} interface(s)`));
+    }
+
+    renderOutliner() {
+        this.outlinerContent.innerHTML = '';
+        const interfaces = this.editor.getSortedInterfaces();
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const section = createElement('div', {
+                border: '1px solid #2b3240',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                marginBottom: '8px',
+                background: 'var(--editor-input-bg-alt)'
+            });
+
+            const header = createElement('div', {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '8px 10px',
+                cursor: 'pointer',
+                background: this.isInterfaceSelectionActive(guiInterface.id) ? 'var(--editor-surface-hover)' : '#1a2130',
+                borderBottom: this.collapsedInterfaceIds.has(guiInterface.id) ? 'none' : '1px solid #2b3240'
+            });
+            header.draggable = true;
+            header.addEventListener('click', () => {
+                this.editor.selectInterface(guiInterface.id);
+                this.editor.clearSelection();
+                this.showInterfaceSelection();
+                this.renderAll();
+            });
+            header.addEventListener('contextmenu', (event) => {
+                event.preventDefault();
+                this.showInterfaceContextMenu(event.clientX, event.clientY, guiInterface.id);
+            });
+            header.addEventListener('dragstart', (event) => {
+                this.startOutlinerDrag(event, { kind: 'interface', interfaceId: guiInterface.id });
+            });
+            header.addEventListener('dragend', () => {
+                this.clearOutlinerDrag();
+                header.style.boxShadow = 'none';
+            });
+            header.addEventListener('dragover', (event) => {
+                const payload = this.getOutlinerDragPayload(event);
+                if (!payload) return;
+                if (payload.kind === 'interface' || payload.kind === 'widget') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    header.style.boxShadow = 'inset 0 0 0 1px rgba(255, 189, 99, 0.72)';
+                }
+            });
+            header.addEventListener('dragleave', () => {
+                header.style.boxShadow = 'none';
+            });
+            header.addEventListener('drop', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                header.style.boxShadow = 'none';
+                const payload = this.getOutlinerDragPayload(event);
+                this.clearOutlinerDrag();
+                if (!payload) return;
+                if (payload.kind === 'interface') {
+                    const moved = this.recordEditorMutation('GUI: Reorder Interface', () => (
+                        this.editor.moveInterfaceToIndex(payload.interfaceId, interfaceIndex)
+                    ));
+                    if (moved) {
+                        this.renderAll();
+                    }
+                    return;
+                }
+                if (payload.kind === 'widget') {
+                    const moved = this.recordEditorMutation('GUI: Move Widget', () => (
+                        this.editor.moveWidgetToInterface(payload.interfaceId, payload.widgetId, guiInterface.id, null)
+                    ));
+                    if (moved) {
+                        this.editor.selectInterface(guiInterface.id);
+                        this.selectWidgetAndSyncTabs(guiInterface.id, payload.widgetId);
+                        this.renderAll();
+                    }
+                }
+            });
+
+            const collapse = createElement('button', {
+                width: '24px',
+                minWidth: '24px',
+                height: '24px',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--editor-text-muted)',
+                cursor: 'pointer',
+                padding: '0',
+                fontSize: '20px',
+                lineHeight: '1',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+            }, this.collapsedInterfaceIds.has(guiInterface.id) ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN);
+            collapse.type = 'button';
+            collapse.addEventListener('click', (event) => {
+                event.stopPropagation();
+                if (this.collapsedInterfaceIds.has(guiInterface.id)) {
+                    this.collapsedInterfaceIds.delete(guiInterface.id);
+                } else {
+                    this.collapsedInterfaceIds.add(guiInterface.id);
+                }
+                this.renderOutliner();
+            });
+            header.appendChild(collapse);
+
+            const title = createElement('div', { flex: '1', minWidth: '0' });
+            title.appendChild(createElement('div', {
+                color: '#edf2fb',
+                fontWeight: '600',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+            }, guiInterface.name));
+            title.appendChild(createElement('div', { color: '#7f8ca5', fontSize: '11px' }, `Layer ${guiInterface.layer}`));
+            header.appendChild(title);
+
+            const visibility = createElement('div', { color: guiInterface.visible ? '#81d69c' : '#72819b', fontSize: '11px' }, guiInterface.visible ? 'Visible' : 'Hidden');
+            header.appendChild(visibility);
+            section.appendChild(header);
+
+            if (!this.collapsedInterfaceIds.has(guiInterface.id)) {
+                const tree = createElement('div', { padding: '8px 0' });
+                tree.addEventListener('dragover', (event) => {
+                    const payload = this.getOutlinerDragPayload(event);
+                    if (!payload || payload.kind !== 'widget') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    tree.style.background = 'rgba(255, 189, 99, 0.08)';
+                });
+                tree.addEventListener('dragleave', () => {
+                    tree.style.background = 'transparent';
+                });
+                tree.addEventListener('drop', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    tree.style.background = 'transparent';
+                    const payload = this.getOutlinerDragPayload(event);
+                    this.clearOutlinerDrag();
+                    if (!payload || payload.kind !== 'widget') return;
+                    const moved = this.recordEditorMutation('GUI: Move Widget', () => (
+                        this.editor.moveWidgetToInterface(payload.interfaceId, payload.widgetId, guiInterface.id, null)
+                    ));
+                    if (moved) {
+                        this.selectWidgetAndSyncTabs(guiInterface.id, payload.widgetId);
+                        this.renderAll();
+                    }
+                });
+                const nodes = this.editor.getInterfaceTree(guiInterface.id);
+                if (nodes.length === 0) {
+                    tree.appendChild(createElement('div', {
+                        padding: '6px 12px',
+                        color: '#66748b',
+                        fontStyle: 'italic'
+                    }, 'No widgets yet'));
+                } else {
+                    nodes.forEach((node) => tree.appendChild(this.renderOutlinerNode(guiInterface.id, node, 0)));
+                }
+                section.appendChild(tree);
+            }
+
+            this.outlinerContent.appendChild(section);
+        });
+    }
+
+    renderOutlinerNode(interfaceId, node, depth) {
+        const { widget, children } = node;
+        const hasChildren = children.length > 0;
+        const isCollapsed = hasChildren && this.collapsedWidgetIds.has(widget.id);
+
+        const item = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '6px 10px 6px 12px',
+            paddingLeft: `${12 + depth * 18}px`,
+            cursor: 'pointer',
+            background: this.editor.selectedWidgetId === widget.id ? 'var(--editor-surface-active)' : 'transparent'
+        });
+        item.draggable = true;
+        item.addEventListener('click', () => {
+            this.selectWidgetAndSyncTabs(interfaceId, widget.id);
+            this.renderAll();
+        });
+        item.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            this.showWidgetContextMenu(event.clientX, event.clientY, interfaceId, widget.id);
+        });
+        item.addEventListener('dragstart', (event) => {
+            this.startOutlinerDrag(event, { kind: 'widget', interfaceId, widgetId: widget.id });
+        });
+        item.addEventListener('dragend', () => {
+            this.clearOutlinerDrag();
+            item.style.boxShadow = 'none';
+        });
+        item.addEventListener('dragover', (event) => {
+            const payload = this.getOutlinerDragPayload(event);
+            if (!payload || payload.kind !== 'widget') return;
+            if (payload.widgetId === widget.id) return;
+            event.preventDefault();
+            event.stopPropagation();
+            item.style.boxShadow = 'inset 0 0 0 1px rgba(255, 189, 99, 0.72)';
+        });
+        item.addEventListener('dragleave', () => {
+            item.style.boxShadow = 'none';
+        });
+        item.addEventListener('drop', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            item.style.boxShadow = 'none';
+            const payload = this.getOutlinerDragPayload(event);
+            this.clearOutlinerDrag();
+            if (!payload || payload.kind !== 'widget' || payload.widgetId === widget.id) return;
+            const moved = this.recordEditorMutation('GUI: Move Widget', () => (
+                this.editor.moveWidgetToInterface(payload.interfaceId, payload.widgetId, interfaceId, widget.id)
+            ));
+            if (moved) {
+                this.selectWidgetAndSyncTabs(interfaceId, payload.widgetId);
+                this.renderAll();
+            }
+        });
+
+        const expandToggle = createElement('button', {
+            width: '24px',
+            minWidth: '24px',
+            height: '24px',
+            border: 'none',
+            background: 'transparent',
+            color: hasChildren ? 'var(--editor-text-muted)' : 'transparent',
+            cursor: hasChildren ? 'pointer' : 'default',
+            padding: '0',
+            fontSize: '20px',
+            lineHeight: '1',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+        }, hasChildren ? (isCollapsed ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN) : '');
+        expandToggle.type = 'button';
+        if (!hasChildren) {
+            expandToggle.disabled = true;
+        }
+        expandToggle.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!hasChildren) return;
+            if (this.collapsedWidgetIds.has(widget.id)) {
+                this.collapsedWidgetIds.delete(widget.id);
+            } else {
+                this.collapsedWidgetIds.add(widget.id);
+            }
+            this.renderOutliner();
+        });
+        item.appendChild(expandToggle);
+
+        const typeIconWrap = createElement('div', {
+            width: '20px',
+            minWidth: '20px',
+            height: '20px',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+        });
+        const typeLabel = formatWidgetTypeLabel(widget.type) || 'Widget';
+        typeIconWrap.title = typeLabel;
+        const typeIconPath = getWidgetTypeIconPath(widget.type);
+        if (typeIconPath) {
+            const typeIcon = createMaskedIcon(typeIconPath, {
+                size: 14,
+                color: 'var(--editor-text)'
+            });
+            typeIcon.style.opacity = '0.95';
+            typeIcon.style.pointerEvents = 'none';
+            typeIconWrap.appendChild(typeIcon);
+        } else {
+            typeIconWrap.appendChild(createElement('div', {
+                color: '#d8b36a',
+                fontSize: '10px',
+                textTransform: 'uppercase'
+            }, String(widget.type || '').slice(0, 2)));
+        }
+        item.appendChild(typeIconWrap);
+
+        const textBlock = createElement('div', { minWidth: '0', flex: '1' });
+        textBlock.appendChild(createElement('div', {
+            color: '#edf2fb',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+        }, widget.name));
+        const meta = widget.logicName ? `${widget.logicName}` : `${widget.width}x${widget.height}`;
+        textBlock.appendChild(createElement('div', {
+            color: '#6f7d96',
+            fontSize: '11px',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+        }, meta));
+        item.appendChild(textBlock);
+
+        const container = createElement('div');
+        container.appendChild(item);
+        if (!isCollapsed) {
+            children.forEach((childNode) => {
+                container.appendChild(this.renderOutlinerNode(interfaceId, childNode, depth + 1));
+            });
+        }
+        return container;
+    }
+    startOutlinerDrag(event, payload) {
+        this.outlinerDragPayload = payload;
+        if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', JSON.stringify(payload));
+        }
+    }
+
+    getOutlinerDragPayload(event) {
+        if (this.outlinerDragPayload) return this.outlinerDragPayload;
+        const raw = event?.dataTransfer?.getData('text/plain');
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw);
+        } catch (error) {
+            return null;
+        }
+    }
+
+    clearOutlinerDrag() {
+        this.outlinerDragPayload = null;
+    }
+    renderStage() {
+        this.widgetElementMap.clear();
+        this.stageHasAnimatedColorLayers = false;
+        this.stageColorLayerAnimationTime = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+        this.stageScrollbarStates = [];
+        if (this.stageScrollbarSyncHandle !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(this.stageScrollbarSyncHandle);
+            this.stageScrollbarSyncHandle = null;
+        }
+        this.stageScene.innerHTML = '';
+        this.stageWorld = createElement('div', {
+            position: 'absolute',
+            left: '50%',
+            top: '50%',
+            width: '0',
+            height: '0',
+            transformOrigin: '0 0'
+        });
+        this.stageScene.appendChild(this.stageWorld);
+
+        const viewport = this.editor.getViewportSize();
+        const snapSettings = this.getSnapSettings();
+        this.artboard = createElement('div', {
+            position: 'absolute',
+            left: `${-viewport.width / 2}px`,
+            top: `${-viewport.height / 2}px`,
+            width: `${viewport.width}px`,
+            height: `${viewport.height}px`,
+            boxSizing: 'border-box',
+            border: '1px solid #38517d',
+            boxShadow: '0 0 0 1px rgba(110, 151, 221, 0.08), 0 14px 38px rgba(0, 0, 0, 0.42)',
+            backgroundColor: '#0e1630',
+            backgroundImage: snapSettings.showGrid
+                ? 'linear-gradient(rgba(96, 128, 192, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(96, 128, 192, 0.08) 1px, transparent 1px)'
+                : 'none',
+            backgroundSize: `${Math.max(2, Number(snapSettings.gridX) || 32)}px ${Math.max(2, Number(snapSettings.gridY) || 32)}px`,
+            overflow: 'visible',
+            imageRendering: this.isPreviewInterfaceMipmapsEnabled() ? 'auto' : 'pixelated'
+        });
+        this.stageWorld.appendChild(this.artboard);
+
+        const artboardLabel = createElement('div', {
+            position: 'absolute',
+            left: '12px',
+            bottom: '12px',
+            padding: '4px 8px',
+            borderRadius: '999px',
+            background: 'rgba(4, 8, 15, 0.78)',
+            border: '1px solid rgba(113, 138, 193, 0.28)',
+            color: '#c8d5ec',
+            fontSize: '11px'
+        }, `Artboard ${viewport.width}x${viewport.height}`);
+        this.artboard.appendChild(artboardLabel);
+
+        const hint = createElement('div', {
+            position: 'absolute',
+            top: '12px',
+            right: '12px',
+            padding: '4px 8px',
+            borderRadius: '999px',
+            background: 'rgba(4, 8, 15, 0.78)',
+            border: '1px solid rgba(113, 138, 193, 0.28)',
+            color: '#c8d5ec',
+            fontSize: '11px'
+        }, 'Middle mouse: pan | Wheel: zoom');
+        this.artboard.appendChild(hint);
+
+        this.artboard.addEventListener('click', (event) => {
+            if (event.target !== this.artboard) return;
+            event.stopPropagation();
+            this.clearStageSelection();
+            this.renderAll();
+        });
+
+        this.artboard.addEventListener('contextmenu', (event) => {
+            if (event.target !== this.artboard) return;
+            event.preventDefault();
+            this.openAddWidgetMenu(event.clientX, event.clientY, this.editor.selectedInterfaceId, null);
+        });
+
+        this.editor.getSortedInterfaces().forEach((guiInterface) => {
+            if (!guiInterface.visible) return;
+            const layer = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                // Keep interface background click-through in editor stage too.
+                pointerEvents: 'none'
+            });
+            layer.dataset.interfaceId = guiInterface.id;
+            if (this.isInterfaceSelectionActive(guiInterface.id)) {
+                layer.style.outline = '2px dashed rgba(255, 187, 94, 0.7)';
+                layer.style.outlineOffset = '-2px';
+            }
+
+            const widgets = this.editor.getWidgets(guiInterface.id)
+                .filter((widget) => !widget.parentId && widget.visible)
+                .sort((a, b) => {
+                    const aRect = computeWidgetLocalRect(a, viewport.width, viewport.height);
+                    const bRect = computeWidgetLocalRect(b, viewport.width, viewport.height);
+                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                    return a.name.localeCompare(b.name);
+                });
+            widgets.forEach((widget) => {
+                layer.appendChild(this.renderWidgetElement(guiInterface.id, widget));
+            });
+            this.artboard.appendChild(layer);
+        });
+
+        if (this.editor.getWidgets(this.editor.selectedInterfaceId).length === 0) {
+            const emptyState = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(-50%, -50%)',
+                padding: '14px 18px',
+                borderRadius: '12px',
+                background: 'rgba(8, 12, 20, 0.82)',
+                border: '1px solid rgba(115, 142, 204, 0.24)',
+                color: '#8ea1c0'
+            }, 'Right click or use Add Widget to place the first widget');
+            this.artboard.appendChild(emptyState);
+        }
+
+        this.updateStageCamera();
+        this.scheduleStageScrollbarSync();
+        this.syncColorLayerPreviewLoop();
+    }
+
+    scheduleStageScrollbarSync(frameDelay = 2) {
+        if (!Array.isArray(this.stageScrollbarStates) || this.stageScrollbarStates.length === 0) return;
+        if (this.stageScrollbarSyncHandle !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(this.stageScrollbarSyncHandle);
+            this.stageScrollbarSyncHandle = null;
+        }
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+            this.syncStageScrollbars();
+            return;
+        }
+
+        const remainingFrames = Math.max(1, Math.floor(Number(frameDelay) || 1));
+        const tick = (framesLeft) => {
+            this.stageScrollbarSyncHandle = window.requestAnimationFrame(() => {
+                if (framesLeft > 1) {
+                    tick(framesLeft - 1);
+                    return;
+                }
+                this.stageScrollbarSyncHandle = null;
+                this.syncStageScrollbars();
+            });
+        };
+        tick(remainingFrames);
+    }
+
+    syncStageScrollbars() {
+        if (!Array.isArray(this.stageScrollbarStates) || this.stageScrollbarStates.length === 0) return;
+        this.stageScrollbarStates = this.stageScrollbarStates.filter((state) => state?.root?.isConnected && state?.viewport?.isConnected);
+        this.stageScrollbarStates.forEach((state) => {
+            this.applyPanelScrollbarVisualStyle(state, state.widget);
+        });
+    }
+    resolveAssetPath(path) {
+        const raw = typeof path === 'string' ? path.trim() : '';
+        if (!raw) return '';
+        if (/^(?:data:|https?:)/i.test(raw)) return raw;
+
+        const normalized = raw.replace(/\\/g, '/');
+        if (/^[a-zA-Z]:\//.test(normalized)) {
+            return normalized;
+        }
+
+        if (window.engineRef && typeof window.engineRef.absolutizePath === 'function') {
+            const absolute = window.engineRef.absolutizePath(normalized);
+            if (absolute) return absolute;
+        }
+
+        const root = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        if (!root) return normalized.replace(/^\/+/, '');
+
+        if (normalized.startsWith('/')) {
+            return `${root}${normalized}`;
+        }
+
+        return `${root}/${normalized.replace(/^\/+/, '')}`;
+    }
+
+    buildAssetUrl(path) {
+        const resolvedPath = this.resolveAssetPath(path);
+        if (!resolvedPath) return '';
+        if (/^(?:data:|https?:)/i.test(resolvedPath)) return resolvedPath;
+        return `/fs/read?path=${encodeURIComponent(resolvedPath)}`;
+    }
+
+    isAnimatedGifTexturePath(texturePath) {
+        return /\.gif(?:$|[?#])/i.test(String(texturePath || '').trim());
+    }
+
+    canUseAnimatedGifImageElement(texturePath, columns = 1, rows = 1) {
+        return this.isAnimatedGifTexturePath(texturePath)
+            && Math.max(1, Math.floor(Number(columns) || 1)) === 1
+            && Math.max(1, Math.floor(Number(rows) || 1)) === 1;
+    }
+
+    async probeTextureDimensions(path) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return { width: 0, height: 0 };
+        const cacheKey = normalizedPath.toLowerCase();
+        if (this.textureDimensionsByPath.has(cacheKey)) {
+            return this.textureDimensionsByPath.get(cacheKey);
+        }
+        if (this.textureDimensionPromises.has(cacheKey)) {
+            return this.textureDimensionPromises.get(cacheKey);
+        }
+
+        const assetUrl = this.buildAssetUrl(normalizedPath);
+        if (!assetUrl || typeof Image === 'undefined') {
+            return { width: 0, height: 0 };
+        }
+
+        const probePromise = new Promise((resolve) => {
+            const image = new Image();
+            image.onload = () => {
+                const dimensions = {
+                    width: Math.max(0, Math.floor(Number(image.naturalWidth) || 0)),
+                    height: Math.max(0, Math.floor(Number(image.naturalHeight) || 0))
+                };
+                this.textureDimensionsByPath.set(cacheKey, dimensions);
+                this.textureDimensionPromises.delete(cacheKey);
+                resolve(dimensions);
+            };
+            image.onerror = () => {
+                const dimensions = { width: 0, height: 0 };
+                this.textureDimensionsByPath.set(cacheKey, dimensions);
+                this.textureDimensionPromises.delete(cacheKey);
+                resolve(dimensions);
+            };
+            image.src = assetUrl;
+        });
+
+        this.textureDimensionPromises.set(cacheKey, probePromise);
+        return probePromise;
+    }
+
+    getTextureDataUrl(path) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return '';
+        return this.textureDataUrlsByPath.get(normalizedPath.toLowerCase()) || '';
+    }
+
+    async ensureTextureDataUrl(path) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return '';
+        const cacheKey = normalizedPath.toLowerCase();
+        if (this.textureDataUrlsByPath.has(cacheKey)) {
+            return this.textureDataUrlsByPath.get(cacheKey) || '';
+        }
+        if (this.textureDataUrlPromises.has(cacheKey)) {
+            return this.textureDataUrlPromises.get(cacheKey);
+        }
+
+        const assetUrl = this.buildAssetUrl(normalizedPath);
+        if (!assetUrl || typeof fetch !== 'function' || typeof FileReader === 'undefined') {
+            return '';
+        }
+
+        const promise = (async () => {
+            try {
+                const response = await fetch(assetUrl);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const blob = await response.blob();
+                const dataUrl = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                    reader.onerror = () => reject(reader.error || new Error('Failed to read blob as data URL'));
+                    reader.readAsDataURL(blob);
+                });
+                const safeDataUrl = typeof dataUrl === 'string' ? dataUrl : '';
+                this.textureDataUrlsByPath.set(cacheKey, safeDataUrl);
+                this.textureDataUrlPromises.delete(cacheKey);
+                this.renderStage();
+                return safeDataUrl;
+            } catch (_error) {
+                this.textureDataUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.textureDataUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    getNineSliceTextureCacheKey(path, layer, targetMetrics) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        const borders = Array.isArray(layer?.nineSliceBorders) ? layer.nineSliceBorders : [0, 0, 0, 0];
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        return [
+            normalizedPath.toLowerCase(),
+            width,
+            height,
+            this.isPreviewInterfaceMipmapsEnabled() ? 'smooth' : 'pixelated',
+            Math.max(0, Math.floor(Number(borders[0]) || 0)),
+            Math.max(0, Math.floor(Number(borders[1]) || 0)),
+            Math.max(0, Math.floor(Number(borders[2]) || 0)),
+            Math.max(0, Math.floor(Number(borders[3]) || 0)),
+            Math.max(0, Math.floor(Number(layer?.textureWidth) || 0)),
+            Math.max(0, Math.floor(Number(layer?.textureHeight) || 0))
+        ].join('|');
+    }
+
+    getNineSliceTextureUrl(path, layer, targetMetrics) {
+        const cacheKey = this.getNineSliceTextureCacheKey(path, layer, targetMetrics);
+        return this.nineSliceTextureUrlsByKey.get(cacheKey) || '';
+    }
+
+    getPixelatedTextureCacheKey(path, targetMetrics) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        return [
+            normalizedPath.toLowerCase(),
+            width,
+            height
+        ].join('|');
+    }
+
+    getPixelatedTextureUrl(path, targetMetrics) {
+        const cacheKey = this.getPixelatedTextureCacheKey(path, targetMetrics);
+        return this.pixelatedTextureUrlsByKey.get(cacheKey) || '';
+    }
+
+    getPixelatedSpriteSheetCacheKey(path, columns, rows, frameWidth, frameHeight) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        return [
+            normalizedPath.toLowerCase(),
+            Math.max(1, Math.floor(Number(columns) || 1)),
+            Math.max(1, Math.floor(Number(rows) || 1)),
+            Math.max(1, Math.floor(Number(frameWidth) || 1)),
+            Math.max(1, Math.floor(Number(frameHeight) || 1))
+        ].join('|');
+    }
+
+    getPixelatedSpriteSheetUrl(path, columns, rows, frameWidth, frameHeight) {
+        const cacheKey = this.getPixelatedSpriteSheetCacheKey(path, columns, rows, frameWidth, frameHeight);
+        return this.pixelatedSpriteSheetUrlsByKey.get(cacheKey) || '';
+    }
+
+    async ensureTextureImage(path) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return null;
+        const cacheKey = normalizedPath.toLowerCase();
+        if (this.textureImagesByPath.has(cacheKey)) {
+            return this.textureImagesByPath.get(cacheKey) || null;
+        }
+        if (this.textureImagePromises.has(cacheKey)) {
+            return this.textureImagePromises.get(cacheKey);
+        }
+
+        const assetUrl = this.buildAssetUrl(normalizedPath);
+        if (!assetUrl || typeof Image === 'undefined') return null;
+
+        const promise = new Promise((resolve) => {
+            const image = new Image();
+            image.onload = () => {
+                this.textureImagesByPath.set(cacheKey, image);
+                this.textureImagePromises.delete(cacheKey);
+                resolve(image);
+            };
+            image.onerror = () => {
+                this.textureImagePromises.delete(cacheKey);
+                resolve(null);
+            };
+            image.src = assetUrl;
+        });
+
+        this.textureImagePromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    async ensureNineSliceTextureUrl(path, layer, targetMetrics) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return '';
+        const cacheKey = this.getNineSliceTextureCacheKey(normalizedPath, layer, targetMetrics);
+        if (this.nineSliceTextureUrlsByKey.has(cacheKey)) {
+            return this.nineSliceTextureUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.nineSliceTextureUrlPromises.has(cacheKey)) {
+            return this.nineSliceTextureUrlPromises.get(cacheKey);
+        }
+
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return '';
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(normalizedPath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                const drew = drawNineSliceToCanvas(ctx, image, layer, width, height, {
+                    smoothingEnabled: this.isPreviewInterfaceMipmapsEnabled()
+                });
+                if (!drew) throw new Error('Nine-slice draw failed');
+                const rendered = canvas.toDataURL('image/png');
+                this.nineSliceTextureUrlsByKey.set(cacheKey, rendered);
+                this.nineSliceTextureUrlPromises.delete(cacheKey);
+                this.renderStage();
+                return rendered;
+            } catch (_error) {
+                this.nineSliceTextureUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.nineSliceTextureUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    async ensurePixelatedTextureUrl(path, targetMetrics) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return '';
+        const cacheKey = this.getPixelatedTextureCacheKey(normalizedPath, targetMetrics);
+        if (this.pixelatedTextureUrlsByKey.has(cacheKey)) {
+            return this.pixelatedTextureUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.pixelatedTextureUrlPromises.has(cacheKey)) {
+            return this.pixelatedTextureUrlPromises.get(cacheKey);
+        }
+
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return '';
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(normalizedPath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                ctx.clearRect(0, 0, width, height);
+                ctx.imageSmoothingEnabled = false;
+                if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'low';
+                ctx.drawImage(image, 0, 0, width, height);
+                const rendered = canvas.toDataURL('image/png');
+                this.pixelatedTextureUrlsByKey.set(cacheKey, rendered);
+                this.pixelatedTextureUrlPromises.delete(cacheKey);
+                this.renderStage();
+                return rendered;
+            } catch (_error) {
+                this.pixelatedTextureUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.pixelatedTextureUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    async ensurePixelatedSpriteSheetUrl(path, columns, rows, frameWidth, frameHeight) {
+        const normalizedPath = normalizeColorTextureLayerPath(path);
+        if (!normalizedPath) return '';
+        const cacheKey = this.getPixelatedSpriteSheetCacheKey(normalizedPath, columns, rows, frameWidth, frameHeight);
+        if (this.pixelatedSpriteSheetUrlsByKey.has(cacheKey)) {
+            return this.pixelatedSpriteSheetUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.pixelatedSpriteSheetUrlPromises.has(cacheKey)) {
+            return this.pixelatedSpriteSheetUrlPromises.get(cacheKey);
+        }
+
+        const safeColumns = Math.max(1, Math.floor(Number(columns) || 1));
+        const safeRows = Math.max(1, Math.floor(Number(rows) || 1));
+        const safeFrameWidth = Math.max(1, Math.floor(Number(frameWidth) || 1));
+        const safeFrameHeight = Math.max(1, Math.floor(Number(frameHeight) || 1));
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(normalizedPath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = safeColumns * safeFrameWidth;
+                canvas.height = safeRows * safeFrameHeight;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.imageSmoothingEnabled = false;
+                if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'low';
+                ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+                const rendered = canvas.toDataURL('image/png');
+                this.pixelatedSpriteSheetUrlsByKey.set(cacheKey, rendered);
+                this.pixelatedSpriteSheetUrlPromises.delete(cacheKey);
+                this.renderStage();
+                return rendered;
+            } catch (_error) {
+                this.pixelatedSpriteSheetUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.pixelatedSpriteSheetUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    getWidgetFontFamilyForPreview(fontPath) {
+        const absolutePath = this.resolveAssetPath(fontPath);
+        if (!absolutePath || /^(?:data:|https?:)/i.test(absolutePath)) return '';
+        const cacheKey = absolutePath.toLowerCase();
+        let family = this.guiFontFamilyByPath.get(cacheKey);
+        if (!family) {
+            let hash = 0;
+            for (let i = 0; i < absolutePath.length; i += 1) {
+                hash = ((hash << 5) - hash + absolutePath.charCodeAt(i)) | 0;
+            }
+            family = `EDGEGUIEditorFont_${Math.abs(hash)}`;
+            this.guiFontFamilyByPath.set(cacheKey, family);
+        }
+
+        if (!this.guiFontLoadPromises.has(cacheKey)) {
+            const fontUrl = this.buildAssetUrl(absolutePath);
+            const loadPromise = (async () => {
+                try {
+                    if (typeof FontFace === 'function' && typeof document !== 'undefined' && document.fonts) {
+                        const face = new FontFace(family, `url("${fontUrl}")`);
+                        const loaded = await face.load();
+                        document.fonts.add(loaded);
+                        this.renderStage();
+                    }
+                } catch (error) {
+                    console.warn('[GUIEditor] Failed to load preview font:', absolutePath, error);
+                }
+            })();
+            this.guiFontLoadPromises.set(cacheKey, loadPromise);
+        }
+
+        return family;
+    }
+
+    applyWidgetTypographyPreview(wrapper, widget, fontSize, fontWeight) {
+        if (!wrapper || !widget) return;
+        const safeSize = Math.max(1, Number(fontSize) || Number(widget.fontSize) || 16);
+        const safeWeight = Math.max(100, Number(fontWeight) || Number(widget.fontWeight) || 500);
+        wrapper.style.fontSize = `${safeSize}px`;
+        wrapper.style.fontWeight = String(safeWeight);
+        wrapper.style.fontStyle = widget.fontItalic ? 'italic' : 'normal';
+        const family = this.getWidgetFontFamilyForPreview(widget.fontPath);
+        if (family) {
+            wrapper.style.fontFamily = `"${family}", sans-serif`;
+        } else {
+            wrapper.style.fontFamily = '';
+        }
+
+        const textLayout = typeof widget.textLayout === 'string' ? widget.textLayout.trim().toLowerCase() : 'horizontal';
+        if (textLayout === 'vertical-rl' || textLayout === 'vertical-lr') {
+            wrapper.style.writingMode = textLayout;
+            wrapper.style.webkitWritingMode = textLayout;
+            wrapper.style.textOrientation = 'mixed';
+        } else {
+            wrapper.style.writingMode = 'horizontal-tb';
+            wrapper.style.webkitWritingMode = 'horizontal-tb';
+            wrapper.style.textOrientation = 'mixed';
+        }
+    }
+
+    clearColorLayerBackground(target, fallbackColor = 'transparent') {
+        if (!target?.style) return;
+        const safeFallback = typeof fallbackColor === 'string' ? fallbackColor : 'transparent';
+        target.style.backgroundColor = safeFallback;
+        target.style.backgroundImage = 'none';
+        target.style.backgroundSize = '';
+        target.style.backgroundPosition = '';
+        target.style.backgroundRepeat = 'no-repeat';
+        target.style.backgroundBlendMode = 'normal';
+    }
+
+    isPreviewInterfaceMipmapsEnabled() {
+        if (window.gcData && Object.prototype.hasOwnProperty.call(window.gcData, 'useInterfaceMipmaps')) {
+            return window.gcData.useInterfaceMipmaps !== false;
+        }
+        const panel = typeof document !== 'undefined' ? document.getElementById('panel-gamecontroller-container') : null;
+        const checkbox = panel?.querySelector('#gc-interface-mipmaps') || (typeof document !== 'undefined' ? document.getElementById('gc-interface-mipmaps') : null);
+        if (checkbox) return checkbox.checked !== false;
+        return true;
+    }
+
+    canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics) {
+        if (this.isPreviewInterfaceMipmapsEnabled()) return false;
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return false;
+        if (!layer || layer.nineSliceEnabled) return false;
+        if (layer.moveTexture) return false;
+        const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
+        const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
+        if (Math.abs(scaleX - 1) > 0.0001 || Math.abs(scaleY - 1) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveSpeedX) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveSpeedY) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveRotation) || 0) > 0.0001) return false;
+        return true;
+    }
+
+    hasRasterizedColorLayer(widget, bindingKey, targetMetrics) {
+        const layers = getWidgetColorTextureLayers(widget, bindingKey);
+        return layers.some((layer) => {
+            if (!layer || !String(layer.texturePath || '').trim()) return false;
+            if (layer.nineSliceEnabled) return true;
+            return this.canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics);
+        });
+    }
+
+    scheduleColorLayerTargetRefresh(target, widget, bindingKey, fallbackColor) {
+        if (!target?.style || !this.pendingColorLayerRefreshByTarget) return;
+        if (this.pendingColorLayerRefreshByTarget.get(target)) return;
+        this.pendingColorLayerRefreshByTarget.set(target, true);
+        const callback = () => {
+            this.pendingColorLayerRefreshByTarget.delete(target);
+            if (!target?.isConnected) return;
+            this.applyColorLayerBackground(target, widget, bindingKey, fallbackColor);
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => requestAnimationFrame(callback));
+        } else {
+            setTimeout(callback, 0);
+        }
+    }
+
+    ensureColorLayerTargetObserver(target, widget, bindingKey, fallbackColor) {
+        if (!target?.style || typeof ResizeObserver !== 'function' || !this.colorLayerResizeObserverByTarget) return;
+        const existing = this.colorLayerResizeObserverByTarget.get(target);
+        if (existing) {
+            existing.widget = widget;
+            existing.bindingKey = bindingKey;
+            existing.fallbackColor = fallbackColor;
+            return;
+        }
+        const state = {
+            widget,
+            bindingKey,
+            fallbackColor,
+            lastWidth: -1,
+            lastHeight: -1,
+            observer: null
+        };
+        state.observer = new ResizeObserver((entries) => {
+            const entry = Array.isArray(entries) && entries.length > 0 ? entries[0] : null;
+            const nextWidth = Math.round(Number(entry?.contentRect?.width) || Number(target.clientWidth) || 0);
+            const nextHeight = Math.round(Number(entry?.contentRect?.height) || Number(target.clientHeight) || 0);
+            if (nextWidth === state.lastWidth && nextHeight === state.lastHeight) return;
+            state.lastWidth = nextWidth;
+            state.lastHeight = nextHeight;
+            this.scheduleColorLayerTargetRefresh(target, state.widget, state.bindingKey, state.fallbackColor);
+        });
+        state.observer.observe(target);
+        this.colorLayerResizeObserverByTarget.set(target, state);
+    }
+
+    canUseAnimatedGifColorLayer(texturePath, layer) {
+        if (!this.isAnimatedGifTexturePath(texturePath)) return false;
+        if (!layer || layer.nineSliceEnabled || layer.moveTexture) return false;
+        const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
+        const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
+        return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
+    }
+
+    syncAnimatedGifColorLayerHost(target, layers = []) {
+        if (!target) return;
+        const hostKey = '__EDGEPreviewAnimatedGifLayerHost';
+        let host = target[hostKey] || null;
+        if (!Array.isArray(layers) || layers.length === 0) {
+            if (host?.isConnected) host.remove();
+            target[hostKey] = null;
+            return;
+        }
+
+        if (!host || !host.isConnected) {
+            host = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+                zIndex: '0'
+            });
+            target[hostKey] = host;
+        } else {
+            host.innerHTML = '';
+        }
+
+        if (target.firstChild !== host) {
+            target.prepend(host);
+        }
+
+        if (!target.style.position) {
+            target.style.position = 'relative';
+        }
+        host.style.borderRadius = target.style?.borderRadius || '';
+        host.style.imageRendering = this.isPreviewInterfaceMipmapsEnabled() ? 'auto' : 'pixelated';
+
+        layers.forEach((entry, index) => {
+            const image = createElement('img', {
+                position: 'absolute',
+                inset: '0',
+                width: '100%',
+                height: '100%',
+                objectFit: 'fill',
+                opacity: String(Math.max(0, Math.min(1, Number(entry?.layer?.opacity) || 1))),
+                mixBlendMode: String(entry?.layer?.blendMode || 'normal'),
+                pointerEvents: 'none',
+                zIndex: String(Math.max(1, layers.length - index))
+            });
+            image.alt = '';
+            image.draggable = false;
+            image.src = entry.url;
+            host.appendChild(image);
+        });
+    }
+
+    resolvePreviewSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
+        const normalizedPath = normalizeColorTextureLayerPath(texturePath);
+        if (!normalizedPath) return '';
+        if (this.isPreviewInterfaceMipmapsEnabled()) return this.buildAssetUrl(normalizedPath);
+        const renderedUrl = this.getPixelatedSpriteSheetUrl(normalizedPath, columns, rows, frameWidth, frameHeight);
+        if (renderedUrl) return renderedUrl;
+        this.ensurePixelatedSpriteSheetUrl(normalizedPath, columns, rows, frameWidth, frameHeight);
+        return this.buildAssetUrl(normalizedPath);
+    }
+
+    applyColorLayerBackground(target, widget, bindingKey, fallbackColor = 'transparent') {
+        if (!target?.style || !widget) return;
+        const safeFallback = typeof fallbackColor === 'string' ? fallbackColor : 'transparent';
+        const targetMetrics = resolveColorLayerTargetMetrics(target, widget);
+        if (this.hasRasterizedColorLayer(widget, bindingKey, targetMetrics)) {
+            this.ensureColorLayerTargetObserver(target, widget, bindingKey, safeFallback);
+        }
+        const widgetWithTime = {
+            ...widget,
+            __colorLayerTimeSeconds: this.stageColorLayerAnimationTime
+        };
+        const sourceLayers = getWidgetColorTextureLayers(widget, bindingKey);
+        const animatedGifEntries = [];
+        const filteredLayers = [];
+        sourceLayers.forEach((layer) => {
+            const texturePath = String(layer?.texturePath || '').trim();
+            const textureUrl = texturePath ? this.buildAssetUrl(texturePath) : '';
+            if (textureUrl && this.canUseAnimatedGifColorLayer(texturePath, layer)) {
+                animatedGifEntries.push({ layer, url: textureUrl });
+            } else {
+                filteredLayers.push(layer);
+            }
+        });
+        this.syncAnimatedGifColorLayerHost(target, animatedGifEntries);
+        const styleWidget = animatedGifEntries.length > 0
+            ? {
+                ...widgetWithTime,
+                colorTextureLayers: {
+                    ...(widget?.colorTextureLayers || {}),
+                    [bindingKey]: filteredLayers
+                }
+            }
+            : widgetWithTime;
+        const layerStyle = getWidgetColorTextureLayerStyle(
+            styleWidget,
+            bindingKey,
+            (texturePath, layer) => {
+                const normalizedPath = normalizeColorTextureLayerPath(texturePath);
+                if (layer?.nineSliceEnabled) {
+                    const renderedUrl = this.getNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
+                    if (renderedUrl) return renderedUrl;
+                    this.ensureNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
+                }
+                if (this.canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics)) {
+                    const renderedUrl = this.getPixelatedTextureUrl(normalizedPath, targetMetrics);
+                    if (renderedUrl) {
+                        return {
+                            url: renderedUrl,
+                            targetFill: true
+                        };
+                    }
+                    this.ensurePixelatedTextureUrl(normalizedPath, targetMetrics);
+                }
+                return this.buildAssetUrl(normalizedPath);
+            },
+            targetMetrics
+        );
+        if (!layerStyle) {
+            this.clearColorLayerBackground(target, safeFallback);
+            return;
+        }
+        if (layerStyle.animated) {
+            this.stageHasAnimatedColorLayers = true;
+        }
+        target.style.backgroundColor = safeFallback;
+        target.style.backgroundImage = layerStyle.backgroundImage;
+        target.style.backgroundSize = layerStyle.backgroundSize;
+        target.style.backgroundPosition = layerStyle.backgroundPosition;
+        target.style.backgroundRepeat = layerStyle.backgroundRepeat;
+        target.style.backgroundBlendMode = layerStyle.backgroundBlendMode;
+    }
+
+    resolvePanelScrollbarVisualStyle(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        const pickColor = (value, fallback) => (
+            typeof value === 'string' && value.trim()
+                ? value.trim()
+                : fallback
+        );
+        const resolved = {
+            trackColor: pickColor(source.panelScrollbarTrackColor, DEFAULT_PANEL_SCROLLBAR_STYLE.trackColor),
+            trackRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarTrackRadius)) ? Number(source.panelScrollbarTrackRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.trackRadius),
+            trackBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarTrackBorderWidth)) ? Number(source.panelScrollbarTrackBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.trackBorderWidth),
+            trackBorderColor: pickColor(source.panelScrollbarTrackBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.trackBorderColor),
+            thumbColor: pickColor(source.panelScrollbarThumbColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbColor),
+            thumbHoverColor: pickColor(source.panelScrollbarThumbHoverColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbHoverColor),
+            thumbRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarThumbRadius)) ? Number(source.panelScrollbarThumbRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.thumbRadius),
+            thumbBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarThumbBorderWidth)) ? Number(source.panelScrollbarThumbBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.thumbBorderWidth),
+            thumbBorderColor: pickColor(source.panelScrollbarThumbBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbBorderColor),
+            arrowColor: pickColor(source.panelScrollbarArrowColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor),
+            arrowHoverColor: pickColor(source.panelScrollbarArrowHoverColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowHoverColor),
+            arrowShape: String(source.panelScrollbarArrowShape || DEFAULT_PANEL_SCROLLBAR_STYLE.arrowShape).trim().toLowerCase() === 'square' ? 'square' : 'arrow',
+            arrowRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarArrowRadius)) ? Number(source.panelScrollbarArrowRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.arrowRadius),
+            arrowBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarArrowBorderWidth)) ? Number(source.panelScrollbarArrowBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.arrowBorderWidth),
+            arrowBorderColor: pickColor(source.panelScrollbarArrowBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowBorderColor)
+        };
+        if (
+            resolved.arrowColor === LEGACY_PANEL_SCROLLBAR_ARROW_COLOR
+            && resolved.arrowHoverColor === LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR
+        ) {
+            resolved.arrowColor = DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor;
+        }
+        return resolved;
+    }
+
+    applyPanelScrollbarBinding(widget, target, bindingKey, fallbackColor) {
+        if (!widget || !target) return;
+        this.applyColorLayerBackground(target, widget, bindingKey, fallbackColor);
+    }
+
+    getPanelScrollbarPreviewMetrics(state, rect = null) {
+        const viewport = state?.viewport;
+        const widget = state?.widget;
+        if (!viewport || !widget) return null;
+        const behavior = resolvePanelScrollbarBehavior(widget.panelScrollbarSide, 'none');
+        if (!behavior.enabled || behavior.axis === 'none') return null;
+
+        const box = rect || viewport.getBoundingClientRect();
+        const axis = behavior.axis === 'x' ? 'x' : 'y';
+        const viewportSize = axis === 'y'
+            ? Math.max(1, Number(viewport.clientHeight) || 1)
+            : Math.max(1, Number(viewport.clientWidth) || 1);
+        const contentSize = axis === 'y'
+            ? Math.max(1, Number(viewport.scrollHeight) || 1)
+            : Math.max(1, Number(viewport.scrollWidth) || 1);
+        const screenSize = axis === 'y'
+            ? Math.max(1, Number(box.height) || viewportSize || 1)
+            : Math.max(1, Number(box.width) || viewportSize || 1);
+        const maxScroll = Math.max(0, contentSize - viewportSize);
+        const buttonSize = PANEL_SCROLLBAR_BUTTON_SIZE;
+        const thickness = PANEL_SCROLLBAR_THICKNESS;
+        const trackSize = Math.max(1, viewportSize - buttonSize * 2);
+        const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
+        const thumbSize = maxScroll > 0
+            ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+            : trackSize;
+        const thumbTravel = Math.max(0, trackSize - thumbSize);
+        const scroll = axis === 'y'
+            ? clamp(Number(viewport.scrollTop) || 0, 0, maxScroll)
+            : clamp(Number(viewport.scrollLeft) || 0, 0, maxScroll);
+        const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+        return {
+            axis,
+            behavior,
+            totalSize: viewportSize,
+            screenSize,
+            trackSize,
+            contentSize,
+            maxScroll,
+            viewportSize,
+            thumbSize,
+            thumbTravel,
+            thumbPos,
+            buttonSize,
+            thickness,
+            screenScale: screenSize / viewportSize
+        };
+    }
+
+    stepPanelScrollbarPreview(state, direction = 1) {
+        const metrics = this.getPanelScrollbarPreviewMetrics(state);
+        if (!metrics || metrics.maxScroll <= 0) return false;
+        const delta = Math.max(24, Math.round(metrics.viewportSize * 0.85)) * (direction >= 0 ? 1 : -1);
+        if (metrics.axis === 'y') {
+            state.viewport.scrollTop = clamp((Number(state.viewport.scrollTop) || 0) + delta, 0, metrics.maxScroll);
+        } else {
+            state.viewport.scrollLeft = clamp((Number(state.viewport.scrollLeft) || 0) + delta, 0, metrics.maxScroll);
+        }
+        return true;
+    }
+
+    applyPanelScrollPreviewFromClientPoint(state, clientX, clientY) {
+        const metrics = this.getPanelScrollbarPreviewMetrics(state);
+        if (!metrics || metrics.maxScroll <= 0) return false;
+        const rect = state.viewport.getBoundingClientRect();
+        const scale = Math.max(0.0001, Number(metrics.screenScale) || 1);
+        const primaryLocal = metrics.axis === 'y'
+            ? ((Number(clientY) - rect.top) / scale)
+            : ((Number(clientX) - rect.left) / scale);
+        const trackLocal = clamp(primaryLocal - metrics.buttonSize, 0, metrics.trackSize);
+        const thumbCenter = clamp(trackLocal - (metrics.thumbSize * 0.5), 0, metrics.thumbTravel);
+        const nextScroll = metrics.thumbTravel > 0
+            ? (thumbCenter / metrics.thumbTravel) * metrics.maxScroll
+            : 0;
+        if (metrics.axis === 'y') {
+            state.viewport.scrollTop = nextScroll;
+        } else {
+            state.viewport.scrollLeft = nextScroll;
+        }
+        return true;
+    }
+
+    initializePanelScrollbarPreview(state) {
+        if (!state || state.initialized) return;
+        const { viewport, root, trackSlot, thumb, buttonStart, buttonEnd, widget } = state;
+        if (!viewport || !root || !trackSlot || !thumb || !buttonStart || !buttonEnd || !widget) return;
+
+        const stop = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        };
+        const sync = () => {
+            this.applyPanelScrollbarVisualStyle(state, state.widget);
+        };
+
+        viewport.addEventListener('scroll', sync);
+        viewport.addEventListener('wheel', (event) => {
+            event.stopPropagation();
+        }, { passive: true });
+
+        root.addEventListener('wheel', (event) => {
+            const metrics = this.getPanelScrollbarPreviewMetrics(state);
+            if (!metrics || metrics.maxScroll <= 0) return;
+            const delta = metrics.axis === 'y'
+                ? ((Number(event.deltaY) || 0) || (Number(event.deltaX) || 0))
+                : (Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
+                    ? (Number(event.deltaX) || 0)
+                    : (Number(event.deltaY) || 0));
+            if (metrics.axis === 'y') {
+                viewport.scrollTop = clamp((Number(viewport.scrollTop) || 0) + delta, 0, metrics.maxScroll);
+            } else {
+                viewport.scrollLeft = clamp((Number(viewport.scrollLeft) || 0) + delta, 0, metrics.maxScroll);
+            }
+            event.preventDefault();
+            event.stopPropagation();
+        }, { passive: false });
+
+        buttonStart.addEventListener('pointerenter', () => {
+            state.startHovered = true;
+            sync();
+        });
+        buttonStart.addEventListener('pointerleave', () => {
+            state.startHovered = false;
+            sync();
+        });
+        buttonEnd.addEventListener('pointerenter', () => {
+            state.endHovered = true;
+            sync();
+        });
+        buttonEnd.addEventListener('pointerleave', () => {
+            state.endHovered = false;
+            sync();
+        });
+        thumb.addEventListener('pointerenter', () => {
+            state.thumbHovered = true;
+            sync();
+        });
+        thumb.addEventListener('pointerleave', () => {
+            if (state.dragPointerId === null || state.dragPointerId === undefined) {
+                state.thumbHovered = false;
+                sync();
+            }
+        });
+
+        buttonStart.addEventListener('pointerdown', (event) => {
+            stop(event);
+            this.stepPanelScrollbarPreview(state, -1);
+        });
+        buttonEnd.addEventListener('pointerdown', (event) => {
+            stop(event);
+            this.stepPanelScrollbarPreview(state, 1);
+        });
+        trackSlot.addEventListener('pointerdown', (event) => {
+            if (event.target === thumb) return;
+            stop(event);
+            this.applyPanelScrollPreviewFromClientPoint(state, event.clientX, event.clientY);
+        });
+        thumb.addEventListener('pointerdown', (event) => {
+            stop(event);
+            const rect = viewport.getBoundingClientRect();
+            const metrics = this.getPanelScrollbarPreviewMetrics(state, rect);
+            if (!metrics) return;
+            const scale = Math.max(0.0001, Number(metrics.screenScale) || 1);
+            const pointerLocal = metrics.axis === 'x'
+                ? clamp(((event.clientX - rect.left) / scale) - metrics.buttonSize, 0, metrics.trackSize)
+                : clamp(((event.clientY - rect.top) / scale) - metrics.buttonSize, 0, metrics.trackSize);
+            state.dragPointerId = event.pointerId;
+            state.dragOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
+            state.thumbHovered = true;
+            try {
+                thumb.setPointerCapture(event.pointerId);
+            } catch (_error) {
+                // ignore unsupported pointer capture errors
+            }
+            sync();
+        });
+        thumb.addEventListener('pointermove', (event) => {
+            if (state.dragPointerId !== event.pointerId) return;
+            stop(event);
+            const rect = viewport.getBoundingClientRect();
+            const metrics = this.getPanelScrollbarPreviewMetrics(state, rect);
+            if (!metrics || metrics.maxScroll <= 0 || metrics.thumbTravel <= 0) return;
+            const scale = Math.max(0.0001, Number(metrics.screenScale) || 1);
+            const pointerLocal = metrics.axis === 'x'
+                ? clamp(((event.clientX - rect.left) / scale) - metrics.buttonSize, 0, metrics.trackSize)
+                : clamp(((event.clientY - rect.top) / scale) - metrics.buttonSize, 0, metrics.trackSize);
+            const nextThumbPos = clamp(pointerLocal - (Number(state.dragOffset) || 0), 0, metrics.thumbTravel);
+            const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
+            if (metrics.axis === 'y') {
+                viewport.scrollTop = nextScroll;
+            } else {
+                viewport.scrollLeft = nextScroll;
+            }
+        });
+        const endDrag = (event) => {
+            if (state.dragPointerId !== event.pointerId) return;
+            state.dragPointerId = null;
+            state.dragOffset = 0;
+            state.thumbHovered = false;
+            try {
+                thumb.releasePointerCapture(event.pointerId);
+            } catch (_error) {
+                // ignore unsupported pointer capture errors
+            }
+            sync();
+        };
+        thumb.addEventListener('pointerup', endDrag);
+        thumb.addEventListener('pointercancel', endDrag);
+
+        state.initialized = true;
+    }
+
+    applyPanelScrollbarVisualStyle(state, widget) {
+        const root = state?.root;
+        const trackSlot = state?.trackSlot;
+        const track = state?.track;
+        const thumb = state?.thumb;
+        const buttonStart = state?.buttonStart;
+        const buttonStartFill = state?.buttonStartFill;
+        const buttonStartGlyphBorder = state?.buttonStartGlyphBorder;
+        const buttonStartGlyph = state?.buttonStartGlyph;
+        const buttonEnd = state?.buttonEnd;
+        const buttonEndFill = state?.buttonEndFill;
+        const buttonEndGlyphBorder = state?.buttonEndGlyphBorder;
+        const buttonEndGlyph = state?.buttonEndGlyph;
+        if (!root || !trackSlot || !track || !thumb || !buttonStart || !buttonStartFill || !buttonStartGlyphBorder || !buttonStartGlyph || !buttonEnd || !buttonEndFill || !buttonEndGlyphBorder || !buttonEndGlyph || !widget) return;
+
+        const metrics = this.getPanelScrollbarPreviewMetrics(state);
+        const visuals = this.resolvePanelScrollbarVisualStyle(widget);
+        const showScrollbar = !!(metrics && metrics.behavior.enabled && metrics.maxScroll > 0);
+
+        root.style.display = showScrollbar ? 'flex' : 'none';
+        root.style.pointerEvents = showScrollbar ? 'auto' : 'none';
+        if (!metrics) {
+            return;
+        }
+        root.style.flexDirection = metrics?.axis === 'y' ? 'column' : 'row';
+        root.style.position = 'absolute';
+        root.style.zIndex = '4';
+        root.style.boxSizing = 'border-box';
+        root.style.userSelect = 'none';
+        root.style.WebkitUserSelect = 'none';
+
+        if (metrics?.axis === 'y') {
+            root.style.top = '0';
+            root.style.bottom = '0';
+            root.style.width = `${metrics.thickness}px`;
+            root.style.left = metrics.behavior.side === 'left' ? '0' : 'auto';
+            root.style.right = metrics.behavior.side === 'right' ? '0' : 'auto';
+        } else {
+            root.style.left = '0';
+            root.style.right = '0';
+            root.style.height = `${metrics?.thickness || PANEL_SCROLLBAR_THICKNESS}px`;
+            root.style.top = metrics?.behavior.side === 'up' ? '0' : 'auto';
+            root.style.bottom = metrics?.behavior.side === 'down' ? '0' : 'auto';
+        }
+
+        const baseButtonStyles = {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+            boxSizing: 'border-box',
+            border: 'none',
+            padding: '0',
+            margin: '0',
+            overflow: 'hidden'
+        };
+        Object.assign(buttonStart.style, baseButtonStyles);
+        Object.assign(buttonEnd.style, baseButtonStyles);
+        buttonStart.style.flex = `0 0 ${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonEnd.style.flex = `0 0 ${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonStart.style.width = metrics?.axis === 'y' ? '100%' : `${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonStart.style.height = metrics?.axis === 'y' ? `${PANEL_SCROLLBAR_BUTTON_SIZE}px` : '100%';
+        buttonEnd.style.width = metrics?.axis === 'y' ? '100%' : `${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonEnd.style.height = metrics?.axis === 'y' ? `${PANEL_SCROLLBAR_BUTTON_SIZE}px` : '100%';
+        buttonStart.style.borderRadius = metrics?.axis === 'y'
+            ? `${visuals.arrowRadius}px ${visuals.arrowRadius}px 0 0`
+            : `${visuals.arrowRadius}px 0 0 ${visuals.arrowRadius}px`;
+        buttonEnd.style.borderRadius = metrics?.axis === 'y'
+            ? `0 0 ${visuals.arrowRadius}px ${visuals.arrowRadius}px`
+            : `0 ${visuals.arrowRadius}px ${visuals.arrowRadius}px 0`;
+        this.clearColorLayerBackground(buttonStart, 'transparent');
+        this.clearColorLayerBackground(buttonEnd, 'transparent');
+        buttonStart.style.border = 'none';
+        buttonEnd.style.border = 'none';
+
+        [buttonStartFill, buttonEndFill].forEach((fill, index) => {
+            fill.style.position = 'absolute';
+            fill.style.inset = '0';
+            fill.style.borderRadius = index === 0 ? buttonStart.style.borderRadius : buttonEnd.style.borderRadius;
+            fill.style.pointerEvents = 'none';
+            fill.style.opacity = (index === 0 ? state.startHovered : state.endHovered) ? '1' : '0';
+        });
+
+        const isSquareArrowShape = visuals.arrowShape === 'square';
+        const baseGlyphSize = metrics.axis === 'y' ? 8 : 9;
+        const squareGlyphBoxSize = Math.max(8, Math.min(PANEL_SCROLLBAR_THICKNESS, PANEL_SCROLLBAR_BUTTON_SIZE) - 2);
+        const glyphSize = isSquareArrowShape
+            ? Math.max(4, squareGlyphBoxSize - (Math.max(0, visuals.arrowBorderWidth) * 2))
+            : baseGlyphSize;
+        const glyphBorderSize = isSquareArrowShape
+            ? squareGlyphBoxSize
+            : glyphSize + (Math.max(0, visuals.arrowBorderWidth) * 2);
+        [
+            [buttonStartGlyphBorder, 'start'],
+            [buttonEndGlyphBorder, 'end']
+        ].forEach(([glyphBorder, direction]) => {
+            glyphBorder.style.position = 'absolute';
+            glyphBorder.style.left = '50%';
+            glyphBorder.style.top = '50%';
+            glyphBorder.style.width = `${glyphBorderSize}px`;
+            glyphBorder.style.height = `${glyphBorderSize}px`;
+            glyphBorder.style.transform = 'translate(-50%, -50%)';
+            glyphBorder.style.pointerEvents = 'none';
+            glyphBorder.style.clipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyphBorder.style.WebkitClipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyphBorder.style.borderRadius = isSquareArrowShape ? '0' : '1px';
+            glyphBorder.style.opacity = visuals.arrowBorderWidth > 0 ? '1' : '0';
+        });
+        [
+            [buttonStartGlyph, 'start'],
+            [buttonEndGlyph, 'end']
+        ].forEach(([glyph, direction]) => {
+            glyph.style.position = 'absolute';
+            glyph.style.left = '50%';
+            glyph.style.top = '50%';
+            glyph.style.width = `${glyphSize}px`;
+            glyph.style.height = `${glyphSize}px`;
+            glyph.style.transform = 'translate(-50%, -50%)';
+            glyph.style.pointerEvents = 'none';
+            glyph.style.clipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyph.style.WebkitClipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyph.style.borderRadius = isSquareArrowShape ? '0' : '1px';
+        });
+
+        trackSlot.style.position = 'relative';
+        trackSlot.style.flex = '1 1 auto';
+        trackSlot.style.minWidth = '0';
+        trackSlot.style.minHeight = '0';
+        trackSlot.style.overflow = 'hidden';
+
+        track.style.position = 'absolute';
+        track.style.inset = '0';
+        track.style.borderRadius = `${visuals.trackRadius}px`;
+        track.style.pointerEvents = 'none';
+        track.style.boxSizing = 'border-box';
+        track.style.border = visuals.trackBorderWidth > 0
+            ? `${visuals.trackBorderWidth}px solid ${visuals.trackBorderColor}`
+            : 'none';
+
+        thumb.style.position = 'absolute';
+        thumb.style.borderRadius = `${visuals.thumbRadius}px`;
+        thumb.style.boxSizing = 'border-box';
+        thumb.style.border = visuals.thumbBorderWidth > 0
+            ? `${visuals.thumbBorderWidth}px solid ${visuals.thumbBorderColor}`
+            : 'none';
+
+        if (metrics?.axis === 'y') {
+            thumb.style.left = '0';
+            thumb.style.right = '0';
+            thumb.style.top = `${metrics.thumbPos}px`;
+            thumb.style.height = `${metrics.thumbSize}px`;
+        } else {
+            thumb.style.top = '0';
+            thumb.style.bottom = '0';
+            thumb.style.left = `${metrics.thumbPos}px`;
+            thumb.style.width = `${metrics.thumbSize}px`;
+        }
+
+        this.applyPanelScrollbarBinding(widget, track, 'panelScrollbarTrackColor', visuals.trackColor);
+        this.applyPanelScrollbarBinding(
+            widget,
+            thumb,
+            state.thumbHovered ? 'panelScrollbarThumbHoverColor' : 'panelScrollbarThumbColor',
+            state.thumbHovered ? visuals.thumbHoverColor : visuals.thumbColor
+        );
+        this.applyPanelScrollbarBinding(
+            widget,
+            buttonStartGlyph,
+            'panelScrollbarArrowColor',
+            visuals.arrowColor
+        );
+        this.applyPanelScrollbarBinding(
+            widget,
+            buttonEndGlyph,
+            'panelScrollbarArrowColor',
+            visuals.arrowColor
+        );
+        if (visuals.arrowBorderWidth > 0) {
+            this.applyPanelScrollbarBinding(
+                widget,
+                buttonStartGlyphBorder,
+                'panelScrollbarArrowBorderColor',
+                visuals.arrowBorderColor
+            );
+            this.applyPanelScrollbarBinding(
+                widget,
+                buttonEndGlyphBorder,
+                'panelScrollbarArrowBorderColor',
+                visuals.arrowBorderColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonStartGlyphBorder, 'transparent');
+            this.clearColorLayerBackground(buttonEndGlyphBorder, 'transparent');
+        }
+        if (state.startHovered) {
+            this.applyPanelScrollbarBinding(
+                widget,
+                buttonStartFill,
+                'panelScrollbarArrowHoverColor',
+                visuals.arrowHoverColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonStartFill, 'transparent');
+        }
+        if (state.endHovered) {
+            this.applyPanelScrollbarBinding(
+                widget,
+                buttonEndFill,
+                'panelScrollbarArrowHoverColor',
+                visuals.arrowHoverColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonEndFill, 'transparent');
+        }
+    }
+
+    resolveWidgetTextEffectsPreview(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        return {
+            textShadowColor: typeof source.textShadowColor === 'string' ? source.textShadowColor : 'rgba(0, 0, 0, 0)',
+            textShadowX: Number.isFinite(Number(source.textShadowX)) ? Number(source.textShadowX) : 0,
+            textShadowY: Number.isFinite(Number(source.textShadowY)) ? Number(source.textShadowY) : 0,
+            textShadowBlur: Number.isFinite(Number(source.textShadowBlur)) ? Math.max(0, Number(source.textShadowBlur)) : 0,
+            textStrokeColor: typeof source.textStrokeColor === 'string' ? source.textStrokeColor : 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: Number.isFinite(Number(source.textStrokeWidth)) ? Math.max(0, Number(source.textStrokeWidth)) : 0
+        };
+    }
+
+    applyTextEffectsPreview(target, widget) {
+        if (!target?.style) return;
+        const effects = this.resolveWidgetTextEffectsPreview(widget);
+        target.style.textShadow = `${effects.textShadowX}px ${effects.textShadowY}px ${effects.textShadowBlur}px ${effects.textShadowColor}`;
+        if (effects.textStrokeWidth > 0) {
+            const rule = `${effects.textStrokeWidth}px ${effects.textStrokeColor}`;
+            target.style.webkitTextStroke = rule;
+            target.style.textStroke = rule;
+        } else {
+            target.style.webkitTextStroke = '0px transparent';
+            target.style.textStroke = '0px transparent';
+        }
+    }
+
+    getFontPickerOptions() {
+        const options = [{ value: '', label: 'Default' }];
+        const items = Array.isArray(this.guiFontItemsCache) ? this.guiFontItemsCache : [];
+        items.forEach((item) => {
+            const value = this.relativizeProjectPath(item.path) || String(item.path || '').replace(/\\/g, '/');
+            if (!value) return;
+            options.push({
+                value,
+                label: value
+            });
+        });
+        return options;
+    }
+
+    async fetchFontItemsForGUIPicker() {
+        const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        if (!projectRoot) return [];
+
+        const hiddenFilter = typeof window.isAssetBrowserHidden === 'function'
+            ? window.isAssetBrowserHidden
+            : null;
+        const allowedExts = new Set(['.ttf', '.otf', '.woff', '.woff2']);
+        const output = [];
+        const visited = new Set();
+
+        const scanDir = async (dirPath, depth = 0) => {
+            const normalizedDir = String(dirPath || '').replace(/\\/g, '/');
+            if (!normalizedDir || visited.has(normalizedDir.toLowerCase())) return;
+            if (depth > 10) return;
+            visited.add(normalizedDir.toLowerCase());
+
+            try {
+                const response = await fetch(`/fs/list?path=${encodeURIComponent(normalizedDir)}`);
+                if (!response.ok) return;
+                const data = await response.json();
+                const items = Array.isArray(data?.items) ? data.items : [];
+                for (const item of items) {
+                    if (!item) continue;
+                    if (item.isDir) {
+                        if (hiddenFilter && hiddenFilter(item.name, item.path, true)) continue;
+                        await scanDir(item.path, depth + 1);
+                        continue;
+                    }
+                    const rawName = String(item.name || '');
+                    const dotIndex = rawName.lastIndexOf('.');
+                    const ext = dotIndex >= 0 ? rawName.slice(dotIndex).toLowerCase() : '';
+                    if (!allowedExts.has(ext)) continue;
+                    output.push({
+                        name: rawName,
+                        path: String(item.path || '').replace(/\\/g, '/')
+                    });
+                }
+            } catch (_error) {
+                // Ignore folder read errors.
+            }
+        };
+
+        await scanDir(`${projectRoot}/others`, 0);
+        await scanDir(`${projectRoot}/other`, 0);
+
+        const deduped = new Map();
+        output.forEach((item) => {
+            if (!item || !item.path) return;
+            deduped.set(String(item.path).toLowerCase(), item);
+        });
+        return Array.from(deduped.values()).sort((a, b) => String(a.path).localeCompare(String(b.path)));
+    }
+
+    ensureFontItemsLoadedForInspector() {
+        const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        if (!projectRoot) return;
+        if (this.guiFontItemsCacheRoot !== projectRoot) {
+            this.guiFontItemsCacheRoot = projectRoot;
+            this.guiFontItemsCache = null;
+            this.guiFontItemsLoadingPromise = null;
+        }
+        if (this.guiFontItemsCache || this.guiFontItemsLoadingPromise) return;
+
+        this.guiFontItemsLoadingPromise = this.fetchFontItemsForGUIPicker()
+            .then((items) => {
+                this.guiFontItemsCache = Array.isArray(items) ? items : [];
+            })
+            .catch((_error) => {
+                this.guiFontItemsCache = [];
+            })
+            .finally(() => {
+                this.guiFontItemsLoadingPromise = null;
+                this.renderInspector();
+            });
+    }
+
+    getWidgetTypographyWeight(widget) {
+        if (!widget) return 500;
+        if (widget.type === 'button') {
+            const normalState = this.getButtonVisualState(widget, 'normal');
+            return Math.max(100, Number(normalState.fontWeight) || Number(widget.fontWeight) || 600);
+        }
+        return Math.max(100, Number(widget.fontWeight) || 500);
+    }
+
+    applyWidgetTypographyPatch(widgetId, widgetType, patch = {}) {
+        const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        if (!liveWidget) return;
+
+        const nextPatch = { ...patch };
+        if (widgetType === 'button') {
+            const liveStates = liveWidget.buttonStates && typeof liveWidget.buttonStates === 'object'
+                ? liveWidget.buttonStates
+                : {};
+            const normalState = liveStates.normal && typeof liveStates.normal === 'object'
+                ? liveStates.normal
+                : {};
+            const normalPatch = {};
+            const parsedFontSize = Number(patch.fontSize);
+            const parsedFontWeight = Number(patch.fontWeight);
+
+            if (Number.isFinite(parsedFontSize)) {
+                normalPatch.fontSize = Math.max(1, parsedFontSize);
+                nextPatch.fontSize = normalPatch.fontSize;
+            }
+            if (Number.isFinite(parsedFontWeight)) {
+                normalPatch.fontWeight = Math.max(100, parsedFontWeight);
+                nextPatch.fontWeight = normalPatch.fontWeight;
+            }
+
+            if (Object.keys(normalPatch).length > 0) {
+                nextPatch.buttonStates = {
+                    ...liveStates,
+                    normal: {
+                        ...normalState,
+                        ...normalPatch
+                    }
+                };
+            }
+        }
+
+        this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, nextPatch);
+    }
+
+    getWidgetTransformState(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        const pivot = Array.isArray(source.pivot) && source.pivot.length >= 2
+            ? source.pivot
+            : [0, 0];
+        const pivotX = clamp(Number(pivot[0]) || 0, 0, 1);
+        const pivotY = clamp(Number(pivot[1]) || 0, 0, 1);
+        const scaleX = Math.max(0.01, Number(source.scaleX) || 1);
+        const scaleY = Math.max(0.01, Number(source.scaleY) || 1);
+        const rotation = Number(source.rotation) || 0;
+        return {
+            pivotX,
+            pivotY,
+            scaleX,
+            scaleY,
+            rotation
+        };
+    }
+
+    applyWidgetTransformPreview(wrapper, widget) {
+        if (!wrapper || !widget) return;
+        const transformState = this.getWidgetTransformState(widget);
+        wrapper.style.transformOrigin = `${(transformState.pivotX * 100).toFixed(3)}% ${(transformState.pivotY * 100).toFixed(3)}%`;
+        const hasScale = Math.abs(transformState.scaleX - 1) > 0.0001 || Math.abs(transformState.scaleY - 1) > 0.0001;
+        const hasRotation = Math.abs(transformState.rotation) > 0.0001;
+        wrapper.style.transform = (hasScale || hasRotation)
+            ? `rotate(${transformState.rotation}deg) scale(${transformState.scaleX}, ${transformState.scaleY})`
+            : 'none';
+    }
+
+    getButtonVisualState(widget, stateKey = 'normal') {
+        const base = {
+            color: typeof widget.color === 'string' ? widget.color : '#ffffff',
+            backgroundColor: typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#3b82f6',
+            borderColor: typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff',
+            borderWidth: Math.max(0, Number(widget.borderWidth) || 0),
+            radius: Math.max(0, Number(widget.radius) || 0),
+            fontSize: Math.max(1, Number(widget.fontSize) || 16),
+            fontWeight: Math.max(100, Number(widget.fontWeight) || 600),
+            textShadowColor: 'rgba(0, 0, 0, 0)',
+            textShadowX: 0,
+            textShadowY: 0,
+            textShadowBlur: 0,
+            textStrokeColor: 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: 0,
+            boxShadowColor: 'rgba(0, 0, 0, 0)',
+            boxShadowX: 0,
+            boxShadowY: 0,
+            boxShadowBlur: 0,
+            boxShadowSpread: 0
+        };
+        const states = widget && typeof widget.buttonStates === 'object' ? widget.buttonStates : null;
+        const normalState = states && typeof states.normal === 'object' ? states.normal : base;
+        const source = states && typeof states[stateKey] === 'object' ? states[stateKey] : normalState;
+
+        return {
+            color: typeof source.color === 'string' ? source.color : base.color,
+            backgroundColor: typeof source.backgroundColor === 'string' ? source.backgroundColor : base.backgroundColor,
+            borderColor: typeof source.borderColor === 'string' ? source.borderColor : base.borderColor,
+            borderWidth: Math.max(0, Number(source.borderWidth) || base.borderWidth),
+            radius: Math.max(0, Number(source.radius) || base.radius),
+            fontSize: Math.max(1, Number(source.fontSize) || base.fontSize),
+            fontWeight: Math.max(100, Number(source.fontWeight) || base.fontWeight),
+            textShadowColor: typeof source.textShadowColor === 'string' ? source.textShadowColor : base.textShadowColor,
+            textShadowX: Number.isFinite(Number(source.textShadowX)) ? Number(source.textShadowX) : base.textShadowX,
+            textShadowY: Number.isFinite(Number(source.textShadowY)) ? Number(source.textShadowY) : base.textShadowY,
+            textShadowBlur: Number.isFinite(Number(source.textShadowBlur)) ? Math.max(0, Number(source.textShadowBlur)) : base.textShadowBlur,
+            textStrokeColor: typeof source.textStrokeColor === 'string' ? source.textStrokeColor : base.textStrokeColor,
+            textStrokeWidth: Number.isFinite(Number(source.textStrokeWidth)) ? Math.max(0, Number(source.textStrokeWidth)) : base.textStrokeWidth,
+            boxShadowColor: typeof source.boxShadowColor === 'string' ? source.boxShadowColor : base.boxShadowColor,
+            boxShadowX: Number.isFinite(Number(source.boxShadowX)) ? Number(source.boxShadowX) : base.boxShadowX,
+            boxShadowY: Number.isFinite(Number(source.boxShadowY)) ? Number(source.boxShadowY) : base.boxShadowY,
+            boxShadowBlur: Number.isFinite(Number(source.boxShadowBlur)) ? Math.max(0, Number(source.boxShadowBlur)) : base.boxShadowBlur,
+            boxShadowSpread: Number.isFinite(Number(source.boxShadowSpread)) ? Number(source.boxShadowSpread) : base.boxShadowSpread
+        };
+    }
+
+    getButtonSpriteState(widget, stateKey = 'idle') {
+        const sheet = this.getButtonSpriteSheet(widget);
+        const states = widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null;
+        const fallback = states && typeof states.idle === 'object' ? states.idle : {};
+        const source = states && typeof states[stateKey] === 'object' ? states[stateKey] : fallback;
+
+        const columns = Math.max(1, Math.floor(Number(sheet.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(sheet.rows) || 1));
+        const totalFrames = Math.max(1, columns * rows);
+        const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
+        const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+        const speedRaw = Number(source.speed ?? source.fps);
+
+        return {
+            texturePath: sheet.texturePath,
+            columns,
+            rows,
+            startFrame,
+            endFrame: Math.max(startFrame, endFrame),
+            speed: Number.isFinite(speedRaw) ? Math.max(0.1, speedRaw) : 8,
+            loop: source.loop !== false
+        };
+    }
+
+    getButtonSpriteSheet(widget) {
+        const rawSheet = widget && typeof widget.spriteSheet === 'object' ? widget.spriteSheet : {};
+        const states = widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null;
+        const legacyState = states && typeof states.idle === 'object' ? states.idle : {};
+
+        const texturePath = (
+            typeof rawSheet.texturePath === 'string'
+                ? rawSheet.texturePath
+                : (typeof rawSheet.path === 'string' ? rawSheet.path : '')
+        ) || (
+            typeof legacyState.texturePath === 'string'
+                ? legacyState.texturePath
+                : (typeof legacyState.path === 'string' ? legacyState.path : '')
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(rawSheet.columns ?? rawSheet.spriteSheetColumns ?? legacyState.columns ?? legacyState.spriteSheetColumns) || 1));
+        const rows = Math.max(1, Math.floor(Number(rawSheet.rows ?? rawSheet.spriteSheetRows ?? legacyState.rows ?? legacyState.spriteSheetRows) || 1));
+
+        return { texturePath, columns, rows };
+    }
+
+    getSwitchSpriteState(widget, stateKey = 'off') {
+        const sheet = this.getSwitchSpriteSheet(widget);
+        const states = widget && typeof widget.switchSpriteStates === 'object'
+            ? widget.switchSpriteStates
+            : (widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null);
+        const fallback = states && typeof (states.off || states.idle) === 'object'
+            ? (states.off || states.idle)
+            : {};
+        const source = stateKey === 'on'
+            ? ((states && typeof (states.on || states.click) === 'object') ? (states.on || states.click) : fallback)
+            : ((states && typeof (states.off || states.idle) === 'object') ? (states.off || states.idle) : fallback);
+
+        const columns = Math.max(1, Math.floor(Number(sheet.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(sheet.rows) || 1));
+        const totalFrames = Math.max(1, columns * rows);
+        const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
+        const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+        const speedRaw = Number(source.speed ?? source.fps);
+
+        return {
+            texturePath: sheet.texturePath,
+            columns,
+            rows,
+            startFrame,
+            endFrame: Math.max(startFrame, endFrame),
+            speed: Number.isFinite(speedRaw) ? Math.max(0.1, speedRaw) : 8,
+            loop: source.loop !== false
+        };
+    }
+
+    getSwitchSpriteSheet(widget) {
+        const rawSheet = widget && typeof widget.switchSpriteSheet === 'object'
+            ? widget.switchSpriteSheet
+            : (widget && typeof widget.spriteSheet === 'object' ? widget.spriteSheet : {});
+        const states = widget && typeof widget.switchSpriteStates === 'object'
+            ? widget.switchSpriteStates
+            : (widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null);
+        const legacyState = states && typeof (states.off || states.idle) === 'object'
+            ? (states.off || states.idle)
+            : {};
+
+        const texturePath = (
+            typeof rawSheet.texturePath === 'string'
+                ? rawSheet.texturePath
+                : (typeof rawSheet.path === 'string' ? rawSheet.path : '')
+        ) || (
+            typeof legacyState.texturePath === 'string'
+                ? legacyState.texturePath
+                : (typeof legacyState.path === 'string' ? legacyState.path : '')
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(rawSheet.columns ?? rawSheet.spriteSheetColumns ?? legacyState.columns ?? legacyState.spriteSheetColumns) || 1));
+        const rows = Math.max(1, Math.floor(Number(rawSheet.rows ?? rawSheet.spriteSheetRows ?? legacyState.rows ?? legacyState.spriteSheetRows) || 1));
+
+        return { texturePath, columns, rows };
+    }
+
+    getSpriteWidgetSheet(widget) {
+        const texturePath = (
+            typeof widget?.texturePath === 'string'
+                ? widget.texturePath
+                : (typeof widget?.path === 'string'
+                    ? widget.path
+                    : (typeof widget?.texture === 'string' ? widget.texture : ''))
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(widget?.spriteSheetColumns ?? widget?.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(widget?.spriteSheetRows ?? widget?.rows) || 1));
+        return { texturePath, columns, rows };
+    }
+
+    normalizeSpriteWidgetAnimation(animation, index, totalFrames) {
+        const source = animation && typeof animation === 'object' ? animation : {};
+        const safeTotalFrames = Math.max(1, Number(totalFrames) || 1);
+        const startFrame = clampInt(source.startFrame, 1, safeTotalFrames, 1);
+        const endFrame = clampInt(source.endFrame, startFrame, safeTotalFrames, startFrame);
+        const fpsRaw = Number(source.fps ?? source.speed);
+
+        return {
+            name: (typeof source.name === 'string' && source.name.trim()) ? source.name.trim() : `Animation ${index + 1}`,
+            startFrame,
+            endFrame: Math.max(startFrame, endFrame),
+            fps: Number.isFinite(fpsRaw) ? Math.max(0.1, fpsRaw) : 8,
+            loop: source.loop !== false
+        };
+    }
+
+    getSpriteWidgetAnimations(widget) {
+        const sheet = this.getSpriteWidgetSheet(widget);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+        const rawAnimations = Array.isArray(widget?.spriteAnimations) ? widget.spriteAnimations : [];
+        return rawAnimations.map((animation, index) => this.normalizeSpriteWidgetAnimation(animation, index, totalFrames));
+    }
+
+    getSpriteWidgetActiveAnimationIndex(widget, animations = this.getSpriteWidgetAnimations(widget)) {
+        if (!Array.isArray(animations) || animations.length === 0) return -1;
+        const rawIndex = Number(widget?.activeAnimationIndex);
+        const safeIndex = Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0;
+        return clampInt(safeIndex, 0, animations.length - 1, 0);
+    }
+
+    getSpriteWidgetActiveAnimation(widget) {
+        const animations = this.getSpriteWidgetAnimations(widget);
+        const activeIndex = this.getSpriteWidgetActiveAnimationIndex(widget, animations);
+        return activeIndex >= 0 ? animations[activeIndex] : null;
+    }
+
+    applyDefaultButtonPreviewStyle(wrapper, widget, stateKey = 'normal') {
+        const visual = this.getButtonVisualState(widget, stateKey);
+
+        wrapper.style.display = 'flex';
+        wrapper.style.alignItems = 'center';
+        wrapper.style.justifyContent = 'center';
+        wrapper.style.padding = '0';
+        wrapper.style.overflow = 'hidden';
+        applyPreviewTextColor(wrapper, visual.color);
+        wrapper.textContent = widget.text || 'Button';
+        this.applyColorLayerBackground(wrapper, widget, `buttonStates.${stateKey}.backgroundColor`, visual.backgroundColor);
+        wrapper.style.border = visual.borderWidth > 0 ? `${visual.borderWidth}px solid ${visual.borderColor}` : 'none';
+        wrapper.style.borderRadius = `${visual.radius}px`;
+        wrapper.style.boxShadow = `${visual.boxShadowX}px ${visual.boxShadowY}px ${visual.boxShadowBlur}px ${visual.boxShadowSpread}px ${visual.boxShadowColor}`;
+        wrapper.style.textShadow = `${visual.textShadowX}px ${visual.textShadowY}px ${visual.textShadowBlur}px ${visual.textShadowColor}`;
+        if (visual.textStrokeWidth > 0) {
+            const textStrokeRule = `${visual.textStrokeWidth}px ${visual.textStrokeColor}`;
+            wrapper.style.webkitTextStroke = textStrokeRule;
+            wrapper.style.textStroke = textStrokeRule;
+        } else {
+            wrapper.style.webkitTextStroke = '0px transparent';
+            wrapper.style.textStroke = '0px transparent';
+        }
+        this.applyWidgetTypographyPreview(wrapper, widget, visual.fontSize, visual.fontWeight);
+    }
+
+    applySpriteButtonPreviewStyle(wrapper, widget, stateKey = 'idle') {
+        const visual = this.getButtonVisualState(widget, 'normal');
+        const width = Math.max(1, Number(widget.width) || 1);
+        const height = Math.max(1, Number(widget.height) || 1);
+        const sprite = this.getButtonSpriteState(widget, stateKey);
+        const textureUrl = this.resolvePreviewSpriteTextureUrl(sprite.texturePath, sprite.columns, sprite.rows, width, height);
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sprite.texturePath, sprite.columns, sprite.rows);
+        const frame = clampInt(sprite.startFrame, 1, sprite.columns * sprite.rows, 1);
+        const frameIndex = Math.max(0, frame - 1);
+        const frameX = frameIndex % sprite.columns;
+        const frameY = Math.floor(frameIndex / sprite.columns);
+
+        wrapper.style.display = 'flex';
+        wrapper.style.alignItems = 'center';
+        wrapper.style.justifyContent = 'center';
+        wrapper.style.padding = '0';
+        wrapper.style.overflow = 'hidden';
+        applyPreviewTextColor(wrapper, visual.color);
+        wrapper.style.border = 'none';
+        wrapper.style.borderRadius = `${visual.radius}px`;
+        wrapper.style.boxShadow = 'none';
+        wrapper.style.textShadow = 'none';
+        wrapper.style.webkitTextStroke = '0px transparent';
+        wrapper.style.textStroke = '0px transparent';
+        this.applyWidgetTypographyPreview(wrapper, widget, visual.fontSize, visual.fontWeight);
+        this.clearColorLayerBackground(wrapper, 'transparent');
+
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                wrapper.style.position = 'relative';
+                wrapper.style.isolation = 'isolate';
+                wrapper.textContent = '';
+                const image = createElement('img', {
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none',
+                    zIndex: '0'
+                });
+                image.alt = widget.text || 'Button';
+                image.draggable = false;
+                image.src = textureUrl;
+                const label = createElement('span', {
+                    position: 'relative',
+                    zIndex: '1',
+                    pointerEvents: 'none'
+                }, widget.text || '');
+                applyPreviewTextColor(label, visual.color);
+                wrapper.appendChild(image);
+                wrapper.appendChild(label);
+            } else {
+                wrapper.style.backgroundImage = `url("${textureUrl}")`;
+                wrapper.style.backgroundSize = `${sprite.columns * width}px ${sprite.rows * height}px`;
+                wrapper.style.backgroundPosition = `${-frameX * width}px ${-frameY * height}px`;
+                wrapper.style.backgroundRepeat = 'no-repeat';
+                wrapper.style.backgroundBlendMode = 'normal';
+                wrapper.textContent = widget.text || '';
+            }
+        } else {
+            this.applyColorLayerBackground(wrapper, widget, 'buttonStates.normal.backgroundColor', visual.backgroundColor);
+            wrapper.textContent = widget.text || '';
+        }
+    }
+
+    applySpriteSwitchPreviewStyle(wrapper, widget, stateKey = 'off') {
+        const visual = this.getButtonVisualState(widget, 'normal');
+        const sprite = this.getSwitchSpriteState(widget, stateKey);
+        const height = Math.max(1, Number(widget.height) || 1);
+        const spriteSize = clamp(Math.round(height * 0.68), 14, Math.max(14, height - 4));
+        const textureUrl = this.resolvePreviewSpriteTextureUrl(sprite.texturePath, sprite.columns, sprite.rows, spriteSize, spriteSize);
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sprite.texturePath, sprite.columns, sprite.rows);
+        const frame = clampInt(sprite.startFrame, 1, sprite.columns * sprite.rows, 1);
+        const frameIndex = Math.max(0, frame - 1);
+        const frameX = frameIndex % sprite.columns;
+        const frameY = Math.floor(frameIndex / sprite.columns);
+
+        wrapper.style.display = 'flex';
+        wrapper.style.alignItems = 'center';
+        wrapper.style.justifyContent = 'flex-start';
+        wrapper.style.gap = `${Math.max(8, Math.round(spriteSize * 0.34))}px`;
+        wrapper.style.padding = '0 8px';
+        wrapper.style.overflow = 'hidden';
+        wrapper.style.border = 'none';
+        wrapper.style.borderRadius = `${visual.radius}px`;
+        wrapper.style.boxShadow = 'none';
+        this.clearColorLayerBackground(wrapper, 'transparent');
+        wrapper.textContent = '';
+
+        const spriteBox = createElement('div', {
+            width: `${spriteSize}px`,
+            height: `${spriteSize}px`,
+            minWidth: `${spriteSize}px`,
+            borderRadius: `${Math.max(2, Math.min(Math.round(spriteSize * 0.2), Math.round(Number(widget.radius) || 0)))}px`,
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            border: 'none',
+            backgroundColor: 'transparent',
+            backgroundRepeat: 'no-repeat',
+            backgroundBlendMode: 'normal'
+        });
+
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                const image = createElement('img', {
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none'
+                });
+                image.alt = widget.text || 'Switch';
+                image.draggable = false;
+                image.src = textureUrl;
+                spriteBox.appendChild(image);
+            } else {
+                spriteBox.style.backgroundImage = `url("${textureUrl}")`;
+                spriteBox.style.backgroundSize = `${sprite.columns * spriteSize}px ${sprite.rows * spriteSize}px`;
+                spriteBox.style.backgroundPosition = `${-frameX * spriteSize}px ${-frameY * spriteSize}px`;
+            }
+        } else {
+            const fallbackBackground = stateKey === 'on'
+                ? (widget.onColor || '#4d93ff')
+                : (widget.offColor || widget.backgroundColor || '#3b475d');
+            this.applyColorLayerBackground(spriteBox, widget, stateKey === 'on' ? 'onColor' : 'offColor', fallbackBackground);
+        }
+
+        const label = createElement('div', {
+            flex: '1',
+            minWidth: '0',
+            color: visual.color,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            textShadow: 'none',
+            pointerEvents: 'none'
+        }, widget.text || 'Switch');
+        label.style.webkitTextFillColor = visual.color;
+        label.style.webkitTextStroke = '0px transparent';
+        label.style.textStroke = '0px transparent';
+        this.applyWidgetTypographyPreview(label, widget, visual.fontSize, visual.fontWeight);
+        this.applyTextEffectsPreview(label, widget);
+
+        wrapper.appendChild(spriteBox);
+        wrapper.appendChild(label);
+    }
+
+    applySpriteWidgetPreviewStyle(wrapper, widget) {
+        const sheet = this.getSpriteWidgetSheet(widget);
+        const width = Math.max(1, Number(widget.width) || 1);
+        const height = Math.max(1, Number(widget.height) || 1);
+        const textureUrl = this.resolvePreviewSpriteTextureUrl(sheet.texturePath, sheet.columns, sheet.rows, width, height);
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sheet.texturePath, sheet.columns, sheet.rows);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+        const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
+        const animateTexture = !!widget.animateTexture;
+        const targetFrame = animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+        const frame = clampInt(targetFrame, 1, totalFrames, 1);
+        const frameIndex = Math.max(0, frame - 1);
+        const frameX = frameIndex % sheet.columns;
+        const frameY = Math.floor(frameIndex / sheet.columns);
+
+        wrapper.style.display = 'block';
+        wrapper.style.padding = '0';
+        wrapper.style.overflow = 'hidden';
+        wrapper.style.border = 'none';
+        wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        this.clearColorLayerBackground(wrapper, textureUrl ? 'transparent' : (widget.backgroundColor || 'transparent'));
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                wrapper.style.position = 'relative';
+                wrapper.style.isolation = 'isolate';
+                wrapper.textContent = '';
+                const image = createElement('img', {
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none',
+                    zIndex: '0'
+                });
+                image.alt = widget.name || 'Sprite';
+                image.draggable = false;
+                image.src = textureUrl;
+                wrapper.appendChild(image);
+            } else {
+                wrapper.style.backgroundImage = `url("${textureUrl}")`;
+                wrapper.style.backgroundSize = `${sheet.columns * width}px ${sheet.rows * height}px`;
+                wrapper.style.backgroundPosition = `${-frameX * width}px ${-frameY * height}px`;
+                wrapper.style.backgroundRepeat = 'no-repeat';
+                wrapper.style.backgroundBlendMode = 'normal';
+            }
+        } else {
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
+        }
+        if (!useAnimatedGif) {
+            wrapper.textContent = '';
+        }
+    }
+
+    applyMaskPreviewTextureToElement(element, widget) {
+        if (!element?.style) return;
+        const sheet = this.getSpriteWidgetSheet(widget);
+        const width = Math.max(1, Number(widget.width) || 1);
+        const height = Math.max(1, Number(widget.height) || 1);
+        const textureUrl = this.resolvePreviewSpriteTextureUrl(sheet.texturePath, sheet.columns, sheet.rows, width, height);
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sheet.texturePath, sheet.columns, sheet.rows);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+        const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
+        const animateTexture = !!widget.animateTexture;
+        const targetFrame = animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+        const frame = clampInt(targetFrame, 1, totalFrames, 1);
+        const frameIndex = Math.max(0, frame - 1);
+        const frameX = frameIndex % sheet.columns;
+        const frameY = Math.floor(frameIndex / sheet.columns);
+
+        element.style.WebkitMaskImage = 'none';
+        element.style.maskImage = 'none';
+        element.style.WebkitMaskRepeat = 'no-repeat';
+        element.style.maskRepeat = 'no-repeat';
+        element.style.WebkitMaskPosition = '0px 0px';
+        element.style.maskPosition = '0px 0px';
+        element.style.WebkitMaskSize = '100% 100%';
+        element.style.maskSize = '100% 100%';
+
+        if (!textureUrl) return;
+
+        const imageUrl = `url("${textureUrl}")`;
+        element.style.WebkitMaskImage = imageUrl;
+        element.style.maskImage = imageUrl;
+        if (useAnimatedGif) {
+            element.style.WebkitMaskSize = '100% 100%';
+            element.style.maskSize = '100% 100%';
+            element.style.WebkitMaskPosition = 'center';
+            element.style.maskPosition = 'center';
+            return;
+        }
+
+        element.style.WebkitMaskSize = `${sheet.columns * width}px ${sheet.rows * height}px`;
+        element.style.maskSize = `${sheet.columns * width}px ${sheet.rows * height}px`;
+        element.style.WebkitMaskPosition = `${-frameX * width}px ${-frameY * height}px`;
+        element.style.maskPosition = `${-frameX * width}px ${-frameY * height}px`;
+    }
+
+    applyMaskWidgetPreviewStyle(wrapper, widget) {
+        wrapper.style.display = 'block';
+        wrapper.style.padding = '0';
+        wrapper.style.overflow = 'visible';
+        wrapper.style.border = `1px dashed ${widget.borderColor || '#8db8ff'}`;
+        wrapper.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        wrapper.style.background = 'rgba(24, 34, 52, 0.18)';
+        wrapper.style.backgroundColor = 'rgba(24, 34, 52, 0.18)';
+        wrapper.style.textContent = '';
+    }
+
+    getWidgetRangePreviewState(widget, fallbackMin = 0, fallbackMax = 1, fallbackValue = 0) {
+        let minValue = Number.isFinite(Number(widget?.minValue)) ? Number(widget.minValue) : fallbackMin;
+        let maxValue = Number.isFinite(Number(widget?.maxValue)) ? Number(widget.maxValue) : fallbackMax;
+        if (maxValue < minValue) {
+            const swap = minValue;
+            minValue = maxValue;
+            maxValue = swap;
+        }
+        if (Math.abs(maxValue - minValue) <= 0.000001) maxValue = minValue + 1;
+        const value = Number.isFinite(Number(widget?.value))
+            ? clamp(Number(widget.value), minValue, maxValue)
+            : clamp(fallbackValue, minValue, maxValue);
+        const span = Math.max(0.000001, maxValue - minValue);
+        const percent = clamp((value - minValue) / span, 0, 1);
+        return { minValue, maxValue, value, percent };
+    }
+
+    getTabsPreviewList(widget, tabPageChildren = null) {
+        const pageChildren = Array.isArray(tabPageChildren) ? tabPageChildren.filter(Boolean) : [];
+        if (pageChildren.length > 0) {
+            const labels = pageChildren
+                .map((child, index) => {
+                    const rawName = typeof child?.name === 'string' ? child.name.trim() : '';
+                    if (!rawName) return `Tab ${index + 1}`;
+                    return rawName.slice(0, 48);
+                })
+                .filter(Boolean);
+            if (labels.length > 0) return labels;
+        }
+
+        const source = Array.isArray(widget?.tabs) ? widget.tabs : [];
+        const tabs = source
+            .map((entry, index) => {
+                if (typeof entry !== 'string') return '';
+                const trimmed = entry.trim();
+                if (!trimmed) return '';
+                return trimmed.slice(0, 48) || `Tab ${index + 1}`;
+            })
+            .filter(Boolean);
+        return tabs.length > 0 ? tabs : ['Tab 1', 'Tab 2', 'Tab 3'];
+    }
+
+    getDropdownPreviewList(widget, optionChildren = null) {
+        const children = Array.isArray(optionChildren) ? optionChildren.filter(Boolean) : [];
+        return children.map((child, index) => {
+            const rawName = typeof child?.name === 'string' ? child.name.trim() : '';
+            return rawName ? rawName.slice(0, 48) : `Option ${index + 1}`;
+        });
+    }
+
+    getDropdownPreviewLabel(widget, optionChildren = null) {
+        const labels = this.getDropdownPreviewList(widget, optionChildren);
+        const activeIndex = clampInt(Number(widget?.activeOptionIndex), -1, Math.max(-1, labels.length - 1), -1);
+        if (activeIndex >= 0 && labels[activeIndex]) return labels[activeIndex];
+        const fallback = typeof widget?.text === 'string' ? widget.text.trim() : '';
+        return fallback || 'Select...';
+    }
+
+    isDropdownPreviewExpanded(interfaceId, widget) {
+        if (!interfaceId || !widget?.id) return false;
+        let currentId = this.editor.selectedWidgetId || '';
+        const visited = new Set();
+        while (currentId) {
+            if (visited.has(currentId)) break;
+            visited.add(currentId);
+            if (currentId === widget.id) return true;
+            const current = this.editor.getWidgetById(interfaceId, currentId);
+            currentId = current?.parentId || '';
+        }
+        return false;
+    }
+
+    getDropdownPreviewChildRects(interfaceId, widget, optionChildren, localRect = null) {
+        const parentRect = localRect || this.getWidgetLocalRect(interfaceId, widget) || {
+            width: Math.max(1, Number(widget?.width) || 1),
+            height: Math.max(1, Number(widget?.height) || 1)
+        };
+        const width = Math.max(1, Number(parentRect.width) || 1);
+        const height = Math.max(1, Number(parentRect.height) || 1);
+        const rects = new Map();
+        let nextY = height + 2;
+        (Array.isArray(optionChildren) ? optionChildren : []).forEach((child) => {
+            if (!child) return;
+            const childRect = this.getWidgetLocalRect(interfaceId, child) || {
+                width,
+                height: Math.max(1, Number(child.height) || height)
+            };
+            const childHeight = Math.max(1, Number(childRect.height) || height);
+            rects.set(child.id, {
+                x: 0,
+                y: nextY,
+                width,
+                height: childHeight
+            });
+            nextY += childHeight + 2;
+        });
+        return rects;
+    }
+
+    applyEditorWidgetVisual(wrapper, widget, tabPageChildren = null) {
+        if (widget.type === 'panel' || widget.type === 'grid-layout') {
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor);
+            wrapper.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
+            wrapper.style.borderRadius = `${widget.radius}px`;
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            return;
+        }
+
+        if (widget.type === 'button') {
+            const appearanceMode = normalizeButtonAppearanceMode(widget.appearanceMode);
+            if (appearanceMode === 'sprite') {
+                this.applySpriteButtonPreviewStyle(wrapper, widget, 'idle');
+            } else {
+                this.applyDefaultButtonPreviewStyle(wrapper, widget, 'normal');
+            }
+            return;
+        }
+
+        if (widget.type === 'sprite') {
+            this.applySpriteWidgetPreviewStyle(wrapper, widget);
+            return;
+        }
+
+        if (widget.type === 'mask') {
+            this.applyMaskWidgetPreviewStyle(wrapper, widget);
+            return;
+        }
+
+        if (widget.type === 'slider') {
+            const range = this.getWidgetRangePreviewState(widget, 0, 1, 0.5);
+            const fillColor = widget.fillColor || '#4d93ff';
+            const handleColor = widget.handleColor || '#f4f6fb';
+            const safeHeight = Math.max(1, Number(widget.height) || 1);
+            const handleSize = Math.max(
+                4,
+                Number.isFinite(Number(widget.sliderHandleSize)) && Number(widget.sliderHandleSize) > 0
+                    ? Number(widget.sliderHandleSize)
+                    : clamp(Math.round(safeHeight * 0.62), 12, 24)
+            );
+            const handleRadius = Math.max(0, Number(widget.sliderHandleRadius) || 0);
+            const handleBorderWidth = Math.max(0, Number(widget.sliderHandleBorderWidth) || 0);
+            const handleBorderColor = typeof widget.sliderHandleBorderColor === 'string'
+                ? widget.sliderHandleBorderColor
+                : 'rgba(8, 13, 21, 0.48)';
+            const handleShadowColor = typeof widget.sliderHandleShadowColor === 'string'
+                ? widget.sliderHandleShadowColor
+                : 'rgba(0, 0, 0, 0.35)';
+            const handleShadowX = Number.isFinite(Number(widget.sliderHandleShadowX)) ? Number(widget.sliderHandleShadowX) : 0;
+            const handleShadowY = Number.isFinite(Number(widget.sliderHandleShadowY)) ? Number(widget.sliderHandleShadowY) : 1;
+            const handleShadowBlur = Number.isFinite(Number(widget.sliderHandleShadowBlur)) ? Math.max(0, Number(widget.sliderHandleShadowBlur)) : 4;
+            const handleShadowSpread = Number.isFinite(Number(widget.sliderHandleShadowSpread)) ? Number(widget.sliderHandleShadowSpread) : 0;
+
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'visible';
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || '#1e2a3f');
+            wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+            wrapper.style.borderRadius = `${widget.radius}px`;
+
+            const fill = createElement('div', {
+                position: 'absolute',
+                left: '0',
+                top: '0',
+                bottom: '0',
+                width: `${(range.percent * 100).toFixed(4)}%`,
+                background: fillColor,
+                borderRadius: `${Math.max(0, Number(widget.radius) || 0)}px`,
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(fill, widget, 'fillColor', fillColor);
+            wrapper.appendChild(fill);
+            const handle = createElement('div', {
+                position: 'absolute',
+                left: `${(range.percent * 100).toFixed(4)}%`,
+                top: '50%',
+                width: `${handleSize}px`,
+                height: `${handleSize}px`,
+                borderRadius: `${handleRadius}px`,
+                background: handleColor,
+                border: handleBorderWidth > 0 ? `${handleBorderWidth}px solid ${handleBorderColor}` : 'none',
+                boxShadow: `${handleShadowX}px ${handleShadowY}px ${handleShadowBlur}px ${handleShadowSpread}px ${handleShadowColor}`,
+                transform: 'translate(-50%, -50%)',
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(handle, widget, 'handleColor', handleColor);
+            wrapper.appendChild(handle);
+            return;
+        }
+
+        if (widget.type === 'progress-bar') {
+            const range = this.getWidgetRangePreviewState(widget, 0, 1, 0.65);
+            const fillColor = widget.fillColor || '#4d93ff';
+            const fillMode = normalizeProgressBarFillMode(widget.progressFillMode, 'linear');
+            const direction = normalizeProgressBarDirection(widget.progressDirection, 'clockwise');
+
+            wrapper.style.display = 'block';
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = fillMode === 'circular' ? 'visible' : 'hidden';
+            wrapper.style.border = fillMode === 'circular'
+                ? 'none'
+                : (widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none');
+            wrapper.style.borderRadius = fillMode === 'circular' ? '0px' : `${widget.radius}px`;
+            wrapper.textContent = '';
+
+            if (fillMode === 'circular') {
+                this.clearColorLayerBackground(wrapper, 'transparent');
+                const safeWidth = Math.max(1, Number(widget.width) || 1);
+                const safeHeight = Math.max(1, Number(widget.height) || 1);
+                const circleSize = Math.max(8, Math.min(safeWidth, safeHeight));
+                const trackColor = widget.backgroundColor || '#1e2a3f';
+                const sweepDegrees = clamp(range.percent, 0, 1) * 360;
+                const maskGradient = `conic-gradient(from -90deg, #000 0deg ${sweepDegrees.toFixed(3)}deg, transparent ${sweepDegrees.toFixed(3)}deg 360deg)`;
+
+                const trackCircle = createElement('div', {
+                    position: 'absolute',
+                    left: '50%',
+                    top: '50%',
+                    width: `${circleSize}px`,
+                    height: `${circleSize}px`,
+                    transform: 'translate(-50%, -50%)',
+                    borderRadius: '999px',
+                    background: trackColor,
+                    border: widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none',
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
+                    pointerEvents: 'none'
+                });
+                this.applyColorLayerBackground(trackCircle, widget, 'backgroundColor', trackColor);
+
+                const fillCircle = createElement('div', {
+                    position: 'absolute',
+                    left: '50%',
+                    top: '50%',
+                    width: `${circleSize}px`,
+                    height: `${circleSize}px`,
+                    transform: direction === 'counter-clockwise'
+                        ? 'translate(-50%, -50%) scaleX(-1)'
+                        : 'translate(-50%, -50%)',
+                    borderRadius: '999px',
+                    background: fillColor,
+                    boxSizing: 'border-box',
+                    overflow: 'hidden',
+                    pointerEvents: 'none'
+                });
+                this.applyColorLayerBackground(fillCircle, widget, 'fillColor', fillColor);
+                fillCircle.style.webkitMaskImage = maskGradient;
+                fillCircle.style.webkitMaskRepeat = 'no-repeat';
+                fillCircle.style.webkitMaskSize = '100% 100%';
+                fillCircle.style.maskImage = maskGradient;
+                fillCircle.style.maskRepeat = 'no-repeat';
+                fillCircle.style.maskSize = '100% 100%';
+
+                wrapper.appendChild(trackCircle);
+                wrapper.appendChild(fillCircle);
+                return;
+            }
+
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || '#1e2a3f');
+            const fill = createElement('div', {
+                position: 'absolute',
+                left: '0',
+                top: '0',
+                bottom: '0',
+                width: `${(range.percent * 100).toFixed(4)}%`,
+                background: fillColor,
+                borderRadius: `${Math.max(0, Number(widget.radius) || 0)}px`,
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(fill, widget, 'fillColor', fillColor);
+            wrapper.appendChild(fill);
+            return;
+        }
+
+        if (widget.type === 'switch') {
+            const appearance = normalizeSwitchAppearance(widget.switchAppearance, 'toggle');
+            if (appearance === 'sprite') {
+                this.applySpriteSwitchPreviewStyle(wrapper, widget, widget.checked ? 'on' : 'off');
+                return;
+            }
+
+            if (appearance === 'checkbox') {
+                const checked = !!widget.checked;
+                const boxBg = checked ? (widget.checkedBackgroundColor || '#4d93ff') : (widget.backgroundColor || '#1a2438');
+                const checkColor = widget.checkmarkColor || '#ffffff';
+                const checkmarkStrokeColor = typeof widget.switchCheckmarkStrokeColor === 'string'
+                    ? widget.switchCheckmarkStrokeColor
+                    : 'rgba(0, 0, 0, 0)';
+                const checkmarkStrokeWidth = Math.max(0, Number(widget.switchCheckmarkStrokeWidth) || 0);
+                const boxBorderColor = typeof widget.switchBoxBorderColor === 'string'
+                    ? widget.switchBoxBorderColor
+                    : (widget.borderColor || '#8db8ff');
+                const boxBorderWidth = Math.max(0, Number(widget.switchBoxBorderWidth ?? widget.borderWidth) || 0);
+                const boxRadius = Math.max(0, Number(widget.switchBoxRadius ?? widget.radius) || 0);
+                const boxShadowColor = typeof widget.switchBoxShadowColor === 'string' ? widget.switchBoxShadowColor : 'rgba(0, 0, 0, 0)';
+                const boxShadowX = Number.isFinite(Number(widget.switchBoxShadowX)) ? Number(widget.switchBoxShadowX) : 0;
+                const boxShadowY = Number.isFinite(Number(widget.switchBoxShadowY)) ? Number(widget.switchBoxShadowY) : 0;
+                const boxShadowBlur = Number.isFinite(Number(widget.switchBoxShadowBlur)) ? Math.max(0, Number(widget.switchBoxShadowBlur)) : 0;
+                const boxShadowSpread = Number.isFinite(Number(widget.switchBoxShadowSpread)) ? Number(widget.switchBoxShadowSpread) : 0;
+                const safeHeight = Math.max(1, Number(widget.height) || 1);
+                const boxSize = clamp(Math.round(safeHeight * 0.62), 14, 26);
+
+                wrapper.style.display = 'flex';
+                wrapper.style.alignItems = 'center';
+                wrapper.style.gap = `${Math.max(6, Math.round(boxSize * 0.45))}px`;
+                wrapper.style.padding = '0 8px';
+                wrapper.style.overflow = 'hidden';
+                this.clearColorLayerBackground(wrapper, 'transparent');
+                wrapper.style.border = 'none';
+                wrapper.textContent = '';
+
+                const box = createElement('div', {
+                    width: `${boxSize}px`,
+                    height: `${boxSize}px`,
+                    minWidth: `${boxSize}px`,
+                    borderRadius: `${Math.min(boxRadius, Math.round(boxSize * 0.5))}px`,
+                    border: `${Math.max(1, boxBorderWidth || 1)}px solid ${boxBorderColor}`,
+                    background: boxBg,
+                    color: checkColor,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: '700',
+                    fontSize: `${Math.max(10, Math.round(boxSize * 0.62))}px`,
+                    lineHeight: '1',
+                    boxSizing: 'border-box',
+                    boxShadow: `${boxShadowX}px ${boxShadowY}px ${boxShadowBlur}px ${boxShadowSpread}px ${boxShadowColor}`,
+                    pointerEvents: 'none'
+                }, checked ? '\u2713' : '');
+                this.applyColorLayerBackground(
+                    box,
+                    widget,
+                    checked ? 'checkedBackgroundColor' : 'backgroundColor',
+                    boxBg
+                );
+                box.style.webkitTextFillColor = checkColor;
+                if (checkmarkStrokeWidth > 0) {
+                    const strokeRule = `${checkmarkStrokeWidth}px ${checkmarkStrokeColor}`;
+                    box.style.webkitTextStroke = strokeRule;
+                    box.style.textStroke = strokeRule;
+                } else {
+                    box.style.webkitTextStroke = '0px transparent';
+                    box.style.textStroke = '0px transparent';
+                }
+                wrapper.appendChild(box);
+
+                const label = createElement('div', {
+                    flex: '1',
+                    minWidth: '0',
+                    color: widget.color || '#f4f6fb',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    pointerEvents: 'none'
+                }, widget.text || 'Switch');
+                label.style.webkitTextFillColor = widget.color || '#f4f6fb';
+                this.applyWidgetTypographyPreview(label, widget, widget.fontSize, widget.fontWeight);
+                this.applyTextEffectsPreview(label, widget);
+                wrapper.appendChild(label);
+                return;
+            }
+
+            const checked = !!widget.checked;
+            const onColor = widget.onColor || '#4d93ff';
+            const offColor = widget.offColor || '#3b475d';
+            const thumbColor = widget.thumbColor || '#ffffff';
+            const trackBorderColor = typeof widget.switchTrackBorderColor === 'string'
+                ? widget.switchTrackBorderColor
+                : (widget.borderColor || '#8db8ff');
+            const trackBorderWidth = Math.max(0, Number(widget.switchTrackBorderWidth ?? widget.borderWidth) || 0);
+            const trackRadiusOverride = Math.max(0, Number(widget.switchTrackRadius) || 0);
+            const trackShadowColor = typeof widget.switchTrackShadowColor === 'string' ? widget.switchTrackShadowColor : 'rgba(0, 0, 0, 0)';
+            const trackShadowX = Number.isFinite(Number(widget.switchTrackShadowX)) ? Number(widget.switchTrackShadowX) : 0;
+            const trackShadowY = Number.isFinite(Number(widget.switchTrackShadowY)) ? Number(widget.switchTrackShadowY) : 0;
+            const trackShadowBlur = Number.isFinite(Number(widget.switchTrackShadowBlur)) ? Math.max(0, Number(widget.switchTrackShadowBlur)) : 0;
+            const trackShadowSpread = Number.isFinite(Number(widget.switchTrackShadowSpread)) ? Number(widget.switchTrackShadowSpread) : 0;
+            const thumbBorderColor = typeof widget.switchThumbBorderColor === 'string' ? widget.switchThumbBorderColor : 'rgba(8, 13, 21, 0.48)';
+            const thumbBorderWidth = Math.max(0, Number(widget.switchThumbBorderWidth) || 0);
+            const thumbRadius = Math.max(0, Number(widget.switchThumbRadius) || 999);
+            const thumbShadowColor = typeof widget.switchThumbShadowColor === 'string' ? widget.switchThumbShadowColor : 'rgba(0, 0, 0, 0.35)';
+            const thumbShadowX = Number.isFinite(Number(widget.switchThumbShadowX)) ? Number(widget.switchThumbShadowX) : 0;
+            const thumbShadowY = Number.isFinite(Number(widget.switchThumbShadowY)) ? Number(widget.switchThumbShadowY) : 1;
+            const thumbShadowBlur = Number.isFinite(Number(widget.switchThumbShadowBlur)) ? Math.max(0, Number(widget.switchThumbShadowBlur)) : 4;
+            const thumbShadowSpread = Number.isFinite(Number(widget.switchThumbShadowSpread)) ? Number(widget.switchThumbShadowSpread) : 0;
+            const safeHeight = Math.max(1, Number(widget.height) || 1);
+            const trackHeight = clamp(Math.round(safeHeight * 0.58), 16, 30);
+            const trackWidth = clamp(Math.round(trackHeight * 1.75), 32, 58);
+            const thumbSize = Math.max(10, trackHeight - 6);
+            const thumbOffset = checked ? (trackWidth - thumbSize - 3) : 3;
+            const trackRadius = trackRadiusOverride > 0 ? trackRadiusOverride : Math.round(trackHeight / 2);
+
+            wrapper.style.display = 'flex';
+            wrapper.style.alignItems = 'center';
+            wrapper.style.gap = `${Math.max(8, Math.round(trackHeight * 0.45))}px`;
+            wrapper.style.padding = '0 8px';
+            wrapper.style.overflow = 'hidden';
+            this.clearColorLayerBackground(wrapper, 'transparent');
+            wrapper.style.border = 'none';
+            wrapper.textContent = '';
+
+            const track = createElement('div', {
+                width: `${trackWidth}px`,
+                height: `${trackHeight}px`,
+                minWidth: `${trackWidth}px`,
+                borderRadius: `${trackRadius}px`,
+                background: checked ? onColor : offColor,
+                border: trackBorderWidth > 0 ? `${trackBorderWidth}px solid ${trackBorderColor}` : 'none',
+                boxShadow: `${trackShadowX}px ${trackShadowY}px ${trackShadowBlur}px ${trackShadowSpread}px ${trackShadowColor}`,
+                boxSizing: 'border-box',
+                position: 'relative',
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(track, widget, checked ? 'onColor' : 'offColor', checked ? onColor : offColor);
+            track.appendChild(createElement('div', {
+                position: 'absolute',
+                left: `${thumbOffset}px`,
+                top: '50%',
+                width: `${thumbSize}px`,
+                height: `${thumbSize}px`,
+                borderRadius: `${thumbRadius}px`,
+                background: thumbColor,
+                border: thumbBorderWidth > 0 ? `${thumbBorderWidth}px solid ${thumbBorderColor}` : 'none',
+                boxShadow: `${thumbShadowX}px ${thumbShadowY}px ${thumbShadowBlur}px ${thumbShadowSpread}px ${thumbShadowColor}`,
+                transform: 'translateY(-50%)',
+                pointerEvents: 'none'
+            }));
+            this.applyColorLayerBackground(track.lastChild, widget, 'thumbColor', thumbColor);
+            wrapper.appendChild(track);
+
+            const label = createElement('div', {
+                flex: '1',
+                minWidth: '0',
+                color: widget.color || '#f4f6fb',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                pointerEvents: 'none'
+            }, widget.text || 'Switch');
+            label.style.webkitTextFillColor = widget.color || '#f4f6fb';
+            this.applyWidgetTypographyPreview(label, widget, widget.fontSize, widget.fontWeight);
+            this.applyTextEffectsPreview(label, widget);
+            wrapper.appendChild(label);
+            return;
+        }
+
+        if (widget.type === 'text-input') {
+            const hasValue = typeof widget.text === 'string' && widget.text.length > 0;
+            const placeholderColor = typeof widget.placeholderColor === 'string'
+                ? widget.placeholderColor
+                : 'rgba(229, 236, 250, 0.46)';
+            const displayText = hasValue ? widget.text : (widget.placeholder || 'Enter text...');
+            const displayColor = hasValue ? (widget.color || '#f4f6fb') : placeholderColor;
+
+            wrapper.style.display = 'flex';
+            wrapper.style.alignItems = 'center';
+            wrapper.style.padding = '0 12px';
+            wrapper.style.overflow = 'hidden';
+            wrapper.style.whiteSpace = 'nowrap';
+            wrapper.style.textOverflow = 'ellipsis';
+            wrapper.textContent = displayText;
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || '#1a2333');
+            wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+            wrapper.style.borderRadius = `${widget.radius}px`;
+            applyPreviewTextColor(wrapper, displayColor);
+            this.applyWidgetTypographyPreview(wrapper, widget, widget.fontSize, widget.fontWeight);
+            this.applyTextEffectsPreview(wrapper, widget);
+            return;
+        }
+
+        if (widget.type === 'tabs') {
+            const tabs = this.getTabsPreviewList(widget, tabPageChildren);
+            const activeTabIndex = clampInt(Number(widget.activeTabIndex), 0, Math.max(0, tabs.length - 1), 0);
+            const tabActiveColor = widget.tabActiveColor || '#4d93ff';
+            const tabInactiveColor = widget.tabInactiveColor || '#28344a';
+            const tabTextColor = widget.tabTextColor || '#eef2f8';
+            const tabBarBg = widget.tabBarBackgroundColor || '#111a2d';
+            const safeHeight = Math.max(1, Number(widget.height) || 1);
+            const barHeight = clamp(Math.round(safeHeight * 0.24), 28, 44);
+
+            wrapper.style.display = 'grid';
+            wrapper.style.gridTemplateRows = `${barHeight}px minmax(0,1fr)`;
+            wrapper.style.padding = '0';
+            wrapper.style.overflow = 'hidden';
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || '#1d2433');
+            wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+            wrapper.style.borderRadius = `${widget.radius}px`;
+
+            const tabBar = createElement('div', {
+                display: 'flex',
+                alignItems: 'stretch',
+                gap: '1px',
+                padding: '2px',
+                background: tabBarBg,
+                overflow: 'hidden'
+            });
+            this.applyColorLayerBackground(tabBar, widget, 'tabBarBackgroundColor', tabBarBg);
+            tabs.forEach((tabLabel, index) => {
+                const active = index === activeTabIndex;
+                const tab = createElement('div', {
+                    flex: '1',
+                    minWidth: '0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '0 8px',
+                    borderRadius: '6px',
+                    background: active ? tabActiveColor : tabInactiveColor,
+                    color: tabTextColor,
+                    fontSize: `${Math.max(10, Number(widget.fontSize) || 14)}px`,
+                    fontWeight: String(Math.max(100, Number(widget.fontWeight) || 600)),
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    pointerEvents: 'none'
+                }, tabLabel);
+                this.applyColorLayerBackground(tab, widget, active ? 'tabActiveColor' : 'tabInactiveColor', active ? tabActiveColor : tabInactiveColor);
+                tab.style.webkitTextFillColor = tabTextColor;
+                tabBar.appendChild(tab);
+            });
+            wrapper.appendChild(tabBar);
+            const body = createElement('div', {
+                position: 'relative',
+                background: widget.backgroundColor || '#1d2433',
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(body, widget, 'backgroundColor', widget.backgroundColor || '#1d2433');
+            wrapper.appendChild(body);
+            return;
+        }
+
+        if (widget.type === 'dropdown') {
+            const label = this.getDropdownPreviewLabel(widget, tabPageChildren);
+            const arrowColor = widget.dropdownArrowColor || '#dce8ff';
+            wrapper.style.display = 'flex';
+            wrapper.style.alignItems = 'center';
+            wrapper.style.justifyContent = 'space-between';
+            wrapper.style.gap = '10px';
+            wrapper.style.padding = '0 12px';
+            wrapper.style.overflow = 'hidden';
+            wrapper.textContent = '';
+            this.applyColorLayerBackground(wrapper, widget, 'backgroundColor', widget.backgroundColor || '#1a2333');
+            wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+            wrapper.style.borderRadius = `${widget.radius}px`;
+
+            const labelEl = createElement('div', {
+                flex: '1 1 auto',
+                minWidth: '0',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                color: widget.color || '#f4f6fb',
+                fontSize: `${Math.max(10, Number(widget.fontSize) || 16)}px`,
+                fontWeight: String(Math.max(100, Number(widget.fontWeight) || 500))
+            }, label);
+            applyPreviewTextColor(labelEl, widget.color);
+            this.applyTextEffectsPreview(labelEl, widget);
+
+            const arrow = createElement('div', {
+                flex: '0 0 auto',
+                width: '0',
+                height: '0',
+                borderLeft: '6px solid transparent',
+                borderRight: '6px solid transparent',
+                borderTop: `7px solid ${arrowColor}`,
+                opacity: '0.95',
+                pointerEvents: 'none'
+            });
+
+            wrapper.appendChild(labelEl);
+            wrapper.appendChild(arrow);
+            return;
+        }
+
+        wrapper.style.display = 'flex';
+        wrapper.style.alignItems = 'center';
+        wrapper.style.padding = '4px 6px';
+        applyPreviewTextColor(wrapper, widget.color);
+        this.applyWidgetTypographyPreview(wrapper, widget, widget.fontSize, widget.fontWeight);
+        wrapper.textContent = widget.text || 'Label';
+        this.applyColorLayerBackground(
+            wrapper,
+            widget,
+            'backgroundColor',
+            widget.backgroundColor === 'transparent' ? 'transparent' : widget.backgroundColor
+        );
+        wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+        wrapper.style.borderRadius = `${widget.radius}px`;
+        if (widget.type === 'label') {
+            this.applyTextEffectsPreview(wrapper, widget);
+        } else {
+            wrapper.style.textShadow = 'none';
+            wrapper.style.webkitTextStroke = '0px transparent';
+            wrapper.style.textStroke = '0px transparent';
+        }
+    }
+
+    getWidgetContainerRect(interfaceId, widget) {
+        if (!widget?.parentId) {
+            const viewport = this.editor.getViewportSize();
+            return { x: 0, y: 0, width: viewport.width, height: viewport.height };
+        }
+        return this.editor.getWidgetAbsoluteRect(interfaceId, widget.parentId);
+    }
+
+    getWidgetLocalRect(interfaceId, widget) {
+        const containerRect = this.getWidgetContainerRect(interfaceId, widget);
+        if (!containerRect) return null;
+        return this.editor.getWidgetComputedLocalRect(interfaceId, widget.id, containerRect)
+            || computeWidgetLocalRect(widget, containerRect.width, containerRect.height);
+    }
+
+    getWidgetOffsetRect(interfaceId, widget, localRect) {
+        const containerRect = this.getWidgetContainerRect(interfaceId, widget);
+        if (!containerRect || !localRect) return { x: 0, y: 0 };
+        return getWidgetOffsetXY(
+            widget,
+            containerRect.width,
+            containerRect.height,
+            localRect.x,
+            localRect.y,
+            localRect.width,
+            localRect.height
+        );
+    }
+
+    isWidgetManagedByManagedParent(interfaceId, widget) {
+        if (!widget?.parentId) return false;
+        const parentWidget = this.editor.getWidgetById(interfaceId, widget.parentId);
+        return !!(parentWidget && (parentWidget.type === 'grid-layout' || parentWidget.type === 'dropdown'));
+    }
+
+    getStageInteractionOwner(interfaceId, widget) {
+        let current = widget || null;
+        const visited = new Set();
+        let maskOwner = null;
+        while (current) {
+            if (visited.has(current.id)) break;
+            visited.add(current.id);
+            if (current.type === 'mask') maskOwner = current;
+            if (!current.parentId) break;
+            current = this.editor.getWidgetById(interfaceId, current.parentId) || null;
+        }
+        return maskOwner || widget || null;
+    }
+
+    startWidgetMoveDrag(event, interfaceId, widgetId, safeRect) {
+        if (!event || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.root && !isTextEditingTarget(document.activeElement)) {
+            this.root.focus({ preventScroll: true });
+        }
+        this.activeScope = true;
+        const liveWidget = this.editor.getWidgetById(interfaceId, widgetId);
+        const liveRect = liveWidget
+            ? (this.getWidgetLocalRect(interfaceId, liveWidget) || safeRect || {
+                x: Number(liveWidget.x) || 0,
+                y: Number(liveWidget.y) || 0,
+                width: Math.max(1, Number(liveWidget.width) || 1),
+                height: Math.max(1, Number(liveWidget.height) || 1)
+            })
+            : (safeRect || { x: 0, y: 0, width: 1, height: 1 });
+        this.widgetDrag = {
+            mode: 'move',
+            historyLabel: 'GUI: Move Widget',
+            interfaceId,
+            widgetId,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            startX: liveRect.x,
+            startY: liveRect.y,
+            startWidth: liveRect.width,
+            startHeight: liveRect.height,
+            active: false,
+            moved: false,
+            beforeSnapshot: this.captureEditorSnapshot()
+        };
+        window.addEventListener('pointermove', this.boundStagePointerMove);
+        window.addEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+    startWidgetResizeDrag(event, interfaceId, widget, safeRect, handle) {
+        if (!event || event.button !== 0 || !widget || !handle) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.root && !isTextEditingTarget(document.activeElement)) {
+            this.root.focus({ preventScroll: true });
+        }
+        this.activeScope = true;
+        const liveWidget = this.editor.getWidgetById(interfaceId, widget.id) || widget;
+        const liveRect = this.getWidgetLocalRect(interfaceId, liveWidget) || safeRect || {
+            x: Number(liveWidget.x) || 0,
+            y: Number(liveWidget.y) || 0,
+            width: Math.max(1, Number(liveWidget.width) || 1),
+            height: Math.max(1, Number(liveWidget.height) || 1)
+        };
+        const transformState = this.getWidgetTransformState(liveWidget);
+        this.widgetDrag = {
+            mode: 'resize',
+            historyLabel: 'GUI: Resize Widget',
+            handle,
+            interfaceId,
+            widgetId: liveWidget.id,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            startX: liveRect.x,
+            startY: liveRect.y,
+            startWidth: liveRect.width,
+            startHeight: liveRect.height,
+            startPivotX: transformState.pivotX,
+            startPivotY: transformState.pivotY,
+            startRotation: transformState.rotation,
+            startScaleX: transformState.scaleX,
+            startScaleY: transformState.scaleY,
+            active: false,
+            moved: false,
+            beforeSnapshot: this.captureEditorSnapshot()
+        };
+        window.addEventListener('pointermove', this.boundStagePointerMove);
+        window.addEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+    startWidgetRotateDrag(event, interfaceId, widget, safeRect) {
+        if (!event || event.button !== 0 || !widget) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.root && !isTextEditingTarget(document.activeElement)) {
+            this.root.focus({ preventScroll: true });
+        }
+        this.activeScope = true;
+        const liveWidget = this.editor.getWidgetById(interfaceId, widget.id) || widget;
+        const liveRect = this.getWidgetLocalRect(interfaceId, liveWidget) || safeRect || {
+            x: Number(liveWidget.x) || 0,
+            y: Number(liveWidget.y) || 0,
+            width: Math.max(1, Number(liveWidget.width) || 1),
+            height: Math.max(1, Number(liveWidget.height) || 1)
+        };
+        const transformState = this.getWidgetTransformState(liveWidget);
+        const centerX = liveRect.x + liveRect.width * transformState.pivotX;
+        const centerY = liveRect.y + liveRect.height * transformState.pivotY;
+        const pointer = this.clientToArtboard(event.clientX, event.clientY);
+        const startPointerAngle = Math.atan2(pointer.y - centerY, pointer.x - centerX);
+        this.widgetDrag = {
+            mode: 'rotate',
+            historyLabel: 'GUI: Rotate Widget',
+            interfaceId,
+            widgetId: liveWidget.id,
+            centerX,
+            centerY,
+            startPointerAngle,
+            startRotation: transformState.rotation,
+            active: true,
+            moved: false,
+            beforeSnapshot: this.captureEditorSnapshot()
+        };
+        window.addEventListener('pointermove', this.boundStagePointerMove);
+        window.addEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+    createWidgetGizmoOverlay(interfaceId, widget, safeRect) {
+        const overlay = createElement('div', {
+            position: 'absolute',
+            inset: '0',
+            pointerEvents: 'none',
+            zIndex: '24'
+        });
+
+        const handleStyles = {
+            position: 'absolute',
+            width: '9px',
+            height: '9px',
+            borderRadius: '2px',
+            background: 'var(--editor-text)',
+            border: '1px solid rgba(7, 11, 18, 0.8)',
+            boxSizing: 'border-box',
+            boxShadow: '0 1px 4px rgba(0, 0, 0, 0.38)',
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'auto',
+            zIndex: '3'
+        };
+        const positions = {
+            nw: { left: '0%', top: '0%', cursor: 'nwse-resize' },
+            n: { left: '50%', top: '0%', cursor: 'ns-resize' },
+            ne: { left: '100%', top: '0%', cursor: 'nesw-resize' },
+            e: { left: '100%', top: '50%', cursor: 'ew-resize' },
+            se: { left: '100%', top: '100%', cursor: 'nwse-resize' },
+            s: { left: '50%', top: '100%', cursor: 'ns-resize' },
+            sw: { left: '0%', top: '100%', cursor: 'nesw-resize' },
+            w: { left: '0%', top: '50%', cursor: 'ew-resize' }
+        };
+
+        Object.entries(positions).forEach(([handle, pos]) => {
+            const knob = createElement('div', {
+                ...handleStyles,
+                left: pos.left,
+                top: pos.top,
+                cursor: pos.cursor
+            });
+            knob.title = `Resize ${handle.toUpperCase()}`;
+            knob.addEventListener('pointerdown', (event) => {
+                this.startWidgetResizeDrag(event, interfaceId, widget, safeRect, handle);
+            });
+            overlay.appendChild(knob);
+        });
+
+        const transformState = this.getWidgetTransformState(widget);
+        const pivotHandle = createElement('div', {
+            position: 'absolute',
+            left: `${(transformState.pivotX * 100).toFixed(3)}%`,
+            top: `${(transformState.pivotY * 100).toFixed(3)}%`,
+            width: '14px',
+            height: '14px',
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'none',
+            zIndex: '1'
+        });
+        pivotHandle.title = 'Pivot';
+        const pivotIcon = createMaskedIcon('engine/editor/ui/icons/pivot.svg', {
+            size: 14,
+            color: 'var(--editor-accent)'
+        });
+        pivotIcon.style.pointerEvents = 'none';
+        pivotIcon.style.opacity = '0.95';
+        pivotIcon.style.filter = 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))';
+        pivotHandle.appendChild(pivotIcon);
+        overlay.appendChild(pivotHandle);
+
+        const rotateLine = createElement('div', {
+            position: 'absolute',
+            left: '50%',
+            top: '-22px',
+            width: '1px',
+            height: '14px',
+            background: 'rgba(138, 152, 176, 0.9)',
+            transform: 'translateX(-50%)',
+            pointerEvents: 'none',
+            zIndex: '2'
+        });
+        overlay.appendChild(rotateLine);
+
+        const rotateHandle = createElement('div', {
+            position: 'absolute',
+            left: '50%',
+            top: '-28px',
+            width: '12px',
+            height: '12px',
+            borderRadius: '999px',
+            border: '1px solid rgba(8, 12, 20, 0.85)',
+            background: 'var(--editor-text)',
+            boxSizing: 'border-box',
+            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.42)',
+            transform: 'translate(-50%, -50%)',
+            cursor: 'grab',
+            pointerEvents: 'auto',
+            zIndex: '4'
+        });
+        rotateHandle.title = 'Rotate (hold Shift to snap)';
+        rotateHandle.addEventListener('pointerdown', (event) => {
+            this.startWidgetRotateDrag(event, interfaceId, widget, safeRect);
+        });
+        overlay.appendChild(rotateHandle);
+
+        return overlay;
+    }
+
+    applyPanelScrollPreviewBehavior(scrollViewport, scrollContent, widget, scrollbarState = null) {
+        if (!scrollViewport || !scrollContent) return;
+        const behavior = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none');
+        scrollViewport.classList.add('EDGE-gui-scroll-host');
+
+        scrollViewport.style.position = 'absolute';
+        scrollViewport.style.left = '0';
+        scrollViewport.style.top = '0';
+        scrollViewport.style.right = '0';
+        scrollViewport.style.bottom = '0';
+        scrollViewport.style.boxSizing = 'border-box';
+        scrollViewport.style.overflowX = 'hidden';
+        scrollViewport.style.overflowY = 'hidden';
+        scrollViewport.style.zIndex = '1';
+        scrollViewport.style.pointerEvents = 'auto';
+
+        scrollContent.style.position = 'relative';
+        scrollContent.style.width = '100%';
+        scrollContent.style.height = '100%';
+        scrollContent.style.minWidth = '100%';
+        scrollContent.style.minHeight = '100%';
+        scrollContent.style.overflow = 'visible';
+        scrollContent.style.pointerEvents = 'auto';
+
+        if (!behavior.enabled) {
+            if (scrollbarState?.root) {
+                scrollbarState.root.style.display = 'none';
+                scrollbarState.root.style.pointerEvents = 'none';
+            }
+            return;
+        }
+
+        if (behavior.axis === 'y') {
+            scrollViewport.style.overflowY = 'auto';
+        } else if (behavior.axis === 'x') {
+            scrollViewport.style.overflowX = 'auto';
+        }
+
+        if (scrollbarState) {
+            this.initializePanelScrollbarPreview(scrollbarState);
+            this.applyPanelScrollbarVisualStyle(scrollbarState, widget);
+        }
+    }
+
+    renderWidgetElement(interfaceId, widget, forcedLocalRect = null) {
+        const localRect = forcedLocalRect || this.getWidgetLocalRect(interfaceId, widget);
+        const safeRect = localRect || {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0,
+            width: Math.max(1, Number(widget.width) || 1),
+            height: Math.max(1, Number(widget.height) || 1)
+        };
+        const allChildren = this.editor.getWidgetChildren(interfaceId, widget.id);
+        const visibleChildren = allChildren.filter((child) => child.visible);
+        const wrapper = createElement('div', {
+            position: 'absolute',
+            left: `${safeRect.x}px`,
+            top: `${safeRect.y}px`,
+            width: `${safeRect.width}px`,
+            height: `${safeRect.height}px`,
+            boxSizing: 'border-box',
+            pointerEvents: 'auto',
+            overflow: 'visible'
+        });
+        wrapper.dataset.interfaceId = interfaceId;
+        wrapper.dataset.widgetId = widget.id;
+        this.applyEditorWidgetVisual(wrapper, widget, allChildren);
+        this.applyWidgetTransformPreview(wrapper, widget);
+
+        let childRenderContainer = wrapper;
+        if (widget.type === 'mask') {
+            const maskChildContainer = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: 'auto',
+                zIndex: '1',
+                borderRadius: `${Math.max(0, Number(widget.radius) || 0)}px`
+            });
+            this.applyMaskPreviewTextureToElement(maskChildContainer, widget);
+            wrapper.appendChild(maskChildContainer);
+            childRenderContainer = maskChildContainer;
+        }
+        let scrollbarState = null;
+        if (isScrollableGUIWidgetType(widget.type)) {
+            const scrollViewport = createElement('div', {
+                position: 'absolute',
+                left: '0',
+                top: '0',
+                right: '0',
+                bottom: '0',
+                boxSizing: 'border-box',
+                overflow: 'visible',
+                pointerEvents: 'auto',
+                zIndex: '1'
+            });
+            const scrollContent = createElement('div', {
+                position: 'relative',
+                width: '100%',
+                height: '100%',
+                minWidth: '100%',
+                minHeight: '100%',
+                overflow: 'visible',
+                pointerEvents: 'auto'
+            });
+            const scrollRoot = createElement('div', {
+                position: 'absolute',
+                zIndex: '4',
+                display: 'none',
+                boxSizing: 'border-box',
+                pointerEvents: 'auto'
+            });
+            const scrollButtonStart = createElement('div', {
+                boxSizing: 'border-box'
+            });
+            const scrollButtonStartFill = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                opacity: '0'
+            });
+            const scrollButtonStartGlyph = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            const scrollButtonStartGlyphBorder = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            const scrollTrackSlot = createElement('div', {
+                position: 'relative',
+                flex: '1 1 auto',
+                minWidth: '0',
+                minHeight: '0',
+                boxSizing: 'border-box'
+            });
+            const scrollTrack = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none'
+            });
+            const scrollThumb = createElement('div', {
+                position: 'absolute',
+                boxSizing: 'border-box'
+            });
+            const scrollButtonEnd = createElement('div', {
+                boxSizing: 'border-box'
+            });
+            const scrollButtonEndFill = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                opacity: '0'
+            });
+            const scrollButtonEndGlyph = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            const scrollButtonEndGlyphBorder = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            scrollViewport.appendChild(scrollContent);
+            wrapper.appendChild(scrollViewport);
+            scrollButtonStart.appendChild(scrollButtonStartFill);
+            scrollButtonStart.appendChild(scrollButtonStartGlyphBorder);
+            scrollButtonStart.appendChild(scrollButtonStartGlyph);
+            scrollTrackSlot.appendChild(scrollTrack);
+            scrollTrackSlot.appendChild(scrollThumb);
+            scrollButtonEnd.appendChild(scrollButtonEndFill);
+            scrollButtonEnd.appendChild(scrollButtonEndGlyphBorder);
+            scrollButtonEnd.appendChild(scrollButtonEndGlyph);
+            scrollRoot.appendChild(scrollButtonStart);
+            scrollRoot.appendChild(scrollTrackSlot);
+            scrollRoot.appendChild(scrollButtonEnd);
+            wrapper.appendChild(scrollRoot);
+            scrollbarState = {
+                widget,
+                viewport: scrollViewport,
+                content: scrollContent,
+                root: scrollRoot,
+                trackSlot: scrollTrackSlot,
+                track: scrollTrack,
+                thumb: scrollThumb,
+                buttonStart: scrollButtonStart,
+                buttonStartFill: scrollButtonStartFill,
+                buttonStartGlyphBorder: scrollButtonStartGlyphBorder,
+                buttonStartGlyph: scrollButtonStartGlyph,
+                buttonEnd: scrollButtonEnd,
+                buttonEndFill: scrollButtonEndFill,
+                buttonEndGlyphBorder: scrollButtonEndGlyphBorder,
+                buttonEndGlyph: scrollButtonEndGlyph,
+                initialized: false,
+                dragPointerId: null,
+                dragOffset: 0,
+                thumbHovered: false,
+                startHovered: false,
+                endHovered: false
+            };
+            this.stageScrollbarStates.push(scrollbarState);
+            this.applyPanelScrollPreviewBehavior(scrollViewport, scrollContent, widget, scrollbarState);
+            childRenderContainer = scrollContent;
+        }
+
+        wrapper.style.opacity = String(widget.opacity);
+        if (!widget.enabled) wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
+        const managedByParentLayout = this.isWidgetManagedByManagedParent(interfaceId, widget);
+        const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
+        const interactionOwnerId = interactionOwner?.id || widget.id;
+        const interactionOwnerManaged = this.isWidgetManagedByManagedParent(interfaceId, interactionOwner);
+        if (this.editor.selectedWidgetId === widget.id) {
+            wrapper.style.overflow = 'visible';
+            wrapper.style.zIndex = '1000';
+            wrapper.style.outline = '2px solid var(--editor-accent)';
+            wrapper.style.outlineOffset = '2px';
+            wrapper.style.boxShadow = '0 0 0 1px rgba(255, 189, 99, 0.32), 0 8px 24px rgba(0, 0, 0, 0.35)';
+            if (!managedByParentLayout) {
+                wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, safeRect));
+            }
+        } else {
+            wrapper.style.zIndex = '';
+        }
+
+        const chip = createElement('div', {
+            position: 'absolute',
+            left: '4px',
+            top: '-20px',
+            padding: '2px 6px',
+            borderRadius: '999px',
+            background: 'rgba(5, 8, 14, 0.86)',
+            border: '1px solid rgba(228, 181, 84, 0.4)',
+            color: '#efc46d',
+            fontSize: '10px',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none'
+        }, widget.name);
+        chip.style.WebkitTextFillColor = '#efc46d';
+        chip.style.textShadow = 'none';
+        chip.style.webkitTextStroke = '0px transparent';
+        chip.style.textStroke = '0px transparent';
+        chip.style.writingMode = 'horizontal-tb';
+        chip.style.webkitWritingMode = 'horizontal-tb';
+        chip.style.textOrientation = 'mixed';
+        chip.style.fontStyle = 'normal';
+        chip.style.fontWeight = '700';
+        if (this.editor.selectedWidgetId === widget.id) wrapper.appendChild(chip);
+
+        wrapper.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.showWidgetContextMenu(event.clientX, event.clientY, interfaceId, interactionOwnerId);
+        });
+
+        wrapper.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (this.suppressWidgetClick) {
+                this.suppressWidgetClick = false;
+                return;
+            }
+            this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
+            this.renderAll();
+        });
+
+        wrapper.addEventListener('pointerdown', (event) => {
+            if (event.button === 1) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.startMiddlePan(event);
+                return;
+            }
+            if (event.button !== 0) return;
+            if (this.editor.selectedWidgetId !== interactionOwnerId) {
+                this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
+                this.renderOutliner();
+                this.renderInspector();
+                this.renderStage();
+            }
+            if (interactionOwnerManaged) return;
+            const dragRect = this.getWidgetLocalRect(interfaceId, interactionOwner) || safeRect;
+            this.startWidgetMoveDrag(event, interfaceId, interactionOwnerId, dragRect);
+        });
+
+        this.widgetElementMap.set(widget.id, wrapper);
+
+        const children = visibleChildren;
+        const isGridLayout = widget.type === 'grid-layout';
+        const isDropdown = widget.type === 'dropdown';
+        const childRectsById = isGridLayout
+            ? getGridLayoutChildLocalRects(widget, children, safeRect.width, safeRect.height)
+            : (isDropdown
+                ? this.getDropdownPreviewChildRects(interfaceId, widget, children, safeRect)
+                : null);
+        const dropdownExpanded = isDropdown && this.isDropdownPreviewExpanded(interfaceId, widget);
+        if (dropdownExpanded) {
+            wrapper.style.overflow = 'visible';
+            wrapper.style.zIndex = this.editor.selectedWidgetId === widget.id ? '1000' : '950';
+        }
+        let orderedChildren = [];
+        if (widget.type === 'tabs') {
+            const tabs = this.getTabsPreviewList(widget, allChildren);
+            const activeTabIndex = clampInt(Number(widget.activeTabIndex), 0, Math.max(0, tabs.length - 1), 0);
+            const activeChild = allChildren[activeTabIndex] || null;
+            orderedChildren = (activeChild && activeChild.visible) ? [activeChild] : [];
+        } else if (isDropdown) {
+            orderedChildren = dropdownExpanded ? children.slice() : [];
+        } else if (isGridLayout) {
+            orderedChildren = children;
+        } else {
+            orderedChildren = children.slice().sort((a, b) => {
+                const aRect = this.getWidgetLocalRect(interfaceId, a) || { x: 0, y: 0 };
+                const bRect = this.getWidgetLocalRect(interfaceId, b) || { x: 0, y: 0 };
+                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                return a.name.localeCompare(b.name);
+            });
+        }
+        orderedChildren.forEach((child) => {
+            const childForcedRect = childRectsById ? childRectsById.get(child.id) || null : null;
+            childRenderContainer.appendChild(this.renderWidgetElement(interfaceId, child, childForcedRect));
+        });
+        if (scrollbarState) {
+            this.applyPanelScrollbarVisualStyle(scrollbarState, widget);
+        }
+        return wrapper;
+    }
+
+    renderInspector() {
+        this.hideButtonTexturePicker();
+        this.hideColorLayerEditor();
+        this.inspectorContent.innerHTML = '';
+        this.inspectorLiveFields = {};
+        const selectedWidget = this.editor.getSelectedWidget();
+        if (selectedWidget) {
+            this.renderWidgetInspector(selectedWidget);
+            return;
+        }
+        if (this.stageSelectionMode !== 'interface') {
+            this.inspectorContent.appendChild(createElement('div', { color: '#71819a' }, 'Select an interface from Interfaces or click a widget to edit it.'));
+            return;
+        }
+        this.renderInterfaceInspector(this.editor.getSelectedInterface());
+    }
+
+        renderInterfaceInspector(guiInterface) {
+        if (!guiInterface) {
+            this.inspectorContent.appendChild(createElement('div', { color: '#71819a' }, 'Open a project to edit the GUI.'));
+            return;
+        }
+        this.inspectorContent.appendChild(this.createInspectorTitle('Interface'));
+        this.inspectorContent.appendChild(this.createTextField('Name', guiInterface.name, (value) => {
+            this.recordEditorMutation('GUI: Rename Interface', () => {
+                this.editor.updateInterface(guiInterface.id, { name: value || 'Interface' });
+            });
+            this.renderAll();
+        }));
+        this.inspectorContent.appendChild(this.createNumberField('Layer', guiInterface.layer, (value) => {
+            this.recordEditorMutation('GUI: Change Interface Layer', () => {
+                this.editor.updateInterface(guiInterface.id, { layer: value });
+                this.editor.normalizeInterfaceLayers();
+            });
+            this.renderAll();
+        }).wrapper);
+        this.inspectorContent.appendChild(this.createCheckboxField('Visible', guiInterface.visible, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Interface Visible', () => {
+                this.editor.updateInterface(guiInterface.id, { visible: checked });
+            });
+            this.renderAll();
+        }));
+    }
+
+    renderWidgetInspector(widget) {
+        const supportsFontControls = widget.type === 'button' || widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown';
+        if (supportsFontControls) this.ensureFontItemsLoadedForInspector();
+
+        this.inspectorContent.appendChild(this.createInspectorTitle(formatWidgetTypeLabel(widget.type)));
+        const genericSection = this.createInspectorSectionCard('General', `widget-${widget.type}-general`);
+        const genericBody = genericSection.body;
+        this.inspectorContent.appendChild(genericSection.section);
+
+        const identityBlock = this.createInspectorSubgroup('Identity', { marginBottom: '7px' });
+        const anchorBlock = this.createInspectorSubgroup('Anchor And Offset', { marginBottom: '7px' });
+        const transformBlock = this.createInspectorSubgroup('Size And Transform', { marginBottom: '7px' });
+        const stateBlock = this.createInspectorSubgroup('Visibility And State', { marginBottom: '0' });
+
+        identityBlock.body.appendChild(this.createTextField('Name', widget.name, (value) => {
+            this.recordEditorMutation('GUI: Rename Widget', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { name: value || widget.name });
+            });
+            this.renderAll();
+        }));
+        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
+            identityBlock.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+                this.recordEditorMutation('GUI: Update Widget Text', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                });
+                this.renderStage();
+            }));
+        }
+        if (widget.type === 'text-input') {
+            identityBlock.body.appendChild(this.createTextField('Placeholder', widget.placeholder || '', (value) => {
+                this.recordEditorMutation('GUI: Update Input Placeholder', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { placeholder: value });
+                });
+                this.renderStage();
+            }));
+        }
+        identityBlock.body.appendChild(this.createTextField('ID', widget.logicName, (value) => {
+            this.recordEditorMutation('GUI: Update Widget ID', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { logicName: value });
+            });
+            this.renderOutliner();
+        }));
+
+        const parentWidget = widget.parentId
+            ? this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.parentId)
+            : null;
+        const managedByParentLayout = parentWidget?.type === 'grid-layout' || parentWidget?.type === 'dropdown';
+        if (managedByParentLayout) {
+            identityBlock.body.appendChild(createElement('div', {
+                marginBottom: '12px',
+                padding: '8px 10px',
+                borderRadius: '6px',
+                border: '1px solid #394355',
+                background: 'rgba(10, 15, 24, 0.5)',
+                color: '#9fb0cc',
+                fontSize: '11px',
+                lineHeight: '1.4'
+            }, parentWidget?.type === 'dropdown'
+                ? 'This widget is auto-positioned as an option by parent Dropdown.'
+                : 'This widget is auto-positioned by parent Grid Layout.'));
+        }
+        genericBody.appendChild(identityBlock.container);
+
+        const layout = this.editor.getWidgetLocalLayout(this.editor.selectedInterfaceId, widget.id);
+        const localRect = layout?.localRect || {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0,
+            width: Math.max(1, Number(widget.width) || 1),
+            height: Math.max(1, Number(widget.height) || 1)
+        };
+        const offset = this.editor.getWidgetOffset(this.editor.selectedInterfaceId, widget.id) || {
+            x: Number(widget.x) || 0,
+            y: Number(widget.y) || 0
+        };
+        const margin = Array.isArray(widget.margin) && widget.margin.length >= 4
+            ? widget.margin
+            : [localRect.x, localRect.y, -localRect.x - localRect.width, -localRect.y - localRect.height];
+        const pivot = Array.isArray(widget.pivot) && widget.pivot.length >= 2 ? widget.pivot : [0, 0];
+        const anchorPreset = getWidgetAnchorPreset(widget);
+
+        anchorBlock.body.appendChild(this.createSelectField('Anchor', anchorPreset, ANCHOR_PRESET_OPTIONS, (value) => {
+            if (value === 'custom') {
+                this.renderInspector();
+                return;
+            }
+            const preset = resolveWidgetAnchorPreset(value);
+            if (!preset) return;
+            this.recordEditorMutation('GUI: Change Widget Anchor', () => {
+                this.editor.setWidgetAnchorPreset(this.editor.selectedInterfaceId, widget.id, preset.anchor);
+            });
+            this.renderAll();
+        }));
+
+        const positionGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' });
+        const xField = this.createNumberField('X', Math.round(offset.x), (value) => {
+            this.recordEditorMutation('GUI: Move Widget X', () => {
+                this.editor.setWidgetOffset(this.editor.selectedInterfaceId, widget.id, value, offset.y);
+            });
+            this.renderStage();
+            this.renderOutliner();
+            this.renderInspector();
+        });
+        const yField = this.createNumberField('Y', Math.round(offset.y), (value) => {
+            this.recordEditorMutation('GUI: Move Widget Y', () => {
+                this.editor.setWidgetOffset(this.editor.selectedInterfaceId, widget.id, offset.x, value);
+            });
+            this.renderStage();
+            this.renderOutliner();
+            this.renderInspector();
+        });
+        positionGroup.appendChild(xField.wrapper);
+        positionGroup.appendChild(yField.wrapper);
+        anchorBlock.body.appendChild(positionGroup);
+        this.inspectorLiveFields.x = xField.input;
+        this.inspectorLiveFields.y = yField.input;
+
+        const sizeGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' });
+        const wField = this.createNumberField('Width', Math.round(localRect.width), (value) => {
+            this.recordEditorMutation('GUI: Resize Widget Width', () => {
+                this.editor.setWidgetSizeKeepingOffset(this.editor.selectedInterfaceId, widget.id, Math.max(1, value), localRect.height);
+            });
+            this.renderStage();
+            this.renderOutliner();
+            this.renderInspector();
+        });
+        const hField = this.createNumberField('Height', Math.round(localRect.height), (value) => {
+            this.recordEditorMutation('GUI: Resize Widget Height', () => {
+                this.editor.setWidgetSizeKeepingOffset(this.editor.selectedInterfaceId, widget.id, localRect.width, Math.max(1, value));
+            });
+            this.renderStage();
+            this.renderOutliner();
+            this.renderInspector();
+        });
+        sizeGroup.appendChild(wField.wrapper);
+        sizeGroup.appendChild(hField.wrapper);
+        transformBlock.body.appendChild(sizeGroup);
+        this.inspectorLiveFields.width = wField.input;
+        this.inspectorLiveFields.height = hField.input;
+
+        const transformState = this.getWidgetTransformState(widget);
+        const transformGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' });
+        const scaleXField = this.createNumberField('Scale X', transformState.scaleX, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Scale X', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { scaleX: Math.max(0.01, Number(value) || 0.01) });
+            });
+            this.renderStage();
+            this.renderOutliner();
+        });
+        transformGroup.appendChild(scaleXField.wrapper);
+        const scaleYField = this.createNumberField('Scale Y', transformState.scaleY, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Scale Y', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { scaleY: Math.max(0.01, Number(value) || 0.01) });
+            });
+            this.renderStage();
+            this.renderOutliner();
+        });
+        transformGroup.appendChild(scaleYField.wrapper);
+        transformBlock.body.appendChild(transformGroup);
+        this.inspectorLiveFields.scaleX = scaleXField.input;
+        this.inspectorLiveFields.scaleY = scaleYField.input;
+
+        const rotationField = this.createNumberField('Rotation', transformState.rotation, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Rotation', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { rotation: Number(value) || 0 });
+            });
+            this.renderStage();
+            this.renderOutliner();
+        });
+        transformBlock.body.appendChild(rotationField.wrapper);
+        this.inspectorLiveFields.rotation = rotationField.input;
+
+        const pivotGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' });
+        const pivotXField = this.createNumberField('Pivot X', pivot[0], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Pivot X', () => {
+                this.editor.setWidgetPivot(this.editor.selectedInterfaceId, widget.id, clamp(value, 0, 1), pivot[1]);
+            });
+            this.renderStage();
+            this.renderInspector();
+        });
+        pivotGroup.appendChild(pivotXField.wrapper);
+        const pivotYField = this.createNumberField('Pivot Y', pivot[1], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Pivot Y', () => {
+                this.editor.setWidgetPivot(this.editor.selectedInterfaceId, widget.id, pivot[0], clamp(value, 0, 1));
+            });
+            this.renderStage();
+            this.renderInspector();
+        });
+        pivotGroup.appendChild(pivotYField.wrapper);
+        transformBlock.body.appendChild(pivotGroup);
+        this.inspectorLiveFields.pivotX = pivotXField.input;
+        this.inspectorLiveFields.pivotY = pivotYField.input;
+
+        const marginGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '12px' });
+        marginGroup.appendChild(this.createNumberField('Margin L', margin[0], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Margin Left', () => {
+                this.editor.setWidgetMargin(this.editor.selectedInterfaceId, widget.id, [value, margin[1], margin[2], margin[3]]);
+            });
+            this.renderStage();
+            this.renderInspector();
+        }).wrapper);
+        marginGroup.appendChild(this.createNumberField('Margin T', margin[1], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Margin Top', () => {
+                this.editor.setWidgetMargin(this.editor.selectedInterfaceId, widget.id, [margin[0], value, margin[2], margin[3]]);
+            });
+            this.renderStage();
+            this.renderInspector();
+        }).wrapper);
+        marginGroup.appendChild(this.createNumberField('Margin R', margin[2], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Margin Right', () => {
+                this.editor.setWidgetMargin(this.editor.selectedInterfaceId, widget.id, [margin[0], margin[1], value, margin[3]]);
+            });
+            this.renderStage();
+            this.renderInspector();
+        }).wrapper);
+        marginGroup.appendChild(this.createNumberField('Margin B', margin[3], (value) => {
+            this.recordEditorMutation('GUI: Change Widget Margin Bottom', () => {
+                this.editor.setWidgetMargin(this.editor.selectedInterfaceId, widget.id, [margin[0], margin[1], margin[2], value]);
+            });
+            this.renderStage();
+            this.renderInspector();
+        }).wrapper);
+        anchorBlock.body.appendChild(marginGroup);
+        genericBody.appendChild(anchorBlock.container);
+        genericBody.appendChild(transformBlock.container);
+
+        const opacityPercent = clampInt(
+            Math.round((Number.isFinite(Number(widget.opacity)) ? Number(widget.opacity) : 1) * 100),
+            0,
+            100,
+            100
+        );
+        const opacityField = this.createSliderField('Opacity', opacityPercent, {
+            min: 0,
+            max: 100,
+            step: 1,
+            formatter: (numeric) => `${Math.round(numeric)}%`
+        }, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Opacity', () => {
+                const numeric = Number(value);
+                const nextOpacity = Number.isFinite(numeric) ? clamp(numeric / 100, 0, 1) : 1;
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { opacity: nextOpacity });
+            });
+            this.renderStage();
+        });
+        stateBlock.body.appendChild(opacityField.wrapper);
+        this.inspectorLiveFields.opacity = opacityField.input;
+
+        stateBlock.body.appendChild(this.createCheckboxField('Visible', widget.visible, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Widget Visible', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { visible: checked });
+            });
+            this.renderAll();
+        }));
+        stateBlock.body.appendChild(this.createCheckboxField('Enabled', widget.enabled, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Widget Enabled', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { enabled: checked });
+            });
+            this.renderStage();
+        }));
+        genericBody.appendChild(stateBlock.container);
+
+        if (supportsFontControls) {
+            const typographySectionTitle = widget.type === 'button' ? 'Button' : 'Typography';
+            const typographySection = this.createInspectorSectionCard(typographySectionTitle, `widget-${widget.type}-typography`);
+            const typographyBody = typographySection.body;
+            this.inspectorContent.appendChild(typographySection.section);
+            const currentFontPath = typeof widget.fontPath === 'string' ? widget.fontPath : '';
+            const fontOptions = this.getFontPickerOptions();
+            if (currentFontPath && !fontOptions.some((option) => option.value === currentFontPath)) {
+                fontOptions.push({
+                    value: currentFontPath,
+                    label: `${currentFontPath} (Missing)`
+                });
+            }
+
+            if (widget.type === 'button') {
+                typographyBody.appendChild(this.createTextField('Text', widget.text, (value) => {
+                    this.recordEditorMutation('GUI: Update Widget Text', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                    });
+                    this.renderStage();
+                }));
+            }
+
+            const fontBlock = this.createInspectorSubgroup('Font Family And Weight', { marginBottom: '7px' });
+            fontBlock.body.appendChild(this.compactifyField(this.createSelectField('Font File', currentFontPath, fontOptions, (value) => {
+                this.recordEditorMutation('GUI: Change Widget Font File', () => {
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { fontPath: value || '' });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+            fontBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Italic', !!widget.fontItalic, (checked) => {
+                this.recordEditorMutation('GUI: Toggle Widget Italic', () => {
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { fontItalic: checked });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+            const currentTextLayout = (typeof widget.textLayout === 'string' && widget.textLayout.trim())
+                ? widget.textLayout.trim().toLowerCase()
+                : 'horizontal';
+            fontBlock.body.appendChild(this.compactifyField(this.createSelectField('Text Flow', currentTextLayout, TEXT_LAYOUT_OPTIONS, (value) => {
+                this.recordEditorMutation('GUI: Change Widget Text Flow', () => {
+                    const normalized = String(value || '').trim().toLowerCase();
+                    const nextLayout = ['vertical-rl', 'vertical-lr', 'horizontal'].includes(normalized)
+                        ? normalized
+                        : 'horizontal';
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { textLayout: nextLayout });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+
+            const liveFontWeight = this.getWidgetTypographyWeight(widget);
+            fontBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Bold', liveFontWeight >= 600, (checked) => {
+                const nextWeight = checked ? Math.max(700, liveFontWeight) : Math.min(500, liveFontWeight);
+                this.recordEditorMutation('GUI: Toggle Widget Bold', () => {
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { fontWeight: nextWeight });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }), { marginBottom: '0px' }));
+
+            typographyBody.appendChild(fontBlock.container);
+        }
+
+        if (widget.type === 'grid-layout') {
+            this.renderGridLayoutInspector(widget);
+        }
+        if (widget.type === 'panel') {
+            this.renderPanelWidgetInspector(widget);
+        }
+
+        if (widget.type === 'slider') {
+            this.renderSliderWidgetInspector(widget);
+        }
+        if (widget.type === 'progress-bar') {
+            this.renderProgressBarWidgetInspector(widget);
+        }
+        if (widget.type === 'switch') {
+            this.renderSwitchWidgetInspector(widget);
+        }
+        if (widget.type === 'tabs') {
+            this.renderTabsWidgetInspector(widget);
+        }
+        if (widget.type === 'dropdown') {
+            this.renderDropdownWidgetInspector(widget);
+        }
+
+        if (widget.type === 'button') {
+            this.renderButtonAppearanceInspector(widget);
+            return;
+        }
+        if (widget.type === 'sprite') {
+            this.renderSpriteWidgetInspector(widget);
+            return;
+        }
+        if (widget.type === 'mask') {
+            this.renderSpriteWidgetInspector(widget);
+            return;
+        }
+
+        const styleSection = this.createInspectorSectionCard('Appearance', `widget-${widget.type}-style`);
+        const styleBody = styleSection.body;
+        this.inspectorContent.appendChild(styleSection.section);
+
+        const textBlock = this.createInspectorSubgroup('Text', { marginBottom: '7px' });
+        textBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'color', 'Text Color', widget.color, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Text Color', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { color: value });
+            });
+            this.renderStage();
+        }), { marginBottom: '6px' }));
+        const supportsDirectFontFields = ['button', 'label', 'switch', 'tabs', 'text-input', 'dropdown'].includes(widget.type);
+        if (supportsDirectFontFields) {
+            const textMetrics = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '0'
+            });
+            textMetrics.appendChild(this.compactifyField(this.createNumberField('Font Size', widget.fontSize, (value) => {
+                this.recordEditorMutation('GUI: Change Widget Font Size', () => {
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { fontSize: Math.max(1, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            textMetrics.appendChild(this.compactifyField(this.createNumberField('Font Weight', widget.fontWeight, (value) => {
+                this.recordEditorMutation('GUI: Change Widget Font Weight', () => {
+                    this.applyWidgetTypographyPatch(widget.id, widget.type, { fontWeight: Math.max(100, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            textBlock.body.appendChild(textMetrics);
+        }
+        styleBody.appendChild(textBlock.container);
+
+        const surfaceBlock = this.createInspectorSubgroup('Surface And Border', { marginBottom: widget.type === 'label' ? '7px' : '0' });
+        const colorRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '6px'
+        });
+        colorRow.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'backgroundColor', 'Background', widget.backgroundColor, (value) => {
+            const nextValue = value;
+            this.recordEditorMutation('GUI: Change Widget Background', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { backgroundColor: nextValue });
+            });
+            this.renderStage();
+        }), { marginBottom: '0px' }));
+        colorRow.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'borderColor', 'Border', widget.borderColor, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Border Color', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { borderColor: value });
+            });
+            this.renderStage();
+        }), { marginBottom: '0px' }));
+        surfaceBlock.body.appendChild(colorRow);
+
+        const metricRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '0'
+        });
+        metricRow.appendChild(this.compactifyField(this.createNumberField('Border Width', widget.borderWidth, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Border Width', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { borderWidth: Math.max(0, value) });
+            });
+            this.renderStage();
+        }).wrapper, { marginBottom: '0px' }));
+        metricRow.appendChild(this.compactifyField(this.createNumberField('Radius', widget.radius, (value) => {
+            this.recordEditorMutation('GUI: Change Widget Radius', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { radius: Math.max(0, value) });
+            });
+            this.renderStage();
+        }).wrapper, { marginBottom: '0px' }));
+        surfaceBlock.body.appendChild(metricRow);
+        styleBody.appendChild(surfaceBlock.container);
+
+        if (widget.type === 'slider') {
+            const sliderStyleBlock = this.createInspectorSubgroup('Slider Style', { marginBottom: '0' });
+            const sliderColorGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '6px'
+            });
+            sliderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'fillColor',
+                'Fill',
+                widget.fillColor || '#4d93ff',
+                (value) => {
+                    this.recordEditorMutation('GUI: Slider Fill Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { fillColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            sliderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'handleColor',
+                'Handle',
+                widget.handleColor || '#f4f6fb',
+                (value) => {
+                    this.recordEditorMutation('GUI: Slider Handle Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { handleColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            sliderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'sliderHandleBorderColor',
+                'Handle Border',
+                widget.sliderHandleBorderColor || 'rgba(8, 13, 21, 0.48)',
+                (value) => {
+                    this.recordEditorMutation('GUI: Slider Handle Border Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleBorderColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            sliderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'sliderHandleShadowColor',
+                'Handle Shadow',
+                widget.sliderHandleShadowColor || 'rgba(0, 0, 0, 0.35)',
+                (value) => {
+                    this.recordEditorMutation('GUI: Slider Handle Shadow Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleShadowColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            sliderStyleBlock.body.appendChild(sliderColorGrid);
+
+            const sliderMetricGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '0'
+            });
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Handle Size', widget.sliderHandleSize || 0, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Size', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleSize: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Handle Rad', widget.sliderHandleRadius ?? 999, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Radius', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleRadius: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Border W', widget.sliderHandleBorderWidth ?? 1, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Border Width', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleBorderWidth: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd X', widget.sliderHandleShadowX || 0, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Shadow X', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleShadowX: value });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Y', widget.sliderHandleShadowY ?? 1, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Shadow Y', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleShadowY: value });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Blur', widget.sliderHandleShadowBlur ?? 4, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Shadow Blur', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleShadowBlur: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Spread', widget.sliderHandleShadowSpread || 0, (value) => {
+                this.recordEditorMutation('GUI: Slider Handle Shadow Spread', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { sliderHandleShadowSpread: value });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            sliderStyleBlock.body.appendChild(sliderMetricGrid);
+            styleBody.appendChild(sliderStyleBlock.container);
+        }
+
+        if (widget.type === 'progress-bar') {
+            styleBody.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'fillColor',
+                'Fill Color',
+                widget.fillColor || '#4d93ff',
+                (value) => {
+                    this.recordEditorMutation('GUI: Progress Fill Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { fillColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+        }
+
+        if (widget.type === 'tabs') {
+            const tabsStyleBlock = this.createInspectorSubgroup('Tabs Style', { marginBottom: '0' });
+            tabsStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'tabBarBackgroundColor', 'Tab Bar BG', widget.tabBarBackgroundColor || '#111a2d', (value) => {
+                this.recordEditorMutation('GUI: Tabs Bar BG', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabBarBackgroundColor: value });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+            tabsStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'tabActiveColor', 'Tab Active', widget.tabActiveColor || '#4d93ff', (value) => {
+                this.recordEditorMutation('GUI: Tabs Active Color', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabActiveColor: value });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+            tabsStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'tabInactiveColor', 'Tab Inactive', widget.tabInactiveColor || '#28344a', (value) => {
+                this.recordEditorMutation('GUI: Tabs Inactive Color', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabInactiveColor: value });
+                });
+                this.renderStage();
+            }), { marginBottom: '6px' }));
+            tabsStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'tabTextColor', 'Tab Text', widget.tabTextColor || '#eef2f8', (value) => {
+                this.recordEditorMutation('GUI: Tabs Text Color', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { tabTextColor: value });
+                });
+                this.renderStage();
+            }), { marginBottom: '0px' }));
+            styleBody.appendChild(tabsStyleBlock.container);
+        }
+
+        if (widget.type === 'text-input') {
+            const inputStyleBlock = this.createInspectorSubgroup('Input', { marginBottom: '0' });
+            inputStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'placeholderColor',
+                'Placeholder',
+                widget.placeholderColor || 'rgba(229, 236, 250, 0.46)',
+                (value) => {
+                    this.recordEditorMutation('GUI: Input Placeholder Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { placeholderColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '6px' }));
+            inputStyleBlock.body.appendChild(this.compactifyField(this.createNumberField('Max Length', widget.maxLength || 0, (value) => {
+                this.recordEditorMutation('GUI: Input Max Length', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { maxLength: Math.max(0, Math.floor(value || 0)) });
+                });
+                this.renderStage();
+            }).wrapper, { marginBottom: '0px' }));
+            styleBody.appendChild(inputStyleBlock.container);
+        }
+
+        if (widget.type === 'dropdown') {
+            const dropdownStyleBlock = this.createInspectorSubgroup('Dropdown', { marginBottom: '0' });
+            dropdownStyleBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'dropdownArrowColor',
+                'Arrow',
+                widget.dropdownArrowColor || '#dce8ff',
+                (value) => {
+                    this.recordEditorMutation('GUI: Dropdown Arrow Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { dropdownArrowColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            styleBody.appendChild(dropdownStyleBlock.container);
+        }
+
+        if (isScrollableGUIWidgetType(widget.type)) {
+            const scrollbarStyleBlock = this.createScrollbarStyleInspectorBlock(
+                widget,
+                (label, patch) => {
+                    this.recordEditorMutation(label, () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+                    });
+                    this.renderStage();
+                },
+                widget.type === 'grid-layout' ? 'Grid' : 'Panel'
+            );
+            if (scrollbarStyleBlock) {
+                styleBody.appendChild(scrollbarStyleBlock);
+            }
+        }
+
+        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
+            const textFxBlock = this.createInspectorSubgroup('Text Effects', { marginBottom: '0' });
+            const textFxColorGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                marginBottom: '4px'
+            });
+            textFxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'textShadowColor',
+                'Text Shadow',
+                widget.textShadowColor || 'rgba(0, 0, 0, 0)',
+                (value) => {
+                    this.recordEditorMutation('GUI: Widget Text Shadow Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textShadowColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            textFxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+                widget.id,
+                'textStrokeColor',
+                'Text Stroke',
+                widget.textStrokeColor || 'rgba(0, 0, 0, 0)',
+                (value) => {
+                    this.recordEditorMutation('GUI: Widget Text Stroke Color', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textStrokeColor: value });
+                    });
+                    this.renderStage();
+                }
+            ), { marginBottom: '0px' }));
+            textFxBlock.body.appendChild(textFxColorGrid);
+
+            const textFxMetricsGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                marginBottom: '4px'
+            });
+            textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Text Shd X', widget.textShadowX || 0, (value) => {
+                this.recordEditorMutation('GUI: Widget Text Shadow X', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textShadowX: value });
+                });
+                this.renderStage();
+            }).wrapper));
+            textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Text Shd Y', widget.textShadowY || 0, (value) => {
+                this.recordEditorMutation('GUI: Widget Text Shadow Y', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textShadowY: value });
+                });
+                this.renderStage();
+            }).wrapper));
+            textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Text Shd Blur', widget.textShadowBlur || 0, (value) => {
+                this.recordEditorMutation('GUI: Widget Text Shadow Blur', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textShadowBlur: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper));
+            textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Text Stroke W', widget.textStrokeWidth || 0, (value) => {
+                this.recordEditorMutation('GUI: Widget Text Stroke Width', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textStrokeWidth: Math.max(0, value) });
+                });
+                this.renderStage();
+            }).wrapper));
+            textFxBlock.body.appendChild(textFxMetricsGrid);
+            styleBody.appendChild(textFxBlock.container);
+        }
+    }
+
+    renderButtonAppearanceInspector(widget) {
+        const mode = normalizeButtonAppearanceMode(widget.appearanceMode);
+        const section = this.createInspectorSectionCard('Appearance', 'widget-button-appearance');
+        const target = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        target.appendChild(this.createSelectField('Appearance', mode, [
+            { value: 'default', label: 'Default' },
+            { value: 'sprite', label: 'Sprite' }
+        ], (value) => {
+            this.recordEditorMutation('GUI: Change Button Appearance Mode', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                    appearanceMode: normalizeButtonAppearanceMode(value)
+                });
+            });
+            this.renderStage();
+            this.renderInspector();
+        }));
+
+        if (mode === 'sprite') {
+            target.appendChild(this.createButtonSpriteSheetEditor(widget.id));
+            BUTTON_SPRITE_STATES.forEach((entry) => {
+                target.appendChild(this.createButtonSpriteStateEditor(widget.id, entry.key, entry.label));
+            });
+            return;
+        }
+
+        target.appendChild(this.createButtonDefaultStyleEditor(widget.id));
+    }
+
+    renderSpriteWidgetInspector(widget) {
+        this.inspectorContent.appendChild(this.createSpriteWidgetEditor(widget.id));
+    }
+
+    createScrollbarStyleInspectorBlock(widget, commitPatch, historyLabelPrefix = 'Panel') {
+        if (!widget || typeof commitPatch !== 'function' || !isScrollableGUIWidgetType(widget.type)) {
+            return null;
+        }
+
+        const visuals = this.resolvePanelScrollbarVisualStyle(widget);
+        const styleBlock = this.createInspectorSubgroup('Scrollbar', { marginBottom: '0' });
+        styleBlock.container.style.marginTop = '10px';
+        const colorGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginBottom: '0'
+        });
+
+        colorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarTrackColor',
+            'Track',
+            visuals.trackColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Track Color`, { panelScrollbarTrackColor: value })
+        ), { marginBottom: '0px' }));
+        colorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarThumbColor',
+            'Thumb',
+            visuals.thumbColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Thumb Color`, { panelScrollbarThumbColor: value })
+        ), { marginBottom: '0px' }));
+        colorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarThumbHoverColor',
+            'Thumb Hover',
+            visuals.thumbHoverColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Thumb Hover Color`, { panelScrollbarThumbHoverColor: value })
+        ), { marginBottom: '0px' }));
+        colorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarArrowColor',
+            'Arrow',
+            visuals.arrowColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Arrow Color`, { panelScrollbarArrowColor: value })
+        ), { marginBottom: '0px' }));
+
+        const shapeGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr',
+            gap: '8px',
+            marginTop: '8px',
+            marginBottom: '8px'
+        });
+        shapeGrid.appendChild(this.compactifyField(this.createNumberField('Track Rad', visuals.trackRadius, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Track Radius`, { panelScrollbarTrackRadius: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        shapeGrid.appendChild(this.compactifyField(this.createNumberField('Thumb Rad', visuals.thumbRadius, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Thumb Radius`, { panelScrollbarThumbRadius: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        shapeGrid.appendChild(this.compactifyField(this.createNumberField('Arrow Rad', visuals.arrowRadius, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Arrow Radius`, { panelScrollbarArrowRadius: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+
+        const borderWidthGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr',
+            gap: '8px',
+            marginBottom: '8px'
+        });
+        borderWidthGrid.appendChild(this.compactifyField(this.createNumberField('Track Brd', visuals.trackBorderWidth, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Track Border Width`, { panelScrollbarTrackBorderWidth: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        borderWidthGrid.appendChild(this.compactifyField(this.createNumberField('Thumb Brd', visuals.thumbBorderWidth, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Thumb Border Width`, { panelScrollbarThumbBorderWidth: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        borderWidthGrid.appendChild(this.compactifyField(this.createNumberField('Arrow Brd', visuals.arrowBorderWidth, (value) => {
+            commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Arrow Border Width`, { panelScrollbarArrowBorderWidth: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+
+        const borderColorGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr',
+            gap: '8px',
+            marginBottom: '0'
+        });
+        borderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarTrackBorderColor',
+            'Track Border',
+            visuals.trackBorderColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Track Border Color`, { panelScrollbarTrackBorderColor: value })
+        ), { marginBottom: '0px' }));
+        borderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarThumbBorderColor',
+            'Thumb Border',
+            visuals.thumbBorderColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Thumb Border Color`, { panelScrollbarThumbBorderColor: value })
+        ), { marginBottom: '0px' }));
+        borderColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(
+            widget.id,
+            'panelScrollbarArrowBorderColor',
+            'Arrow Border',
+            visuals.arrowBorderColor,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Arrow Border Color`, { panelScrollbarArrowBorderColor: value })
+        ), { marginBottom: '0px' }));
+
+        styleBlock.body.appendChild(colorGrid);
+        styleBlock.body.appendChild(shapeGrid);
+        styleBlock.body.appendChild(borderWidthGrid);
+        styleBlock.body.appendChild(borderColorGrid);
+        styleBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Arrow Shape',
+            visuals.arrowShape,
+            PANEL_SCROLLBAR_ARROW_SHAPE_OPTIONS,
+            (value) => commitPatch(`GUI: ${historyLabelPrefix} Scrollbar Arrow Shape`, {
+                panelScrollbarArrowShape: value === 'square' ? 'square' : 'arrow'
+            })
+        ), { marginBottom: '0px', labelMarginBottom: '6px' }));
+        return styleBlock.container;
+    }
+
+    renderPanelWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-panel-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const currentSide = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none').side;
+        const scrollingBlock = this.createInspectorSubgroup('Scrolling', { marginBottom: '0' });
+        scrollingBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Scrollbar',
+            currentSide,
+            PANEL_SCROLLBAR_OPTIONS,
+            (value) => {
+                const nextSide = resolvePanelScrollbarBehavior(value, 'none').side;
+                this.recordEditorMutation('GUI: Change Panel Scrollbar Side', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        panelScrollbarSide: nextSide
+                    });
+                });
+                this.renderStage();
+            }
+        ), { marginBottom: '0px' }));
+        body.appendChild(scrollingBlock.container);
+    }
+
+    renderGridLayoutInspector(widget) {
+        const gridPadding = Array.isArray(widget.gridPadding) && widget.gridPadding.length >= 4
+            ? widget.gridPadding
+            : [8, 8, 8, 8];
+        const gridSpacing = Array.isArray(widget.gridSpacing) && widget.gridSpacing.length >= 2
+            ? widget.gridSpacing
+            : [8, 8];
+        const childAlignment = Array.isArray(widget.gridChildAlignment) && widget.gridChildAlignment.length >= 2
+            ? widget.gridChildAlignment
+            : [0.5, 0.5];
+        const containWidth = Math.max(0, Number(widget.gridContainWidth) || 0);
+        const containHeight = Math.max(0, Number(widget.gridContainHeight) || 0);
+
+        const updateGridLayout = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const section = this.createInspectorSectionCard('Grid Layout', 'widget-grid-layout');
+        const target = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const currentScrollbarSide = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none').side;
+        const flowBlock = this.createInspectorSubgroup('Flow And Constraint', { marginBottom: '7px' });
+        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Scrollbar',
+            currentScrollbarSide,
+            PANEL_SCROLLBAR_OPTIONS,
+            (value) => updateGridLayout('GUI: Change Grid Scrollbar Side', {
+                panelScrollbarSide: resolvePanelScrollbarBehavior(value, 'none').side
+            })
+        ), { marginBottom: '6px' }));
+
+        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Constraint',
+            widget.gridConstraint || 'fixed-columns',
+            GRID_LAYOUT_CONSTRAINT_OPTIONS,
+            (value) => updateGridLayout('GUI: Update Grid Constraint', { gridConstraint: value }, true)
+        ), { marginBottom: '6px' }));
+        flowBlock.body.appendChild(this.compactifyField(this.createNumberField(
+            'Constraint Count',
+            Number(widget.gridConstraintCount) || 4,
+            (value) => updateGridLayout('GUI: Update Grid Constraint Count', { gridConstraintCount: Math.max(1, Math.floor(value || 1)) })
+        ).wrapper, { marginBottom: '6px' }));
+        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Start Axis',
+            widget.gridStartAxis || 'horizontal',
+            GRID_LAYOUT_AXIS_OPTIONS,
+            (value) => updateGridLayout('GUI: Update Grid Start Axis', { gridStartAxis: value }, true)
+        ), { marginBottom: '6px' }));
+        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Start Corner',
+            widget.gridStartCorner || 'top-left',
+            GRID_LAYOUT_CORNER_OPTIONS,
+            (value) => updateGridLayout('GUI: Update Grid Start Corner', { gridStartCorner: value }, true)
+        ), { marginBottom: '6px' }));
+        flowBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Child Sizing',
+            widget.gridChildSizing || 'stretch',
+            GRID_LAYOUT_SIZING_OPTIONS,
+            (value) => updateGridLayout('GUI: Update Grid Child Sizing', { gridChildSizing: value }, true)
+        ), { marginBottom: '0px' }));
+
+        if ((widget.gridChildSizing || 'stretch') === 'contain') {
+            const containSizeGroup = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginTop: '6px',
+                marginBottom: '6px'
+            });
+            containSizeGroup.appendChild(this.compactifyField(this.createNumberField('Child Width', containWidth, (value) => {
+                updateGridLayout('GUI: Update Grid Contain Child Width', {
+                    gridContainWidth: Math.max(0, Number(value) || 0)
+                });
+            }).wrapper, { marginBottom: '0px' }));
+            containSizeGroup.appendChild(this.compactifyField(this.createNumberField('Child Height', containHeight, (value) => {
+                updateGridLayout('GUI: Update Grid Contain Child Height', {
+                    gridContainHeight: Math.max(0, Number(value) || 0)
+                });
+            }).wrapper, { marginBottom: '0px' }));
+            flowBlock.body.appendChild(containSizeGroup);
+
+            flowBlock.body.appendChild(createElement('div', {
+                marginBottom: '0',
+                color: '#8fa2c2',
+                fontSize: '11px',
+                lineHeight: '1.35'
+            }, 'Contain size base. Use 0 to fallback to each child widget size.'));
+        }
+        target.appendChild(flowBlock.container);
+
+        const spacingBlock = this.createInspectorSubgroup('Spacing And Padding', { marginBottom: '7px' });
+        const spacingGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' });
+        spacingGroup.appendChild(this.compactifyField(this.createNumberField('Spacing X', gridSpacing[0], (value) => {
+            updateGridLayout('GUI: Update Grid Spacing X', { gridSpacing: [Math.max(0, value), gridSpacing[1]] });
+        }).wrapper, { marginBottom: '0px' }));
+        spacingGroup.appendChild(this.compactifyField(this.createNumberField('Spacing Y', gridSpacing[1], (value) => {
+            updateGridLayout('GUI: Update Grid Spacing Y', { gridSpacing: [gridSpacing[0], Math.max(0, value)] });
+        }).wrapper, { marginBottom: '0px' }));
+        spacingBlock.body.appendChild(spacingGroup);
+
+        const paddingGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
+        paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding L', gridPadding[0], (value) => {
+            updateGridLayout('GUI: Update Grid Padding Left', { gridPadding: [Math.max(0, value), gridPadding[1], gridPadding[2], gridPadding[3]] });
+        }).wrapper, { marginBottom: '0px' }));
+        paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding T', gridPadding[1], (value) => {
+            updateGridLayout('GUI: Update Grid Padding Top', { gridPadding: [gridPadding[0], Math.max(0, value), gridPadding[2], gridPadding[3]] });
+        }).wrapper, { marginBottom: '0px' }));
+        paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding R', gridPadding[2], (value) => {
+            updateGridLayout('GUI: Update Grid Padding Right', { gridPadding: [gridPadding[0], gridPadding[1], Math.max(0, value), gridPadding[3]] });
+        }).wrapper, { marginBottom: '0px' }));
+        paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding B', gridPadding[3], (value) => {
+            updateGridLayout('GUI: Update Grid Padding Bottom', { gridPadding: [gridPadding[0], gridPadding[1], gridPadding[2], Math.max(0, value)] });
+        }).wrapper, { marginBottom: '0px' }));
+        spacingBlock.body.appendChild(paddingGroup);
+        target.appendChild(spacingBlock.container);
+
+        const alignmentBlock = this.createInspectorSubgroup('Child Alignment', { marginBottom: '0' });
+        const alignGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
+        alignGroup.appendChild(this.compactifyField(this.createNumberField('Child Align X', childAlignment[0], (value) => {
+            updateGridLayout('GUI: Update Grid Child Align X', { gridChildAlignment: [clamp(value, 0, 1), childAlignment[1]] });
+        }).wrapper, { marginBottom: '0px' }));
+        alignGroup.appendChild(this.compactifyField(this.createNumberField('Child Align Y', childAlignment[1], (value) => {
+            updateGridLayout('GUI: Update Grid Child Align Y', { gridChildAlignment: [childAlignment[0], clamp(value, 0, 1)] });
+        }).wrapper, { marginBottom: '0px' }));
+        alignmentBlock.body.appendChild(alignGroup);
+        target.appendChild(alignmentBlock.container);
+    }
+
+    getWidgetRangeInspectorState(widget, fallbackMin = 0, fallbackMax = 1, fallbackValue = 0) {
+        let minValue = Number.isFinite(Number(widget?.minValue)) ? Number(widget.minValue) : fallbackMin;
+        let maxValue = Number.isFinite(Number(widget?.maxValue)) ? Number(widget.maxValue) : fallbackMax;
+        if (maxValue < minValue) {
+            const swap = minValue;
+            minValue = maxValue;
+            maxValue = swap;
+        }
+        if (Math.abs(maxValue - minValue) <= 0.000001) {
+            maxValue = minValue + 1;
+        }
+        const rawValue = Number(widget?.value);
+        const value = Number.isFinite(rawValue) ? clamp(rawValue, minValue, maxValue) : clamp(fallbackValue, minValue, maxValue);
+        const rawStep = Number(widget?.step);
+        const step = Number.isFinite(rawStep) ? Math.max(0, rawStep) : 0;
+        return { minValue, maxValue, value, step };
+    }
+
+    renderSliderWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-slider-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const commitRangePatch = (label, patch = {}, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.id);
+                if (!liveWidget) return;
+                const current = this.getWidgetRangeInspectorState(liveWidget, 0, 1, 0.5);
+                let nextMin = Number.isFinite(Number(patch.minValue)) ? Number(patch.minValue) : current.minValue;
+                let nextMax = Number.isFinite(Number(patch.maxValue)) ? Number(patch.maxValue) : current.maxValue;
+                if (nextMax < nextMin) {
+                    const swap = nextMin;
+                    nextMin = nextMax;
+                    nextMax = swap;
+                }
+                if (Math.abs(nextMax - nextMin) <= 0.000001) nextMax = nextMin + 1;
+                let nextValue = Number.isFinite(Number(patch.value)) ? Number(patch.value) : current.value;
+                nextValue = clamp(nextValue, nextMin, nextMax);
+                const nextStep = Number.isFinite(Number(patch.step)) ? Math.max(0, Number(patch.step)) : current.step;
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                    minValue: nextMin,
+                    maxValue: nextMax,
+                    value: nextValue,
+                    step: nextStep
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const range = this.getWidgetRangeInspectorState(widget, 0, 1, 0.5);
+        const rangeBlock = this.createInspectorSubgroup('Range', { marginBottom: '7px' });
+        const rowA = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' });
+        rowA.appendChild(this.compactifyField(this.createNumberField('Min', range.minValue, (value) => {
+            commitRangePatch('GUI: Slider Min Value', { minValue: value }, true);
+        }).wrapper, { marginBottom: '0px' }));
+        rowA.appendChild(this.compactifyField(this.createNumberField('Max', range.maxValue, (value) => {
+            commitRangePatch('GUI: Slider Max Value', { maxValue: value }, true);
+        }).wrapper, { marginBottom: '0px' }));
+        rangeBlock.body.appendChild(rowA);
+
+        const rowB = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
+        rowB.appendChild(this.compactifyField(this.createNumberField('Value', range.value, (value) => {
+            commitRangePatch('GUI: Slider Value', { value });
+        }).wrapper, { marginBottom: '0px' }));
+        rowB.appendChild(this.compactifyField(this.createNumberField('Step', range.step, (value) => {
+            commitRangePatch('GUI: Slider Step', { step: Math.max(0, value) });
+        }).wrapper, { marginBottom: '0px' }));
+        rangeBlock.body.appendChild(rowB);
+        body.appendChild(rangeBlock.container);
+    }
+
+    renderProgressBarWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-progress-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const commitRangePatch = (label, patch = {}, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.id);
+                if (!liveWidget) return;
+                const current = this.getWidgetRangeInspectorState(liveWidget, 0, 1, 0.65);
+                let nextMin = Number.isFinite(Number(patch.minValue)) ? Number(patch.minValue) : current.minValue;
+                let nextMax = Number.isFinite(Number(patch.maxValue)) ? Number(patch.maxValue) : current.maxValue;
+                if (nextMax < nextMin) {
+                    const swap = nextMin;
+                    nextMin = nextMax;
+                    nextMax = swap;
+                }
+                if (Math.abs(nextMax - nextMin) <= 0.000001) nextMax = nextMin + 1;
+                let nextValue = Number.isFinite(Number(patch.value)) ? Number(patch.value) : current.value;
+                nextValue = clamp(nextValue, nextMin, nextMax);
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                    minValue: nextMin,
+                    maxValue: nextMax,
+                    value: nextValue
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const range = this.getWidgetRangeInspectorState(widget, 0, 1, 0.65);
+        const rangeBlock = this.createInspectorSubgroup('Range', { marginBottom: '7px' });
+        const rowA = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' });
+        rowA.appendChild(this.compactifyField(this.createNumberField('Min', range.minValue, (value) => {
+            commitRangePatch('GUI: Progress Min Value', { minValue: value }, true);
+        }).wrapper, { marginBottom: '0px' }));
+        rowA.appendChild(this.compactifyField(this.createNumberField('Max', range.maxValue, (value) => {
+            commitRangePatch('GUI: Progress Max Value', { maxValue: value }, true);
+        }).wrapper, { marginBottom: '0px' }));
+        rangeBlock.body.appendChild(rowA);
+
+        rangeBlock.body.appendChild(this.compactifyField(this.createNumberField('Value', range.value, (value) => {
+            commitRangePatch('GUI: Progress Value', { value });
+        }).wrapper, { marginBottom: '0px' }));
+        body.appendChild(rangeBlock.container);
+
+        const visualBlock = this.createInspectorSubgroup('Visual', { marginBottom: '0' });
+        const fillMode = normalizeProgressBarFillMode(widget.progressFillMode, 'linear');
+        const direction = normalizeProgressBarDirection(widget.progressDirection, 'clockwise');
+
+        visualBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Fill Mode',
+            fillMode,
+            PROGRESS_BAR_FILL_MODE_OPTIONS,
+            (value) => {
+                this.recordEditorMutation('GUI: Progress Fill Mode', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        progressFillMode: normalizeProgressBarFillMode(value, 'linear')
+                    });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }
+        ), { marginBottom: '6px' }));
+
+        visualBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Direction',
+            direction,
+            PROGRESS_BAR_DIRECTION_OPTIONS,
+            (value) => {
+                this.recordEditorMutation('GUI: Progress Direction', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        progressDirection: normalizeProgressBarDirection(value, 'clockwise')
+                    });
+                });
+                this.renderStage();
+            }
+        ), { marginBottom: '6px' }));
+
+        body.appendChild(visualBlock.container);
+    }
+
+    renderSwitchWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-switch-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+        const appearance = normalizeSwitchAppearance(widget.switchAppearance, 'toggle');
+
+        const stateBlock = this.createInspectorSubgroup('State', { marginBottom: '7px' });
+        stateBlock.body.appendChild(this.compactifyField(this.createSelectField(
+            'Appearance',
+            appearance,
+            SWITCH_APPEARANCE_OPTIONS,
+            (value) => {
+                this.recordEditorMutation('GUI: Switch Appearance', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, {
+                        switchAppearance: normalizeSwitchAppearance(value, 'toggle')
+                    });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }
+        ), { marginBottom: '6px' }));
+        stateBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Checked', !!widget.checked, (checked) => {
+            this.recordEditorMutation('GUI: Switch Checked', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { checked });
+            });
+            this.renderStage();
+        }), { marginBottom: '0px' }));
+        body.appendChild(stateBlock.container);
+
+        const commitSwitchPatch = (label, patch = {}, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const visualBlock = this.createInspectorSubgroup('Visual', { marginBottom: appearance === 'sprite' ? '0' : '7px' });
+        if (appearance === 'sprite') {
+            visualBlock.body.appendChild(this.createSwitchSpriteSheetEditor(widget.id));
+            SWITCH_SPRITE_STATES.forEach((entry) => {
+                visualBlock.body.appendChild(this.createSwitchSpriteStateEditor(widget.id, entry.key, entry.label));
+            });
+        } else if (appearance === 'checkbox') {
+            visualBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'checkedBackgroundColor', 'Checked BG', widget.checkedBackgroundColor || '#4d93ff', (value) => {
+                commitSwitchPatch('GUI: Switch Checked BG', { checkedBackgroundColor: value });
+            }), { marginBottom: '6px' }));
+            visualBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'checkmarkColor', 'Checkmark', widget.checkmarkColor || '#ffffff', (value) => {
+                commitSwitchPatch('GUI: Switch Checkmark Color', { checkmarkColor: value });
+            }), { marginBottom: '0px' }));
+        } else {
+            visualBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'onColor', 'On Color', widget.onColor || '#4d93ff', (value) => {
+                commitSwitchPatch('GUI: Switch On Color', { onColor: value });
+            }), { marginBottom: '6px' }));
+            visualBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'offColor', 'Off Color', widget.offColor || '#3b475d', (value) => {
+                commitSwitchPatch('GUI: Switch Off Color', { offColor: value });
+            }), { marginBottom: '6px' }));
+            visualBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'thumbColor', 'Thumb Color', widget.thumbColor || '#ffffff', (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Color', { thumbColor: value });
+            }), { marginBottom: '0px' }));
+        }
+        body.appendChild(visualBlock.container);
+
+        if (appearance === 'checkbox') {
+            const checkmarkBlock = this.createInspectorSubgroup('Checkmark Style', { marginBottom: '7px' });
+            checkmarkBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchCheckmarkStrokeColor', 'Stroke', widget.switchCheckmarkStrokeColor || 'rgba(0, 0, 0, 0)', (value) => {
+                commitSwitchPatch('GUI: Switch Checkmark Stroke Color', { switchCheckmarkStrokeColor: value });
+            }), { marginBottom: '6px' }));
+            checkmarkBlock.body.appendChild(this.compactifyField(this.createNumberField('Stroke Width', widget.switchCheckmarkStrokeWidth || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Checkmark Stroke Width', { switchCheckmarkStrokeWidth: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            body.appendChild(checkmarkBlock.container);
+
+            const boxStyleBlock = this.createInspectorSubgroup('Box Style', { marginBottom: '0' });
+            const boxColorGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '6px'
+            });
+            boxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchBoxBorderColor', 'Border', widget.switchBoxBorderColor || widget.borderColor || '#8db8ff', (value) => {
+                commitSwitchPatch('GUI: Switch Box Border Color', { switchBoxBorderColor: value });
+            }), { marginBottom: '0px' }));
+            boxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchBoxShadowColor', 'Shadow', widget.switchBoxShadowColor || 'rgba(0, 0, 0, 0)', (value) => {
+                commitSwitchPatch('GUI: Switch Box Shadow Color', { switchBoxShadowColor: value });
+            }), { marginBottom: '0px' }));
+            boxStyleBlock.body.appendChild(boxColorGrid);
+
+            const boxMetricGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '0'
+            });
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Border W', widget.switchBoxBorderWidth ?? widget.borderWidth ?? 1, (value) => {
+                commitSwitchPatch('GUI: Switch Box Border Width', { switchBoxBorderWidth: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Radius', widget.switchBoxRadius ?? widget.radius ?? 6, (value) => {
+                commitSwitchPatch('GUI: Switch Box Radius', { switchBoxRadius: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd X', widget.switchBoxShadowX || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Box Shadow X', { switchBoxShadowX: value });
+            }).wrapper, { marginBottom: '0px' }));
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Y', widget.switchBoxShadowY || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Box Shadow Y', { switchBoxShadowY: value });
+            }).wrapper, { marginBottom: '0px' }));
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Blur', widget.switchBoxShadowBlur || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Box Shadow Blur', { switchBoxShadowBlur: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            boxMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Spread', widget.switchBoxShadowSpread || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Box Shadow Spread', { switchBoxShadowSpread: value });
+            }).wrapper, { marginBottom: '0px' }));
+            boxStyleBlock.body.appendChild(boxMetricGrid);
+            body.appendChild(boxStyleBlock.container);
+        }
+
+        if (appearance === 'toggle') {
+            const trackStyleBlock = this.createInspectorSubgroup('Track Style', { marginBottom: '7px' });
+            const trackColorGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '6px'
+            });
+            trackColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchTrackBorderColor', 'Border', widget.switchTrackBorderColor || widget.borderColor || '#8db8ff', (value) => {
+                commitSwitchPatch('GUI: Switch Track Border Color', { switchTrackBorderColor: value });
+            }), { marginBottom: '0px' }));
+            trackColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchTrackShadowColor', 'Shadow', widget.switchTrackShadowColor || 'rgba(0, 0, 0, 0)', (value) => {
+                commitSwitchPatch('GUI: Switch Track Shadow Color', { switchTrackShadowColor: value });
+            }), { marginBottom: '0px' }));
+            trackStyleBlock.body.appendChild(trackColorGrid);
+
+            const trackMetricGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '0'
+            });
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Border W', widget.switchTrackBorderWidth ?? widget.borderWidth ?? 1, (value) => {
+                commitSwitchPatch('GUI: Switch Track Border Width', { switchTrackBorderWidth: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Radius', widget.switchTrackRadius || 999, (value) => {
+                commitSwitchPatch('GUI: Switch Track Radius', { switchTrackRadius: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd X', widget.switchTrackShadowX || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Track Shadow X', { switchTrackShadowX: value });
+            }).wrapper, { marginBottom: '0px' }));
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Y', widget.switchTrackShadowY || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Track Shadow Y', { switchTrackShadowY: value });
+            }).wrapper, { marginBottom: '0px' }));
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Blur', widget.switchTrackShadowBlur || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Track Shadow Blur', { switchTrackShadowBlur: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            trackMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Spread', widget.switchTrackShadowSpread || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Track Shadow Spread', { switchTrackShadowSpread: value });
+            }).wrapper, { marginBottom: '0px' }));
+            trackStyleBlock.body.appendChild(trackMetricGrid);
+            body.appendChild(trackStyleBlock.container);
+
+            const thumbStyleBlock = this.createInspectorSubgroup('Thumb Style', { marginBottom: '0' });
+            const thumbColorGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '6px'
+            });
+            thumbColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchThumbBorderColor', 'Border', widget.switchThumbBorderColor || 'rgba(8, 13, 21, 0.48)', (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Border Color', { switchThumbBorderColor: value });
+            }), { marginBottom: '0px' }));
+            thumbColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'switchThumbShadowColor', 'Shadow', widget.switchThumbShadowColor || 'rgba(0, 0, 0, 0.35)', (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Shadow Color', { switchThumbShadowColor: value });
+            }), { marginBottom: '0px' }));
+            thumbStyleBlock.body.appendChild(thumbColorGrid);
+
+            const thumbMetricGrid = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px',
+                marginBottom: '0'
+            });
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Border W', widget.switchThumbBorderWidth ?? 1, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Border Width', { switchThumbBorderWidth: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Radius', widget.switchThumbRadius || 999, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Radius', { switchThumbRadius: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd X', widget.switchThumbShadowX || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Shadow X', { switchThumbShadowX: value });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Y', widget.switchThumbShadowY || 1, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Shadow Y', { switchThumbShadowY: value });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Blur', widget.switchThumbShadowBlur || 4, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Shadow Blur', { switchThumbShadowBlur: Math.max(0, value) });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbMetricGrid.appendChild(this.compactifyField(this.createNumberField('Shd Spread', widget.switchThumbShadowSpread || 0, (value) => {
+                commitSwitchPatch('GUI: Switch Thumb Shadow Spread', { switchThumbShadowSpread: value });
+            }).wrapper, { marginBottom: '0px' }));
+            thumbStyleBlock.body.appendChild(thumbMetricGrid);
+            body.appendChild(thumbStyleBlock.container);
+        }
+    }
+
+    renderTabsWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-tabs-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const pageWidgets = this.editor.getWidgetChildren(this.editor.selectedInterfaceId, widget.id);
+        const tabs = this.getTabsPreviewList(widget, pageWidgets);
+        const activeIndex = clampInt(Number(widget.activeTabIndex), 0, Math.max(0, tabs.length - 1), 0);
+
+        const pagesBlock = this.createInspectorSubgroup('Pages', { marginBottom: '7px' });
+        pagesBlock.body.appendChild(createElement('div', {
+            marginBottom: '10px',
+            padding: '8px 10px',
+            borderRadius: '6px',
+            border: '1px solid #394355',
+            background: 'rgba(10, 15, 24, 0.5)',
+            color: '#9fb0cc',
+            fontSize: '11px',
+            lineHeight: '1.4'
+        }, 'Tabs are generated from direct children of this widget (hierarchy order). Rename/reorder children to organize tabs.'));
+
+        if (pageWidgets.length === 0) {
+            pagesBlock.body.appendChild(createElement('div', {
+                marginBottom: '0',
+                color: '#71819a',
+                fontSize: '11px'
+            }, 'No tab pages yet. Add child widgets under this Tabs widget.'));
+        } else {
+            const tabOptions = tabs.map((label, index) => ({
+                value: String(index),
+                label: `${index}: ${label}`
+            }));
+            pagesBlock.body.appendChild(this.compactifyField(this.createSelectField('Active Tab', String(activeIndex), tabOptions, (value) => {
+                this.recordEditorMutation('GUI: Tabs Active Index', () => {
+                    const clamped = clampInt(Number(value), 0, Math.max(0, tabs.length - 1), 0);
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { activeTabIndex: clamped });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }), { marginBottom: '0px' }));
+        }
+        body.appendChild(pagesBlock.container);
+
+    }
+
+    renderDropdownWidgetInspector(widget) {
+        const section = this.createInspectorSectionCard('Appearance', 'widget-dropdown-settings');
+        const body = section.body;
+        this.inspectorContent.appendChild(section.section);
+
+        const optionWidgets = this.editor.getWidgetChildren(this.editor.selectedInterfaceId, widget.id);
+        const options = this.getDropdownPreviewList(widget, optionWidgets);
+        const activeIndex = clampInt(Number(widget.activeOptionIndex), -1, Math.max(-1, options.length - 1), -1);
+
+        const optionsBlock = this.createInspectorSubgroup('Options', { marginBottom: '0' });
+        optionsBlock.body.appendChild(createElement('div', {
+            marginBottom: '10px',
+            padding: '8px 10px',
+            borderRadius: '6px',
+            border: '1px solid #394355',
+            background: 'rgba(10, 15, 24, 0.5)',
+            color: '#9fb0cc',
+            fontSize: '11px',
+            lineHeight: '1.4'
+        }, 'Dropdown options are generated from direct children of this widget and auto-stacked below the trigger in hierarchy order.'));
+
+        if (optionWidgets.length === 0) {
+            optionsBlock.body.appendChild(createElement('div', {
+                marginBottom: '0',
+                color: '#71819a',
+                fontSize: '11px'
+            }, 'No options yet. Add child widgets under this Dropdown widget.'));
+        } else {
+            const optionSelect = [{ value: '-1', label: 'Placeholder / No selection' }]
+                .concat(options.map((label, index) => ({
+                    value: String(index),
+                    label: `${index}: ${label}`
+                })));
+            optionsBlock.body.appendChild(this.compactifyField(this.createSelectField('Active Option', String(activeIndex), optionSelect, (value) => {
+                this.recordEditorMutation('GUI: Dropdown Active Option', () => {
+                    const clamped = clampInt(Number(value), -1, Math.max(-1, options.length - 1), -1);
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { activeOptionIndex: clamped });
+                });
+                this.renderStage();
+                this.renderInspector();
+            }), { marginBottom: '0px' }));
+        }
+
+        body.appendChild(optionsBlock.container);
+    }
+
+    createSpriteWidgetEditor(widgetId) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const sheet = this.getSpriteWidgetSheet(widget);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+        const animateTexture = !!widget?.animateTexture;
+        const animations = this.getSpriteWidgetAnimations(widget);
+        const activeAnimationIndex = this.getSpriteWidgetActiveAnimationIndex(widget, animations);
+        const selectedAnimation = activeAnimationIndex >= 0 ? animations[activeAnimationIndex] : null;
+
+        const section = this.createInspectorSectionCard('Appearance', 'widget-sprite-settings');
+        const group = section.section;
+        const groupBody = section.body;
+
+        const updateSpriteWidget = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, patch);
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const updateSpriteAnimations = (label, mutator, rerenderInspector = true) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveAnimations = this.getSpriteWidgetAnimations(liveWidget);
+                const liveActiveIndex = this.getSpriteWidgetActiveAnimationIndex(liveWidget, liveAnimations);
+                const result = mutator(liveAnimations.map((animation) => ({ ...animation })), liveActiveIndex, liveWidget);
+                if (!result || !Array.isArray(result.animations)) return;
+                const nextAnimations = result.animations.map((animation, index) => (
+                    this.normalizeSpriteWidgetAnimation(animation, index, Math.max(1, Number(liveWidget.spriteSheetColumns || 1) * Number(liveWidget.spriteSheetRows || 1)))
+                ));
+                const maxIndex = nextAnimations.length - 1;
+                const requestedActive = Number(result.activeAnimationIndex);
+                const nextActiveIndex = nextAnimations.length > 0
+                    ? clampInt(requestedActive, 0, maxIndex, Math.min(Math.max(liveActiveIndex, 0), maxIndex))
+                    : -1;
+
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, {
+                    spriteAnimations: nextAnimations,
+                    activeAnimationIndex: nextActiveIndex
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const setupBlock = this.createInspectorSubgroup('Texture And Playback', { marginBottom: animateTexture ? '7px' : '0' });
+        setupBlock.body.appendChild(this.compactifyField(this.createCompactTexturePickerField('Texture', sheet.texturePath, (value) => {
+            updateSpriteWidget('GUI: Sprite Texture', { texturePath: value || '' });
+        }), { marginBottom: '6px' }));
+
+        setupBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Animate', animateTexture, (checked) => {
+            if (checked && animations.length === 0) {
+                const defaultAnimation = this.normalizeSpriteWidgetAnimation({
+                    name: 'Animation 1',
+                    startFrame: 1,
+                    endFrame: totalFrames,
+                    fps: 8,
+                    loop: true
+                }, 0, totalFrames);
+                updateSpriteWidget('GUI: Sprite Animate Texture', {
+                    animateTexture: true,
+                    spriteAnimations: [defaultAnimation],
+                    activeAnimationIndex: 0
+                }, true);
+                return;
+            }
+            updateSpriteWidget('GUI: Sprite Animate Texture', { animateTexture: checked }, true);
+        }), { marginBottom: animateTexture ? '6px' : '0px' }));
+
+        if (!animateTexture) {
+            groupBody.appendChild(setupBlock.container);
+            return group;
+        }
+
+        const columnsRows = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Columns', sheet.columns, (value) => {
+            updateSpriteWidget('GUI: Sprite Sheet Columns', { spriteSheetColumns: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Rows', sheet.rows, (value) => {
+            updateSpriteWidget('GUI: Sprite Sheet Rows', { spriteSheetRows: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        setupBlock.body.appendChild(columnsRows);
+
+        setupBlock.body.appendChild(createElement('div', {
+            marginBottom: '6px',
+            color: '#8f9db7',
+            fontSize: '10px'
+        }, `Total Frames: ${totalFrames}`));
+        groupBody.appendChild(setupBlock.container);
+
+        const animationsBlock = this.createInspectorSubgroup('Animations', {
+            marginBottom: selectedAnimation ? '7px' : '0'
+        });
+
+        const animationHeader = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            marginBottom: '6px'
+        });
+        animationHeader.appendChild(createElement('div', {
+            color: '#dce5f4',
+            fontSize: '10px',
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em'
+        }, 'Animations'));
+
+        const headerButtons = createElement('div', {
+            display: 'flex',
+            gap: '4px'
+        });
+        const addButton = createElement('button', {
+            padding: '4px 7px',
+            borderRadius: '4px',
+            border: '1px solid #35537a',
+            background: '#203047',
+            color: '#d5e7ff',
+            fontSize: '10px',
+            cursor: 'pointer'
+        }, '+');
+        addButton.type = 'button';
+        addButton.title = 'Add animation';
+        addButton.addEventListener('click', () => {
+            updateSpriteAnimations('GUI: Add Sprite Animation', (currentAnimations) => {
+                const nextIndex = currentAnimations.length;
+                const nextAnimation = this.normalizeSpriteWidgetAnimation({
+                    name: `Animation ${nextIndex + 1}`,
+                    startFrame: 1,
+                    endFrame: totalFrames,
+                    fps: 8,
+                    loop: true
+                }, nextIndex, totalFrames);
+                return {
+                    animations: [...currentAnimations, nextAnimation],
+                    activeAnimationIndex: nextIndex
+                };
+            });
+        });
+        headerButtons.appendChild(addButton);
+
+        const removeButton = createElement('button', {
+            padding: '4px 7px',
+            borderRadius: '4px',
+            border: '1px solid #573a4d',
+            background: '#2b1722',
+            color: '#f1c0d5',
+            fontSize: '10px',
+            cursor: selectedAnimation ? 'pointer' : 'not-allowed',
+            opacity: selectedAnimation ? '1' : '0.5'
+        }, '-');
+        removeButton.type = 'button';
+        removeButton.title = 'Remove selected animation';
+        removeButton.disabled = !selectedAnimation;
+        removeButton.addEventListener('click', () => {
+            if (!selectedAnimation || activeAnimationIndex < 0) return;
+            updateSpriteAnimations('GUI: Remove Sprite Animation', (currentAnimations, currentActiveIndex) => {
+                if (currentAnimations.length === 0 || currentActiveIndex < 0) {
+                    return { animations: [], activeAnimationIndex: -1 };
+                }
+                const nextAnimations = currentAnimations.filter((_, index) => index !== currentActiveIndex);
+                const nextActiveIndex = nextAnimations.length > 0
+                    ? Math.min(currentActiveIndex, nextAnimations.length - 1)
+                    : -1;
+                return { animations: nextAnimations, activeAnimationIndex: nextActiveIndex };
+            });
+        });
+        headerButtons.appendChild(removeButton);
+        animationHeader.appendChild(headerButtons);
+        animationsBlock.body.appendChild(animationHeader);
+
+        const animationList = createElement('div', {
+            border: '1px solid #2f3848',
+            borderRadius: '6px',
+            overflow: 'hidden',
+            marginBottom: selectedAnimation ? '6px' : '0'
+        });
+
+        if (animations.length === 0) {
+            animationList.appendChild(createElement('div', {
+                padding: '8px',
+                color: '#8f9db7',
+                fontSize: '10px',
+                fontStyle: 'italic'
+            }, 'No animations created.'));
+        } else {
+            animations.forEach((animation, index) => {
+                const isSelected = index === activeAnimationIndex;
+                const row = createElement('button', {
+                    width: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '1px',
+                    padding: '6px 7px',
+                    border: 'none',
+                    borderBottom: index === animations.length - 1 ? 'none' : '1px solid #2f3848',
+                    background: isSelected ? '#223048' : 'rgba(12, 17, 27, 0.65)',
+                    color: isSelected ? '#e8f0ff' : '#cdd8ec',
+                    fontSize: '10px',
+                    cursor: 'pointer',
+                    textAlign: 'left'
+                });
+                row.type = 'button';
+                row.appendChild(createElement('div', {
+                    fontWeight: '600',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    width: '100%'
+                }, animation.name || `Animation ${index + 1}`));
+                row.appendChild(createElement('div', {
+                    color: isSelected ? '#8fbcff' : '#8f9db7',
+                    fontSize: '9px'
+                }, `Frames ${animation.startFrame}-${animation.endFrame} - ${animation.fps.toFixed(1)} fps - ${animation.loop ? 'Loop' : 'Once'}`));
+                row.addEventListener('click', () => {
+                    if (index === activeAnimationIndex) return;
+                    updateSpriteWidget('GUI: Select Sprite Animation', { activeAnimationIndex: index }, true);
+                });
+                animationList.appendChild(row);
+            });
+        }
+        animationsBlock.body.appendChild(animationList);
+        groupBody.appendChild(animationsBlock.container);
+
+        if (!selectedAnimation || activeAnimationIndex < 0) {
+            return group;
+        }
+
+        const updateSelectedAnimation = (label, patch, rerenderInspector = false) => {
+            updateSpriteAnimations(label, (currentAnimations, currentActiveIndex) => {
+                if (currentActiveIndex < 0 || currentActiveIndex >= currentAnimations.length) return null;
+                const nextAnimations = currentAnimations.map((animation, index) => (
+                    index === currentActiveIndex ? { ...animation, ...patch } : animation
+                ));
+                return { animations: nextAnimations, activeAnimationIndex: currentActiveIndex };
+            }, rerenderInspector);
+        };
+
+        const selectedAnimationBlock = this.createInspectorSubgroup('Selected Animation', { marginBottom: '0' });
+        selectedAnimationBlock.body.appendChild(this.compactifyField(this.createTextField('Animation Name', selectedAnimation.name, (value) => {
+            updateSelectedAnimation('GUI: Sprite Animation Name', {
+                name: String(value || '').trim() || `Animation ${activeAnimationIndex + 1}`
+            });
+        })));
+
+        const startEnd = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        startEnd.appendChild(this.compactifyField(this.createNumberField('Start', selectedAnimation.startFrame, (value) => {
+            updateSelectedAnimation('GUI: Sprite Animation Start Frame', {
+                startFrame: Math.max(1, Math.floor(value || 1))
+            }, true);
+        }).wrapper));
+        startEnd.appendChild(this.compactifyField(this.createNumberField('End', selectedAnimation.endFrame, (value) => {
+            updateSelectedAnimation('GUI: Sprite Animation End Frame', {
+                endFrame: Math.max(1, Math.floor(value || 1))
+            }, true);
+        }).wrapper));
+        selectedAnimationBlock.body.appendChild(startEnd);
+
+        const finalRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr auto',
+            gap: '6px',
+            alignItems: 'end'
+        });
+        finalRow.appendChild(this.compactifyField(this.createNumberField('Speed (FPS)', selectedAnimation.fps, (value) => {
+            updateSelectedAnimation('GUI: Sprite Animation Speed', {
+                fps: Math.max(0.1, Number(value) || 0.1)
+            });
+        }).wrapper));
+        finalRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Loop', selectedAnimation.loop, (checked) => {
+            updateSelectedAnimation('GUI: Sprite Animation Loop', { loop: checked });
+        }), { marginBottom: '6px' }));
+        selectedAnimationBlock.body.appendChild(finalRow);
+        groupBody.appendChild(selectedAnimationBlock.container);
+
+        return group;
+    }
+
+    relativizeProjectPath(value) {
+        if (value == null) return '';
+        if (typeof window.relativizePath === 'function') {
+            const rel = window.relativizePath(value);
+            return rel == null ? '' : String(rel).replace(/\\/g, '/');
+        }
+
+        const normalized = String(value).replace(/\\/g, '/');
+        const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        if (projectRoot) {
+            const rootLower = projectRoot.toLowerCase();
+            const normalizedLower = normalized.toLowerCase();
+            if (normalizedLower === rootLower) return '';
+            if (normalizedLower.startsWith(`${rootLower}/`)) {
+                return normalized.slice(projectRoot.length + 1);
+            }
+        }
+        return normalized;
+    }
+
+    async fetchTextureItemsForButtonPicker() {
+        if (typeof window.fetchTextureList === 'function') {
+            try {
+                const textures = await window.fetchTextureList();
+                const items = Array.isArray(textures?.project) ? textures.project : [];
+                return items.map((item) => ({
+                    name: item?.name || '',
+                    path: item?.path || ''
+                })).filter((item) => item.path);
+            } catch (_error) {
+                // Fallback below.
+            }
+        }
+
+        const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        if (!projectRoot) return [];
+
+        const hiddenFilter = typeof window.isAssetBrowserHidden === 'function'
+            ? window.isAssetBrowserHidden
+            : null;
+        const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.bmp', '.tga', '.webp', '.gif', '.svg']);
+        const output = [];
+
+        const scanDir = async (dirPath, depth = 0) => {
+            if (depth > 6) return;
+            try {
+                const response = await fetch(`/fs/list?path=${encodeURIComponent(dirPath)}`);
+                if (!response.ok) return;
+                const data = await response.json();
+                const items = Array.isArray(data?.items) ? data.items : [];
+                for (const item of items) {
+                    if (!item) continue;
+                    if (item.isDir) {
+                        if (hiddenFilter && hiddenFilter(item.name, item.path, true)) continue;
+                        await scanDir(item.path, depth + 1);
+                        continue;
+                    }
+                    const rawName = String(item.name || '');
+                    const dotIndex = rawName.lastIndexOf('.');
+                    const ext = dotIndex >= 0 ? rawName.slice(dotIndex).toLowerCase() : '';
+                    if (!allowedExts.has(ext)) continue;
+                    output.push({
+                        name: rawName,
+                        path: String(item.path || '').replace(/\\/g, '/')
+                    });
+                }
+            } catch (_error) {
+                // Ignore folder read errors.
+            }
+        };
+
+        await scanDir(`${projectRoot}/textures`, 0);
+        output.sort((a, b) => String(a.path).localeCompare(String(b.path)));
+        return output;
+    }
+
+    positionAnchoredFloatingPanel(panel, anchor, options = {}) {
+        if (!panel || !anchor) return;
+
+        const margin = Number.isFinite(Number(options.margin)) ? Number(options.margin) : 8;
+        const offsetX = Number.isFinite(Number(options.offsetX)) ? Number(options.offsetX) : 0;
+        const offsetY = Number.isFinite(Number(options.offsetY)) ? Number(options.offsetY) : 4;
+        const alignX = options.alignX === 'right' ? 'right' : 'left';
+        const preferY = options.preferY === 'above' ? 'above' : 'below';
+        const clampValue = (value, min, max) => Math.min(Math.max(value, min), max);
+        const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(panel, anchor, { ...options, margin, offsetX, offsetY, alignX, preferY });
+        } else {
+            const anchorRect = anchor.getBoundingClientRect();
+            panel.style.left = `${Math.round(anchorRect.left + offsetX)}px`;
+            panel.style.top = `${Math.round(anchorRect.bottom + offsetY)}px`;
+        }
+
+        panel.style.maxWidth = `${Math.max(160, viewportWidth - margin * 2)}px`;
+        const parsedBaseMaxHeight = Number.parseFloat(panel.dataset.baseMaxHeight || panel.style.maxHeight);
+        const baseMaxHeight = Number.isFinite(Number(options.maxHeight))
+            ? Number(options.maxHeight)
+            : (Number.isFinite(parsedBaseMaxHeight) ? parsedBaseMaxHeight : null);
+        if (baseMaxHeight) panel.dataset.baseMaxHeight = String(baseMaxHeight);
+
+        const anchorRect = anchor.getBoundingClientRect();
+        const availableBelow = Math.max(96, viewportHeight - margin - (anchorRect.bottom + offsetY));
+        const availableAbove = Math.max(96, anchorRect.top - offsetY - margin);
+        let verticalPlacement = preferY;
+        const provisionalRect = panel.getBoundingClientRect();
+        const preferredSpace = verticalPlacement === 'above' ? availableAbove : availableBelow;
+        const fallbackSpace = verticalPlacement === 'above' ? availableBelow : availableAbove;
+        if (provisionalRect.height > preferredSpace && fallbackSpace > preferredSpace) {
+            verticalPlacement = verticalPlacement === 'above' ? 'below' : 'above';
+        }
+        if (baseMaxHeight) {
+            const availableHeight = verticalPlacement === 'above' ? availableAbove : availableBelow;
+            panel.style.maxHeight = `${Math.floor(Math.max(120, Math.min(baseMaxHeight, availableHeight)))}px`;
+        }
+
+        const menuRect = panel.getBoundingClientRect();
+        let left = (alignX === 'right' ? anchorRect.right - menuRect.width : anchorRect.left) + offsetX;
+        left = clampValue(left, margin, Math.max(margin, viewportWidth - menuRect.width - margin));
+
+        let top = verticalPlacement === 'above'
+            ? anchorRect.top - menuRect.height - offsetY
+            : anchorRect.bottom + offsetY;
+        top = clampValue(top, margin, Math.max(margin, viewportHeight - menuRect.height - margin));
+
+        panel.style.left = `${Math.round(left)}px`;
+        panel.style.top = `${Math.round(top)}px`;
+    }
+
+    clampFloatingPanelPosition(panel, left, top, options = {}) {
+        if (!panel) return null;
+        const margin = Number.isFinite(Number(options.margin)) ? Number(options.margin) : 8;
+        const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+        const rect = panel.getBoundingClientRect();
+        const safeLeft = Math.min(
+            Math.max(Number(left) || 0, margin),
+            Math.max(margin, viewportWidth - rect.width - margin)
+        );
+        const safeTop = Math.min(
+            Math.max(Number(top) || 0, margin),
+            Math.max(margin, viewportHeight - rect.height - margin)
+        );
+        panel.style.left = `${Math.round(safeLeft)}px`;
+        panel.style.top = `${Math.round(safeTop)}px`;
+        return {
+            left: Math.round(safeLeft),
+            top: Math.round(safeTop)
+        };
+    }
+
+    applyColorLayerEditorPlacement(panel, anchor, context = null) {
+        if (!panel) return;
+        const state = context && typeof context === 'object' ? context : this.colorLayerEditorContext;
+        if (state?.manualPosition) {
+            this.clampFloatingPanelPosition(panel, state.manualPosition.left, state.manualPosition.top, { margin: 8 });
+            return;
+        }
+        if (anchor) {
+            this.positionAnchoredFloatingPanel(panel, anchor, { offsetY: 4, maxHeight: 400 });
+        }
+    }
+
+    stopColorLayerEditorDrag() {
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('pointermove', this.boundColorLayerEditorDragMove);
+            window.removeEventListener('pointerup', this.boundColorLayerEditorDragEnd);
+            window.removeEventListener('pointercancel', this.boundColorLayerEditorDragEnd);
+        }
+        this.colorLayerEditorDrag = null;
+        if (this.colorLayerEditorMenu?.style) {
+            this.colorLayerEditorMenu.style.cursor = '';
+        }
+    }
+
+    onColorLayerEditorDragMove(event) {
+        const drag = this.colorLayerEditorDrag;
+        if (!drag?.menu || drag.pointerId !== event.pointerId) return;
+        event.preventDefault();
+        const nextLeft = drag.startLeft + (event.clientX - drag.startClientX);
+        const nextTop = drag.startTop + (event.clientY - drag.startClientY);
+        const clamped = this.clampFloatingPanelPosition(drag.menu, nextLeft, nextTop, { margin: 8 });
+        if (clamped && this.colorLayerEditorContext) {
+            this.colorLayerEditorContext.manualPosition = clamped;
+        }
+    }
+
+    onColorLayerEditorDragEnd(event) {
+        const drag = this.colorLayerEditorDrag;
+        if (!drag || (event?.pointerId !== undefined && drag.pointerId !== event.pointerId)) return;
+        this.stopColorLayerEditorDrag();
+    }
+
+    beginColorLayerEditorDrag(event, menu) {
+        if (!menu || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = menu.getBoundingClientRect();
+        this.colorLayerEditorDrag = {
+            menu,
+            pointerId: event.pointerId,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            startLeft: rect.left,
+            startTop: rect.top
+        };
+        menu.style.cursor = 'grabbing';
+        if (typeof window !== 'undefined') {
+            window.addEventListener('pointermove', this.boundColorLayerEditorDragMove);
+            window.addEventListener('pointerup', this.boundColorLayerEditorDragEnd);
+            window.addEventListener('pointercancel', this.boundColorLayerEditorDragEnd);
+        }
+    }
+
+    hasConfiguredColorTextureLayers(layerEditorConfig = null) {
+        const getLayers = typeof layerEditorConfig?.getLayers === 'function' ? layerEditorConfig.getLayers : null;
+        if (!getLayers) return false;
+        try {
+            const layers = sanitizeColorTextureLayerListForEditor(getLayers());
+            return layers.length > 0;
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    applyColorLayerButtonIndicator(button, layerEditorConfig = null) {
+        if (!button?.style) return;
+        const hasLayers = this.hasConfiguredColorTextureLayers(layerEditorConfig);
+        button.dataset.hasTextureLayers = hasLayers ? 'true' : 'false';
+        button.style.borderColor = hasLayers ? 'rgba(180, 214, 255, 0.95)' : 'var(--editor-border-strong)';
+        button.style.boxShadow = hasLayers
+            ? '0 0 0 1px rgba(180, 214, 255, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.08)'
+            : 'none';
+        button.style.background = hasLayers
+            ? 'color-mix(in srgb, var(--editor-surface-3) 78%, rgba(180, 214, 255, 0.18))'
+            : 'var(--editor-surface-3)';
+        button.title = hasLayers ? 'Texture layers configured' : 'Texture layers';
+        const icon = button.firstElementChild;
+        if (icon?.style) {
+            icon.style.opacity = hasLayers ? '1' : '0.9';
+            icon.style.filter = hasLayers ? 'drop-shadow(0 0 2px rgba(180, 214, 255, 0.22))' : 'none';
+        }
+    }
+
+    hideButtonTexturePicker() {
+        if (this.buttonTexturePickerMenu?.parentNode) {
+            this.buttonTexturePickerMenu.parentNode.removeChild(this.buttonTexturePickerMenu);
+        }
+        this.buttonTexturePickerMenu = null;
+        this.buttonTexturePickerAnchor = null;
+    }
+
+    async showButtonTexturePicker(anchorElement, onSelect, options = {}) {
+        if (!anchorElement || typeof onSelect !== 'function') return;
+        const keepColorLayerEditorOpen = options && options.keepColorLayerEditorOpen === true;
+        if (!keepColorLayerEditorOpen) this.hideColorLayerEditor();
+        if (this.buttonTexturePickerMenu) {
+            const sameAnchor = this.buttonTexturePickerAnchor === anchorElement;
+            this.hideButtonTexturePicker();
+            if (sameAnchor) return;
+        }
+
+        this.buttonTexturePickerAnchor = anchorElement;
+
+        const menu = createElement('div', {
+            position: 'fixed',
+            zIndex: keepColorLayerEditorOpen ? '30040' : '30020',
+            width: '260px',
+            maxHeight: '320px',
+            padding: '8px',
+            borderRadius: '8px',
+            border: '1px solid #364055',
+            background: 'var(--editor-input-bg-alt)',
+            boxShadow: '0 12px 28px rgba(0, 0, 0, 0.4)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px'
+        });
+
+        const searchInput = createElement('input', {
+            width: '100%',
+            boxSizing: 'border-box',
+            padding: '6px 7px',
+            borderRadius: '5px',
+            border: '1px solid #394355',
+            background: 'var(--editor-input-bg)',
+            color: '#eef2f8',
+            fontSize: '11px'
+        });
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search textures...';
+        menu.appendChild(searchInput);
+
+        const list = createElement('div', {
+            border: '1px solid #2b3240',
+            borderRadius: '6px',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            maxHeight: '250px'
+        });
+        menu.appendChild(list);
+
+        document.body.appendChild(menu);
+        this.buttonTexturePickerMenu = menu;
+        this.positionAnchoredFloatingPanel(menu, anchorElement, { offsetY: 4, maxHeight: 320 });
+
+        const textureItems = await this.fetchTextureItemsForButtonPicker();
+        if (!this.buttonTexturePickerMenu || this.buttonTexturePickerMenu !== menu) return;
+
+        const renderList = (filterText = '') => {
+            const selectedPath = normalizeColorTextureLayerPath(options.selectedPath || '');
+            const filter = String(filterText || '').trim().toLowerCase();
+            list.innerHTML = '';
+
+            const addRow = (label, path, options = {}) => {
+                const rowIsSelected = !!options.isSelected;
+                const row = createElement('button', {
+                    width: '100%',
+                    border: 'none',
+                    borderBottom: '1px solid #2b3240',
+                    background: rowIsSelected ? 'color-mix(in srgb, var(--editor-accent) 18%, transparent)' : 'transparent',
+                    color: options.color || '#dce5f4',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    padding: '6px 7px',
+                    fontSize: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '7px'
+                });
+                row.type = 'button';
+                row.title = options.title || path || label;
+                row.addEventListener('mouseenter', () => {
+                    row.style.background = '#223049';
+                });
+                row.addEventListener('mouseleave', () => {
+                    row.style.background = rowIsSelected
+                        ? 'color-mix(in srgb, var(--editor-accent) 18%, transparent)'
+                        : 'transparent';
+                });
+                row.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onSelect(path || '');
+                    this.hideButtonTexturePicker();
+                });
+
+                const thumb = createElement('div', {
+                    width: '30px',
+                    height: '22px',
+                    flex: '0 0 30px',
+                    borderRadius: '4px',
+                    border: '1px solid #45516a',
+                    background: '#101623',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                });
+                if (path) {
+                    const img = document.createElement('img');
+                    img.src = this.buildAssetUrl(path);
+                    img.alt = label || 'Texture';
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.style.objectFit = 'contain';
+                    thumb.appendChild(img);
+                } else {
+                    thumb.textContent = 'X';
+                    thumb.style.color = '#ba6a6a';
+                    thumb.style.fontSize = '9px';
+                    thumb.style.fontWeight = '700';
+                }
+
+                const text = createElement('div', {
+                    flex: '1',
+                    minWidth: '0',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                }, label || 'Untitled');
+
+                row.appendChild(thumb);
+                row.appendChild(text);
+                list.appendChild(row);
+            };
+
+            addRow('None (clear texture)', '', {
+                color: '#f0b5b5',
+                title: 'Clear texture',
+                isSelected: !selectedPath
+            });
+
+            const filtered = textureItems.filter((item) => {
+                if (!filter) return true;
+                const name = String(item?.name || '').toLowerCase();
+                const path = String(item?.path || '').toLowerCase();
+                return name.includes(filter) || path.includes(filter);
+            });
+
+            filtered.forEach((item) => {
+                const relPath = this.relativizeProjectPath(item.path);
+                const label = relPath || item.name || item.path;
+                const normalizedPath = normalizeColorTextureLayerPath(relPath || item.path);
+                addRow(label, relPath || item.path, {
+                    isSelected: normalizedPath === selectedPath
+                });
+            });
+
+            if (filtered.length === 0) {
+                list.appendChild(createElement('div', {
+                    padding: '10px',
+                    color: '#8f9db7',
+                    fontSize: '10px',
+                    fontStyle: 'italic'
+                }, 'No textures found.'));
+            }
+
+            if (list.lastElementChild && list.lastElementChild.style) {
+                list.lastElementChild.style.borderBottom = 'none';
+            }
+
+            if (this.buttonTexturePickerMenu === menu) {
+                this.positionAnchoredFloatingPanel(menu, anchorElement, { offsetY: 4, maxHeight: 320 });
+            }
+        };
+
+        searchInput.addEventListener('input', () => renderList(searchInput.value));
+        renderList('');
+        searchInput.focus();
+    }
+
+    hideColorLayerEditor() {
+        this.stopColorLayerEditorDrag();
+        this.hideButtonTexturePicker();
+        if (this.colorLayerEditorMenu?.parentNode) {
+            this.colorLayerEditorMenu.parentNode.removeChild(this.colorLayerEditorMenu);
+        }
+        this.colorLayerEditorMenu = null;
+        this.colorLayerEditorAnchor = null;
+        this.colorLayerEditorContext = null;
+    }
+
+    getWidgetColorTextureLayerMap(widget) {
+        if (!widget || typeof widget !== 'object') return {};
+        const map = widget.colorTextureLayers;
+        if (!map || typeof map !== 'object' || Array.isArray(map)) return {};
+        return map;
+    }
+
+    getWidgetColorTextureLayers(widget, bindingKey) {
+        const safeBindingKey = typeof bindingKey === 'string' ? bindingKey.trim() : '';
+        if (!safeBindingKey) return [];
+        const map = this.getWidgetColorTextureLayerMap(widget);
+        return sanitizeColorTextureLayerListForEditor(map[safeBindingKey]);
+    }
+
+    commitWidgetColorTextureLayers(widgetId, bindingKey, nextLayers, historyLabel = 'GUI: Update Color Texture Layers') {
+        const safeWidgetId = typeof widgetId === 'string' ? widgetId.trim() : '';
+        const safeBindingKey = typeof bindingKey === 'string' ? bindingKey.trim() : '';
+        if (!safeWidgetId || !safeBindingKey) return;
+
+        const normalizedLayers = sanitizeColorTextureLayerListForEditor(nextLayers);
+        this.recordEditorMutation(historyLabel, () => {
+            const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, safeWidgetId);
+            if (!liveWidget) return;
+            const currentMap = this.getWidgetColorTextureLayerMap(liveWidget);
+            const nextMap = { ...currentMap };
+            if (normalizedLayers.length > 0) {
+                nextMap[safeBindingKey] = normalizedLayers;
+            } else {
+                delete nextMap[safeBindingKey];
+            }
+            this.editor.updateWidget(this.editor.selectedInterfaceId, safeWidgetId, {
+                colorTextureLayers: nextMap
+            });
+        });
+        this.renderStage();
+    }
+
+    createWidgetColorLayerEditorConfig(widgetId, bindingKey, label = 'Color') {
+        const safeWidgetId = typeof widgetId === 'string' ? widgetId.trim() : '';
+        const safeBindingKey = typeof bindingKey === 'string' ? bindingKey.trim() : '';
+        if (!safeWidgetId || !safeBindingKey) return null;
+        const safeLabel = (typeof label === 'string' && label.trim()) ? label.trim() : 'Color';
+        return {
+            title: `${safeLabel} Texture Layers`,
+            getLayers: () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, safeWidgetId);
+                return this.getWidgetColorTextureLayers(liveWidget, safeBindingKey);
+            },
+            setLayers: (nextLayers) => {
+                this.commitWidgetColorTextureLayers(
+                    safeWidgetId,
+                    safeBindingKey,
+                    nextLayers,
+                    `GUI: ${safeLabel} Texture Layers`
+                );
+            }
+        };
+    }
+
+    createWidgetColorField(widgetId, bindingKey, label, value, onCommit) {
+        const layerEditor = this.createWidgetColorLayerEditorConfig(widgetId, bindingKey, label);
+        return this.createColorField(label, value, onCommit, layerEditor ? { layerEditor } : {});
+    }
+
+    async showColorLayerEditor(anchorElement, layerEditorConfig = {}) {
+        if (!anchorElement || !layerEditorConfig || typeof layerEditorConfig !== 'object') return;
+        const getLayers = typeof layerEditorConfig.getLayers === 'function' ? layerEditorConfig.getLayers : null;
+        const setLayers = typeof layerEditorConfig.setLayers === 'function' ? layerEditorConfig.setLayers : null;
+        if (!getLayers || !setLayers) return;
+
+        if (this.colorLayerEditorMenu) {
+            const sameAnchor = this.colorLayerEditorAnchor === anchorElement;
+            this.hideColorLayerEditor();
+            if (sameAnchor) return;
+        }
+
+        this.hideContextMenu();
+        this.hideButtonTexturePicker();
+        this.hideSnapMenu();
+
+        const initialLayers = sanitizeColorTextureLayerListForEditor(getLayers());
+        const state = {
+            title: (typeof layerEditorConfig.title === 'string' && layerEditorConfig.title.trim())
+                ? layerEditorConfig.title.trim()
+                : 'Texture Layers',
+            selectedLayerIndex: initialLayers.length > 0 ? 0 : -1,
+            layers: initialLayers,
+            textureItems: [],
+            setLayers,
+            manualPosition: null
+        };
+        this.colorLayerEditorContext = state;
+        this.colorLayerEditorAnchor = anchorElement;
+
+        const menu = createElement('div', {
+            position: 'fixed',
+            zIndex: '30030',
+            width: '520px',
+            maxWidth: 'calc(100vw - 16px)',
+            maxHeight: '400px',
+            padding: '8px',
+            borderRadius: '8px',
+            border: '1px solid #364055',
+            background: 'var(--editor-input-bg-alt)',
+            boxShadow: '0 12px 28px rgba(0, 0, 0, 0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+        });
+
+        const header = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px'
+        });
+        const titleHandle = createElement('div', {
+            color: 'var(--editor-text)',
+            fontSize: '11px',
+            fontWeight: '700',
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            cursor: 'grab',
+            userSelect: 'none',
+            flex: '1',
+            minWidth: '0'
+        }, state.title);
+        titleHandle.addEventListener('pointerdown', (event) => {
+            if (event.target?.closest?.('button, input, select, textarea')) return;
+            this.beginColorLayerEditorDrag(event, menu);
+        });
+        header.appendChild(titleHandle);
+        const closeButton = createElement('button', {
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '4px',
+            background: 'var(--editor-surface-3)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer',
+            width: '24px',
+            height: '24px',
+            padding: '0',
+            lineHeight: '1'
+        }, '×');
+        closeButton.type = 'button';
+        closeButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.hideColorLayerEditor();
+        });
+        header.appendChild(closeButton);
+        menu.appendChild(header);
+
+        const body = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '180px minmax(0,1fr)',
+            gap: '8px',
+            minHeight: '260px',
+            maxHeight: '320px'
+        });
+
+        const listPane = createElement('div', {
+            border: '1px solid var(--editor-border)',
+            borderRadius: '6px',
+            background: 'color-mix(in srgb, var(--editor-input-bg) 92%, transparent)',
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '0',
+            overflow: 'hidden'
+        });
+        const list = createElement('div', {
+            flex: '1',
+            minHeight: '0',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            padding: '6px'
+        });
+        list.classList.add('EDGE-gui-scrollbar');
+        const listButtons = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr auto auto auto',
+            gap: '5px',
+            padding: '6px',
+            borderTop: '1px solid var(--editor-border)'
+        });
+        const addLayerButton = createElement('button', {
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '4px',
+            background: 'var(--editor-surface-3)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer',
+            fontSize: '11px',
+            padding: '4px 6px'
+        }, '+ Layer');
+        addLayerButton.type = 'button';
+        const removeLayerButton = createElement('button', {
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '4px',
+            background: 'var(--editor-surface-3)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer',
+            fontSize: '11px',
+            padding: '4px 6px'
+        }, '-');
+        removeLayerButton.type = 'button';
+        removeLayerButton.title = 'Remove selected layer';
+        const upLayerButton = createElement('button', {
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '4px',
+            background: 'var(--editor-surface-3)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer',
+            fontSize: '11px',
+            padding: '4px 6px'
+        }, '?');
+        upLayerButton.type = 'button';
+        upLayerButton.title = 'Move selected layer up';
+        const downLayerButton = createElement('button', {
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '4px',
+            background: 'var(--editor-surface-3)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer',
+            fontSize: '11px',
+            padding: '4px 6px'
+        }, '?');
+        downLayerButton.type = 'button';
+        downLayerButton.title = 'Move selected layer down';
+        listButtons.appendChild(addLayerButton);
+        listButtons.appendChild(removeLayerButton);
+        listButtons.appendChild(upLayerButton);
+        listButtons.appendChild(downLayerButton);
+        listPane.appendChild(list);
+        listPane.appendChild(listButtons);
+
+        const detailsPane = createElement('div', {
+            border: '1px solid var(--editor-border)',
+            borderRadius: '6px',
+            background: 'color-mix(in srgb, var(--editor-input-bg) 92%, transparent)',
+            padding: '8px',
+            overflowY: 'auto',
+            overflowX: 'hidden'
+        });
+        detailsPane.classList.add('EDGE-gui-scrollbar');
+
+        body.appendChild(listPane);
+        body.appendChild(detailsPane);
+        menu.appendChild(body);
+
+        document.body.appendChild(menu);
+        this.colorLayerEditorMenu = menu;
+        this.applyColorLayerEditorPlacement(menu, anchorElement, state);
+
+        const applyLayersToWidget = () => {
+            state.setLayers(sanitizeColorTextureLayerListForEditor(state.layers));
+            this.applyColorLayerButtonIndicator(anchorElement, layerEditorConfig);
+        };
+
+        const mutateLayer = (index, patch = {}, options = {}) => {
+            if (index < 0 || index >= state.layers.length) return;
+            const current = state.layers[index];
+            if (!current) return;
+            state.layers[index] = sanitizeColorTextureLayerForEditor({
+                ...current,
+                ...patch
+            }, index);
+            applyLayersToWidget();
+            if (options.rerender !== false) {
+                renderList();
+                renderDetails();
+            }
+        };
+
+        const ensureSelection = () => {
+            if (state.layers.length === 0) {
+                state.selectedLayerIndex = -1;
+                return;
+            }
+            state.selectedLayerIndex = clampInt(state.selectedLayerIndex, 0, state.layers.length - 1, 0);
+        };
+
+        const renderList = () => {
+            list.innerHTML = '';
+            ensureSelection();
+
+            if (state.layers.length === 0) {
+                list.appendChild(createElement('div', {
+                    color: 'var(--editor-text-soft)',
+                    fontSize: '11px',
+                    padding: '6px',
+                    fontStyle: 'italic'
+                }, 'No layers yet.'));
+            } else {
+                state.layers.forEach((layer, index) => {
+                    const selected = index === state.selectedLayerIndex;
+                    const row = createElement('button', {
+                        width: '100%',
+                        border: selected ? '1px solid var(--editor-accent)' : '1px solid var(--editor-border)',
+                        borderRadius: '5px',
+                        background: selected
+                            ? 'color-mix(in srgb, var(--editor-accent) 18%, transparent)'
+                            : 'transparent',
+                        color: 'var(--editor-text)',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        padding: '6px',
+                        marginBottom: '5px',
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0,1fr)',
+                        gap: '2px'
+                    });
+                    row.type = 'button';
+                    row.appendChild(createElement('div', {
+                        fontSize: '11px',
+                        fontWeight: '600',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                    }, `${index + 1}. ${getColorTextureLayerDisplayName(layer, index)}`));
+                    row.appendChild(createElement('div', {
+                        fontSize: '10px',
+                        color: 'var(--editor-text-soft)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                    }, layer.blendMode));
+                    row.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        state.selectedLayerIndex = index;
+                        renderList();
+                        renderDetails();
+                    });
+                    list.appendChild(row);
+                });
+            }
+
+            const hasSelection = state.selectedLayerIndex >= 0 && state.selectedLayerIndex < state.layers.length;
+            removeLayerButton.disabled = !hasSelection;
+            upLayerButton.disabled = !hasSelection || state.selectedLayerIndex <= 0;
+            downLayerButton.disabled = !hasSelection || state.selectedLayerIndex >= state.layers.length - 1;
+            removeLayerButton.style.opacity = removeLayerButton.disabled ? '0.45' : '1';
+            upLayerButton.style.opacity = upLayerButton.disabled ? '0.45' : '1';
+            downLayerButton.style.opacity = downLayerButton.disabled ? '0.45' : '1';
+        };
+
+        const createDetailsField = (labelText, control) => {
+            const field = createElement('div', { marginBottom: '8px' });
+            field.appendChild(createElement('div', {
+                color: 'var(--editor-text-muted)',
+                fontSize: '11px',
+                marginBottom: '4px'
+            }, labelText));
+            field.appendChild(control);
+            return field;
+        };
+
+        const renderDetails = () => {
+            detailsPane.innerHTML = '';
+            ensureSelection();
+            if (state.selectedLayerIndex < 0 || state.selectedLayerIndex >= state.layers.length) {
+                detailsPane.appendChild(createElement('div', {
+                    color: 'var(--editor-text-soft)',
+                    fontSize: '11px',
+                    fontStyle: 'italic'
+                }, 'Select a layer to edit.'));
+                return;
+            }
+
+            const selectedIndex = state.selectedLayerIndex;
+            const selected = state.layers[selectedIndex];
+            detailsPane.appendChild(createElement('div', {
+                color: 'var(--editor-text)',
+                fontSize: '11px',
+                fontWeight: '700',
+                marginBottom: '8px'
+            }, `Layer ${selectedIndex + 1}`));
+
+            const selectedTexturePath = normalizeColorTextureLayerPath(selected.texturePath);
+            if (selectedTexturePath && (!(Number(selected.textureWidth) > 0) || !(Number(selected.textureHeight) > 0))) {
+                this.probeTextureDimensions(selectedTexturePath).then((dimensions) => {
+                    if (!this.colorLayerEditorContext || this.colorLayerEditorContext !== state) return;
+                    const liveLayer = state.layers[selectedIndex];
+                    if (!liveLayer) return;
+                    if (normalizeColorTextureLayerPath(liveLayer.texturePath) !== selectedTexturePath) return;
+                    if ((Number(liveLayer.textureWidth) > 0) && (Number(liveLayer.textureHeight) > 0)) return;
+                    mutateLayer(selectedIndex, {
+                        textureWidth: dimensions.width,
+                        textureHeight: dimensions.height
+                    });
+                });
+            }
+            const textureControl = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0,1fr) auto',
+                gap: '6px',
+                alignItems: 'center'
+            });
+            const textureTrigger = createElement('button', {
+                width: '100%',
+                minWidth: '0',
+                padding: '5px 7px',
+                borderRadius: '4px',
+                border: '1px solid #394355',
+                background: 'var(--editor-input-bg)',
+                color: '#e8eef9',
+                fontSize: '10px',
+                cursor: 'pointer',
+                display: 'grid',
+                gridTemplateColumns: '28px minmax(0,1fr) auto',
+                gap: '7px',
+                alignItems: 'center',
+                textAlign: 'left'
+            });
+            textureTrigger.type = 'button';
+
+            const textureThumb = createElement('div', {
+                width: '28px',
+                height: '20px',
+                borderRadius: '4px',
+                border: '1px solid #45516a',
+                background: '#101623',
+                overflow: 'hidden',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#8fa1be',
+                fontSize: '9px',
+                fontWeight: '700'
+            });
+            const textureLabel = createElement('div', {
+                minWidth: '0',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                color: '#dce5f4'
+            });
+            const textureCaret = createElement('span', {
+                color: 'var(--editor-text-soft)',
+                fontSize: '11px',
+                lineHeight: '1',
+                fontWeight: '700'
+            }, '\u25BE');
+            textureTrigger.appendChild(textureThumb);
+            textureTrigger.appendChild(textureLabel);
+            textureTrigger.appendChild(textureCaret);
+
+            const setTextureTriggerPreview = (nextPath) => {
+                const normalizedPath = normalizeColorTextureLayerPath(nextPath);
+                textureThumb.innerHTML = '';
+                if (normalizedPath) {
+                    const img = document.createElement('img');
+                    img.src = this.buildAssetUrl(normalizedPath);
+                    img.alt = normalizedPath;
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.style.objectFit = 'contain';
+                    textureThumb.appendChild(img);
+                    textureLabel.textContent = normalizedPath;
+                    textureLabel.style.color = '#dce5f4';
+                } else {
+                    textureThumb.textContent = 'None';
+                    textureLabel.textContent = 'None';
+                    textureLabel.style.color = '#90a0ba';
+                }
+                textureTrigger.title = normalizedPath || 'No texture selected';
+            };
+            setTextureTriggerPreview(selectedTexturePath);
+
+            textureTrigger.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.showButtonTexturePicker(textureTrigger, async (pickedPath) => {
+                    const normalizedPath = normalizeColorTextureLayerPath(pickedPath);
+                    const dimensions = normalizedPath
+                        ? await this.probeTextureDimensions(normalizedPath)
+                        : { width: 0, height: 0 };
+                    mutateLayer(selectedIndex, {
+                        texturePath: normalizedPath,
+                        textureWidth: dimensions.width,
+                        textureHeight: dimensions.height
+                    });
+                }, {
+                    keepColorLayerEditorOpen: true,
+                    selectedPath: selectedTexturePath
+                });
+            });
+
+            const textureClear = createElement('button', {
+                padding: '5px 7px',
+                borderRadius: '4px',
+                border: '1px solid #4d3644',
+                background: '#2a1822',
+                color: '#efc0d3',
+                fontSize: '10px',
+                cursor: 'pointer'
+            }, 'X');
+            textureClear.type = 'button';
+            textureClear.title = 'Clear texture';
+            textureClear.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                mutateLayer(selectedIndex, {
+                    texturePath: '',
+                    textureWidth: 0,
+                    textureHeight: 0
+                });
+            });
+
+            textureControl.appendChild(textureTrigger);
+            textureControl.appendChild(textureClear);
+            detailsPane.appendChild(createDetailsField('Texture', textureControl));
+
+            const blendSelect = createElement('select');
+            this.applyInspectorInputChrome(blendSelect);
+            COLOR_TEXTURE_BLEND_MODE_OPTIONS.forEach((entry) => {
+                const option = document.createElement('option');
+                option.value = entry.value;
+                option.textContent = entry.label;
+                blendSelect.appendChild(option);
+            });
+            blendSelect.value = normalizeColorTextureBlendMode(selected.blendMode, 'normal');
+            blendSelect.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { blendMode: normalizeColorTextureBlendMode(blendSelect.value, 'normal') });
+            });
+            detailsPane.appendChild(createDetailsField('Blend Mode', blendSelect));
+
+            const opacityField = createElement('div', { marginBottom: '8px' });
+            opacityField.appendChild(createElement('div', {
+                color: 'var(--editor-text-muted)',
+                fontSize: '11px',
+                marginBottom: '4px'
+            }, 'Opacity'));
+            const opacityRow = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0,1fr) auto',
+                gap: '8px',
+                alignItems: 'center'
+            });
+            const opacityInput = createElement('input', {
+                width: '100%',
+                minWidth: '0',
+                accentColor: 'var(--editor-accent)',
+                margin: '0',
+                padding: '0',
+                height: '16px'
+            });
+            opacityInput.type = 'range';
+            opacityInput.min = '0';
+            opacityInput.max = '100';
+            opacityInput.step = '1';
+            opacityInput.value = String(clampInt(Math.round((Number(selected.opacity) || 0) * 100), 0, 100, 100));
+            const opacityValue = createElement('span', {
+                color: 'var(--editor-text-soft)',
+                fontSize: '10px',
+                width: '4ch',
+                textAlign: 'right',
+                fontVariantNumeric: 'tabular-nums',
+                fontFeatureSettings: '"tnum" 1'
+            }, `${opacityInput.value}%`);
+            opacityInput.addEventListener('input', () => {
+                opacityValue.textContent = `${clampInt(opacityInput.value, 0, 100, 100)}%`;
+                mutateLayer(
+                    selectedIndex,
+                    { opacity: clamp(Number(opacityInput.value) / 100, 0, 1) },
+                    { rerender: false }
+                );
+            });
+            opacityInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { opacity: clamp(Number(opacityInput.value) / 100, 0, 1) });
+            });
+            opacityRow.appendChild(opacityInput);
+            opacityRow.appendChild(opacityValue);
+            opacityField.appendChild(opacityRow);
+            detailsPane.appendChild(opacityField);
+
+            const scaleRow = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '8px'
+            });
+
+            const scaleXInput = createElement('input');
+            this.applyInspectorInputChrome(scaleXInput);
+            scaleXInput.type = 'number';
+            scaleXInput.step = '0.01';
+            scaleXInput.value = String(Number(selected.scaleX) || 1);
+            scaleXInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { scaleX: Number(scaleXInput.value) || 1 });
+            });
+
+            const scaleYInput = createElement('input');
+            this.applyInspectorInputChrome(scaleYInput);
+            scaleYInput.type = 'number';
+            scaleYInput.step = '0.01';
+            scaleYInput.value = String(Number(selected.scaleY) || 1);
+            scaleYInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { scaleY: Number(scaleYInput.value) || 1 });
+            });
+
+            scaleRow.appendChild(createDetailsField('Scale X', scaleXInput));
+            scaleRow.appendChild(createDetailsField('Scale Y', scaleYInput));
+            detailsPane.appendChild(scaleRow);
+
+            const nineSliceToggleWrap = createElement('label', {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                color: 'var(--editor-text)',
+                fontSize: '11px',
+                marginTop: '8px',
+                marginBottom: '8px',
+                cursor: 'pointer'
+            });
+            const nineSliceToggleInput = createElement('input');
+            nineSliceToggleInput.type = 'checkbox';
+            nineSliceToggleInput.checked = !!selected.nineSliceEnabled;
+            nineSliceToggleInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { nineSliceEnabled: nineSliceToggleInput.checked });
+            });
+            nineSliceToggleWrap.appendChild(nineSliceToggleInput);
+            nineSliceToggleWrap.appendChild(document.createTextNode('9-Slice / Border'));
+            detailsPane.appendChild(nineSliceToggleWrap);
+
+            if (selected.nineSliceEnabled) {
+                const borders = Array.isArray(selected.nineSliceBorders) ? selected.nineSliceBorders : [0, 0, 0, 0];
+                const nineSliceInfo = createElement('div', {
+                    color: '#8fa2c2',
+                    fontSize: '10px',
+                    lineHeight: '1.35',
+                    marginBottom: '6px'
+                }, `Texture size: ${Math.max(0, Number(selected.textureWidth) || 0)} x ${Math.max(0, Number(selected.textureHeight) || 0)}`);
+                detailsPane.appendChild(nineSliceInfo);
+
+                const borderGrid = createElement('div', {
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr 1fr 1fr',
+                    gap: '6px',
+                    marginBottom: '6px'
+                });
+                const borderFields = [
+                    ['L', 0, 'Left'],
+                    ['T', 1, 'Top'],
+                    ['R', 2, 'Right'],
+                    ['B', 3, 'Bottom']
+                ];
+                borderFields.forEach(([shortLabel, borderIndex, fullLabel]) => {
+                    const input = createElement('input');
+                    this.applyInspectorInputChrome(input);
+                    input.type = 'number';
+                    input.min = '0';
+                    input.step = '1';
+                    input.value = String(Math.max(0, Number(borders[borderIndex]) || 0));
+                    input.title = fullLabel;
+                    input.addEventListener('change', () => {
+                        const nextBorders = borders.slice(0, 4);
+                        nextBorders[borderIndex] = Math.max(0, Math.floor(Number(input.value) || 0));
+                        mutateLayer(selectedIndex, { nineSliceBorders: nextBorders });
+                    });
+                    borderGrid.appendChild(createDetailsField(shortLabel, input));
+                });
+                detailsPane.appendChild(borderGrid);
+
+                detailsPane.appendChild(createElement('div', {
+                    color: '#8fa2c2',
+                    fontSize: '10px',
+                    lineHeight: '1.35',
+                    marginBottom: '8px'
+                }, 'With 9-slice enabled, scale and move settings are ignored for this layer.'));
+            }
+
+            const moveToggleWrap = createElement('label', {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                color: 'var(--editor-text)',
+                fontSize: '11px',
+                marginTop: '4px',
+                marginBottom: '8px',
+                cursor: 'pointer'
+            });
+            const moveToggleInput = createElement('input');
+            moveToggleInput.type = 'checkbox';
+            moveToggleInput.checked = !!selected.moveTexture;
+            moveToggleInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { moveTexture: moveToggleInput.checked });
+            });
+            moveToggleWrap.appendChild(moveToggleInput);
+            moveToggleWrap.appendChild(document.createTextNode('Move texture'));
+            detailsPane.appendChild(moveToggleWrap);
+
+            if (selected.moveTexture) {
+                const moveGrid = createElement('div', {
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '8px',
+                    marginBottom: '0'
+                });
+                const speedXInput = createElement('input');
+                this.applyInspectorInputChrome(speedXInput);
+                speedXInput.type = 'number';
+                speedXInput.step = '0.1';
+                speedXInput.value = String(Number(selected.moveSpeedX) || 0);
+                speedXInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, { moveSpeedX: Number(speedXInput.value) || 0 });
+                });
+
+                const speedYInput = createElement('input');
+                this.applyInspectorInputChrome(speedYInput);
+                speedYInput.type = 'number';
+                speedYInput.step = '0.1';
+                speedYInput.value = String(Number(selected.moveSpeedY) || 0);
+                speedYInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, { moveSpeedY: Number(speedYInput.value) || 0 });
+                });
+
+                const rotationInput = createElement('input');
+                this.applyInspectorInputChrome(rotationInput);
+                rotationInput.type = 'number';
+                rotationInput.step = '0.1';
+                rotationInput.value = String(Number(selected.moveRotation) || 0);
+                rotationInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, { moveRotation: Number(rotationInput.value) || 0 });
+                });
+
+                moveGrid.appendChild(createDetailsField('Speed X', speedXInput));
+                moveGrid.appendChild(createDetailsField('Speed Y', speedYInput));
+                const rotationField = createDetailsField('Rotation', rotationInput);
+                rotationField.style.gridColumn = '1 / -1';
+                moveGrid.appendChild(rotationField);
+                detailsPane.appendChild(moveGrid);
+            }
+        };
+
+        addLayerButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (state.layers.length >= MAX_COLOR_TEXTURE_LAYERS) return;
+            const nextLayer = sanitizeColorTextureLayerForEditor({
+                id: createColorTextureLayerId(),
+                texturePath: '',
+                blendMode: 'normal',
+                scaleX: 1,
+                scaleY: 1,
+                opacity: 1,
+                moveTexture: false,
+                moveSpeedX: 0,
+                moveSpeedY: 0,
+                moveRotation: 0,
+                nineSliceEnabled: false,
+                nineSliceBorders: [0, 0, 0, 0],
+                textureWidth: 0,
+                textureHeight: 0
+            }, state.layers.length);
+            state.layers.push(nextLayer);
+            state.selectedLayerIndex = state.layers.length - 1;
+            applyLayersToWidget();
+            renderList();
+            renderDetails();
+        });
+
+        removeLayerButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            ensureSelection();
+            if (state.selectedLayerIndex < 0 || state.selectedLayerIndex >= state.layers.length) return;
+            state.layers.splice(state.selectedLayerIndex, 1);
+            state.selectedLayerIndex = Math.min(state.selectedLayerIndex, state.layers.length - 1);
+            applyLayersToWidget();
+            renderList();
+            renderDetails();
+        });
+
+        const moveSelectedLayer = (direction) => {
+            ensureSelection();
+            const index = state.selectedLayerIndex;
+            if (index < 0 || index >= state.layers.length) return;
+            const target = index + direction;
+            if (target < 0 || target >= state.layers.length) return;
+            const [entry] = state.layers.splice(index, 1);
+            state.layers.splice(target, 0, entry);
+            state.selectedLayerIndex = target;
+            applyLayersToWidget();
+            renderList();
+            renderDetails();
+        };
+
+        upLayerButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            moveSelectedLayer(-1);
+        });
+        downLayerButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            moveSelectedLayer(1);
+        });
+
+        renderList();
+        renderDetails();
+
+        const textureItems = await this.fetchTextureItemsForButtonPicker();
+        if (!this.colorLayerEditorMenu || this.colorLayerEditorMenu !== menu) return;
+        state.textureItems = Array.isArray(textureItems) ? textureItems : [];
+        renderDetails();
+        this.applyColorLayerEditorPlacement(menu, anchorElement, state);
+    }
+
+    compactifyField(wrapper, options = {}) {
+        if (!wrapper) return wrapper;
+        wrapper.style.marginBottom = options.marginBottom || '6px';
+
+        const label = wrapper.firstElementChild;
+        if (label?.style) {
+            label.style.fontSize = options.labelFontSize || '11px';
+            label.style.marginBottom = options.labelMarginBottom || '4px';
+            label.style.letterSpacing = options.labelLetterSpacing || '0';
+        }
+
+        const textInputs = wrapper.querySelectorAll('input[type="text"], input[type="number"], select');
+        textInputs.forEach((input) => {
+            input.style.padding = options.inputPadding || '4px 6px';
+            input.style.borderRadius = options.inputRadius || '2px';
+            input.style.fontSize = options.inputFontSize || '11px';
+        });
+
+        const colorInputs = wrapper.querySelectorAll('input[type="color"]');
+        colorInputs.forEach((input) => {
+            input.style.width = options.colorWidth || '28px';
+            input.style.height = options.colorHeight || '24px';
+            input.style.borderRadius = options.inputRadius || '4px';
+        });
+
+        const row = wrapper.children[1];
+        if (row?.style) {
+            row.style.gap = options.rowGap || '6px';
+            row.style.alignItems = 'center';
+        }
+
+        if (row) {
+            const alphaTitle = row.querySelector('[data-color-alpha-title]');
+            if (alphaTitle?.style) alphaTitle.style.fontSize = options.metaFontSize || '10px';
+            const alphaValue = row.querySelector('[data-color-alpha-value]');
+            if (alphaValue?.style) alphaValue.style.fontSize = options.metaFontSize || '10px';
+        }
+
+        return wrapper;
+    }
+
+    compactifyCheckboxField(wrapper, options = {}) {
+        if (!wrapper) return wrapper;
+        wrapper.style.marginBottom = options.marginBottom || '4px';
+        wrapper.style.gap = options.gap || '6px';
+        wrapper.style.fontSize = options.fontSize || '11px';
+        wrapper.style.color = options.color || 'var(--editor-text)';
+        return wrapper;
+    }
+
+    createInspectorSubgroup(title, options = {}) {
+        const container = createElement('div', {
+            marginBottom: options.marginBottom || '8px',
+            padding: options.padding || '0',
+            borderRadius: options.radius || '0',
+            border: options.border || 'none',
+            background: options.background || 'transparent'
+        });
+
+        const header = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            marginBottom: options.headerMarginBottom || '6px',
+            paddingBottom: options.headerPaddingBottom || '4px',
+            borderBottom: options.headerBorder || '1px solid var(--editor-border)',
+            color: options.headerColor || 'var(--editor-text-muted)',
+            fontSize: options.headerFontSize || '10px',
+            letterSpacing: options.headerLetterSpacing || '0.2px',
+            fontWeight: options.headerFontWeight || '700'
+        }, title || 'Group');
+
+        const body = createElement('div');
+        container.appendChild(header);
+        container.appendChild(body);
+        return { container, body };
+    }
+
+    createCompactTexturePickerField(label, value, onPick) {
+        const wrapper = this.createFieldShell(label);
+        wrapper.style.marginBottom = '6px';
+        const labelElement = wrapper.firstElementChild;
+        if (labelElement?.style) {
+            labelElement.style.fontSize = '10px';
+            labelElement.style.marginBottom = '3px';
+            labelElement.style.letterSpacing = '0.04em';
+        }
+
+        const row = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0,1fr) auto auto',
+            gap: '6px'
+        });
+
+        const pathButton = createElement('button', {
+            minWidth: '0',
+            padding: '5px 7px',
+            borderRadius: '4px',
+            border: '1px solid #394355',
+            background: 'var(--editor-input-bg)',
+            color: '#e8eef9',
+            fontSize: '10px',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            textAlign: 'left'
+        });
+        pathButton.type = 'button';
+
+        const updatePathLabel = (nextValue) => {
+            const raw = String(nextValue || '').trim();
+            pathButton.textContent = raw || 'Select texture...';
+            pathButton.title = raw || 'Select texture from /textures';
+            if (!raw) pathButton.style.color = '#90a0ba';
+            else pathButton.style.color = '#e8eef9';
+        };
+        updatePathLabel(value);
+
+        const pickButton = createElement('button', {
+            padding: '5px 8px',
+            borderRadius: '4px',
+            border: '1px solid #3a577f',
+            background: '#223049',
+            color: '#d9e7ff',
+            fontSize: '10px',
+            cursor: 'pointer'
+        }, 'Pick');
+        pickButton.type = 'button';
+
+        const clearButton = createElement('button', {
+            padding: '5px 7px',
+            borderRadius: '4px',
+            border: '1px solid #4d3644',
+            background: '#2a1822',
+            color: '#efc0d3',
+            fontSize: '10px',
+            cursor: 'pointer'
+        }, 'X');
+        clearButton.type = 'button';
+        clearButton.title = 'Clear texture';
+
+        const openPicker = () => {
+            this.showButtonTexturePicker(pathButton, (selectedPath) => {
+                const nextPath = String(selectedPath || '');
+                updatePathLabel(nextPath);
+                onPick(nextPath);
+            });
+        };
+
+        pathButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openPicker();
+        });
+
+        pickButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openPicker();
+        });
+
+        clearButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.hideButtonTexturePicker();
+            updatePathLabel('');
+            onPick('');
+        });
+
+        row.appendChild(pathButton);
+        row.appendChild(pickButton);
+        row.appendChild(clearButton);
+        wrapper.appendChild(row);
+
+        return wrapper;
+    }
+
+    createButtonDefaultStyleEditor(widgetId) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const normalState = this.getButtonVisualState(widget, 'normal');
+        const hoverBackground = this.getButtonVisualState(widget, 'over').backgroundColor;
+        const clickBackground = this.getButtonVisualState(widget, 'click').backgroundColor;
+        const clickScale = clamp(Number(widget.clickScale), 0.5, 1);
+        const clickScaleAnimate = !!widget.clickScaleAnimate;
+        const clickScaleSpeed = Math.max(0.01, Number(widget.clickScaleSpeed) || 12);
+
+        const section = this.createInspectorSectionCard('Default Style', 'button-default-style', { compact: true });
+        const group = section.section;
+        const groupBody = section.body;
+
+        const commitStatePatch = (label, targetStateKey, patch) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveStates = liveWidget.buttonStates && typeof liveWidget.buttonStates === 'object'
+                    ? liveWidget.buttonStates
+                    : {};
+                const currentState = liveStates[targetStateKey] && typeof liveStates[targetStateKey] === 'object'
+                    ? liveStates[targetStateKey]
+                    : {};
+                const widgetPatch = {
+                    buttonStates: {
+                        ...liveStates,
+                        [targetStateKey]: {
+                            ...currentState,
+                            ...patch
+                        }
+                    }
+                };
+
+                const parsedFontSize = Number(patch.fontSize);
+                const parsedFontWeight = Number(patch.fontWeight);
+                if (targetStateKey === 'normal' && Number.isFinite(parsedFontSize)) {
+                    widgetPatch.fontSize = Math.max(1, parsedFontSize);
+                }
+                if (targetStateKey === 'normal' && Number.isFinite(parsedFontWeight)) {
+                    widgetPatch.fontWeight = Math.max(100, parsedFontWeight);
+                }
+
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, widgetPatch);
+            });
+            this.renderStage();
+        };
+
+        const typographyBlock = this.createInspectorSubgroup('Text', { marginBottom: '7px' });
+        const typographyColors = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr',
+            gap: '6px',
+            marginBottom: '4px'
+        });
+        typographyColors.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.color', 'Text', normalState.color, (value) => {
+            commitStatePatch('GUI: Button Default Text Color', 'normal', { color: value });
+        }), { marginBottom: '0px' }));
+        typographyBlock.body.appendChild(typographyColors);
+
+        const typographyMetrics = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '0'
+        });
+        typographyMetrics.appendChild(this.compactifyField(this.createNumberField('Font Size', normalState.fontSize, (value) => {
+            commitStatePatch('GUI: Button Default Font Size', 'normal', { fontSize: Math.max(1, value) });
+        }).wrapper));
+        typographyMetrics.appendChild(this.compactifyField(this.createNumberField('Weight', normalState.fontWeight, (value) => {
+            commitStatePatch('GUI: Button Default Font Weight', 'normal', { fontWeight: Math.max(100, value) });
+        }).wrapper));
+        typographyBlock.body.appendChild(typographyMetrics);
+        groupBody.appendChild(typographyBlock.container);
+
+        const surfaceBlock = this.createInspectorSubgroup('Button Surface And Border', { marginBottom: '7px' });
+        const surfaceColors = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '4px'
+        });
+        surfaceColors.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.backgroundColor', 'Background', normalState.backgroundColor, (value) => {
+            commitStatePatch('GUI: Button Default Background', 'normal', { backgroundColor: value });
+        }), { marginBottom: '0px' }));
+        surfaceColors.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.borderColor', 'Border', normalState.borderColor, (value) => {
+            commitStatePatch('GUI: Button Default Border Color', 'normal', { borderColor: value });
+        }), { marginBottom: '0px' }));
+        surfaceBlock.body.appendChild(surfaceColors);
+
+        const surfaceMetrics = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '0'
+        });
+        surfaceMetrics.appendChild(this.compactifyField(this.createNumberField('Border Width', normalState.borderWidth, (value) => {
+            commitStatePatch('GUI: Button Default Border Width', 'normal', { borderWidth: Math.max(0, value) });
+        }).wrapper));
+        surfaceMetrics.appendChild(this.compactifyField(this.createNumberField('Radius', normalState.radius, (value) => {
+            commitStatePatch('GUI: Button Default Radius', 'normal', { radius: Math.max(0, value) });
+        }).wrapper));
+        surfaceBlock.body.appendChild(surfaceMetrics);
+        groupBody.appendChild(surfaceBlock.container);
+
+        const textEffectsBlock = this.createInspectorSubgroup('Text Effects', { marginBottom: '7px' });
+        const textFxColorGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '4px'
+        });
+        textFxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.textShadowColor', 'Shadow Color', normalState.textShadowColor, (value) => {
+            commitStatePatch('GUI: Button Text Shadow Color', 'normal', { textShadowColor: value });
+        }), { marginBottom: '0px' }));
+        textFxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.textStrokeColor', 'Stroke Color', normalState.textStrokeColor, (value) => {
+            commitStatePatch('GUI: Button Text Stroke Color', 'normal', { textStrokeColor: value });
+        }), { marginBottom: '0px' }));
+        textEffectsBlock.body.appendChild(textFxColorGrid);
+
+        const textFxMetricsGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '0'
+        });
+        textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Shadow X', normalState.textShadowX, (value) => {
+            commitStatePatch('GUI: Button Text Shadow X', 'normal', { textShadowX: value });
+        }).wrapper));
+        textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Shadow Y', normalState.textShadowY, (value) => {
+            commitStatePatch('GUI: Button Text Shadow Y', 'normal', { textShadowY: value });
+        }).wrapper));
+        textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Shadow Blur', normalState.textShadowBlur, (value) => {
+            commitStatePatch('GUI: Button Text Shadow Blur', 'normal', { textShadowBlur: Math.max(0, value) });
+        }).wrapper));
+        textFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Stroke Width', normalState.textStrokeWidth, (value) => {
+            commitStatePatch('GUI: Button Text Stroke Width', 'normal', { textStrokeWidth: Math.max(0, value) });
+        }).wrapper));
+        textEffectsBlock.body.appendChild(textFxMetricsGrid);
+        groupBody.appendChild(textEffectsBlock.container);
+
+        const buttonShadowBlock = this.createInspectorSubgroup('Button Shadow', { marginBottom: '7px' });
+        const boxFxColorGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr',
+            gap: '6px',
+            marginBottom: '4px'
+        });
+        boxFxColorGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.normal.boxShadowColor', 'Shadow Color', normalState.boxShadowColor, (value) => {
+            commitStatePatch('GUI: Button Shadow Color', 'normal', { boxShadowColor: value });
+        }), { marginBottom: '0px' }));
+        buttonShadowBlock.body.appendChild(boxFxColorGrid);
+
+        const boxFxMetricsGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '0'
+        });
+        boxFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Offset X', normalState.boxShadowX, (value) => {
+            commitStatePatch('GUI: Button Shadow X', 'normal', { boxShadowX: value });
+        }).wrapper));
+        boxFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Offset Y', normalState.boxShadowY, (value) => {
+            commitStatePatch('GUI: Button Shadow Y', 'normal', { boxShadowY: value });
+        }).wrapper));
+        boxFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Blur', normalState.boxShadowBlur, (value) => {
+            commitStatePatch('GUI: Button Shadow Blur', 'normal', { boxShadowBlur: Math.max(0, value) });
+        }).wrapper));
+        boxFxMetricsGrid.appendChild(this.compactifyField(this.createNumberField('Spread', normalState.boxShadowSpread, (value) => {
+            commitStatePatch('GUI: Button Shadow Spread', 'normal', { boxShadowSpread: value });
+        }).wrapper));
+        buttonShadowBlock.body.appendChild(boxFxMetricsGrid);
+        groupBody.appendChild(buttonShadowBlock.container);
+
+        const interactionBlock = this.createInspectorSubgroup('Interaction States', { marginBottom: '0' });
+        const interactionGrid = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '4px'
+        });
+        interactionGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.over.backgroundColor', 'Hover Color', hoverBackground, (value) => {
+            commitStatePatch('GUI: Button Hover Color', 'over', { backgroundColor: value });
+        }), { marginBottom: '0px' }));
+        interactionGrid.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'buttonStates.click.backgroundColor', 'Click Color', clickBackground, (value) => {
+            commitStatePatch('GUI: Button Click Color', 'click', { backgroundColor: value });
+        }), { marginBottom: '0px' }));
+        interactionBlock.body.appendChild(interactionGrid);
+
+        const clickAnimRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: clickScaleAnimate ? '1fr auto minmax(86px, 116px)' : '1fr auto',
+            gap: '6px',
+            alignItems: 'end',
+            marginTop: '4px'
+        });
+
+        clickAnimRow.appendChild(this.compactifyField(this.createNumberField('Click Scale', clickScale, (value) => {
+            const next = clamp(Number(value) || 1, 0.5, 1);
+            this.recordEditorMutation('GUI: Button Click Scale', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, { clickScale: next });
+            });
+            this.renderStage();
+            this.renderInspector();
+        }).wrapper));
+
+        clickAnimRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Animate', clickScaleAnimate, (checked) => {
+            this.recordEditorMutation('GUI: Button Click Scale Animate', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, { clickScaleAnimate: checked });
+            });
+            this.renderStage();
+            this.renderInspector();
+        }), { marginBottom: '6px' }));
+
+        if (clickScaleAnimate) {
+            clickAnimRow.appendChild(this.compactifyField(this.createNumberField('Speed', clickScaleSpeed, (value) => {
+                const next = Math.max(0.01, Number(value) || 0.01);
+                this.recordEditorMutation('GUI: Button Click Scale Speed', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, { clickScaleSpeed: next });
+                });
+                this.renderStage();
+            }).wrapper));
+        }
+
+        interactionBlock.body.appendChild(clickAnimRow);
+        groupBody.appendChild(interactionBlock.container);
+
+        return group;
+    }
+
+    createButtonSpriteSheetEditor(widgetId) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const sheet = this.getButtonSpriteSheet(widget);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+
+        const section = this.createInspectorSectionCard('Sprite Sheet', 'button-sprite-sheet', { compact: true });
+        const group = section.section;
+        const groupBody = section.body;
+
+        const commitSheetPatch = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveSheet = liveWidget.spriteSheet && typeof liveWidget.spriteSheet === 'object'
+                    ? liveWidget.spriteSheet
+                    : {};
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, {
+                    spriteSheet: {
+                        ...liveSheet,
+                        ...patch
+                    }
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        groupBody.appendChild(this.createCompactTexturePickerField('Texture', sheet.texturePath, (value) => {
+            commitSheetPatch('GUI: Button Sprite Sheet Texture', { texturePath: value || '' });
+        }));
+
+        const columnsRows = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Columns', sheet.columns, (value) => {
+            commitSheetPatch('GUI: Button Sprite Sheet Columns', { columns: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Rows', sheet.rows, (value) => {
+            commitSheetPatch('GUI: Button Sprite Sheet Rows', { rows: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        groupBody.appendChild(columnsRows);
+
+        groupBody.appendChild(createElement('div', {
+            marginBottom: '0',
+            color: '#8f9db7',
+            fontSize: '10px'
+        }, `Total Frames: ${totalFrames}`));
+
+        return group;
+    }
+
+    createButtonSpriteStateEditor(widgetId, stateKey, title) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const sprite = this.getButtonSpriteState(widget, stateKey);
+
+        const section = this.createInspectorSectionCard(`${title}`, `button-sprite-state-${stateKey}`, { compact: true });
+        const group = section.section;
+        const groupBody = section.body;
+
+        const commitSpritePatch = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveStates = liveWidget.spriteStates && typeof liveWidget.spriteStates === 'object'
+                    ? liveWidget.spriteStates
+                    : {};
+                const currentState = liveStates[stateKey] && typeof liveStates[stateKey] === 'object'
+                    ? liveStates[stateKey]
+                    : {};
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, {
+                    spriteStates: {
+                        ...liveStates,
+                        [stateKey]: {
+                            ...currentState,
+                            ...patch
+                        }
+                    }
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const startEnd = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        startEnd.appendChild(this.compactifyField(this.createNumberField('Start', sprite.startFrame, (value) => {
+            commitSpritePatch(`GUI: Button ${title} Start Frame`, { startFrame: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        startEnd.appendChild(this.compactifyField(this.createNumberField('End', sprite.endFrame, (value) => {
+            commitSpritePatch(`GUI: Button ${title} End Frame`, { endFrame: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        groupBody.appendChild(startEnd);
+
+        const finalRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr auto',
+            gap: '6px',
+            alignItems: 'end'
+        });
+        finalRow.appendChild(this.compactifyField(this.createNumberField('Speed (FPS)', sprite.speed, (value) => {
+            commitSpritePatch(`GUI: Button ${title} Speed`, { speed: Math.max(0.1, value || 0.1) });
+        }).wrapper));
+        finalRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Loop', sprite.loop, (checked) => {
+            commitSpritePatch(`GUI: Button ${title} Loop`, { loop: checked });
+        }), { marginBottom: '6px' }));
+        groupBody.appendChild(finalRow);
+
+        return group;
+    }
+
+    createSwitchSpriteSheetEditor(widgetId) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const sheet = this.getSwitchSpriteSheet(widget);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+
+        const section = this.createInspectorSectionCard('Sprite Sheet', 'switch-sprite-sheet', { compact: true });
+        const group = section.section;
+        const groupBody = section.body;
+
+        const commitSheetPatch = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveSheet = liveWidget.switchSpriteSheet && typeof liveWidget.switchSpriteSheet === 'object'
+                    ? liveWidget.switchSpriteSheet
+                    : {};
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, {
+                    switchSpriteSheet: {
+                        ...liveSheet,
+                        ...patch
+                    }
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        groupBody.appendChild(this.createCompactTexturePickerField('Texture', sheet.texturePath, (value) => {
+            commitSheetPatch('GUI: Switch Sprite Sheet Texture', { texturePath: value || '' });
+        }));
+
+        const columnsRows = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Columns', sheet.columns, (value) => {
+            commitSheetPatch('GUI: Switch Sprite Sheet Columns', { columns: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        columnsRows.appendChild(this.compactifyField(this.createNumberField('Rows', sheet.rows, (value) => {
+            commitSheetPatch('GUI: Switch Sprite Sheet Rows', { rows: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        groupBody.appendChild(columnsRows);
+
+        groupBody.appendChild(createElement('div', {
+            marginBottom: '0',
+            color: '#8f9db7',
+            fontSize: '10px'
+        }, `Total Frames: ${totalFrames}`));
+
+        return group;
+    }
+
+    createSwitchSpriteStateEditor(widgetId, stateKey, title) {
+        const widget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+        const sprite = this.getSwitchSpriteState(widget, stateKey);
+
+        const section = this.createInspectorSectionCard(`${title}`, `switch-sprite-state-${stateKey}`, { compact: true });
+        const group = section.section;
+        const groupBody = section.body;
+
+        const commitSpritePatch = (label, patch, rerenderInspector = false) => {
+            this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widgetId);
+                if (!liveWidget) return;
+                const liveStates = liveWidget.switchSpriteStates && typeof liveWidget.switchSpriteStates === 'object'
+                    ? liveWidget.switchSpriteStates
+                    : {};
+                const currentState = liveStates[stateKey] && typeof liveStates[stateKey] === 'object'
+                    ? liveStates[stateKey]
+                    : {};
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, {
+                    switchSpriteStates: {
+                        ...liveStates,
+                        [stateKey]: {
+                            ...currentState,
+                            ...patch
+                        }
+                    }
+                });
+            });
+            this.renderStage();
+            if (rerenderInspector) this.renderInspector();
+        };
+
+        const startEnd = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            marginBottom: '2px'
+        });
+        startEnd.appendChild(this.compactifyField(this.createNumberField('Start', sprite.startFrame, (value) => {
+            commitSpritePatch(`GUI: Switch ${title} Start Frame`, { startFrame: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        startEnd.appendChild(this.compactifyField(this.createNumberField('End', sprite.endFrame, (value) => {
+            commitSpritePatch(`GUI: Switch ${title} End Frame`, { endFrame: Math.max(1, Math.floor(value || 1)) }, true);
+        }).wrapper));
+        groupBody.appendChild(startEnd);
+
+        const finalRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr auto',
+            gap: '6px',
+            alignItems: 'end'
+        });
+        finalRow.appendChild(this.compactifyField(this.createNumberField('Speed (FPS)', sprite.speed, (value) => {
+            commitSpritePatch(`GUI: Switch ${title} Speed`, { speed: Math.max(0.1, value || 0.1) });
+        }).wrapper));
+        finalRow.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Loop', sprite.loop, (checked) => {
+            commitSpritePatch(`GUI: Switch ${title} Loop`, { loop: checked });
+        }), { marginBottom: '6px' }));
+        groupBody.appendChild(finalRow);
+
+        return group;
+    }
+
+    createInspectorTitle(text) {
+        return createElement('div', {
+            fontSize: '11px',
+            fontWeight: '700',
+            color: 'var(--editor-text-muted)',
+            margin: '2px 0 8px 0',
+            textTransform: 'uppercase',
+            letterSpacing: '0.5px'
+        }, text);
+    }
+
+    createInspectorSectionCard(title, sectionKey = null, options = {}) {
+        const compact = !!options.compact;
+        const collapsedByDefault = !!options.collapsedByDefault;
+        const key = String(sectionKey || title || '')
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            || 'section';
+
+        if (!Object.prototype.hasOwnProperty.call(this.inspectorSectionCollapse, key)) {
+            this.inspectorSectionCollapse[key] = collapsedByDefault;
+        }
+        const isCollapsed = this.inspectorSectionCollapse[key] === true;
+
+        const section = createElement('div', {
+            marginBottom: compact ? '8px' : '10px',
+            borderRadius: compact ? '7px' : '8px',
+            border: '1px solid var(--editor-border-strong)',
+            overflow: 'hidden',
+            background: 'color-mix(in srgb, var(--editor-surface-2) 88%, transparent)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.03)'
+        });
+
+        const body = createElement('div');
+        const headerButton = createElement('button', {
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            margin: '0',
+            padding: compact ? '8px 11px' : '9px 12px',
+            border: '0',
+            borderBottom: '1px solid transparent',
+            appearance: 'none',
+            background: 'color-mix(in srgb, var(--editor-surface-3) 90%, transparent)',
+            cursor: 'pointer',
+            userSelect: 'none',
+            color: 'var(--editor-text)',
+            textAlign: 'left',
+            font: 'inherit',
+            transition: 'background 0.16s ease, border-color 0.16s ease'
+        });
+        headerButton.type = 'button';
+        headerButton.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+        headerButton.addEventListener('mouseenter', () => {
+            headerButton.style.background = 'color-mix(in srgb, var(--editor-surface-hover) 72%, transparent)';
+        });
+        headerButton.addEventListener('mouseleave', () => {
+            headerButton.style.background = 'color-mix(in srgb, var(--editor-surface-3) 90%, transparent)';
+        });
+
+        const arrowSize = compact ? 12 : 13;
+        const arrow = createElement('span', {
+            color: 'var(--editor-text-soft)',
+            fontSize: `${arrowSize}px`,
+            width: '16px',
+            height: '16px',
+            textAlign: 'center',
+            lineHeight: '1',
+            flex: '0 0 16px'
+        }, isCollapsed ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN);
+
+        const titleLabel = createElement('span', {
+            color: 'var(--editor-text)',
+            fontSize: compact ? '10px' : '11px',
+            fontWeight: '700',
+            letterSpacing: '0.2px'
+        }, title);
+
+        const applyState = () => {
+            const collapsed = this.inspectorSectionCollapse[key] === true;
+            arrow.textContent = collapsed ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN;
+            body.style.display = collapsed ? 'none' : 'block';
+            headerButton.style.borderBottomColor = collapsed ? 'transparent' : 'var(--editor-border)';
+            body.style.padding = compact ? '10px' : '12px';
+            body.style.background = 'color-mix(in srgb, var(--editor-surface-1) 92%, transparent)';
+            headerButton.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        };
+
+        headerButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.inspectorSectionCollapse[key] = this.inspectorSectionCollapse[key] !== true;
+            applyState();
+        });
+
+        headerButton.appendChild(arrow);
+        headerButton.appendChild(titleLabel);
+        section.appendChild(headerButton);
+        section.appendChild(body);
+        applyState();
+        return { section, body };
+    }
+
+    createFieldShell(label) {
+        const wrapper = createElement('div', { marginBottom: '8px' });
+        wrapper.appendChild(createElement('div', {
+            color: 'var(--editor-text-muted)',
+            fontSize: '11px',
+            letterSpacing: '0',
+            marginBottom: '4px'
+        }, label));
+        return wrapper;
+    }
+
+    applyInspectorInputChrome(input) {
+        if (!input) return input;
+        input.style.width = '100%';
+        input.style.boxSizing = 'border-box';
+        input.style.padding = '4px 6px';
+        input.style.borderRadius = '2px';
+        input.style.border = '1px solid var(--editor-border-strong)';
+        input.style.background = 'var(--editor-input-bg)';
+        input.style.color = 'var(--editor-text)';
+        input.style.fontSize = '11px';
+        input.addEventListener('focus', () => {
+            input.style.background = 'var(--editor-input-bg-alt)';
+            input.style.borderColor = 'var(--editor-accent)';
+            input.style.outline = 'none';
+        });
+        input.addEventListener('blur', () => {
+            input.style.background = 'var(--editor-input-bg)';
+            input.style.borderColor = 'var(--editor-border-strong)';
+            input.style.outline = 'none';
+        });
+        return input;
+    }
+
+    createTextField(label, value, onCommit) {
+        const wrapper = this.createFieldShell(label);
+        const input = createElement('input');
+        this.applyInspectorInputChrome(input);
+        input.type = 'text';
+        input.value = value || '';
+        input.addEventListener('change', () => onCommit(input.value));
+        wrapper.appendChild(input);
+        return wrapper;
+    }
+
+    createSelectField(label, value, options, onCommit) {
+        const wrapper = this.createFieldShell(label);
+        const select = createElement('select');
+        this.applyInspectorInputChrome(select);
+
+        (options || []).forEach((option) => {
+            const optionElement = document.createElement('option');
+            optionElement.value = String(option.value);
+            optionElement.textContent = String(option.label);
+            select.appendChild(optionElement);
+        });
+
+        const normalizedValue = value == null ? '' : String(value);
+        if (Array.from(select.options).some((entry) => entry.value === normalizedValue)) {
+            select.value = normalizedValue;
+        }
+
+        select.addEventListener('change', () => onCommit(select.value));
+        wrapper.appendChild(select);
+        return wrapper;
+    }
+
+    createNumberField(label, value, onCommit) {
+        const wrapper = this.createFieldShell(label);
+        const input = createElement('input');
+        this.applyInspectorInputChrome(input);
+        input.type = 'number';
+        input.value = String(value ?? 0);
+        input.addEventListener('change', () => onCommit(Number(input.value) || 0));
+        wrapper.appendChild(input);
+        return { wrapper, input };
+    }
+
+    createSliderField(label, value, options = {}, onCommit) {
+        const wrapper = this.createFieldShell(label);
+        const min = Number.isFinite(Number(options.min)) ? Number(options.min) : 0;
+        const max = Number.isFinite(Number(options.max)) ? Number(options.max) : 100;
+        const step = Number.isFinite(Number(options.step)) ? Number(options.step) : 1;
+        const formatter = typeof options.formatter === 'function'
+            ? options.formatter
+            : ((numeric) => String(Math.round(numeric)));
+
+        const row = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0,1fr) auto',
+            alignItems: 'center',
+            gap: '8px'
+        });
+        const input = createElement('input', {
+            width: '100%',
+            minWidth: '0',
+            accentColor: 'var(--editor-accent)',
+            margin: '0',
+            padding: '0',
+            height: '16px'
+        });
+        input.type = 'range';
+        input.min = String(min);
+        input.max = String(max);
+        input.step = String(step);
+        const numericValue = Number(value);
+        const safeValue = Number.isFinite(numericValue) ? clamp(numericValue, min, max) : min;
+        input.value = String(safeValue);
+
+        const valueLabel = createElement('span', {
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            lineHeight: '1',
+            minWidth: '40px',
+            textAlign: 'right',
+            fontVariantNumeric: 'tabular-nums',
+            fontFeatureSettings: '"tnum" 1'
+        }, formatter(safeValue));
+
+        input.addEventListener('input', () => {
+            const current = Number(input.value);
+            valueLabel.textContent = formatter(Number.isFinite(current) ? current : min);
+        });
+
+        input.addEventListener('change', () => {
+            const current = Number(input.value);
+            onCommit(Number.isFinite(current) ? current : min);
+        });
+
+        row.appendChild(input);
+        row.appendChild(valueLabel);
+        wrapper.appendChild(row);
+        return { wrapper, input, valueLabel };
+    }
+
+    createCheckboxField(label, checked, onCommit) {
+        const wrapper = createElement('label', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            marginBottom: '8px',
+            color: 'var(--editor-text)',
+            fontSize: '11px',
+            cursor: 'pointer'
+        });
+        const input = createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!checked;
+        input.addEventListener('change', () => onCommit(input.checked));
+        wrapper.appendChild(input);
+        wrapper.appendChild(document.createTextNode(label));
+        return wrapper;
+    }
+
+    createColorField(label, value, onCommit, options = {}) {
+        const wrapper = this.createFieldShell(label);
+        const parsed = parseColorWithAlpha(value, '#000000');
+        const initialAlphaPercent = clampInt(Math.round(parsed.a * 100), 0, 100, 100);
+        const layerEditorConfig = options && typeof options.layerEditor === 'object'
+            ? options.layerEditor
+            : null;
+        const row = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0,1fr) auto',
+            gap: '6px',
+            alignItems: 'end'
+        });
+        const opacityWrap = createElement('div', {
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'stretch',
+            gap: '2px',
+            flex: '1',
+            minWidth: '0'
+        });
+        const alphaLine = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+            gap: '4px',
+            minWidth: '0',
+            marginBottom: '3px',
+            whiteSpace: 'nowrap'
+        });
+        const alphaTitle = createElement('span', {
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            whiteSpace: 'nowrap',
+            lineHeight: '1.1',
+            flex: '0 0 auto'
+        }, 'Alpha:');
+        alphaTitle.dataset.colorAlphaTitle = '1';
+        const alphaValue = createElement('span', {
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            whiteSpace: 'nowrap',
+            lineHeight: '1.1',
+            width: '4ch',
+            minWidth: '4ch',
+            maxWidth: '4ch',
+            textAlign: 'right',
+            flex: '0 0 4ch',
+            fontVariantNumeric: 'tabular-nums',
+            fontFeatureSettings: '"tnum" 1'
+        }, `${initialAlphaPercent}%`);
+        alphaValue.dataset.colorAlphaValue = '1';
+        const opacity = createElement('input', {
+            width: '100%',
+            minWidth: '0',
+            accentColor: 'var(--editor-accent)',
+            display: 'block',
+            margin: '2px 0 0 0',
+            padding: '0',
+            height: '14px'
+        });
+        opacity.type = 'range';
+        opacity.min = '0';
+        opacity.max = '100';
+        opacity.step = '1';
+        opacity.value = String(clampInt(Math.round(parsed.a * 100), 0, 100, 100));
+        const input = createElement('input', {
+            width: '34px',
+            height: '24px',
+            padding: '0',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '2px',
+            background: 'var(--editor-input-bg)'
+        });
+        input.type = 'color';
+        input.value = `#${toHexByte(parsed.r)}${toHexByte(parsed.g)}${toHexByte(parsed.b)}`;
+        const commitColor = () => {
+            const nextAlpha = clamp((Number(opacity.value) || 0) / 100, 0, 1);
+            const nextValue = composeColorValue(input.value, nextAlpha);
+            alphaValue.textContent = `${Math.round(nextAlpha * 100)}%`;
+            onCommit(nextValue);
+        };
+        input.addEventListener('input', commitColor);
+        opacity.addEventListener('input', commitColor);
+        alphaLine.appendChild(alphaTitle);
+        alphaLine.appendChild(alphaValue);
+        opacityWrap.appendChild(alphaLine);
+        opacityWrap.appendChild(opacity);
+        const colorControls = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px'
+        });
+        if (layerEditorConfig) {
+            const layerButton = createElement('button', {
+                width: '24px',
+                height: '24px',
+                border: '1px solid var(--editor-border-strong)',
+                borderRadius: '4px',
+                background: 'var(--editor-surface-3)',
+                color: 'var(--editor-text)',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0'
+            });
+            layerButton.type = 'button';
+            const layerIcon = createMaskedIcon('engine/editor/ui/icons/sprite.svg', {
+                size: 12,
+                color: 'var(--editor-text)'
+            });
+            layerIcon.style.pointerEvents = 'none';
+            layerButton.appendChild(layerIcon);
+            this.applyColorLayerButtonIndicator(layerButton, layerEditorConfig);
+            layerButton.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.showColorLayerEditor(layerButton, layerEditorConfig);
+            });
+            colorControls.appendChild(layerButton);
+        }
+        colorControls.appendChild(input);
+        row.appendChild(opacityWrap);
+        row.appendChild(colorControls);
+        wrapper.appendChild(row);
+        return wrapper;
+    }
+
+        updateWidgetNumeric(widgetId, key, value) {
+        this.recordEditorMutation('GUI: Update Widget ' + key.toUpperCase(), () => {
+            if (key === 'x' || key === 'y') {
+                const currentOffset = this.editor.getWidgetOffset(this.editor.selectedInterfaceId, widgetId) || { x: 0, y: 0 };
+                const nextX = key === 'x' ? value : currentOffset.x;
+                const nextY = key === 'y' ? value : currentOffset.y;
+                this.editor.setWidgetOffset(this.editor.selectedInterfaceId, widgetId, nextX, nextY);
+                return;
+            }
+            if (key === 'width' || key === 'height') {
+                const layout = this.editor.getWidgetLocalLayout(this.editor.selectedInterfaceId, widgetId);
+                if (!layout) return;
+                const nextWidth = key === 'width' ? Math.max(1, value) : layout.localRect.width;
+                const nextHeight = key === 'height' ? Math.max(1, value) : layout.localRect.height;
+                this.editor.setWidgetSizeKeepingOffset(this.editor.selectedInterfaceId, widgetId, nextWidth, nextHeight);
+                return;
+            }
+            const patch = { [key]: value };
+            this.editor.updateWidget(this.editor.selectedInterfaceId, widgetId, patch);
+        });
+        this.renderStage();
+        this.renderOutliner();
+        this.renderInspector();
+    }
+
+    buildWidgetCopyName(baseName) {
+        const source = (typeof baseName === 'string' && baseName.trim())
+            ? baseName.trim()
+            : 'Widget';
+        return source.endsWith(' Copy') ? source : `${source} Copy`;
+    }
+
+    cloneWidgetTemplate(interfaceId, rootWidgetId) {
+        const root = this.editor.getWidgetById(interfaceId, rootWidgetId);
+        if (!root) return null;
+
+        const ordered = [];
+        const visit = (widget) => {
+            if (!widget) return;
+            ordered.push(widget);
+            const children = this.editor.getWidgetChildren(interfaceId, widget.id)
+                .slice()
+                .sort((a, b) => {
+                    const aRect = this.getWidgetLocalRect(interfaceId, a) || { x: 0, y: 0 };
+                    const bRect = this.getWidgetLocalRect(interfaceId, b) || { x: 0, y: 0 };
+                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                    return (a.name || '').localeCompare(b.name || '');
+                });
+            children.forEach((child) => visit(child));
+        };
+        visit(root);
+
+        return {
+            rootId: rootWidgetId,
+            widgets: ordered.map((widget) => this.cloneSnapshotValue(widget))
+        };
+    }
+
+    canPasteWidgetTemplate() {
+        return !!(this.widgetClipboard && this.widgetClipboard.template && Array.isArray(this.widgetClipboard.template.widgets) && this.widgetClipboard.template.widgets.length > 0);
+    }
+
+    instantiateWidgetTemplate(targetInterfaceId, targetParentId, template, options = {}) {
+        if (!targetInterfaceId || !template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+        const rootId = template.rootId || template.widgets[0]?.id;
+        if (!rootId) return null;
+
+        const offsetX = Number(options.offsetX) || 0;
+        const offsetY = Number(options.offsetY) || 0;
+        const renameRoot = options.renameRoot !== false;
+        const templateById = new Map(template.widgets.map((widget) => [widget.id, widget]));
+        const idMap = new Map();
+        let createdRootId = null;
+
+        for (let i = 0; i < template.widgets.length; i += 1) {
+            const sourceWidget = template.widgets[i];
+            if (!sourceWidget || !sourceWidget.id) continue;
+            if (!templateById.has(sourceWidget.id)) continue;
+            const isRoot = sourceWidget.id === rootId;
+            const parentId = isRoot
+                ? (targetParentId || null)
+                : (idMap.get(sourceWidget.parentId) || null);
+            const sourceName = sourceWidget.name || formatWidgetTypeLabel(sourceWidget.type);
+            const created = this.editor.addWidget(targetInterfaceId, sourceWidget.type, {
+                name: isRoot && renameRoot ? this.buildWidgetCopyName(sourceName) : sourceName
+            }, parentId);
+            if (!created) continue;
+
+            idMap.set(sourceWidget.id, created.id);
+            if (isRoot) createdRootId = created.id;
+
+            const patch = this.cloneSnapshotValue(sourceWidget);
+            delete patch.id;
+            delete patch.type;
+            delete patch.parentId;
+            if (isRoot && renameRoot) {
+                patch.name = this.buildWidgetCopyName(sourceName);
+            }
+            this.editor.updateWidget(targetInterfaceId, created.id, patch);
+        }
+
+        if (createdRootId && (offsetX !== 0 || offsetY !== 0)) {
+            const offset = this.editor.getWidgetOffset(targetInterfaceId, createdRootId);
+            if (offset) {
+                this.editor.setWidgetOffset(targetInterfaceId, createdRootId, offset.x + offsetX, offset.y + offsetY);
+            }
+        }
+
+        return createdRootId;
+    }
+
+    copyWidgetToClipboard(interfaceId, widgetId) {
+        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
+        if (!template) return false;
+        this.widgetClipboard = {
+            sourceInterfaceId: interfaceId,
+            template,
+            pasteCount: 0,
+            copiedAt: Date.now()
+        };
+        if (window.showToast) window.showToast('Widget copied', 'success');
+        return true;
+    }
+
+    pasteWidgetFromClipboard(targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null, options = {}) {
+        if (!this.canPasteWidgetTemplate()) return false;
+        if (!targetInterfaceId) {
+            const firstInterface = this.editor.getSortedInterfaces()[0];
+            if (!firstInterface) return false;
+            targetInterfaceId = firstInterface.id;
+        }
+        const clipboard = this.widgetClipboard;
+        const baseStep = Number(options.offsetStep) || 24;
+        const offsetMultiplier = Math.max(1, Number(clipboard.pasteCount || 0) + 1);
+        const offsetX = Number(options.offsetX);
+        const offsetY = Number(options.offsetY);
+        const resolvedOffsetX = Number.isFinite(offsetX) ? offsetX : baseStep * offsetMultiplier;
+        const resolvedOffsetY = Number.isFinite(offsetY) ? offsetY : baseStep * offsetMultiplier;
+
+        const createdRootId = this.instantiateWidgetTemplate(
+            targetInterfaceId,
+            targetParentId || null,
+            clipboard.template,
+            {
+                offsetX: resolvedOffsetX,
+                offsetY: resolvedOffsetY,
+                renameRoot: options.renameRoot !== false
+            }
+        );
+        if (!createdRootId) return false;
+
+        clipboard.pasteCount = offsetMultiplier;
+        this.selectWidgetAndSyncTabs(targetInterfaceId, createdRootId);
+        this.renderAll();
+        return true;
+    }
+
+    duplicateWidget(interfaceId, widgetId) {
+        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
+        if (!template) return false;
+        const sourceWidget = this.editor.getWidgetById(interfaceId, widgetId);
+        const targetParentId = sourceWidget ? (sourceWidget.parentId || null) : null;
+        const createdRootId = this.instantiateWidgetTemplate(
+            interfaceId,
+            targetParentId,
+            template,
+            { offsetX: 24, offsetY: 24, renameRoot: true }
+        );
+        if (!createdRootId) return false;
+        this.selectWidgetAndSyncTabs(interfaceId, createdRootId);
+        this.renderAll();
+        return true;
+    }
+
+    async promptWidgetTemplateName(widget) {
+        const defaultName = `${widget?.name || formatWidgetTypeLabel(widget?.type || 'widget')} Template`;
+        if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+            const value = await window.EditorModal.prompt('Template Name:', defaultName);
+            return String(value || '').trim();
+        }
+        const fallback = window.prompt ? window.prompt('Template Name:', defaultName) : defaultName;
+        return String(fallback || '').trim();
+    }
+
+    async saveWidgetAsProjectTemplate(interfaceId, widgetId) {
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+        const templateName = await this.promptWidgetTemplateName(widget);
+        if (!templateName) return false;
+        const template = this.cloneWidgetTemplate(interfaceId, widgetId);
+        if (!template) return false;
+        const saved = this.recordEditorMutation('GUI: Save Widget Template', () => (
+            this.editor.saveWidgetTemplate(templateName, template)
+        ));
+        if (saved && window.showToast) {
+            window.showToast(`Template "${templateName}" saved`, 'success');
+        }
+        if (saved) this.renderToolbarState();
+        return !!saved;
+    }
+
+    async confirmDeleteWidgetTemplate(template) {
+        const templateName = String(template?.name || 'this template').trim() || 'this template';
+        const message = `Delete template "${templateName}"?`;
+        if (window.EditorModal && typeof window.EditorModal.confirm === 'function') {
+            return !!(await window.EditorModal.confirm('Delete Template', message, true));
+        }
+        if (typeof window.confirm === 'function') {
+            return !!window.confirm(message);
+        }
+        return false;
+    }
+
+    async deleteWidgetTemplate(templateId) {
+        const template = this.editor.getWidgetTemplateById(templateId);
+        if (!template) return false;
+        const confirmed = await this.confirmDeleteWidgetTemplate(template);
+        if (!confirmed) return false;
+        const deleted = this.recordEditorMutation('GUI: Delete Widget Template', () => (
+            this.editor.deleteWidgetTemplate(templateId)
+        ));
+        if (deleted && window.showToast) {
+            window.showToast(`Template "${template.name}" deleted`, 'success');
+        }
+        if (deleted) this.renderToolbarState();
+        return !!deleted;
+    }
+
+    instantiateSavedWidgetTemplate(templateId, targetInterfaceId = this.editor.selectedInterfaceId, targetParentId = null) {
+        const template = this.editor.getWidgetTemplateById(templateId);
+        if (!template) return false;
+        if (!targetInterfaceId) {
+            const firstInterface = this.editor.getSortedInterfaces()[0];
+            if (!firstInterface) return false;
+            targetInterfaceId = firstInterface.id;
+        }
+
+        const rootTemplateWidget = template.widgets.find((widget) => widget.id === template.rootId) || template.widgets[0];
+        const sourceX = Number(rootTemplateWidget?.x) || 0;
+        const sourceY = Number(rootTemplateWidget?.y) || 0;
+        const nextPosition = this.getNewWidgetPosition(rootTemplateWidget?.type || 'panel', targetParentId);
+        const createdRootId = this.instantiateWidgetTemplate(
+            targetInterfaceId,
+            targetParentId || null,
+            template,
+            {
+                offsetX: Number(nextPosition.x) - sourceX,
+                offsetY: Number(nextPosition.y) - sourceY,
+                renameRoot: false
+            }
+        );
+        if (!createdRootId) return false;
+        this.selectWidgetAndSyncTabs(targetInterfaceId, createdRootId);
+        this.renderAll();
+        return true;
+    }
+
+        showInterfaceContextMenu(clientX, clientY, interfaceId) {
+        const items = [
+            ...this.getAddWidgetMenuItems(interfaceId, null),
+            { type: 'separator' },
+            {
+                label: 'Paste Widget (Ctrl+V)',
+                disabled: !this.canPasteWidgetTemplate(),
+                action: () => {
+                    this.recordEditorMutation('GUI: Paste Widget', () => {
+                        this.pasteWidgetFromClipboard(interfaceId, null);
+                    });
+                }
+            },
+            { type: 'separator' },
+            {
+                label: 'Move Up',
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Reorder Interface', () => (
+                        this.editor.reorderInterface(interfaceId, -1)
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Move Down',
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Reorder Interface', () => (
+                        this.editor.reorderInterface(interfaceId, 1)
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Delete Interface',
+                action: () => {
+                    const deleted = this.recordEditorMutation('GUI: Delete Interface', () => (
+                        this.editor.deleteInterface(interfaceId)
+                    ));
+                    if (deleted) this.renderAll();
+                }
+            }
+        ];
+        this.showContextMenu(clientX, clientY, items);
+    }
+
+    showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return;
+        const items = [
+            ...this.getAddWidgetMenuItems(interfaceId, widgetId),
+            { type: 'separator' },
+            {
+                label: 'Copy Widget (Ctrl+C)',
+                action: () => {
+                    this.copyWidgetToClipboard(interfaceId, widgetId);
+                }
+            },
+            {
+                label: 'Paste Widget (Ctrl+V)',
+                disabled: !this.canPasteWidgetTemplate(),
+                action: () => {
+                    this.recordEditorMutation('GUI: Paste Widget', () => {
+                        this.pasteWidgetFromClipboard(interfaceId, widget.parentId || null);
+                    });
+                }
+            },
+            {
+                label: 'Duplicate Widget (Ctrl+D)',
+                action: () => {
+                    this.recordEditorMutation('GUI: Duplicate Widget', () => {
+                        this.duplicateWidget(interfaceId, widgetId);
+                    });
+                }
+            },
+            {
+                label: 'Save As Template...',
+                action: async () => {
+                    await this.saveWidgetAsProjectTemplate(interfaceId, widgetId);
+                }
+            },
+            { type: 'separator' },
+            {
+                label: 'Make Root',
+                disabled: !widget.parentId,
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Make Widget Root', () => (
+                        this.editor.reparentWidget(interfaceId, widgetId, null)
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Delete Widget',
+                action: () => {
+                    const deleted = this.recordEditorMutation('GUI: Delete Widget', () => (
+                        this.editor.deleteWidget(interfaceId, widgetId)
+                    ));
+                    if (deleted) this.renderAll();
+                }
+            }
+        ];
+        this.showContextMenu(clientX, clientY, items);
+    }
+
+    getSnapSettings() {
+        const normalized = normalizeGUISnapSettings(this.snapSettings);
+        this.snapSettings = normalized;
+        if (this.panel?.state) {
+            this.panel.state.guiSnapSettings = { ...normalized };
+        }
+        return normalized;
+    }
+
+    updateSnapSettings(patch = {}) {
+        const current = this.getSnapSettings();
+        const next = normalizeGUISnapSettings({
+            ...current,
+            ...(patch && typeof patch === 'object' ? patch : {})
+        });
+        this.snapSettings = next;
+        if (this.panel?.state) {
+            this.panel.state.guiSnapSettings = { ...next };
+        }
+        this.renderStage();
+    }
+
+    snapToGridValue(value, step) {
+        const gridStep = Math.max(1, Number(step) || 1);
+        const numeric = Number(value) || 0;
+        return Math.round(numeric / gridStep) * gridStep;
+    }
+
+    snapLocalPointToGrid(x, y) {
+        const settings = this.getSnapSettings();
+        let nextX = Number(x) || 0;
+        let nextY = Number(y) || 0;
+        if (settings.snapToGrid) {
+            nextX = this.snapToGridValue(nextX, settings.gridX);
+            nextY = this.snapToGridValue(nextY, settings.gridY);
+        }
+        return { x: nextX, y: nextY };
+    }
+
+    toggleSnapMenu(anchorElement) {
+        if (!anchorElement) return;
+        if (this.snapMenu && this.snapMenuAnchor === anchorElement) {
+            this.hideSnapMenu();
+            return;
+        }
+        this.showSnapMenu(anchorElement);
+    }
+
+    hideSnapMenu() {
+        if (this.snapMenu?.parentNode) {
+            this.snapMenu.parentNode.removeChild(this.snapMenu);
+        }
+        this.snapMenu = null;
+        this.snapMenuAnchor = null;
+    }
+
+    showSnapMenu(anchorElement) {
+        if (!anchorElement) return;
+        this.hideContextMenu();
+        this.hideButtonTexturePicker();
+        this.hideColorLayerEditor();
+        this.hideSnapMenu();
+        this.snapMenuAnchor = anchorElement;
+
+        const settings = this.getSnapSettings();
+
+        const menu = createElement('div', {
+            position: 'fixed',
+            zIndex: '30020',
+            width: '220px',
+            maxHeight: '260px',
+            padding: '8px',
+            borderRadius: '8px',
+            border: '1px solid #364055',
+            background: 'var(--editor-input-bg-alt)',
+            boxShadow: '0 12px 28px rgba(0, 0, 0, 0.4)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+        });
+
+        menu.appendChild(createElement('div', {
+            color: '#dce5f4',
+            fontSize: '11px',
+            fontWeight: '700',
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase'
+        }, 'Canvas Snap'));
+
+        const showGridRow = createElement('label', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: '#dce5f4',
+            fontSize: '12px',
+            cursor: 'pointer'
+        });
+        const showGridInput = createElement('input');
+        showGridInput.type = 'checkbox';
+        showGridInput.checked = !!settings.showGrid;
+        showGridInput.addEventListener('change', () => {
+            this.updateSnapSettings({ showGrid: showGridInput.checked });
+        });
+        showGridRow.appendChild(showGridInput);
+        showGridRow.appendChild(document.createTextNode('Show grid'));
+        menu.appendChild(showGridRow);
+
+        const snapGridRow = createElement('label', {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: '#dce5f4',
+            fontSize: '12px',
+            cursor: 'pointer'
+        });
+        const snapGridInput = createElement('input');
+        snapGridInput.type = 'checkbox';
+        snapGridInput.checked = !!settings.snapToGrid;
+        snapGridInput.addEventListener('change', () => {
+            this.updateSnapSettings({ snapToGrid: snapGridInput.checked });
+        });
+        snapGridRow.appendChild(snapGridInput);
+        snapGridRow.appendChild(document.createTextNode('Snap to grid'));
+        menu.appendChild(snapGridRow);
+
+        const gridFields = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px'
+        });
+
+        const buildGridField = (labelText, value, onCommit) => {
+            const field = createElement('label', {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                color: '#9fb0cc',
+                fontSize: '11px'
+            });
+            field.appendChild(document.createTextNode(labelText));
+            const input = createElement('input', {
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '6px 8px',
+                borderRadius: '4px',
+                border: '1px solid #394355',
+                background: 'var(--editor-input-bg)',
+                color: '#eef2f8',
+                fontSize: '12px'
+            });
+            input.type = 'number';
+            input.min = '2';
+            input.max = '4096';
+            input.step = '1';
+            input.value = String(value);
+            input.addEventListener('change', () => {
+                const nextValue = clampInt(input.value, 2, 4096, 32);
+                input.value = String(nextValue);
+                onCommit(nextValue);
+            });
+            field.appendChild(input);
+            return field;
+        };
+
+        gridFields.appendChild(buildGridField('X', settings.gridX, (nextValue) => {
+            this.updateSnapSettings({ gridX: nextValue });
+        }));
+        gridFields.appendChild(buildGridField('Y', settings.gridY, (nextValue) => {
+            this.updateSnapSettings({ gridY: nextValue });
+        }));
+        menu.appendChild(gridFields);
+
+        document.body.appendChild(menu);
+        this.snapMenu = menu;
+        this.positionAnchoredFloatingPanel(menu, anchorElement, { offsetY: 4, maxHeight: 260 });
+    }
+
+    getAddWidgetMenuItems(interfaceId, parentId) {
+        return WIDGET_TYPES.map((type) => ({
+            label: formatWidgetTypeLabel(type),
+            iconPath: getWidgetTypeIconPath(type),
+            iconLabel: formatWidgetTypeLabel(type),
+            action: () => this.addWidget(type, interfaceId, parentId)
+        }));
+    }
+
+    openAddWidgetMenu(clientX, clientY, interfaceId, parentId) {
+        if (!interfaceId) {
+            const firstInterface = this.editor.getSortedInterfaces()[0];
+            if (!firstInterface) return;
+            interfaceId = firstInterface.id;
+        }
+        this.showContextMenu(clientX, clientY, this.getAddWidgetMenuItems(interfaceId, parentId));
+    }
+
+    getWidgetTemplateMenuItems(interfaceId, parentId, menuPosition = null) {
+        const templates = this.editor.getWidgetTemplates();
+        if (!templates.length) {
+            return [{
+                label: 'No templates yet',
+                disabled: true
+            }];
+        }
+        return templates.map((template) => ({
+            label: template.name || 'Unnamed Template',
+            iconPath: getWidgetTypeIconPath(
+                template.widgets.find((widget) => widget.id === template.rootId)?.type
+                    || template.widgets[0]?.type
+                    || 'panel'
+            ),
+            iconLabel: formatWidgetTypeLabel(
+                template.widgets.find((widget) => widget.id === template.rootId)?.type
+                    || template.widgets[0]?.type
+                    || 'panel'
+            ),
+            action: () => {
+                this.recordEditorMutation('GUI: Add Widget From Template', () => {
+                    this.instantiateSavedWidgetTemplate(template.id, interfaceId, parentId);
+                });
+            },
+            secondaryIconPath: 'engine/editor/ui/icons/trash.svg',
+            secondaryIconLabel: 'Delete template',
+            secondaryAction: async () => {
+                await this.deleteWidgetTemplate(template.id);
+                if (
+                    menuPosition
+                    && Number.isFinite(Number(menuPosition.x))
+                    && Number.isFinite(Number(menuPosition.y))
+                ) {
+                    this.openWidgetTemplateMenu(menuPosition.x, menuPosition.y, interfaceId, parentId);
+                }
+            }
+        }));
+    }
+
+    openWidgetTemplateMenu(clientX, clientY, interfaceId, parentId) {
+        if (!interfaceId) {
+            const firstInterface = this.editor.getSortedInterfaces()[0];
+            if (!firstInterface) return;
+            interfaceId = firstInterface.id;
+        }
+        this.showContextMenu(
+            clientX,
+            clientY,
+            this.getWidgetTemplateMenuItems(interfaceId, parentId, { x: clientX, y: clientY })
+        );
+    }
+
+    addWidget(type, interfaceId, parentId) {
+        const { x, y } = this.getNewWidgetPosition(type, parentId);
+        const created = this.recordEditorMutation('GUI: Add Widget', () => (
+            this.editor.addWidget(interfaceId, type, { x, y }, parentId || null)
+        ));
+        if (created) this.renderAll();
+    }
+
+    getNewWidgetPosition(type, parentId) {
+        const defaults = {
+            button: { width: 180, height: 48 },
+            label: { width: 240, height: 42 },
+            panel: { width: 320, height: 180 },
+            sprite: { width: 128, height: 128 },
+            mask: { width: 128, height: 128 },
+            'grid-layout': { width: 420, height: 260 },
+            slider: { width: 260, height: 34 },
+            'progress-bar': { width: 260, height: 28 },
+            switch: { width: 200, height: 38 },
+            tabs: { width: 360, height: 220 },
+            'text-input': { width: 280, height: 40 },
+            dropdown: { width: 240, height: 40 }
+        }[type] || { width: 200, height: 80 };
+
+        if (parentId) {
+            const snapped = this.snapLocalPointToGrid(24, 24);
+            return { x: Math.round(snapped.x), y: Math.round(snapped.y) };
+        }
+
+        const viewportRect = this.stageViewport.getBoundingClientRect();
+        const centerX = viewportRect.left + viewportRect.width / 2;
+        const centerY = viewportRect.top + viewportRect.height / 2;
+        const point = this.clientToArtboard(centerX, centerY);
+        const artboard = this.editor.getViewportSize();
+        const x = clamp(Math.round(point.x - defaults.width / 2), 0, Math.max(0, artboard.width - defaults.width));
+        const y = clamp(Math.round(point.y - defaults.height / 2), 0, Math.max(0, artboard.height - defaults.height));
+        const snapped = this.snapLocalPointToGrid(x, y);
+        return {
+            x: clamp(Math.round(snapped.x), 0, Math.max(0, artboard.width - defaults.width)),
+            y: clamp(Math.round(snapped.y), 0, Math.max(0, artboard.height - defaults.height))
+        };
+    }
+
+    showContextMenu(clientX, clientY, items) {
+        this.hideContextMenu();
+        const menu = createElement('div', {
+            position: 'fixed',
+            left: `${clientX}px`,
+            top: `${clientY}px`,
+            minWidth: '180px',
+            background: 'var(--editor-input-bg-alt)',
+            border: '1px solid #364055',
+            borderRadius: '8px',
+            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.42)',
+            padding: '6px',
+            zIndex: '30000'
+        });
+        items.forEach((item) => {
+            if (item.type === 'separator') {
+                menu.appendChild(createElement('div', {
+                    height: '1px',
+                    background: '#2b3240',
+                    margin: '6px 2px'
+                }));
+                return;
+            }
+            const row = createElement('div', {
+                display: 'flex',
+                alignItems: 'stretch',
+                gap: '6px'
+            });
+            const button = createElement('button', {
+                width: '100%',
+                textAlign: 'left',
+                padding: '8px 10px',
+                border: 'none',
+                borderRadius: '6px',
+                background: 'transparent',
+                color: item.disabled ? '#6c788e' : '#eef2f8',
+                cursor: item.disabled ? 'default' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+            });
+            button.type = 'button';
+            if (item.iconPath) {
+                const icon = createMaskedIcon(item.iconPath, {
+                    size: 14,
+                    color: item.disabled ? 'var(--editor-text-soft)' : 'var(--editor-text)'
+                });
+                icon.style.opacity = item.disabled ? '0.6' : '0.95';
+                icon.style.pointerEvents = 'none';
+                button.appendChild(icon);
+            }
+            button.appendChild(createElement('span', {}, item.label || ''));
+            if (item.iconLabel) {
+                button.title = item.iconLabel;
+            }
+            if (!item.disabled) {
+                button.addEventListener('click', () => {
+                    this.hideContextMenu();
+                    item.action();
+                });
+                button.addEventListener('mouseenter', () => {
+                    button.style.background = '#223049';
+                });
+                button.addEventListener('mouseleave', () => {
+                    button.style.background = 'transparent';
+                });
+            }
+            if (item.secondaryAction && item.secondaryIconPath) {
+                const secondaryButton = createElement('button', {
+                    width: '32px',
+                    minWidth: '32px',
+                    padding: '0',
+                    border: 'none',
+                    borderRadius: '6px',
+                    background: 'transparent',
+                    color: item.disabled ? '#6c788e' : '#f3b0b0',
+                    cursor: item.disabled ? 'default' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flex: '0 0 32px'
+                });
+                secondaryButton.type = 'button';
+                const secondaryIcon = createMaskedIcon(item.secondaryIconPath, {
+                    size: 14,
+                    color: item.disabled ? 'var(--editor-text-soft)' : '#f0a8a8'
+                });
+                secondaryIcon.style.opacity = item.disabled ? '0.6' : '0.95';
+                secondaryIcon.style.pointerEvents = 'none';
+                secondaryButton.appendChild(secondaryIcon);
+                secondaryButton.title = item.secondaryIconLabel || '';
+                if (!item.disabled) {
+                    secondaryButton.addEventListener('click', async (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        await item.secondaryAction();
+                    });
+                    secondaryButton.addEventListener('mouseenter', () => {
+                        secondaryButton.style.background = '#4b2731';
+                    });
+                    secondaryButton.addEventListener('mouseleave', () => {
+                        secondaryButton.style.background = 'transparent';
+                    });
+                }
+                row.appendChild(secondaryButton);
+            }
+            row.appendChild(button);
+            menu.appendChild(row);
+        });
+        document.body.appendChild(menu);
+        this.contextMenu = menu;
+
+        const rect = menu.getBoundingClientRect();
+        const nextLeft = Math.min(rect.left, window.innerWidth - rect.width - 8);
+        const nextTop = Math.min(rect.top, window.innerHeight - rect.height - 8);
+        menu.style.left = `${Math.max(8, nextLeft)}px`;
+        menu.style.top = `${Math.max(8, nextTop)}px`;
+    }
+
+    hideContextMenu() {
+        if (this.contextMenu?.parentNode) {
+            this.contextMenu.parentNode.removeChild(this.contextMenu);
+        }
+        this.contextMenu = null;
+    }
+
+    onDocumentPointerDown(event) {
+        if (this.contextMenu && !this.contextMenu.contains(event.target)) {
+            this.hideContextMenu();
+        }
+        if (
+            this.buttonTexturePickerMenu
+            && !this.buttonTexturePickerMenu.contains(event.target)
+            && !(this.buttonTexturePickerAnchor && this.buttonTexturePickerAnchor.contains(event.target))
+        ) {
+            this.hideButtonTexturePicker();
+        }
+        if (
+            this.snapMenu
+            && !this.snapMenu.contains(event.target)
+            && !(this.snapMenuAnchor && this.snapMenuAnchor.contains(event.target))
+        ) {
+            this.hideSnapMenu();
+        }
+        if (
+            this.colorLayerEditorMenu
+            && !this.colorLayerEditorMenu.contains(event.target)
+            && !(this.buttonTexturePickerMenu && this.buttonTexturePickerMenu.contains(event.target))
+            && !(this.colorLayerEditorAnchor && this.colorLayerEditorAnchor.contains(event.target))
+        ) {
+            this.hideColorLayerEditor();
+        }
+        if (!this.root.contains(event.target)) {
+            this.activeScope = false;
+        }
+    }
+
+    onRootKeyDown(event) {
+        if (!this.activeScope) return;
+        if (isTextEditingTarget(event.target)) return;
+        const modKey = event.ctrlKey || event.metaKey;
+        if (modKey) {
+            const key = String(event.key || '').toLowerCase();
+            if (key === 'c' && this.editor.selectedWidgetId) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.copyWidgetToClipboard(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
+                return;
+            }
+            if (key === 'v') {
+                event.preventDefault();
+                event.stopPropagation();
+                const selectedWidget = this.editor.getSelectedWidget();
+                const targetParentId = selectedWidget ? (selectedWidget.parentId || null) : null;
+                this.recordEditorMutation('GUI: Paste Widget', () => {
+                    this.pasteWidgetFromClipboard(this.editor.selectedInterfaceId, targetParentId);
+                });
+                return;
+            }
+            if (key === 'd' && this.editor.selectedWidgetId) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.recordEditorMutation('GUI: Duplicate Widget', () => {
+                    this.duplicateWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
+                });
+                return;
+            }
+        }
+        if ((event.key === 'Delete' || event.key === 'Backspace') && this.editor.selectedWidgetId) {
+            event.preventDefault();
+            event.stopPropagation();
+            const deleted = this.recordEditorMutation('GUI: Delete Widget', () => (
+                this.editor.deleteWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId)
+            ));
+            if (deleted) this.renderAll();
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.editor.clearSelection();
+            this.renderAll();
+        }
+    }
+
+    onViewportResized() {
+        this.updateStageCamera();
+        this.scheduleStageScrollbarSync();
+        if (this.colorLayerEditorMenu) {
+            this.applyColorLayerEditorPlacement(this.colorLayerEditorMenu, this.colorLayerEditorAnchor, this.colorLayerEditorContext);
+        }
+    }
+
+    startMiddlePan(event) {
+        this.pointerPan = {
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            startPanX: this.camera.panX,
+            startPanY: this.camera.panY
+        };
+        this.stageViewport.style.cursor = 'grabbing';
+        window.addEventListener('pointermove', this.boundStagePointerMove);
+        window.addEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+    onGlobalPointerMove(event) {
+        if (this.pointerPan) {
+            this.camera.panX = this.pointerPan.startPanX + (event.clientX - this.pointerPan.startClientX);
+            this.camera.panY = this.pointerPan.startPanY + (event.clientY - this.pointerPan.startClientY);
+            this.updateStageCamera();
+            return;
+        }
+
+        if (!this.widgetDrag) return;
+        const dx = event.clientX - this.widgetDrag.startClientX;
+        const dy = event.clientY - this.widgetDrag.startClientY;
+        if (!this.widgetDrag.active) {
+            if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+            this.widgetDrag.active = true;
+            this.widgetDrag.moved = true;
+        }
+
+        const widget = this.editor.getWidgetById(this.widgetDrag.interfaceId, this.widgetDrag.widgetId);
+        if (!widget) return;
+
+        if (this.widgetDrag.mode === 'rotate') {
+            const pointer = this.clientToArtboard(event.clientX, event.clientY);
+            const angle = Math.atan2(pointer.y - this.widgetDrag.centerY, pointer.x - this.widgetDrag.centerX);
+            let deltaDeg = (angle - this.widgetDrag.startPointerAngle) * (180 / Math.PI);
+            while (deltaDeg > 180) deltaDeg -= 360;
+            while (deltaDeg < -180) deltaDeg += 360;
+            let nextRotation = (Number(this.widgetDrag.startRotation) || 0) + deltaDeg;
+            if (event.shiftKey) {
+                nextRotation = Math.round(nextRotation / ROTATION_SNAP_DEGREES) * ROTATION_SNAP_DEGREES;
+            }
+            this.editor.updateWidget(this.widgetDrag.interfaceId, this.widgetDrag.widgetId, { rotation: nextRotation });
+            this.widgetDrag.moved = true;
+            this.updateWidgetElementFrame(widget.id, widget);
+            if (this.inspectorLiveFields.rotation) {
+                this.inspectorLiveFields.rotation.value = String(Math.round(nextRotation * 1000) / 1000);
+            }
+            return;
+        }
+
+        if (this.widgetDrag.mode === 'resize') {
+            const worldDx = dx / this.camera.zoom;
+            const worldDy = dy / this.camera.zoom;
+            const theta = (Number(this.widgetDrag.startRotation) || 0) * (Math.PI / 180);
+            const cos = Math.cos(theta);
+            const sin = Math.sin(theta);
+            const baseScaleX = Math.max(0.01, Number(this.widgetDrag.startScaleX) || 1);
+            const baseScaleY = Math.max(0.01, Number(this.widgetDrag.startScaleY) || 1);
+            const localDx = (worldDx * cos + worldDy * sin) / baseScaleX;
+            const localDy = (-worldDx * sin + worldDy * cos) / baseScaleY;
+            const handle = String(this.widgetDrag.handle || '').toLowerCase();
+            const width = Math.max(1, Number(this.widgetDrag.startWidth) || 1);
+            const height = Math.max(1, Number(this.widgetDrag.startHeight) || 1);
+            const startX = Number(this.widgetDrag.startX) || 0;
+            const startY = Number(this.widgetDrag.startY) || 0;
+            const startRight = startX + width;
+            const startBottom = startY + height;
+            const centerX = startX + width * 0.5;
+            const centerY = startY + height * 0.5;
+            const adjustX = handle.includes('e') || handle.includes('w');
+            const adjustY = handle.includes('n') || handle.includes('s');
+            const draggedEast = handle.includes('e');
+            const draggedSouth = handle.includes('s');
+            const resizeFromOpposite = !!event.shiftKey;
+
+            let nextWidth = width;
+            let nextHeight = height;
+
+            if (adjustX) {
+                if (resizeFromOpposite) {
+                    nextWidth = draggedEast
+                        ? Math.max(1, width + localDx)
+                        : Math.max(1, width - localDx);
+                } else {
+                    const directionX = draggedEast ? 1 : -1;
+                    nextWidth = Math.max(1, width + localDx * directionX * 2);
+                }
+            }
+
+            if (adjustY) {
+                if (resizeFromOpposite) {
+                    nextHeight = draggedSouth
+                        ? Math.max(1, height + localDy)
+                        : Math.max(1, height - localDy);
+                } else {
+                    const directionY = draggedSouth ? 1 : -1;
+                    nextHeight = Math.max(1, height + localDy * directionY * 2);
+                }
+            }
+
+            const snapSettings = this.getSnapSettings();
+            if (snapSettings.snapToGrid) {
+                if (adjustX) {
+                    nextWidth = Math.max(1, this.snapToGridValue(nextWidth, snapSettings.gridX));
+                }
+                if (adjustY) {
+                    nextHeight = Math.max(1, this.snapToGridValue(nextHeight, snapSettings.gridY));
+                }
+            }
+
+            let nextX = startX;
+            let nextY = startY;
+            if (resizeFromOpposite) {
+                if (adjustX) {
+                    nextX = draggedEast ? startX : (startRight - nextWidth);
+                }
+                if (adjustY) {
+                    nextY = draggedSouth ? startY : (startBottom - nextHeight);
+                }
+            } else {
+                if (adjustX) {
+                    nextX = centerX - nextWidth * 0.5;
+                }
+                if (adjustY) {
+                    nextY = centerY - nextHeight * 0.5;
+                }
+            }
+
+            this.editor.applyWidgetLocalRect(this.widgetDrag.interfaceId, this.widgetDrag.widgetId, {
+                x: Math.round(nextX),
+                y: Math.round(nextY),
+                width: Math.round(nextWidth),
+                height: Math.round(nextHeight)
+            });
+            this.widgetDrag.moved = true;
+            this.updateWidgetElementFrame(widget.id, widget);
+            const offset = this.editor.getWidgetOffset(this.widgetDrag.interfaceId, this.widgetDrag.widgetId);
+            if (this.inspectorLiveFields.x && offset) this.inspectorLiveFields.x.value = String(Math.round(offset.x));
+            if (this.inspectorLiveFields.y && offset) this.inspectorLiveFields.y.value = String(Math.round(offset.y));
+            if (this.inspectorLiveFields.width) this.inspectorLiveFields.width.value = String(Math.round(nextWidth));
+            if (this.inspectorLiveFields.height) this.inspectorLiveFields.height.value = String(Math.round(nextHeight));
+            return;
+        }
+
+        const snappedMove = this.snapLocalPointToGrid(
+            this.widgetDrag.startX + dx / this.camera.zoom,
+            this.widgetDrag.startY + dy / this.camera.zoom
+        );
+        this.editor.applyWidgetLocalRect(this.widgetDrag.interfaceId, this.widgetDrag.widgetId, {
+            x: Math.round(snappedMove.x),
+            y: Math.round(snappedMove.y),
+            width: this.widgetDrag.startWidth,
+            height: this.widgetDrag.startHeight
+        });
+        this.updateWidgetElementFrame(widget.id, widget);
+        const offset = this.editor.getWidgetOffset(this.widgetDrag.interfaceId, this.widgetDrag.widgetId);
+        if (this.inspectorLiveFields.x && offset) this.inspectorLiveFields.x.value = String(Math.round(offset.x));
+        if (this.inspectorLiveFields.y && offset) this.inspectorLiveFields.y.value = String(Math.round(offset.y));
+    }
+
+        onGlobalPointerUp() {
+        if (this.pointerPan) {
+            this.pointerPan = null;
+            this.stageViewport.style.cursor = 'default';
+        }
+
+        if (this.widgetDrag) {
+            if (this.widgetDrag.moved) {
+                this.editor.markDirty();
+                this.pushEditorSnapshot(this.widgetDrag.historyLabel || 'GUI: Transform Widget', this.widgetDrag.beforeSnapshot);
+                this.suppressWidgetClick = true;
+                if (this.root && !isTextEditingTarget(document.activeElement)) {
+                    this.root.focus({ preventScroll: true });
+                }
+                this.activeScope = true;
+                setTimeout(() => {
+                    this.suppressWidgetClick = false;
+                }, 0);
+                this.renderOutliner();
+                this.renderInspector();
+                this.renderStage();
+            }
+            this.widgetDrag = null;
+        }
+
+        window.removeEventListener('pointermove', this.boundStagePointerMove);
+        window.removeEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+
+    updateWidgetElementFrame(widgetId, widget) {
+        const element = this.widgetElementMap.get(widgetId);
+        if (!element) return;
+        const interfaceId = element.dataset.interfaceId || this.editor.selectedInterfaceId;
+        const liveWidget = this.editor.getWidgetById(interfaceId, widgetId) || widget;
+        if (!liveWidget) return;
+        const rect = this.getWidgetLocalRect(interfaceId, liveWidget) || {
+            x: Number(liveWidget.x) || 0,
+            y: Number(liveWidget.y) || 0,
+            width: Math.max(1, Number(liveWidget.width) || 1),
+            height: Math.max(1, Number(liveWidget.height) || 1)
+        };
+        element.style.left = `${rect.x}px`;
+        element.style.top = `${rect.y}px`;
+        element.style.width = `${rect.width}px`;
+        element.style.height = `${rect.height}px`;
+        this.applyWidgetTransformPreview(element, liveWidget);
+    }
+
+    getViewportCenterClientPoint() {
+        const rect = this.stageViewport.getBoundingClientRect();
+        return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2
+        };
+    }
+
+    setZoomFromCenter(nextZoom) {
+        const center = this.getViewportCenterClientPoint();
+        this.setZoomAt(nextZoom, center.x, center.y);
+    }
+
+    zoomAt(clientX, clientY, factor) {
+        this.setZoomAt(this.camera.zoom * factor, clientX, clientY);
+    }
+
+    setZoomAt(nextZoom, clientX, clientY) {
+        const clampedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+        const rect = this.stageViewport.getBoundingClientRect();
+        const targetX = clientX - rect.left - rect.width / 2;
+        const targetY = clientY - rect.top - rect.height / 2;
+        const worldBefore = this.clientToWorld(clientX, clientY);
+        this.camera.zoom = clampedZoom;
+        this.camera.panX = targetX - worldBefore.x * clampedZoom;
+        this.camera.panY = targetY - worldBefore.y * clampedZoom;
+        this.updateStageCamera();
+    }
+
+    fitZoom() {
+        const viewport = this.editor.getViewportSize();
+        const rect = this.stageViewport.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const availableWidth = Math.max(1, rect.width - FIT_PADDING * 2);
+        const availableHeight = Math.max(1, rect.height - FIT_PADDING * 2);
+        const zoom = clamp(Math.min(availableWidth / viewport.width, availableHeight / viewport.height), MIN_ZOOM, MAX_ZOOM);
+        this.camera.zoom = zoom;
+        this.camera.panX = 0;
+        this.camera.panY = 0;
+        this.updateStageCamera();
+    }
+
+    updateStageCamera() {
+        if (!this.stageWorld) return;
+        this.stageWorld.style.transform = `translate(${this.camera.panX}px, ${this.camera.panY}px) scale(${this.camera.zoom})`;
+        this.zoomLabel.textContent = `${Math.round(this.camera.zoom * 100)}%`;
+    }
+
+    clientToWorld(clientX, clientY) {
+        const rect = this.stageViewport.getBoundingClientRect();
+        return {
+            x: (clientX - rect.left - rect.width / 2 - this.camera.panX) / this.camera.zoom,
+            y: (clientY - rect.top - rect.height / 2 - this.camera.panY) / this.camera.zoom
+        };
+    }
+
+    clientToArtboard(clientX, clientY) {
+        const world = this.clientToWorld(clientX, clientY);
+        const viewport = this.editor.getViewportSize();
+        return {
+            x: world.x + viewport.width / 2,
+            y: world.y + viewport.height / 2
+        };
+    }
+}
+
+export function createGUIEditorPanel(panel) {
+    if (panel?.state?.guiEditorController) {
+        panel.state.guiEditorController.destroy();
+    }
+    const controller = new GUIEditorPanelController(panel);
+    return controller.root;
+}
+
+window.uiEnsureProjectGUIAsset = async function (projectRoot = window.projectRoot) {
+    const editor = getProjectGUIEditorSingleton();
+    await editor.ensureLoaded(projectRoot || null);
+    const viewport = getGameControllerViewportSize();
+    editor.syncViewportSize(viewport.width, viewport.height, false);
+    if (projectRoot && !editor.fileExists) {
+        await editor.save();
+    }
+    return editor.assetPath;
+};
+
+window.uiSaveProjectGUI = async function () {
+    const editor = getProjectGUIEditorSingleton();
+    await editor.ensureLoaded(window.projectRoot || null);
+    const viewport = getGameControllerViewportSize();
+    editor.syncViewportSize(viewport.width, viewport.height, false);
+    if (!window.projectRoot) return false;
+    if (!editor.fileExists || editor.dirty) {
+        await editor.save();
+        return true;
+    }
+    return false;
+};
+
+window.uiReloadProjectGUIEditors = async function (options = {}) {
+    const controllers = getOpenGUIControllers();
+    await Promise.all(controllers.map((controller) => controller.loadCurrentProject(options)));
+};
+
+window.uiRefreshProjectGUIViewport = function (markDirty = false) {
+    const editor = getProjectGUIEditorSingleton();
+    const viewport = getGameControllerViewportSize();
+    editor.syncViewportSize(viewport.width, viewport.height, markDirty);
+    getOpenGUIControllers().forEach((controller) => controller.handleViewportChanged());
+};
+
+window.uiOpenProjectGUIEditor = async function () {
+    if (!window.layoutMgr) return;
+    if (!window.layoutMgr.hasPanelType('debug')) {
+        window.layoutMgr.openPanel('debug');
+    } else {
+        const controller = getOpenGUIControllers()[0];
+        if (controller) await controller.loadCurrentProject();
+    }
+};
+
+
+
+
+
+
+
+
+
+
+
+

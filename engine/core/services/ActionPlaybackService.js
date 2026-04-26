@@ -1,0 +1,126 @@
+import * as THREE from 'three';
+
+export class ActionPlaybackService {
+    _normalizeActionName(value) {
+        return String(value == null ? '' : value).trim().toLowerCase();
+    }
+
+    _matchesActionName(expectedName, candidateName) {
+        const expected = this._normalizeActionName(expectedName);
+        const candidate = this._normalizeActionName(candidateName);
+        if (expected) return expected === candidate;
+        return !!candidate;
+    }
+
+    _consumeActionVersionPulse(nodeData, keyPrefix, versionValue, markAsSeen = true) {
+        if (!nodeData) return false;
+        const currentVersion = Number(versionValue) || 0;
+        const seenKey = `_EDGEPlayActionSeen${keyPrefix}Version`;
+        const seenVersion = Number(nodeData[seenKey]) || 0;
+        const changed = currentVersion > seenVersion;
+        if (markAsSeen && changed) nodeData[seenKey] = currentVersion;
+        if (!changed && markAsSeen && !Number.isFinite(Number(nodeData[seenKey]))) nodeData[seenKey] = currentVersion;
+        return changed;
+    }
+
+    estimateActionFrameRate(action) {
+        if (!action) return 30;
+        const cached = Number(action._EDGEEstimatedFps);
+        if (Number.isFinite(cached) && cached > 0) return cached;
+
+        const clip = (typeof action.getClip === 'function') ? action.getClip() : null;
+        if (!clip || !Array.isArray(clip.tracks)) {
+            action._EDGEEstimatedFps = 30;
+            return 30;
+        }
+
+        let minStep = Infinity;
+        clip.tracks.forEach((track) => {
+            if (!track || !track.times || track.times.length < 2) return;
+            const times = track.times;
+            for (let i = 1; i < times.length; i++) {
+                const dt = Number(times[i]) - Number(times[i - 1]);
+                if (!Number.isFinite(dt) || dt <= 1e-5) continue;
+                if (dt < minStep) minStep = dt;
+            }
+        });
+
+        const estimated = Number.isFinite(minStep) && minStep > 0
+            ? Math.min(240, Math.max(1, Math.round(1 / minStep)))
+            : 30;
+        action._EDGEEstimatedFps = estimated;
+        return estimated;
+    }
+
+    getPlayActionStatus(target, actionName, nodeData = null) {
+        const fallback = { currentFrame: 0, finished: false };
+        if (!target || !target.mesh) return fallback;
+
+        const resolvedName = actionName == null ? '' : String(actionName).trim();
+        let action = null;
+        if (resolvedName && target.actions && target.actions[resolvedName]) {
+            action = target.actions[resolvedName];
+        } else if (target._activeAction && (!resolvedName || target._activeActionName === resolvedName)) {
+            action = target._activeAction;
+        }
+        if (!action) return fallback;
+        const activeActionName = typeof target._activeActionName === 'string' ? target._activeActionName : '';
+        const inferredActionName = Object.keys(target.actions || {}).find((key) => target.actions[key] === action) || activeActionName;
+        const selectedActionName = resolvedName || inferredActionName;
+
+        if (nodeData) {
+            const currentSelectionKey = this._normalizeActionName(selectedActionName || inferredActionName || activeActionName);
+            const previousSelectionKey = this._normalizeActionName(nodeData._EDGEPlayActionSelectionKey);
+            if (currentSelectionKey !== previousSelectionKey) {
+                nodeData._EDGEPlayActionSelectionKey = currentSelectionKey;
+                nodeData._EDGEPlayActionSeenLoopVersion = Number(target._actionLoopVersion) || 0;
+                nodeData._EDGEPlayActionSeenFinishedVersion = Number(target._actionFinishedVersion) || 0;
+                nodeData._EDGEPlayActionPrevFrame = NaN;
+            }
+        }
+
+        const clip = (typeof action.getClip === 'function') ? action.getClip() : null;
+        const duration = Number(clip && clip.duration) || 0;
+        const rawTime = Number(action.time) || 0;
+        const safeTime = duration > 0
+            ? Math.max(0, Math.min(rawTime, duration))
+            : Math.max(0, rawTime);
+        const fps = this.estimateActionFrameRate(action);
+        const totalFrames = Math.max(1, Math.round(Math.max(0, duration) * fps));
+        const currentFrame = Math.max(0, Math.min(totalFrames - 1, Math.floor(safeTime * fps)));
+
+        const isLoopOnce = action.loop === THREE.LoopOnce;
+        const running = (typeof action.isRunning === 'function')
+            ? action.isRunning()
+            : !!action.enabled;
+        const reachedEnd = duration > 0 ? safeTime >= (duration - 1e-3) : false;
+
+        const loopPulse = this._consumeActionVersionPulse(nodeData, 'Loop', target._actionLoopVersion, false)
+            && this._matchesActionName(selectedActionName, target._lastLoopedActionName);
+        const finishedPulse = this._consumeActionVersionPulse(nodeData, 'Finished', target._actionFinishedVersion, false)
+            && this._matchesActionName(selectedActionName, target._lastFinishedActionName);
+
+        let wrapPulse = false;
+        if (nodeData && !isLoopOnce && totalFrames > 1) {
+            const prevFrame = Number(nodeData._EDGEPlayActionPrevFrame);
+            if (Number.isFinite(prevFrame)) {
+                const effectiveTimeScale = (typeof action.getEffectiveTimeScale === 'function')
+                    ? Number(action.getEffectiveTimeScale())
+                    : Number(action.timeScale);
+                const forward = !Number.isFinite(effectiveTimeScale) || effectiveTimeScale >= 0;
+                wrapPulse = forward
+                    ? (currentFrame + 1 < prevFrame)
+                    : (currentFrame > prevFrame + 1);
+            }
+            nodeData._EDGEPlayActionPrevFrame = currentFrame;
+        }
+
+        const finished = !!loopPulse || !!finishedPulse || !!wrapPulse || (!!isLoopOnce && (!running || reachedEnd));
+
+        // Mark versions as consumed after evaluating both pulses in this call.
+        this._consumeActionVersionPulse(nodeData, 'Loop', target._actionLoopVersion, true);
+        this._consumeActionVersionPulse(nodeData, 'Finished', target._actionFinishedVersion, true);
+
+        return { currentFrame, finished };
+    }
+}

@@ -1,0 +1,241 @@
+﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+function buildDefaultGCData() {
+    return {
+        initialScene: 'scenes/mainScene.scene',
+        globalLogicPath: '',
+        useInterfaceMipmaps: true,
+        globalVars: [],
+        actions: [],
+        axes: [],
+        axis2: []
+    };
+}
+
+function normalizeGlobalVariable(variable) {
+    if (!variable || typeof variable !== 'object') {
+        return { name: '', type: 'String', value: '', saveEnabled: false };
+    }
+
+    if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
+        const type = String(variable.type || 'String');
+        const saveEnabled = !!variable.saveEnabled;
+        let value = variable.value;
+        if (type === 'Vector2') {
+            value = {
+                x: Number(value && value.x) || 0,
+                y: Number(value && value.y) || 0
+            };
+        } else if (type === 'Vector3') {
+            value = {
+                x: Number(value && value.x) || 0,
+                y: Number(value && value.y) || 0,
+                z: Number(value && value.z) || 0
+            };
+        } else if (type === 'Array') {
+            value = Array.isArray(value) ? value : [];
+        } else if (type === 'Boolean') {
+            value = !!value;
+        } else if (type === 'Prefab') {
+            value = String(value || '').replace(/\\/g, '/');
+        } else if (type === 'Object') {
+            value = value && typeof value === 'object'
+                ? { uuid: value.uuid || '', name: value.name || '' }
+                : null;
+        } else if (type === 'Float' || type === 'Int') {
+            value = Number(value) || 0;
+        } else {
+            value = value == null ? '' : value;
+        }
+
+        return {
+            name: String(variable.name || ''),
+            type,
+            value,
+            saveEnabled
+        };
+    }
+
+    return {
+        name: String(variable.name || ''),
+        type: 'String',
+        value: variable.val == null ? '' : variable.val,
+        saveEnabled: false
+    };
+}
+
+export function createGameControllerDataController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const documentRef = options.documentRef || globalThis.document;
+
+    if (!windowRef || !documentRef) return null;
+    if (windowRef.__gameControllerDataController) return windowRef.__gameControllerDataController;
+
+    const getProjectRoot = () => (typeof options.getProjectRoot === 'function' ? options.getProjectRoot() : (windowRef.projectRoot || ''));
+    const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
+    const getGCDataFromUI = () => {
+        if (typeof options.getGCDataFromUI === 'function') return options.getGCDataFromUI();
+        if (typeof windowRef.getGCDataFromUI === 'function') return windowRef.getGCDataFromUI();
+        return windowRef.gcData || buildDefaultGCData();
+    };
+    const setGCDataToUI = (data) => {
+        if (typeof options.setGCDataToUI === 'function') return options.setGCDataToUI(data);
+        if (typeof windowRef.setGCDataToUI === 'function') return windowRef.setGCDataToUI(data);
+        return undefined;
+    };
+    const populateSceneDropdown = () => {
+        if (typeof options.populateSceneDropdown === 'function') return options.populateSceneDropdown();
+        if (typeof windowRef.populateSceneDropdown === 'function') return windowRef.populateSceneDropdown();
+        return Promise.resolve();
+    };
+    const refreshProjectGUIViewport = (force = false) => {
+        if (typeof options.uiRefreshProjectGUIViewport === 'function') return options.uiRefreshProjectGUIViewport(force);
+        if (typeof windowRef.uiRefreshProjectGUIViewport === 'function') return windowRef.uiRefreshProjectGUIViewport(force);
+        return undefined;
+    };
+    const syncInputConfigs = () => {
+        if (typeof options.syncInputConfigs === 'function') return options.syncInputConfigs();
+        if (typeof windowRef.syncInputConfigs === 'function') return windowRef.syncInputConfigs();
+        return undefined;
+    };
+    const showToast = (...args) => {
+        if (typeof options.showToast === 'function') {
+            options.showToast(...args);
+            return;
+        }
+        if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
+    };
+
+    function alertUser(message) {
+        if (typeof options.alertUser === 'function') {
+            options.alertUser(message);
+            return;
+        }
+        if (typeof windowRef.alert === 'function') windowRef.alert(message);
+    }
+
+    function ensureGCDataShape(data = {}) {
+        const normalizedGlobalVars = Array.isArray(data && data.globalVars)
+            ? data.globalVars.map((variable) => normalizeGlobalVariable(variable))
+            : [];
+        return {
+            ...buildDefaultGCData(),
+            ...(data || {}),
+            globalVars: normalizedGlobalVars
+        };
+    }
+
+    function setGCData(data = {}) {
+        windowRef.gcData = ensureGCDataShape(data);
+        return windowRef.gcData;
+    }
+
+    function ensureFallbackDisplayState() {
+        const merged = {
+            ...(windowRef.gcData || buildDefaultGCData()),
+            windowWidth: 1280,
+            windowHeight: 720
+        };
+        setGCData(merged);
+        refreshProjectGUIViewport(false);
+
+        const panel = documentRef.getElementById('panel-gamecontroller-container');
+        if (panel) populateSceneDropdown();
+    }
+
+    async function saveGameControllerData(options = {}) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) return;
+
+        const silentToast = options === true || !!options.silentToast;
+
+        const data = ensureGCDataShape(getGCDataFromUI());
+        setGCData(data);
+        syncInputConfigs();
+        await applyGlobalLogicConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
+
+        const path = projectRoot + '/gameController.json';
+        try {
+            await windowRef.fetch('/api/save', {
+                method: 'POST',
+                body: JSON.stringify({ path, content: JSON.stringify(data, null, 2) })
+            });
+            if (!silentToast) {
+                showToast('Settings Applied', 'success');
+            }
+        } catch (error) {
+            console.error('Save error:', error);
+            alertUser('Error saving settings: ' + error);
+        }
+    }
+
+    function applyRenderingConfigToEngine(data) {
+        const engine = getEngine();
+        if (!engine || !data) return;
+
+        const mip = data.useMipmaps !== undefined ? data.useMipmaps : true;
+        const interfaceMip = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : true;
+        const aa = data.antialias !== undefined ? data.antialias : true;
+        const vs = data.vsync !== undefined ? data.vsync : true;
+
+        if (engine.applyMipmapSetting) engine.applyMipmapSetting(mip);
+        if (engine.applyInterfaceMipmapSetting) engine.applyInterfaceMipmapSetting(interfaceMip);
+        if (engine.applyAntialiasSetting) engine.applyAntialiasSetting(aa);
+        if (engine.applyVsyncSetting) engine.applyVsyncSetting(vs);
+    }
+
+    async function applyGlobalLogicConfigToEngine(data, options = {}) {
+        const engine = getEngine();
+        if (!engine || typeof engine.configureGlobalLogicFromGameControllerData !== 'function') return;
+        try {
+            await engine.configureGlobalLogicFromGameControllerData(data, options);
+        } catch (error) {
+            console.error('Failed to apply global logic config:', error);
+        }
+    }
+
+    async function loadGameControllerData() {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) return;
+
+        const path = projectRoot + '/gameController.json';
+        try {
+            const res = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(path));
+            if (res.ok) {
+                const data = await res.json();
+                setGCData(data);
+                refreshProjectGUIViewport(false);
+                applyRenderingConfigToEngine(data);
+                await applyGlobalLogicConfigToEngine(data, { forceReload: false });
+
+                const panel = documentRef.getElementById('panel-gamecontroller-container');
+                if (panel) setGCDataToUI(data);
+            } else {
+                ensureFallbackDisplayState();
+            }
+        } catch (error) {
+            console.log('No gameController.json found or error loading it.');
+            ensureFallbackDisplayState();
+        }
+    }
+
+    const controller = {
+        buildDefaultGCData,
+        ensureGCDataShape,
+        setGCData,
+        saveGameControllerData,
+        loadGameControllerData,
+        installGlobals() {
+            const merged = ensureGCDataShape(windowRef.gcData || {});
+            windowRef.gcData = merged;
+            windowRef.saveGameControllerData = saveGameControllerData;
+            windowRef.loadGameControllerData = loadGameControllerData;
+            return controller;
+        }
+    };
+
+    controller.installGlobals();
+    windowRef.__gameControllerDataController = controller;
+    setEditorContextValue('gameControllerDataController', controller);
+    return controller;
+}

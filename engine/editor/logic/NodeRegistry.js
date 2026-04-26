@@ -1,0 +1,2882 @@
+export class NodeRegistry {
+    constructor(logicSystem) {
+        this.logicSystem = logicSystem;
+        const DEFAULT_EVENT_NODE_COLOR = '#ff9600';
+        this.configs = {
+            'EDGE-start': {
+                type: 'EDGE-start',
+                title: 'START',
+                category: 'Events',
+                color: '#2ecc71',
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-update': {
+                type: 'EDGE-update',
+                title: 'UPDATE',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-on-timer': {
+                type: 'EDGE-on-timer',
+                title: 'ON TIMER',
+                category: 'Events',
+                color: '#ff9600',
+                inputs: [
+                    { id: 'time', label: 'Time (ms)', type: 'float', inline: true, defaultValue: 1000.0, min: 0, description: 'Delay between timer pulses in milliseconds.' },
+                    { id: 'repeat', label: 'Repeat', type: 'toggle', inline: true, defaultValue: true, description: 'If true, keeps pulsing every interval. If false, fires once per state entry.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-on-action-finished': {
+                type: 'EDGE-on-action-finished',
+                title: 'ON ACTION FINISHED',
+                category: 'Events',
+                color: '#ff9600',
+                inputs: [
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'Leave empty for any' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'finishedAction', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-apply-movement': {
+                type: 'EDGE-apply-movement',
+                title: 'APPLY MOVEMENT',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Target', type: 'object' },
+                    { id: 'vec3', label: 'Velocity', type: 'vec3', inline: true },
+                    { id: 'isGlobal', label: 'Local', type: 'toggle', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-move-to': {
+                type: 'EDGE-move-to',
+                title: 'MOVE TO',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object that should move to the target location' },
+                    { id: 'location', label: 'Target Location', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'moveAsDynamic', label: 'Move as Dynamic', type: 'toggle', inline: true, defaultValue: false, description: 'Use linear velocity if the object has a rigid body' },
+                    { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1.0, min: 0.001 },
+                    { id: 'stopDistance', label: 'Stop At Dist.', type: 'float', inline: true, defaultValue: 0.5, min: 0 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-rotate': {
+                type: 'EDGE-rotate',
+                title: 'APPLY ROTATION',
+                category: 'Transform',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'The object to rotate' },
+                    { id: 'vec3', label: 'Rotation', type: 'vec3', inline: true, description: 'Rotation vector to apply' },
+                    { id: 'isGlobal', label: 'Local', type: 'toggle', inline: true, defaultValue: true, description: 'If true, rotation is relative to the object rotation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-position': {
+                type: 'EDGE-set-position',
+                title: 'SET POSITION',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local position will be updated.' },
+                    {
+                        id: 'axisMode',
+                        label: 'Axis',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['XYZ', 'X', 'Y', 'Z'],
+                        defaultValue: 'XYZ'
+                    },
+                    {
+                        id: 'value',
+                        label: 'Position',
+                        type: 'vec3',
+                        inline: true,
+                        defaultValue: { x: 0, y: 0, z: 0 },
+                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
+                    },
+                    {
+                        id: 'singleValue',
+                        label: 'Value',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
+                    },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-rotation': {
+                type: 'EDGE-set-rotation',
+                title: 'SET ROTATION',
+                category: 'Transform',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local rotation will be updated.' },
+                    {
+                        id: 'axisMode',
+                        label: 'Axis',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['XYZ', 'X', 'Y', 'Z'],
+                        defaultValue: 'XYZ'
+                    },
+                    {
+                        id: 'value',
+                        label: 'Rotation',
+                        type: 'vec3',
+                        inline: true,
+                        defaultValue: { x: 0, y: 0, z: 0 },
+                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
+                    },
+                    {
+                        id: 'singleValue',
+                        label: 'Value',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
+                    },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Uses local angle in degrees.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-scale': {
+                type: 'EDGE-set-scale',
+                title: 'SET SCALE',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose local scale will be updated.' },
+                    {
+                        id: 'axisMode',
+                        label: 'Axis',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['XYZ', 'X', 'Y', 'Z'],
+                        defaultValue: 'XYZ'
+                    },
+                    {
+                        id: 'value',
+                        label: 'Scale',
+                        type: 'vec3',
+                        inline: true,
+                        defaultValue: { x: 1, y: 1, z: 1 },
+                        visibleFor: { field: 'axisMode', values: ['XYZ'] }
+                    },
+                    {
+                        id: 'singleValue',
+                        label: 'Value',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 1,
+                        visibleFor: { field: 'axisMode', values: ['X', 'Y', 'Z'] }
+                    },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Blend between current scale (0) and target scale (1).' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-apply-impulse': {
+                type: 'EDGE-apply-impulse',
+                title: 'APPLY IMPULSE',
+                category: 'Transform',
+                color: '#e74c3c',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to push' },
+                    { id: 'impulse', label: 'Impulse', type: 'vec3', inline: true, description: 'Instant force vector' },
+                    { id: 'isLocal', label: 'Local', type: 'toggle', inline: true, description: 'If true, impulse direction is relative to object rotation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-play-action': {
+                type: 'EDGE-play-action',
+                title: 'PLAY ACTION',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'player/run' },
+                    { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1.0, min: -10, max: 10, step: 0.1 },
+                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'blendIn', label: 'Blend In', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
+                    { id: 'blendOut', label: 'Blend Out', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
+                    { id: 'blendMode', label: 'Blend Mode', type: 'select', inline: true, options: ['Normal', 'Additive'], defaultValue: 'Normal' },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 1, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'currentFrame', label: 'Frame', type: 'int', description: 'Current action frame' },
+                    { id: 'finished', label: 'Finished', type: 'boolean' }
+                ]
+            },
+            'EDGE-stop-action': {
+                type: 'EDGE-stop-action',
+                title: 'STOP ACTION',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'Leave empty for active/all' },
+                    { id: 'fadeTime', label: 'Fade (s)', type: 'float', inline: true, defaultValue: 0.0, min: 0, max: 10, step: 0.05 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-add-force': {
+                type: 'EDGE-add-force',
+                title: 'APPLY FORCE',
+                category: 'Transform',
+                color: '#e74c3c',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to push continuously.' },
+                    { id: 'force', label: 'Force', type: 'vec3', inline: true, description: 'Continuous force vector' },
+                    { id: 'isLocal', label: 'Local', type: 'toggle', inline: true, description: 'If true, force direction is relative to object rotation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-action-speed': {
+                type: 'EDGE-set-action-speed',
+                title: 'SET ACTION SPEED',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'Leave empty for active' },
+                    { id: 'speed', label: 'Speed', type: 'float', inline: true, defaultValue: 1.0, min: -10, max: 10, step: 0.1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-action-loop': {
+                type: 'EDGE-set-action-loop',
+                title: 'SET ACTION LOOP',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'Leave empty for active' },
+                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-action-playback': {
+                type: 'EDGE-set-action-playback',
+                title: 'PAUSE / RESUME ACTION',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object' },
+                    { id: 'actionName', label: 'Action', type: 'string', inline: true, placeholder: 'Leave empty for active' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Pause', 'Resume'], defaultValue: 'Pause' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-current-action': {
+                type: 'EDGE-get-current-action',
+                title: 'GET CURRENT ACTION',
+                category: 'Animation',
+                color: '#d35400',
+                inputs: [
+                    { id: 'targetName', label: 'Object', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'actionName', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-set-2d-animation': {
+                type: 'EDGE-set-2d-animation',
+                title: 'SET ANIMATION',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-2d-frame-range': {
+                type: 'EDGE-set-2d-frame-range',
+                title: 'FRAME RANGE',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
+                    { id: 'startFrame', label: 'Start', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 },
+                    { id: 'endFrame', label: 'End', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'startFrame', label: 'Start', type: 'int' },
+                    { id: 'endFrame', label: 'End', type: 'int' }
+                ]
+            },
+            'EDGE-set-2d-fps': {
+                type: 'EDGE-set-2d-fps',
+                title: 'ANIMATION FPS',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
+                    { id: 'fps', label: 'FPS', type: 'float', inline: true, defaultValue: 8, min: 0.1, step: 0.1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'fps', label: 'FPS', type: 'float' }
+                ]
+            },
+            'EDGE-set-2d-loop': {
+                type: 'EDGE-set-2d-loop',
+                title: 'SET LOOP',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
+                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-2d-flip': {
+                type: 'EDGE-set-2d-flip',
+                title: 'SPRITE FLIP',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'flipX', label: 'Flip X', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'flipY', label: 'Flip Y', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-2d-current-frame': {
+                type: 'EDGE-get-2d-current-frame',
+                title: 'GET CURRENT FRAME',
+                category: '2D Animation',
+                color: '#1abc9c',
+                inputs: [
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' }
+                ],
+                outputs: [
+                    { id: 'frame', label: 'Frame', type: 'int' }
+                ]
+            },
+            'EDGE-set-2d-frame': {
+                type: 'EDGE-set-2d-frame',
+                title: 'SET FRAME',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
+                    { id: 'frame', label: 'Frame', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'frame', label: 'Frame', type: 'int' }
+                ]
+            },
+            'EDGE-stop-2d-animation': {
+                type: 'EDGE-stop-2d-animation',
+                title: 'STOP ANIMATION',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Leave empty for current animation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-2d-animation-playback': {
+                type: 'EDGE-set-2d-animation-playback',
+                title: 'PAUSE / RESUME',
+                category: '2D Animation',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
+                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
+                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Leave empty for current animation' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Pause', 'Resume'], defaultValue: 'Pause' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-play-sound': {
+                type: 'EDGE-play-sound',
+                title: 'PLAY SOUND',
+                category: 'Audio',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'soundPath', label: 'Sound', type: 'sound', inline: true, placeholder: 'sounds/hit.wav', description: 'Audio path. Relative paths default to /sounds.' },
+                    { id: 'origin', label: 'Origin', type: 'object', description: 'Optional sound source object. If empty, logic owner is used.' },
+                    { id: 'spatial', label: 'Spatial', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'volume', label: 'Volume', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 2, step: 0.05 },
+                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'playbackRate', label: 'Pitch', type: 'float', inline: true, defaultValue: 1.0, min: 0.1, max: 4, step: 0.05 },
+                    { id: 'refDistance', label: 'Ref Dist', type: 'float', inline: true, defaultValue: 2.0, min: 0.01, step: 0.01 },
+                    { id: 'maxDistance', label: 'Max Dist', type: 'float', inline: true, defaultValue: 30.0, min: 0.01, step: 0.1 },
+                    { id: 'rolloffFactor', label: 'Rolloff', type: 'float', inline: true, defaultValue: 1.0, min: 0.01, max: 10, step: 0.05, description: 'How fast volume falls with distance. 0 disables attenuation.' },
+                    { id: 'coneInner', label: 'Cone In', type: 'float', inline: true, defaultValue: 360.0, min: 0, max: 360, step: 1 },
+                    { id: 'coneOuter', label: 'Cone Out', type: 'float', inline: true, defaultValue: 0.0, min: 0, max: 360, step: 1 },
+                    { id: 'coneOuterGain', label: 'Cone Gain', type: 'float', inline: true, defaultValue: 0.0, min: 0, max: 1, step: 0.01 },
+                    { id: 'stopPrevious', label: 'Stop Prev', type: 'toggle', inline: true, defaultValue: false, description: 'Stop previous sound with same path on the same origin before playing.' },
+                    { id: 'offset', label: 'Offset', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-stop-sound': {
+                type: 'EDGE-stop-sound',
+                title: 'STOP SOUND',
+                category: 'Audio',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'soundPath', label: 'Sound', type: 'sound', inline: true, placeholder: 'sounds/hit.wav', description: 'Optional sound path filter. Leave empty to stop all matching sounds.' },
+                    { id: 'origin', label: 'Origin', type: 'object', description: 'Optional sound source object. Leave empty to stop sounds globally.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-wait': {
+                type: 'EDGE-wait',
+                title: 'WAIT',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'time', label: 'Time (ms)', type: 'float', inline: true, defaultValue: 1000.0, description: 'Duration to wait in milliseconds' },
+                    { id: 'repeat', label: 'Repeat', type: 'toggle', inline: true, defaultValue: false, description: 'If true, fires every interval. If false, stays True after delay' },
+                    { id: 'once', label: 'Once', type: 'toggle', inline: true, defaultValue: false, description: 'If true, only fires once until the state is reset' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Out', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-object': {
+                type: 'EDGE-get-object',
+                title: 'GET OBJECT',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'objName', label: 'Name', type: 'string', inline: true, placeholder: 'Player' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Object', type: 'object' }
+                ]
+            },
+            'EDGE-get-object-by-tag': {
+                type: 'EDGE-get-object-by-tag',
+                title: 'GET FIRST OBJECT BY TAG',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'tag', label: 'Tag', type: 'string', inline: true, placeholder: 'Enemy' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Object', type: 'object' }
+                ]
+            },
+            'EDGE-get-objects-by-tag': {
+                type: 'EDGE-get-objects-by-tag',
+                title: 'GET OBJECTS BY TAG',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'tag', label: 'Tag', type: 'string', inline: true, placeholder: 'Enemy' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Objects', type: 'object' }
+                ]
+            },
+            'EDGE-get-objects': {
+                type: 'EDGE-get-objects',
+                title: 'GET OBJECTS',
+                category: 'Scene',
+                color: '#f1c40f',
+                outputs: [
+                    { id: 'output', label: 'Objects', type: 'object' }
+                ]
+            },
+            'EDGE-get-parent': {
+                type: 'EDGE-get-parent',
+                title: 'GET PARENT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'child', label: 'Object', type: 'object', description: 'Object used to resolve its parent in the scene hierarchy' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Parent Object', type: 'object' }
+                ]
+            },
+            'EDGE-get-axis-vector': {
+                type: 'EDGE-get-axis-vector',
+                title: 'GET AXIS VECTOR',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'axis', label: 'Axis', type: 'select', inline: true, options: ['+X Axis', '-X Axis', '+Y Axis', '-Y Axis', '+Z Axis', '-Z Axis'], defaultValue: '+X Axis' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Optional object. When set, returns the axis in world space for that object.' }
+                ],
+                outputs: [
+                    { id: 'vector', label: 'Vector', type: 'vec3' }
+                ]
+            },
+            'EDGE-set-scene': {
+                type: 'EDGE-set-scene',
+                title: 'SET SCENE',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scenePath', label: 'Scene', type: 'scene', inline: true, placeholder: 'scenes/mainScene.scene', description: 'Scene asset inside the project scenes folder.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-reload-scene': {
+                type: 'EDGE-reload-scene',
+                title: 'RELOAD SCENE',
+                category: 'Scene',
+                color: '#f1c40f',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-current-scene': {
+                type: 'EDGE-get-current-scene',
+                title: 'GET CURRENT SCENE',
+                category: 'Scene',
+                color: '#f1c40f',
+                outputs: [
+                    { id: 'scenePath', label: 'Scene', type: 'scene' }
+                ]
+            },
+            'EDGE-set-fullscreen': {
+                type: 'EDGE-set-fullscreen',
+                title: 'SET FULLSCREEN',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Windowed', 'Borderless', 'Fullscreen'], defaultValue: 'Windowed', description: 'Changes the current game window display mode.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-delta-time': {
+                type: 'EDGE-get-delta-time',
+                title: 'GET DELTA TIME',
+                category: 'Game',
+                color: '#9b59b6',
+                outputs: [
+                    { id: 'output', label: 'Delta Time', type: 'float' }
+                ]
+            },
+            'EDGE-set-time-scale': {
+                type: 'EDGE-set-time-scale',
+                title: 'SET TIME SCALE',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scale', label: 'Scale', type: 'float', inline: true, defaultValue: 1.0, min: 0, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-time-scale': {
+                type: 'EDGE-get-time-scale',
+                title: 'GET TIME SCALE',
+                category: 'Game',
+                color: '#9b59b6',
+                outputs: [
+                    { id: 'output', label: 'Time Scale', type: 'float' }
+                ]
+            },
+            'EDGE-save-game': {
+                type: 'EDGE-save-game',
+                title: 'SAVE GAME',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'fileName', label: 'File', type: 'string', inline: true, defaultValue: 'savegame' },
+                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-load-game': {
+                type: 'EDGE-load-game',
+                title: 'LOAD GAME',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'fileName', label: 'File', type: 'string', inline: true, defaultValue: 'savegame' },
+                    { id: 'slot', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-add-objects': {
+                type: 'EDGE-add-objects',
+                title: 'SPAWN PREFAB',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'prefabPath', label: 'Prefab', type: 'prefab', inline: true, placeholder: 'Select .prefab...', description: 'Prefab asset to spawn from the project prefabs folder' },
+                    { id: 'atObject', label: 'At Object', type: 'object', inline: true, description: 'Optional object or object name. If set, the prefab spawns at this object position' },
+                    { id: 'local', label: 'Local', type: 'boolean', inline: true, defaultValue: false, description: 'When enabled, the spawned prefab inherits the world rotation of At Object' },
+                    { id: 'offsetAdjust', label: 'Offset Adjust', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 }, description: 'Offset added after the spawn base position is resolved' },
+                    { id: 'position', label: 'Position', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 }, description: 'Fallback world position used when At Object is empty' },
+                    { id: 'lifeTime', label: 'Life Time (ms)', type: 'float', inline: true, defaultValue: 0, min: 0, step: 1, description: 'If above 0, the spawned prefab is removed after this many milliseconds' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'addedObject', label: 'Spawned Object', type: 'object', description: 'Primary root object created from the prefab' }
+                ]
+            },
+            'EDGE-set-visibility': {
+                type: 'EDGE-set-visibility',
+                title: 'SET VISIBILITY',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'notVisible', label: 'Not Visible', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'includeChildren', label: 'Include Children', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-set-active': {
+                type: 'EDGE-set-active',
+                title: 'SET ACTIVE',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'active', label: 'Active', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'includeChildren', label: 'Include Children', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-destroy-object': {
+                type: 'EDGE-destroy-object',
+                title: 'DESTROY OBJECT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'includeChildren', label: 'Include Children', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-set-dynamics': {
+                type: 'EDGE-set-dynamics',
+                title: 'SET DYNAMICS (PHYSICS)',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'suspend', label: 'Suspend', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'ghost', label: 'Ghost', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-set-value': {
+                type: 'EDGE-set-value',
+                title: 'SET VECTOR 3 VALUE',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'valueType',
+                        label: 'Value Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['Color', 'World Torque', 'World Velocity', 'Local Torque', 'Local Velocity', 'Scale', 'Local Transform', 'Local Orientation', 'Local Angle', 'Local Position', 'World Transform', 'World Orientation', 'Global Angle', 'World Position'],
+                        defaultValue: 'World Position'
+                    },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Blend between current value (0) and target value (1).' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-set-parent': {
+                type: 'EDGE-set-parent',
+                title: 'SET PARENT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'keepWorld', label: 'Keep World', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-clear-parent': {
+                type: 'EDGE-clear-parent',
+                title: 'CLEAR PARENT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'keepWorld', label: 'Keep World', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-look-at': {
+                type: 'EDGE-look-at',
+                title: 'LOOK AT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'atObject', label: 'At Object', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'weight', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01, description: 'Blend between current/base pose (0) and full look-at (1).' },
+                    { id: 'turnSpeed', label: 'Turn Speed', type: 'float', inline: true, defaultValue: 0, min: 0, step: 1, description: 'Degrees per second. 0 turns instantly.' },
+                    { id: 'rotAxis', label: 'Rot Axis', type: 'select', inline: true, options: ['All Axis', 'X Axis', 'Y Axis', 'Z Axis'], defaultValue: 'All Axis' },
+                    { id: 'front', label: 'Front', type: 'select', inline: true, options: ['+X Axis', '-X Axis', '+Y Axis', '-Y Axis', '+Z Axis', '-Z Axis'], defaultValue: '-Z Axis' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-face-target': {
+                type: 'EDGE-face-target',
+                title: '2D LOOK AT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object that should face the target on the horizontal plane.' },
+                    { id: 'atObject', label: 'At Object', type: 'object', description: 'Optional target object. Uses Position when empty.' },
+                    { id: 'position', label: 'Position', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 },
+                    { id: 'turnSpeed', label: 'Turn Speed', type: 'float', inline: true, defaultValue: 0, min: 0, step: 1, description: 'Degrees per second. 0 turns instantly.' },
+                    { id: 'front', label: 'Front', type: 'select', inline: true, options: ['+X Axis', '-X Axis', '+Z Axis', '-Z Axis'], defaultValue: '-Z Axis' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-get-value': {
+                type: 'EDGE-get-value',
+                title: 'GET VECTOR 3 VALUE',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    {
+                        id: 'valueType',
+                        label: 'Value Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['Color', 'World Torque', 'World Velocity', 'Local Torque', 'Local Velocity', 'Scale', 'Local Transform', 'Local Orientation', 'Local Angle', 'Local Position', 'World Transform', 'World Orientation', 'Global Angle', 'World Position', 'Get Dimensions'],
+                        defaultValue: 'World Position'
+                    },
+                    { id: 'target', label: 'Object', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'vec3' }
+                ]
+            },
+            'EDGE-set-material': {
+                type: 'EDGE-set-material',
+                title: 'SET MATERIAL',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object that owns the material slot.' },
+                    { id: 'slotIndex', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1, description: 'Material slot index to replace.' },
+                    { id: 'materialPath', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-set-color': {
+                type: 'EDGE-set-color',
+                title: 'SET COLOR',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose material slot base color will be updated.' },
+                    { id: 'slotIndex', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 },
+                    { id: 'color', label: 'Color', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 } },
+                    { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-get-color': {
+                type: 'EDGE-get-color',
+                title: 'GET COLOR',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose material slot base color will be read.' },
+                    { id: 'slotIndex', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'color', label: 'Color', type: 'vec3' }
+                ]
+            },
+            'EDGE-get-owner': {
+                type: 'EDGE-get-owner',
+                title: 'GET OWNER',
+                category: 'Object',
+                color: '#e67e22',
+                outputs: [
+                    { id: 'owner', label: 'Owner', type: 'object' }
+                ]
+            },
+            'EDGE-get-bone': {
+                type: 'EDGE-get-bone',
+                title: 'GET BONE',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object that owns the skeleton. Uses the logic owner when empty.' },
+                    { id: 'boneName', label: 'Bone', type: 'string', inline: true, placeholder: 'Head' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Bone', type: 'object' }
+                ]
+            },
+            'EDGE-is-valid': {
+                type: 'EDGE-is-valid',
+                title: 'IS VALID',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Returns true when the object still exists in the current runtime scene.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Valid', type: 'boolean' }
+                ]
+            },
+            'EDGE-check-tag': {
+                type: 'EDGE-check-tag',
+                title: 'CHECK TAG',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object to test. Uses the logic owner when empty.' },
+                    { id: 'tag', label: 'Tag', type: 'string', inline: true, placeholder: 'Enemy' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Has Tag', type: 'boolean' },
+                    { id: 'object', label: 'Object', type: 'object' }
+                ]
+            },
+            'EDGE-get-name': {
+                type: 'EDGE-get-name',
+                title: 'GET NAME',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose name will be returned. Uses the logic owner when empty.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Name', type: 'string' }
+                ]
+            },
+            'EDGE-get-visibility': {
+                type: 'EDGE-get-visibility',
+                title: 'GET VISIBILITY',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose visibility will be returned. Uses the logic owner when empty.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Visible', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-child': {
+                type: 'EDGE-get-child',
+                title: 'GET CHILD',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose first child will be returned. Uses the logic owner when empty.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Child', type: 'object' }
+                ]
+            },
+            'EDGE-get-child-at': {
+                type: 'EDGE-get-child-at',
+                title: 'GET CHILD BY INDEX',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose child at the given index will be returned. Uses the logic owner when empty.' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Child', type: 'object' }
+                ]
+            },
+            'EDGE-get-child-count': {
+                type: 'EDGE-get-child-count',
+                title: 'GET CHILD COUNT',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose direct children will be counted. Uses the logic owner when empty.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Count', type: 'int' }
+                ]
+            },
+            'EDGE-get-child-list': {
+                type: 'EDGE-get-child-list',
+                title: 'GET CHILD LIST',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object whose children will be returned. Uses the logic owner when empty.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Children', type: 'object' }
+                ]
+            },
+            'EDGE-get-distance': {
+                type: 'EDGE-get-distance',
+                title: 'GET DISTANCE',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'object', description: 'First object. Uses the logic owner when empty.' },
+                    { id: 'b', label: 'B', type: 'object', description: 'Second object. Uses the logic owner when empty.' },
+                    { id: 'is2D', label: '2D', type: 'toggle', inline: true, defaultValue: false, description: 'Ignore height and measure only the horizontal distance between the objects.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Distance', type: 'float' }
+                ]
+            },
+            'EDGE-get-angle-by': {
+                type: 'EDGE-get-angle-by',
+                title: 'GET ANGLE BY',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'reference', label: 'Reference', type: 'object', description: 'Reference object that defines the forward/right basis, like Relative By in Character Controller.' },
+                    { id: 'target', label: 'Compare', type: 'object', description: 'Object whose angle will be measured relative to the reference.' },
+                    { id: 'front', label: 'Front', type: 'select', inline: true, options: ['+X Axis', '-X Axis', '+Y Axis', '-Y Axis', '+Z Axis', '-Z Axis'], defaultValue: '-Z Axis' },
+                    { id: 'up', label: 'Up', type: 'select', inline: true, options: ['+X Axis', '-X Axis', '+Y Axis', '-Y Axis', '+Z Axis', '-Z Axis'], defaultValue: '+Y Axis' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Angle', type: 'float', description: 'Relative horizontal angle in degrees from 0 to 360.' }
+                ]
+            },
+            'EDGE-replace-mesh': {
+                type: 'EDGE-replace-mesh',
+                title: 'REPLACE MESH',
+                category: 'Object',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Scene object that receives the replacement (target .model is read from object meshPath)' },
+                    { id: 'targetMesh', label: 'Mesh', type: 'string', inline: true, placeholder: 'TargetMeshName' },
+                    { id: 'srcModel', label: 'Src .model', type: 'model', inline: true, placeholder: 'Select .model...' },
+                    { id: 'srcMesh', label: 'Src Mesh', type: 'string', inline: true, placeholder: 'SourceMeshName' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'output', label: 'Mesh', type: 'object' }
+                ]
+            },
+            'EDGE-is-ground': {
+                type: 'EDGE-is-ground',
+                title: 'IS GROUND',
+                category: 'Character',
+                color: '#3498db',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'The object to check if grounded' },
+                    { id: 'distance', label: 'Distance', type: 'float', inline: true, defaultValue: 0.1, min: 0, step: 0.01, description: 'Extra downward check distance from collider base' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Grounded', type: 'boolean' }
+                ]
+            },
+            'EDGE-raycast': {
+                type: 'EDGE-raycast',
+                title: 'RAYCAST',
+                category: 'Scene',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Origin', type: 'object', description: 'The object where the search starts' },
+                    { id: 'direction', label: 'Direction', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 1 }, description: 'The local direction of the search' },
+                    { id: 'distance', label: 'Distance', type: 'float', inline: true, defaultValue: 10.0, description: 'How far the search reaches' },
+                    { id: 'tag', label: 'Filter Tag', type: 'string', inline: true, description: 'Only hit objects with this tag' },
+                    { id: 'shape', label: 'Shape', type: 'select', inline: true, options: ['Line', 'Cone', 'Disk'], defaultValue: 'Line', description: 'Volume type: Ray, 3D Cone, or 2D Radar' },
+                    { id: 'angle', label: 'Angle', type: 'float', inline: true, defaultValue: 45.0, min: 0, max: 180, description: 'Half-angle for Cone/Disk search (0-180)' },
+                    { id: 'showDebug', label: 'Show Debug', type: 'toggle', inline: true, defaultValue: false, description: 'Visualize the search area in the viewport' },
+                    { id: 'xRay', label: 'X Ray', type: 'toggle', inline: true, defaultValue: false, description: 'Continue search after first hit (returns all)' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'hit', label: 'Hit', type: 'boolean', description: 'True if something was detected' },
+                    { id: 'hitObject', label: 'Hit Object', type: 'object', description: 'The first object detected' },
+                    { id: 'hitPoint', label: 'Hit Point', type: 'vec3', description: 'World position of the detection' }
+                ]
+            },
+            'EDGE-motion-sensor': {
+                type: 'EDGE-motion-sensor',
+                title: 'MOTION SENSOR',
+                category: 'Scene',
+                color: '#3498db',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'axis', label: 'Axis', type: 'select', inline: true, options: ['All axis', '+X axis', '-X axis', '+Y axis', '-Y axis', '+Z axis', '-Z axis'], defaultValue: 'All axis' },
+                    { id: 'threshold', label: 'Threshold', type: 'float', inline: true, defaultValue: 0.1, min: 0 }
+                ],
+                outputs: [
+                    { id: 'moving', label: 'Moving', type: 'boolean' }
+                ]
+            },
+            'EDGE-print': {
+                type: 'EDGE-print',
+                title: 'PRINT',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'value', label: 'Message', type: 'any', inline: true, defaultValue: '', description: 'The data to log to the debug console' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-type': {
+                type: 'EDGE-type',
+                title: 'TYPE',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any', inline: true, description: 'Value to inspect' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Type', type: 'string' }
+                ]
+            },
+            'EDGE-to-float': {
+                type: 'EDGE-to-float',
+                title: 'TO FLOAT',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'float' }
+                ]
+            },
+            'EDGE-to-int': {
+                type: 'EDGE-to-int',
+                title: 'TO INT',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'int' }
+                ]
+            },
+            'EDGE-to-string': {
+                type: 'EDGE-to-string',
+                title: 'TO STRING',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any', inline: true, defaultValue: '' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'string' }
+                ]
+            },
+            'EDGE-const-float': {
+                type: 'EDGE-const-float',
+                title: 'FLOAT',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'float', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'float' }
+                ]
+            },
+            'EDGE-const-int': {
+                type: 'EDGE-const-int',
+                title: 'INT',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'int', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'int' }
+                ]
+            },
+            'EDGE-const-string': {
+                type: 'EDGE-const-string',
+                title: 'STRING',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'string', inline: true, defaultValue: '' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'string' }
+                ]
+            },
+            'EDGE-const-vector3': {
+                type: 'EDGE-const-vector3',
+                title: 'VECTOR3',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'vec3' }
+                ]
+            },
+            'EDGE-const-vector2': {
+                type: 'EDGE-const-vector2',
+                title: 'VECTOR2',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'vec2', inline: true, defaultValue: { x: 0, y: 0 } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'vec2' }
+                ]
+            },
+            'EDGE-frame': {
+                type: 'EDGE-frame',
+                title: 'FRAME',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [],
+                outputs: []
+            },
+            'EDGE-reroute': {
+                type: 'EDGE-reroute',
+                title: 'REROUTE',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'in', label: '', type: 'any' }
+                ],
+                outputs: [
+                    { id: 'out', label: '', type: 'any' }
+                ]
+            },
+            'EDGE-key': {
+                type: 'EDGE-key',
+                title: 'GET INPUT',
+                category: 'Input',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['pressed', 'hold', 'released', 'Axis', 'Axis2'] },
+                    { id: 'keyName', label: 'Mapping', type: 'string', inline: true },
+                    { id: 'level', label: 'Level', type: 'toggle', inline: true, defaultValue: false, description: 'Level detector, trigger of new states(only applicable upon logic state transition).' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-on-input': {
+                type: 'EDGE-on-input',
+                title: 'ON INPUT',
+                category: 'Events',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['pressed', 'hold', 'released', 'Axis'] },
+                    { id: 'keyName', label: 'Mapping', type: 'string', inline: true },
+                    { id: 'level', label: 'Level', type: 'toggle', inline: true, defaultValue: false, description: 'Level detector, trigger of new states(only applicable upon logic state transition).' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-mouse': {
+                type: 'EDGE-mouse',
+                title: 'MOUSE',
+                category: 'Events',
+                color: '#e67e22',
+                inputs: [
+                    {
+                        id: 'sensor',
+                        label: 'Sensor',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['Mouse Look', 'Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement'],
+                        defaultValue: 'Left Click'
+                    },
+                    {
+                        id: 'filterType',
+                        label: 'Filter',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['Any', 'Name', 'Tag'],
+                        defaultValue: 'Any',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                        }
+                    },
+                    {
+                        id: 'filterValue',
+                        label: 'Value',
+                        type: 'string',
+                        inline: true,
+                        visibleFor: {
+                            field: 'filterType',
+                            values: ['Name', 'Tag']
+                        }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'execOut',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Look', 'Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement']
+                        }
+                    },
+                    {
+                        id: 'object',
+                        label: 'Object',
+                        type: 'object',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                        }
+                    },
+                    {
+                        id: 'point',
+                        label: 'Point',
+                        type: 'vec3',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                        }
+                    },
+                    {
+                        id: 'normal',
+                        label: 'Normal',
+                        type: 'vec3',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                        }
+                    },
+                    {
+                        id: 'distance',
+                        label: 'Distance',
+                        type: 'float',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                        }
+                    },
+                    {
+                        id: 'value',
+                        label: 'Value',
+                        type: 'float',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Wheel Up', 'Wheel Down']
+                        }
+                    },
+                    {
+                        id: 'x',
+                        label: 'X',
+                        type: 'float',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Look', 'Mouse Movement']
+                        }
+                    },
+                    {
+                        id: 'y',
+                        label: 'Y',
+                        type: 'float',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Look', 'Mouse Movement']
+                        }
+                    },
+                    {
+                        id: 'any',
+                        label: 'Any',
+                        type: 'boolean',
+                        visibleFor: {
+                            field: 'sensor',
+                            values: ['Mouse Movement']
+                        }
+                    }
+                ]
+            },
+            'EDGE-get-screen-position': {
+                type: 'EDGE-get-screen-position',
+                title: 'GET SCREEN POSITION',
+                category: 'Scene',
+                color: '#16a085',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-send-message': {
+                type: 'EDGE-send-message',
+                title: 'SEND MESSAGE',
+                category: 'Game',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'targetMode',
+                        label: 'Target',
+                        type: 'select',
+                        inline: true,
+                        options: ['Specific Object', 'All Objects'],
+                        defaultValue: 'Specific Object',
+                        rerenderOnChange: true
+                    },
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        visibleFor: { field: 'targetMode', values: ['Specific Object'] }
+                    },
+                    { id: 'messageName', label: 'Message', type: 'string', inline: true, defaultValue: '' },
+                    { id: 'content', label: 'Content', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-receive-message': {
+                type: 'EDGE-receive-message',
+                title: 'RECEIVE MESSAGE',
+                category: 'Events',
+                color: '#9b59b6',
+                inputs: [
+                    { id: 'messageName', label: 'Message', type: 'string', inline: true, placeholder: 'Leave empty for any' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'content', label: 'Content', type: 'any' },
+                    { id: 'sender', label: 'Sender', type: 'object' },
+                    { id: 'messageName', label: 'Message', type: 'string' }
+                ]
+            },
+            'EDGE-on-screen': {
+                type: 'EDGE-on-screen',
+                title: 'ON SCREEN',
+                category: 'Scene',
+                color: '#16a085',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' },
+                    {
+                        id: 'checkType',
+                        label: 'Check',
+                        type: 'select',
+                        inline: true,
+                        options: ['Point/Axis', 'Mesh'],
+                        defaultValue: 'Point/Axis'
+                    },
+                    {
+                        id: 'mode',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['X-ray', 'Visible Only'],
+                        defaultValue: 'Visible Only'
+                    }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Visible', type: 'boolean' }
+                ]
+            },
+            'EDGE-branch': {
+                type: 'EDGE-branch',
+                title: 'BRANCH',
+                category: 'Flow',
+                color: '#444',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'condition', label: 'Condition', type: 'boolean' }
+                ],
+                outputs: [
+                    { id: 'true', label: 'True', type: 'exec' },
+                    { id: 'false', label: 'False', type: 'exec' }
+                ]
+            },
+            'EDGE-do-once': {
+                type: 'EDGE-do-once',
+                title: 'DO ONCE',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'reset', label: 'Reset', type: 'exec' },
+                    { id: 'startClosed', label: 'Start Closed', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' }
+                ]
+            },
+            'EDGE-gate': {
+                type: 'EDGE-gate',
+                title: 'GATE',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'enter', label: 'Enter', type: 'exec' },
+                    { id: 'open', label: 'Open', type: 'exec' },
+                    { id: 'close', label: 'Close', type: 'exec' },
+                    { id: 'toggle', label: 'Toggle', type: 'exec' },
+                    { id: 'startClosed', label: 'Start Closed', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'exit', label: 'Exit', type: 'exec' }
+                ]
+            },
+            'EDGE-flip-flop': {
+                type: 'EDGE-flip-flop',
+                title: 'FLIP FLOP',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'reset', label: 'Reset', type: 'exec' },
+                    { id: 'startWithB', label: 'Start With B', type: 'toggle', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'a', label: 'A', type: 'exec' },
+                    { id: 'b', label: 'B', type: 'exec' },
+                    { id: 'isA', label: 'Is A', type: 'boolean' }
+                ]
+            },
+            'EDGE-for-each': {
+                type: 'EDGE-for-each',
+                title: 'FOR EACH',
+                category: 'Logic',
+                color: '#444',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'list', label: 'List', type: 'object' },
+                    { id: 'useRange', label: 'Use Range', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'start', label: 'Start', type: 'int', inline: true, defaultValue: 0 },
+                    { id: 'end', label: 'End', type: 'int', inline: true, defaultValue: 0 },
+                    { id: 'step', label: 'Step', type: 'int', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'loop', label: 'Loop', type: 'exec' },
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-compare': {
+                type: 'EDGE-compare',
+                title: 'COMPARE',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'Value', type: 'object', inline: true, defaultValue: 0 },
+                    { id: 'op', label: 'Op', type: 'select', options: ['==', '!=', '>', '<', '>=', '<=', 'interval'], inline: true, defaultValue: '==', rerenderOnChange: true },
+                    { id: 'b', label: 'B', type: 'object', inline: true, defaultValue: 0, visibleFor: { field: 'op', values: ['==', '!=', '>', '<', '>=', '<='] } },
+                    { id: 'minValue', label: 'Min', type: 'float', inline: true, defaultValue: 0, visibleFor: { field: 'op', values: ['interval'] } },
+                    { id: 'maxValue', label: 'Max', type: 'float', inline: true, defaultValue: 0, visibleFor: { field: 'op', values: ['interval'] } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-add': {
+                type: 'EDGE-add',
+                title: 'ADD',
+                category: 'Math',
+                color: '#444',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'float', label: '', inline: true, defaultValue: 0 },
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-sub': {
+                type: 'EDGE-sub',
+                title: 'SUBTRACT',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'b', label: 'B', type: 'float', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-mul': {
+                type: 'EDGE-mul',
+                title: 'MULTIPLY',
+                category: 'Math',
+                color: '#444',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'float', label: '', inline: true, defaultValue: 0 },
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-div': {
+                type: 'EDGE-div',
+                title: 'DIVIDE',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'b', label: 'B', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-mod': {
+                type: 'EDGE-mod',
+                title: 'MODULO',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'b', label: 'B', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-pow': {
+                type: 'EDGE-pow',
+                title: 'POWER',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'Base', type: 'float', inline: true, defaultValue: 1 },
+                    { id: 'b', label: 'Exp', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-abs': {
+                type: 'EDGE-abs',
+                title: 'ABS',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'input', label: 'Value', type: 'float', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-clamp': {
+                type: 'EDGE-clamp',
+                title: 'CLAMP',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'input', label: 'Value', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'min', label: 'Min', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'max', label: 'Max', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-sin': {
+                type: 'EDGE-sin',
+                title: 'SINE',
+                category: 'Math',
+                color: '#444',
+                inputs: [{ id: 'input', label: 'Rad', type: 'float', inline: true, defaultValue: 0 }],
+                outputs: [{ id: 'output', label: 'Result', type: 'float' }]
+            },
+            'EDGE-cos': {
+                type: 'EDGE-cos',
+                title: 'COSINE',
+                category: 'Math',
+                color: '#444',
+                inputs: [{ id: 'input', label: 'Rad', type: 'float', inline: true, defaultValue: 0 }],
+                outputs: [{ id: 'output', label: 'Result', type: 'float' }]
+            },
+            'EDGE-tan': {
+                type: 'EDGE-tan',
+                title: 'TANGENT',
+                category: 'Math',
+                color: '#444',
+                inputs: [{ id: 'input', label: 'Rad', type: 'float', inline: true, defaultValue: 0 }],
+                outputs: [{ id: 'output', label: 'Result', type: 'float' }]
+            },
+            'EDGE-separate-xyz': {
+                type: 'EDGE-separate-xyz',
+                title: 'SEPARATE XYZ',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'vector', label: 'Vector', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'z', label: 'Z', type: 'float' }
+                ]
+            },
+            'EDGE-combine-xyz': {
+                type: 'EDGE-combine-xyz',
+                title: 'COMBINE XYZ',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'z', label: 'Z', type: 'float', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'vector', label: 'Vector', type: 'vec3' }
+                ]
+            },
+            'EDGE-lerp-float': {
+                type: 'EDGE-lerp-float',
+                title: 'LERP FLOAT',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'b', label: 'B', type: 'float', inline: true, defaultValue: 1 },
+                    { id: 'factor', label: 'Factor', type: 'float', inline: true, defaultValue: 0.5, min: 0, max: 1, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-lerp-vector': {
+                type: 'EDGE-lerp-vector',
+                title: 'LERP VECTOR',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'b', label: 'B', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 } },
+                    { id: 'factor', label: 'Factor', type: 'float', inline: true, defaultValue: 0.5, min: 0, max: 1, step: 0.01 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'vec3' }
+                ]
+            },
+            'EDGE-random-int': {
+                type: 'EDGE-random-int',
+                title: 'RANDOM INT',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'min', label: 'Min', type: 'int', inline: true, defaultValue: 0, step: 1 },
+                    { id: 'max', label: 'Max', type: 'int', inline: true, defaultValue: 10, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'int' }
+                ]
+            },
+            'EDGE-random-float': {
+                type: 'EDGE-random-float',
+                title: 'RANDOM FLOAT',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'min', label: 'Min', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'max', label: 'Max', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-normalize-vector': {
+                type: 'EDGE-normalize-vector',
+                title: 'NORMALIZE VECTOR',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'vector', label: 'Vector', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Vector', type: 'vec3' }
+                ]
+            },
+            'EDGE-vector-length': {
+                type: 'EDGE-vector-length',
+                title: 'VECTOR LENGTH',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'vector', label: 'Vector', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Length', type: 'float' }
+                ]
+            },
+            'EDGE-dot-product': {
+                type: 'EDGE-dot-product',
+                title: 'DOT PRODUCT',
+                category: 'Math',
+                color: '#444',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } },
+                    { id: 'b', label: 'B', type: 'vec3', inline: true, defaultValue: { x: 0, y: 0, z: 0 } }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'float' }
+                ]
+            },
+            'EDGE-get-active-camera': {
+                type: 'EDGE-get-active-camera',
+                title: 'GET ACTIVE CAMERA',
+                category: 'Scene',
+                color: '#f1c40f',
+                outputs: [
+                    { id: 'output', label: 'Camera', type: 'object' }
+                ]
+            },
+            'EDGE-get-var': {
+                type: 'EDGE-get-var',
+                title: 'GET VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-set-var': {
+                type: 'EDGE-set-var',
+                title: 'SET VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-global-var': {
+                type: 'EDGE-get-global-var',
+                title: 'GET GLOBAL VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'varName', label: 'Name', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-set-global-var': {
+                type: 'EDGE-set-global-var',
+                title: 'SET GLOBAL VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-object-var': {
+                type: 'EDGE-get-object-var',
+                title: 'GET OBJECT VAR (LEGACY)',
+                category: 'Variables',
+                color: '#27ae60',
+                hiddenFromMenu: true,
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-set-object-var': {
+                type: 'EDGE-set-object-var',
+                title: 'SET OBJECT VAR (LEGACY)',
+                category: 'Variables',
+                color: '#27ae60',
+                hiddenFromMenu: true,
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-on-collision': {
+                type: 'EDGE-on-collision',
+                title: 'COLLISION',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'When Colliding', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'point', label: 'Point', type: 'vec3' },
+                    { id: 'normal', label: 'Normal', type: 'vec3' },
+                    { id: 'objectSet', label: '(Obj,Pt,Norm) Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-collision-enter': {
+                type: 'EDGE-on-collision-enter',
+                title: 'COLLISION ENTER',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'On Enter', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'point', label: 'Point', type: 'vec3' },
+                    { id: 'normal', label: 'Normal', type: 'vec3' },
+                    { id: 'objectSet', label: '(Obj,Pt,Norm) Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-collision-exit': {
+                type: 'EDGE-on-collision-exit',
+                title: 'COLLISION EXIT',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'On Exit', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'point', label: 'Point', type: 'vec3' },
+                    { id: 'normal', label: 'Normal', type: 'vec3' },
+                    { id: 'objectSet', label: '(Obj,Pt,Norm) Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-trigger': {
+                type: 'EDGE-on-trigger',
+                title: 'ON TRIGGER STAY',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'While Overlapping', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'objectSet', label: 'Object Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-trigger-enter': {
+                type: 'EDGE-on-trigger-enter',
+                title: 'ON TRIGGER ENTER',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'On Enter', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'objectSet', label: 'Object Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-trigger-exit': {
+                type: 'EDGE-on-trigger-exit',
+                title: 'ON TRIGGER EXIT',
+                category: 'Events',
+                color: '#e74c3c',
+                outputs: [
+                    { id: 'execOut', label: 'On Exit', type: 'exec' },
+                    { id: 'other', label: 'Object', type: 'object' },
+                    { id: 'objectSet', label: 'Object Set', type: 'object' }
+                ]
+            },
+            'EDGE-on-gui-click': {
+                type: 'EDGE-on-gui-click',
+                title: 'ON GUI CLICK',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released'] },
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-get-gui-widget': {
+                type: 'EDGE-get-gui-widget',
+                title: 'GET GUI WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-set-widget-text': {
+                type: 'EDGE-set-widget-text',
+                title: 'SET WIDGET TEXT',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'text', label: 'Text', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-widget-text': {
+                type: 'EDGE-get-widget-text',
+                title: 'GET WIDGET TEXT',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'text', label: 'Text', type: 'string' }
+                ]
+            },
+            'EDGE-get-widget-value': {
+                type: 'EDGE-get-widget-value',
+                title: 'GET WIDGET VALUE',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'valueType',
+                        label: 'Value',
+                        type: 'select',
+                        inline: true,
+                        options: ['Position X', 'Position Y', 'Width', 'Height', 'Rotation', 'Scale X', 'Scale Y', 'Opacity', 'Pivot X', 'Pivot Y', 'Text', 'Value', 'Checked', 'Active Tab', 'Active Option'],
+                        defaultValue: 'Position X'
+                    }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'any' }
+                ]
+            },
+            'EDGE-set-widget-value': {
+                type: 'EDGE-set-widget-value',
+                title: 'SET WIDGET VALUE',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'valueType',
+                        label: 'Value',
+                        type: 'select',
+                        inline: true,
+                        options: ['Position X', 'Position Y', 'Width', 'Height', 'Rotation', 'Scale X', 'Scale Y', 'Opacity', 'Pivot X', 'Pivot Y', 'Text', 'Value', 'Checked', 'Active Tab', 'Active Option'],
+                        defaultValue: 'Position X'
+                    },
+                    { id: 'value', label: 'Value', type: 'any', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-widget-visible': {
+                type: 'EDGE-set-widget-visible',
+                title: 'SET WIDGET VISIBLE',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-widget-enabled': {
+                type: 'EDGE-set-widget-enabled',
+                title: 'SET WIDGET ENABLED',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'enabled', label: 'Enabled', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-gui-sprite': {
+                type: 'EDGE-gui-sprite',
+                title: 'SPRITE',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    {
+                        id: 'execIn',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: {
+                            field: 'action',
+                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                        }
+                    },
+                    {
+                        id: 'action',
+                        label: 'Action',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME'],
+                        defaultValue: 'SET ANIMATION'
+                    },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'animationName',
+                        label: 'Animation',
+                        type: 'string',
+                        inline: true,
+                        placeholder: 'idle',
+                        visibleFor: {
+                            field: 'action',
+                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                        }
+                    },
+                    {
+                        id: 'startFrame',
+                        label: 'Start',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 1,
+                        min: 1,
+                        step: 1,
+                        visibleFor: { field: 'action', values: ['FRAME RANGE'] }
+                    },
+                    {
+                        id: 'endFrame',
+                        label: 'End',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 1,
+                        min: 1,
+                        step: 1,
+                        visibleFor: { field: 'action', values: ['FRAME RANGE'] }
+                    },
+                    {
+                        id: 'fps',
+                        label: 'FPS',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 8,
+                        min: 0.1,
+                        step: 0.1,
+                        visibleFor: { field: 'action', values: ['ANIMATION FPS'] }
+                    },
+                    {
+                        id: 'loop',
+                        label: 'Loop',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: true,
+                        visibleFor: { field: 'action', values: ['SET LOOP'] }
+                    },
+                    {
+                        id: 'flipX',
+                        label: 'Flip X',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: false,
+                        visibleFor: { field: 'action', values: ['SPRITE FLIP'] }
+                    },
+                    {
+                        id: 'flipY',
+                        label: 'Flip Y',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: false,
+                        visibleFor: { field: 'action', values: ['SPRITE FLIP'] }
+                    },
+                    {
+                        id: 'frame',
+                        label: 'Frame',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 1,
+                        min: 1,
+                        step: 1,
+                        visibleFor: { field: 'action', values: ['SET FRAME'] }
+                    },
+                    {
+                        id: 'mode',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Pause', 'Resume'],
+                        defaultValue: 'Pause',
+                        visibleFor: { field: 'action', values: ['PAUSE / RESUME'] }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'execOut',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: {
+                            field: 'action',
+                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                        }
+                    },
+                    { id: 'startFrame', label: 'Start', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
+                    { id: 'endFrame', label: 'End', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
+                    { id: 'fps', label: 'FPS', type: 'float', visibleFor: { field: 'action', values: ['ANIMATION FPS'] } },
+                    { id: 'frame', label: 'Frame', type: 'int', visibleFor: { field: 'action', values: ['GET CURRENT FRAME', 'SET FRAME'] } }
+                ]
+            },
+            'EDGE-gui-progress-bar': {
+                type: 'EDGE-gui-progress-bar',
+                title: 'PROGRESS BAR',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    {
+                        id: 'execIn',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: {
+                            field: 'action',
+                            values: ['SET PERCENT', 'SET MIN', 'SET MAX']
+                        }
+                    },
+                    {
+                        id: 'action',
+                        label: 'Action',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['GET PERCENT', 'SET PERCENT', 'GET FILL END', 'SET MIN', 'SET MAX'],
+                        optionDescriptions: {
+                            'GET FILL END': 'Returns a Vector2 with the X/Y position at the end of the progress bar fill.',
+                            'GET PERCENT': 'Get the percentage from the progress bar.'
+                        },
+                        defaultValue: 'GET PERCENT'
+                    },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'percent',
+                        label: 'Percent',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 1,
+                        min: 0,
+                        max: 1,
+                        step: 0.01,
+                        description: 'Normalized fill amount from 0 to 1.',
+                        visibleFor: { field: 'action', values: ['SET PERCENT'] }
+                    },
+                    {
+                        id: 'minValue',
+                        label: 'Min',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'action', values: ['SET MIN'] }
+                    },
+                    {
+                        id: 'maxValue',
+                        label: 'Max',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 1,
+                        visibleFor: { field: 'action', values: ['SET MAX'] }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'execOut',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: {
+                            field: 'action',
+                            values: ['SET PERCENT', 'SET MIN', 'SET MAX']
+                        }
+                    },
+                    {
+                        id: 'percent',
+                        label: 'Percent',
+                        type: 'float',
+                        visibleFor: { field: 'action', values: ['GET PERCENT'] }
+                    },
+                    {
+                        id: 'fillEnd',
+                        label: 'Fill End',
+                        type: 'vec2',
+                        visibleFor: { field: 'action', values: ['GET FILL END'] }
+                    }
+                ]
+            },
+            'EDGE-gui-switch': {
+                type: 'EDGE-gui-switch',
+                title: 'SWITCH',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    {
+                        id: 'execIn',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: { field: 'action', values: ['SET VALUE'] }
+                    },
+                    {
+                        id: 'action',
+                        label: 'Action',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['GET VALUE', 'SET VALUE'],
+                        defaultValue: 'GET VALUE'
+                    },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'value',
+                        label: 'Value',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: true,
+                        visibleFor: { field: 'action', values: ['SET VALUE'] }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'execOut',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: { field: 'action', values: ['SET VALUE'] }
+                    },
+                    {
+                        id: 'value',
+                        label: 'Value',
+                        type: 'boolean',
+                        visibleFor: { field: 'action', values: ['GET VALUE'] }
+                    }
+                ]
+            },
+            'EDGE-gui-slider': {
+                type: 'EDGE-gui-slider',
+                title: 'SLIDER',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    {
+                        id: 'execIn',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: { field: 'action', values: ['SET PERCENT'] }
+                    },
+                    {
+                        id: 'action',
+                        label: 'Action',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['GET PERCENT', 'SET PERCENT'],
+                        defaultValue: 'GET PERCENT'
+                    },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'percent',
+                        label: 'Percent',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 1,
+                        min: 0,
+                        max: 1,
+                        step: 0.01,
+                        description: 'Normalized slider value from 0 to 1.',
+                        visibleFor: { field: 'action', values: ['SET PERCENT'] }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'execOut',
+                        label: '',
+                        type: 'exec',
+                        visibleFor: { field: 'action', values: ['SET PERCENT'] }
+                    },
+                    {
+                        id: 'percent',
+                        label: 'Percent',
+                        type: 'float',
+                        visibleFor: { field: 'action', values: ['GET PERCENT'] }
+                    }
+                ]
+            },
+            'EDGE-gui-grid-layout': {
+                type: 'EDGE-gui-grid-layout',
+                title: 'GRID LAYOUT',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    {
+                        id: 'action',
+                        label: 'Action',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['GET CHILD COUNT', 'GET CHILD BY INDEX', 'GET CHILD BY NAME'],
+                        optionDescriptions: {
+                            'GET CHILD COUNT': 'Returns how many visible direct children the Grid Layout currently has.',
+                            'GET CHILD BY INDEX': 'Returns a direct child widget by its zero-based order inside the Grid Layout.',
+                            'GET CHILD BY NAME': 'Returns a direct child widget by name, logic name, or ID.'
+                        },
+                        defaultValue: 'GET CHILD COUNT'
+                    },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'index',
+                        label: 'Index',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'action', values: ['GET CHILD BY INDEX'] }
+                    },
+                    {
+                        id: 'name',
+                        label: 'Name',
+                        type: 'string',
+                        inline: true,
+                        visibleFor: { field: 'action', values: ['GET CHILD BY NAME'] }
+                    }
+                ],
+                outputs: [
+                    {
+                        id: 'count',
+                        label: 'Count',
+                        type: 'int',
+                        visibleFor: { field: 'action', values: ['GET CHILD COUNT'] }
+                    },
+                    {
+                        id: 'child',
+                        label: 'Child',
+                        type: 'object',
+                        visibleFor: { field: 'action', values: ['GET CHILD BY INDEX', 'GET CHILD BY NAME'] }
+                    }
+                ]
+            },
+            'EDGE-manage-interface': {
+                type: 'EDGE-manage-interface',
+                title: 'MANAGE INTERFACE',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'action', label: 'Action', type: 'select', inline: true, options: ['set', 'add', 'remove'], defaultValue: 'set' },
+                    { id: 'interfaceName', label: 'Interface', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-cursor-visible': {
+                type: 'EDGE-set-cursor-visible',
+                title: 'HIDE/SHOW CURSOR',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-group-inputs': {
+                type: 'EDGE-group-inputs',
+                title: 'INPUTS',
+                category: 'Groups',
+                color: '#16a085',
+                outputs: [],
+                hiddenFromMenu: true,
+                notice: {
+                    type: 'info',
+                    title: 'Group Boundary',
+                    text: 'Connect outputs to internal inputs.'
+                }
+            },
+            'EDGE-group-outputs': {
+                type: 'EDGE-group-outputs',
+                title: 'OUTPUTS',
+                category: 'Groups',
+                color: '#16a085',
+                inputs: [],
+                hiddenFromMenu: true,
+                notice: {
+                    type: 'info',
+                    title: 'Group Boundary',
+                    text: 'Connect internal outputs to inputs.'
+                }
+            },
+            'EDGE-set-cursor': {
+                type: 'EDGE-set-cursor',
+                title: 'SET CURSOR',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'texture', label: 'Texture', type: 'string', inline: true, placeholder: 'textures/cursor.png' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-mouse-position': {
+                type: 'EDGE-set-mouse-position',
+                title: 'SET CURSOR POSITION',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-mouse-position': {
+                type: 'EDGE-get-mouse-position',
+                title: 'GET CURSOR POSITION',
+                category: 'GUI',
+                color: '#d97706',
+                outputs: [
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-set-state': {
+                type: 'EDGE-set-state',
+                title: 'SET STATE',
+                category: 'Flow',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'state', label: 'State Name', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-character-controller': {
+                type: 'EDGE-character-controller',
+                title: 'CHARACTER CONTROLLER',
+                category: 'Character',
+                color: '#e67e22',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Player', type: 'object', description: 'The Player Character to move' },
+                    { id: 'horizontal', label: 'Horiz. Axis', type: 'object', inline: true, description: 'Raw String Input (e.g Horizontal) or Float Link' },
+                    { id: 'vertical', label: 'Vert. Axis', type: 'object', inline: true, description: 'Raw String Input (e.g Vertical) or Float Link' },
+                    { id: 'moveSpeed', label: 'Move Speed', type: 'float', inline: true, defaultValue: 5.0, description: 'Movement Velocity' },
+                    { id: 'relativeBy', label: 'Relative By', type: 'object', description: 'Optional: Object to make movement relative to (e.g Camera). Use \"@camera\" for active camera.' },
+                    { id: 'forwardAxis', label: 'Forward Axis', type: 'select', inline: true, options: ['+Z', '-Z', '+X', '-X', '+Y', '-Y'], description: 'Mesh default facing direction' },
+                    { id: 'turnSpeed', label: 'Turn Speed', type: 'float', inline: true, defaultValue: 10.0, description: 'How fast the character turns to face movement' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-velocity': {
+                type: 'EDGE-set-velocity',
+                title: 'SET VELOCITY',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to move' },
+                    { id: 'velocity', label: 'Velocity', type: 'vec3', inline: true, description: 'Target linear velocity' },
+                    { id: 'isLocal', label: 'Local', type: 'toggle', inline: true, description: 'If true, velocity is relative to object rotation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-angular-velocity': {
+                type: 'EDGE-set-angular-velocity',
+                title: 'SET ANGULAR VELOCITY',
+                category: 'Transform',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to rotate' },
+                    { id: 'velocity', label: 'Velocity', type: 'vec3', inline: true, description: 'Target angular velocity (radians/s)' },
+                    { id: 'isLocal', label: 'Local', type: 'toggle', inline: true, description: 'If true, rotation axis is relative to object rotation' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-jump': {
+                type: 'EDGE-jump',
+                title: 'JUMP',
+                category: 'Character',
+                color: '#3498db',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'The physics object to jump' },
+                    { id: 'jumpForce', label: 'Jump Force', type: 'float', inline: true, defaultValue: 5.0 },
+                    { id: 'maxJumps', label: 'Max Jumps', type: 'int', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-3rd-person-camera': {
+                type: 'EDGE-3rd-person-camera',
+                title: '3RD PERSON CAMERA',
+                category: 'Character',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Camera', type: 'object', description: 'The Scene Camera Object to control' },
+                    { id: 'player', label: 'Player', type: 'object', description: 'The Player Character/Target to orbit around' },
+                    { id: 'axisX', label: 'Axis X', type: 'object', inline: true, description: 'Raw String Input Name (e.g Mouse X) or Float Logic Link' },
+                    { id: 'axisY', label: 'Axis Y', type: 'object', inline: true, description: 'Raw String Input Name (e.g Mouse Y) or Float Logic Link' },
+                    { id: 'minDist', label: 'Min Dist', type: 'float', inline: true, defaultValue: 2.0, description: 'Absolute Minimum Cam Distance allowed' },
+                    { id: 'maxDist', label: 'Max Dist', type: 'float', inline: true, defaultValue: 10.0, description: 'Absolute Maximum Cam Distance allowed' },
+                    { id: 'baseDist', label: 'Base Distance', type: 'float', inline: true, defaultValue: 5.0, description: 'Dynamic Zoom Parameter (Can be overwritten by Links)' },
+                    { id: 'sensX', label: 'Sens. X', type: 'float', inline: true, defaultValue: 1.0, description: 'Horizontal Mouse Sensitivity' },
+                    { id: 'sensY', label: 'Sens. Y', type: 'float', inline: true, defaultValue: 1.0, description: 'Vertical Mouse Sensitivity' },
+                    { id: 'yOffset', label: 'Height Adjust', type: 'float', inline: true, defaultValue: 1.0, description: 'Vertical offset applied to player focus point' },
+                    { id: 'camOffset', label: 'Cam offset adjust', type: 'vec2', inline: true, defaultValue: { x: 0, y: 0 }, axisLabels: { x: 'H', y: 'V' }, description: 'Framing offset relative to camera axes (H = horizontal, V = vertical)' },
+                    { id: 'invX', label: 'Invert X', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Horizontal Look Direction' },
+                    { id: 'invY', label: 'Invert Y', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Vertical Look Direction' },
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, defaultValue: '', description: 'Collision Tag for raycast Anti-Clipping (e.g Use \"static\" to collide against all map terrain)' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-camera': {
+                type: 'EDGE-set-camera',
+                title: 'SET CAMERA',
+                category: 'Scene',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Camera', type: 'object', description: 'Camera object that becomes the active game view camera.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+
+            // ?????? Logic gates ?????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????
+            'EDGE-and': {
+                type: 'EDGE-and',
+                title: 'AND',
+                category: 'Logic',
+                color: '#2980b9',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'object', label: 'In' },
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-or': {
+                type: 'EDGE-or',
+                title: 'OR',
+                category: 'Logic',
+                color: '#8e44ad',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'object', label: 'In' },
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-not': {
+                type: 'EDGE-not',
+                title: 'NOT',
+                category: 'Logic',
+                color: '#c0392b',
+                inputs: [
+                    { id: 'input', label: 'In', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-and-flow': {
+                type: 'EDGE-and-flow',
+                title: 'AND',
+                category: 'Flow',
+                color: '#2980b9',
+                inputs: [
+                    { id: 'execA', label: 'A', type: 'exec' },
+                    { id: 'execB', label: 'B', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-or-flow': {
+                type: 'EDGE-or-flow',
+                title: 'OR',
+                category: 'Flow',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execA', label: 'A', type: 'exec' },
+                    { id: 'execB', label: 'B', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-not-flow': {
+                type: 'EDGE-not-flow',
+                title: 'NOT',
+                category: 'Flow',
+                color: '#c0392b',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-sequence': {
+                type: 'EDGE-sequence',
+                title: 'SEQUENCE',
+                category: 'Flow',
+                color: '#1abc9c',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' }
+                ],
+                dynamic: true,
+                dynamicMinPorts: 1,
+                dynamicPort: { side: 'output', type: 'exec', label: '' }
+            }
+        };
+        this.customConfigs = {};
+        Object.values(this.configs).forEach((config) => {
+            if (config && config.category === 'Events') {
+                config.color = DEFAULT_EVENT_NODE_COLOR;
+            }
+        });
+        this._normalizeExecLabelMap(this.configs);
+    }
+
+    _normalizeExecPortLabels(config) {
+        if (!config || typeof config !== 'object') return;
+
+        const normalizePorts = (ports) => {
+            if (!Array.isArray(ports)) return;
+            ports.forEach((port) => {
+                if (!port || typeof port !== 'object' || port.type !== 'exec') return;
+                const id = String(port.id || '').toLowerCase();
+                const hasLabel = port.label !== undefined && String(port.label).trim() !== '';
+                if (hasLabel) return;
+                if (id === 'execin') port.label = 'In';
+                else if (id === 'execout') port.label = 'Out';
+            });
+        };
+
+        normalizePorts(config.inputs);
+        normalizePorts(config.outputs);
+    }
+
+    _normalizeExecLabelMap(configMap) {
+        if (!configMap || typeof configMap !== 'object') return;
+        Object.values(configMap).forEach((config) => this._normalizeExecPortLabels(config));
+    }
+
+    setCustomConfigs(configs = {}) {
+        this.customConfigs = (configs && typeof configs === 'object') ? { ...configs } : {};
+        this._normalizeExecLabelMap(this.customConfigs);
+    }
+
+    getConfig(type) {
+        const config = this.customConfigs[type] || this.configs[type];
+        this._normalizeExecPortLabels(config);
+        return config;
+    }
+
+    getAllConfigs() {
+        this._normalizeExecLabelMap(this.configs);
+        this._normalizeExecLabelMap(this.customConfigs);
+        return [...Object.values(this.configs), ...Object.values(this.customConfigs)];
+    }
+}
+
+

@@ -1,0 +1,741 @@
+﻿import {
+    PROJECT_GUI_FILENAME,
+    createDefaultGUIAsset,
+    createInterface,
+    createWidget,
+    getGridLayoutChildLocalRects,
+    getWidgetAnchorOffsets,
+    getWidgetLocalRect,
+    getWidgetLocalRectFromOffsetXY,
+    getWidgetOffsetXY,
+    normalizeWidgetAnchor,
+    normalizeWidgetPivot,
+    sanitizeGUIAsset,
+    sanitizeInterface,
+    sanitizeWidget
+} from '../../shared/GUIAsset.js?v=32';
+
+function normalizeProjectRoot(projectRoot) {
+    return typeof projectRoot === 'string'
+        ? projectRoot.replace(/\\/g, '/').replace(/\/$/, '')
+        : null;
+}
+
+function createTemplateId() {
+    return `widget-template-${Math.random().toString(36).slice(2, 8)}${Date.now().toString(36)}`;
+}
+
+function cloneValue(value) {
+    if (typeof globalThis.structuredClone === 'function') {
+        return globalThis.structuredClone(value);
+    }
+    return JSON.parse(JSON.stringify(value));
+}
+
+class ProjectGUIEditor {
+    constructor() {
+        this.projectRoot = null;
+        this.assetPath = null;
+        this.asset = createDefaultGUIAsset();
+        this.fileExists = false;
+        this.dirty = false;
+        this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
+        this.selectedWidgetId = null;
+    }
+
+    getAssetPath(projectRoot = this.projectRoot) {
+        const normalizedRoot = normalizeProjectRoot(projectRoot);
+        return normalizedRoot ? `${normalizedRoot}/${PROJECT_GUI_FILENAME}` : null;
+    }
+
+    async ensureLoaded(projectRoot) {
+        const normalizedRoot = normalizeProjectRoot(projectRoot);
+        if (!normalizedRoot) {
+            this.projectRoot = null;
+            this.assetPath = null;
+            this.asset = createDefaultGUIAsset();
+            this.fileExists = false;
+            this.dirty = false;
+            this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
+            this.selectedWidgetId = null;
+            return this.asset;
+        }
+
+        const nextAssetPath = this.getAssetPath(normalizedRoot);
+        if (normalizedRoot === this.projectRoot && nextAssetPath === this.assetPath) {
+            this.ensureSelection();
+            return this.asset;
+        }
+
+        // New project/root: force selection reset so editor UI doesn't carry state across projects.
+        this.selectedInterfaceId = null;
+        this.selectedWidgetId = null;
+        this.projectRoot = normalizedRoot;
+        this.assetPath = nextAssetPath;
+        this.fileExists = false;
+
+        try {
+            const response = await fetch(`/fs/read?path=${encodeURIComponent(this.assetPath)}&t=${Date.now()}`);
+            if (response.ok) {
+                this.asset = sanitizeGUIAsset(await response.json());
+                this.fileExists = true;
+            } else {
+                this.asset = createDefaultGUIAsset();
+            }
+        } catch (error) {
+            console.warn('[ProjectGUIEditor] Failed to load GUI asset, using defaults.', error);
+            this.asset = createDefaultGUIAsset();
+        }
+
+        this.dirty = !this.fileExists;
+        this.ensureSelection();
+        return this.asset;
+    }
+
+    ensureSelection() {
+        if (!Array.isArray(this.asset.interfaces) || this.asset.interfaces.length === 0) {
+            this.asset.interfaces = [createInterface({ name: 'Main Interface', layer: 0 })];
+        }
+        if (!this.selectedInterfaceId || !this.getInterfaceById(this.selectedInterfaceId)) {
+            this.selectedInterfaceId = this.asset.interfaces[0].id;
+        }
+        if (this.selectedWidgetId && !this.getWidgetById(this.selectedInterfaceId, this.selectedWidgetId)) {
+            this.selectedWidgetId = null;
+        }
+    }
+
+    async save() {
+        if (!this.assetPath) return false;
+        const response = await fetch('/api/save', {
+            method: 'POST',
+            body: JSON.stringify({
+                path: this.assetPath,
+                content: JSON.stringify(this.asset, null, 2)
+            })
+        });
+        if (!response.ok) {
+            throw new Error(`Failed to save GUI asset: ${this.assetPath}`);
+        }
+        this.fileExists = true;
+        this.dirty = false;
+        return true;
+    }
+
+    markDirty() {
+        this.dirty = true;
+    }
+
+    syncViewportSize(width, height, markDirty = false) {
+        const nextWidth = Math.max(1, Number(width) || 1280);
+        const nextHeight = Math.max(1, Number(height) || 720);
+        if (
+            this.asset.metadata.viewportWidth === nextWidth &&
+            this.asset.metadata.viewportHeight === nextHeight
+        ) {
+            return;
+        }
+        this.asset.metadata.viewportWidth = nextWidth;
+        this.asset.metadata.viewportHeight = nextHeight;
+        if (markDirty) this.markDirty();
+    }
+
+    getViewportSize() {
+        return {
+            width: Number(this.asset.metadata.viewportWidth) || 1280,
+            height: Number(this.asset.metadata.viewportHeight) || 720
+        };
+    }
+
+    getSortedInterfaces() {
+        return [...this.asset.interfaces].sort((a, b) => {
+            if (a.layer !== b.layer) return a.layer - b.layer;
+            return a.name.localeCompare(b.name);
+        });
+    }
+
+    normalizeInterfaceLayers() {
+        this.getSortedInterfaces().forEach((guiInterface, index) => {
+            guiInterface.layer = index;
+        });
+    }
+
+    getInterfaceById(interfaceId) {
+        return this.asset.interfaces.find((guiInterface) => guiInterface.id === interfaceId) || null;
+    }
+
+    getSelectedInterface() {
+        return this.getInterfaceById(this.selectedInterfaceId);
+    }
+
+    selectInterface(interfaceId) {
+        const guiInterface = this.getInterfaceById(interfaceId);
+        if (!guiInterface) return null;
+        this.selectedInterfaceId = guiInterface.id;
+        if (this.selectedWidgetId && !this.getWidgetById(interfaceId, this.selectedWidgetId)) {
+            this.selectedWidgetId = null;
+        }
+        return guiInterface;
+    }
+
+    clearSelection() {
+        this.selectedWidgetId = null;
+    }
+
+    selectWidget(interfaceId, widgetId) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+        this.selectedInterfaceId = interfaceId;
+        this.selectedWidgetId = widgetId;
+        return widget;
+    }
+
+    getSelectedWidget() {
+        if (!this.selectedInterfaceId || !this.selectedWidgetId) return null;
+        return this.getWidgetById(this.selectedInterfaceId, this.selectedWidgetId);
+    }
+
+    getWidgetTemplates() {
+        const templates = Array.isArray(this.asset?.metadata?.widgetTemplates)
+            ? this.asset.metadata.widgetTemplates
+            : [];
+        return templates
+            .filter((template) => template && Array.isArray(template.widgets) && template.widgets.length > 0)
+            .slice()
+            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    }
+
+    getWidgetTemplateById(templateId) {
+        return this.getWidgetTemplates().find((template) => template.id === templateId) || null;
+    }
+
+    saveWidgetTemplate(name, template) {
+        const trimmedName = String(name || '').trim();
+        if (!trimmedName || !template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+        if (!this.asset.metadata || typeof this.asset.metadata !== 'object') {
+            this.asset.metadata = {};
+        }
+        if (!Array.isArray(this.asset.metadata.widgetTemplates)) {
+            this.asset.metadata.widgetTemplates = [];
+        }
+
+        const savedTemplate = {
+            id: createTemplateId(),
+            name: trimmedName,
+            rootId: template.rootId || template.widgets[0]?.id || '',
+            widgets: cloneValue(template.widgets)
+        };
+        this.asset.metadata.widgetTemplates.push(savedTemplate);
+        this.markDirty();
+        return savedTemplate;
+    }
+
+    deleteWidgetTemplate(templateId) {
+        if (!templateId || !Array.isArray(this.asset?.metadata?.widgetTemplates)) return false;
+        const beforeCount = this.asset.metadata.widgetTemplates.length;
+        this.asset.metadata.widgetTemplates = this.asset.metadata.widgetTemplates.filter((template) => template?.id !== templateId);
+        if (this.asset.metadata.widgetTemplates.length === beforeCount) return false;
+        this.markDirty();
+        return true;
+    }
+
+    addInterface() {
+        const nextLayer = this.asset.interfaces.length > 0
+            ? Math.max(...this.asset.interfaces.map((guiInterface) => guiInterface.layer)) + 1
+            : 0;
+        const guiInterface = createInterface({
+            name: `Interface ${this.asset.interfaces.length + 1}`,
+            layer: nextLayer,
+            widgets: []
+        });
+        this.asset.interfaces.push(guiInterface);
+        this.selectedInterfaceId = guiInterface.id;
+        this.selectedWidgetId = null;
+        this.markDirty();
+        return guiInterface;
+    }
+
+    deleteInterface(interfaceId) {
+        if (!this.getInterfaceById(interfaceId)) return false;
+        this.asset.interfaces = this.asset.interfaces.filter((guiInterface) => guiInterface.id !== interfaceId);
+        if (this.asset.interfaces.length === 0) {
+            this.asset.interfaces.push(createInterface({ name: 'Main Interface', layer: 0 }));
+        }
+        this.normalizeInterfaceLayers();
+        this.selectedInterfaceId = this.asset.interfaces[0].id;
+        this.selectedWidgetId = null;
+        this.markDirty();
+        return true;
+    }
+
+    reorderInterface(interfaceId, direction) {
+        const ordered = this.getSortedInterfaces();
+        const index = ordered.findIndex((guiInterface) => guiInterface.id === interfaceId);
+        if (index < 0) return false;
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= ordered.length) return false;
+        const currentLayer = ordered[index].layer;
+        ordered[index].layer = ordered[targetIndex].layer;
+        ordered[targetIndex].layer = currentLayer;
+        this.normalizeInterfaceLayers();
+        this.markDirty();
+        return true;
+    }
+
+    moveInterfaceToIndex(interfaceId, targetIndex) {
+        const ordered = this.getSortedInterfaces();
+        const currentIndex = ordered.findIndex((guiInterface) => guiInterface.id === interfaceId);
+        if (currentIndex < 0) return false;
+        const clampedIndex = Math.max(0, Math.min(targetIndex, ordered.length - 1));
+        if (clampedIndex === currentIndex) return false;
+        const moved = ordered.splice(currentIndex, 1)[0];
+        ordered.splice(clampedIndex, 0, moved);
+        ordered.forEach((guiInterface, index) => {
+            guiInterface.layer = index;
+        });
+        this.markDirty();
+        return true;
+    }
+
+    updateInterface(interfaceId, patch = {}) {
+        const guiInterface = this.getInterfaceById(interfaceId);
+        if (!guiInterface) return null;
+        const sanitized = sanitizeInterface({ ...guiInterface, ...patch }, guiInterface.layer);
+        guiInterface.name = sanitized.name;
+        guiInterface.layer = sanitized.layer;
+        guiInterface.visible = sanitized.visible;
+        guiInterface.interactive = sanitized.interactive;
+        this.markDirty();
+        return guiInterface;
+    }
+
+    getWidgets(interfaceId) {
+        return this.getInterfaceById(interfaceId)?.widgets || [];
+    }
+
+    getWidgetById(interfaceId, widgetId) {
+        return this.getWidgets(interfaceId).find((widget) => widget.id === widgetId) || null;
+    }
+
+    getWidgetComputedLocalRect(interfaceId, widgetId, containerRectOverride = null) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+
+        const containerRect = containerRectOverride || this.getContainerRect(interfaceId, widget.parentId || null);
+        if (!containerRect) return null;
+
+        if (widget.parentId) {
+            const parent = this.getWidgetById(interfaceId, widget.parentId);
+            if (parent && parent.type === 'grid-layout') {
+                const siblings = this.getWidgetChildren(interfaceId, parent.id);
+                const rectsById = getGridLayoutChildLocalRects(
+                    parent,
+                    siblings,
+                    containerRect.width,
+                    containerRect.height
+                );
+                if (rectsById.has(widget.id)) {
+                    return rectsById.get(widget.id);
+                }
+            }
+        }
+
+        return getWidgetLocalRect(widget, containerRect.width, containerRect.height);
+    }
+
+    getContainerRect(interfaceId, parentId = null) {
+        if (!parentId) {
+            const viewport = this.getViewportSize();
+            return {
+                x: 0,
+                y: 0,
+                width: Math.max(1, Number(viewport.width) || 1),
+                height: Math.max(1, Number(viewport.height) || 1)
+            };
+        }
+        return this.getWidgetAbsoluteRect(interfaceId, parentId);
+    }
+
+    getWidgetLocalLayout(interfaceId, widgetId) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+        const containerRect = this.getContainerRect(interfaceId, widget.parentId || null);
+        if (!containerRect) return null;
+        const localRect = this.getWidgetComputedLocalRect(interfaceId, widgetId, containerRect)
+            || getWidgetLocalRect(widget, containerRect.width, containerRect.height);
+        return { widget, containerRect, localRect };
+    }
+
+    getWidgetOffset(interfaceId, widgetId) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout) return null;
+        return getWidgetOffsetXY(
+            layout.widget,
+            layout.containerRect.width,
+            layout.containerRect.height,
+            layout.localRect.x,
+            layout.localRect.y,
+            layout.localRect.width,
+            layout.localRect.height
+        );
+    }
+
+    applyWidgetLocalRect(interfaceId, widgetId, nextLocalRect, options = {}) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout || !nextLocalRect) return null;
+        const { widget, containerRect } = layout;
+        const width = Math.max(1, Number(nextLocalRect.width) || 1);
+        const height = Math.max(1, Number(nextLocalRect.height) || 1);
+        const x = Number(nextLocalRect.x) || 0;
+        const y = Number(nextLocalRect.y) || 0;
+        const nextMargin = getWidgetAnchorOffsets(
+            normalizeWidgetAnchor(widget.anchor),
+            x,
+            y,
+            width,
+            height,
+            containerRect.width,
+            containerRect.height
+        );
+
+        const offsets = getWidgetOffsetXY(
+            { anchor: widget.anchor, pivot: normalizeWidgetPivot(widget.pivot) },
+            containerRect.width,
+            containerRect.height,
+            x,
+            y,
+            width,
+            height
+        );
+
+        widget.margin = nextMargin;
+        widget.width = width;
+        widget.height = height;
+        widget.x = offsets.x;
+        widget.y = offsets.y;
+        if (options.updatePivot) {
+            widget.pivot = normalizeWidgetPivot(options.updatePivot, widget.pivot);
+        }
+        if (options.updateAnchor) {
+            widget.anchor = normalizeWidgetAnchor(options.updateAnchor, widget.anchor);
+        }
+        this.markDirty();
+        return widget;
+    }
+
+    setWidgetOffset(interfaceId, widgetId, x, y, width = null, height = null) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout) return null;
+        const nextWidth = Math.max(1, Number(width ?? layout.localRect.width) || layout.localRect.width || 1);
+        const nextHeight = Math.max(1, Number(height ?? layout.localRect.height) || layout.localRect.height || 1);
+        const nextLocalRect = getWidgetLocalRectFromOffsetXY(
+            layout.widget,
+            layout.containerRect.width,
+            layout.containerRect.height,
+            Number(x) || 0,
+            Number(y) || 0,
+            nextWidth,
+            nextHeight
+        );
+        return this.applyWidgetLocalRect(interfaceId, widgetId, nextLocalRect);
+    }
+
+    setWidgetSizeKeepingOffset(interfaceId, widgetId, width, height) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout) return null;
+        const offset = this.getWidgetOffset(interfaceId, widgetId) || { x: 0, y: 0 };
+        return this.setWidgetOffset(interfaceId, widgetId, offset.x, offset.y, width, height);
+    }
+
+    setWidgetAnchorPreset(interfaceId, widgetId, anchor, pivot = null) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout) return null;
+        const { widget, containerRect, localRect } = layout;
+        const nextAnchor = normalizeWidgetAnchor(anchor, widget.anchor);
+        const nextPivot = normalizeWidgetPivot(
+            Array.isArray(pivot) && pivot.length >= 2 ? pivot : widget.pivot,
+            widget.pivot
+        );
+        const nextMargin = getWidgetAnchorOffsets(
+            nextAnchor,
+            localRect.x,
+            localRect.y,
+            localRect.width,
+            localRect.height,
+            containerRect.width,
+            containerRect.height
+        );
+        const nextOffset = getWidgetOffsetXY(
+            { anchor: nextAnchor, pivot: nextPivot },
+            containerRect.width,
+            containerRect.height,
+            localRect.x,
+            localRect.y,
+            localRect.width,
+            localRect.height
+        );
+        widget.anchor = nextAnchor;
+        widget.pivot = nextPivot;
+        widget.margin = nextMargin;
+        widget.width = localRect.width;
+        widget.height = localRect.height;
+        widget.x = nextOffset.x;
+        widget.y = nextOffset.y;
+        this.markDirty();
+        return widget;
+    }
+
+    setWidgetPivot(interfaceId, widgetId, pivotX, pivotY) {
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (!layout) return null;
+        const { widget, containerRect, localRect } = layout;
+        const nextPivot = normalizeWidgetPivot([pivotX, pivotY], widget.pivot);
+        const nextOffset = getWidgetOffsetXY(
+            { anchor: widget.anchor, pivot: nextPivot },
+            containerRect.width,
+            containerRect.height,
+            localRect.x,
+            localRect.y,
+            localRect.width,
+            localRect.height
+        );
+        widget.pivot = nextPivot;
+        widget.x = nextOffset.x;
+        widget.y = nextOffset.y;
+        this.markDirty();
+        return widget;
+    }
+
+    setWidgetMargin(interfaceId, widgetId, marginPatch = {}) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+        const current = Array.isArray(widget.margin) ? widget.margin : [0, 0, 0, 0];
+        const nextMargin = [
+            Number.isFinite(Number(marginPatch[0])) ? Number(marginPatch[0]) : current[0],
+            Number.isFinite(Number(marginPatch[1])) ? Number(marginPatch[1]) : current[1],
+            Number.isFinite(Number(marginPatch[2])) ? Number(marginPatch[2]) : current[2],
+            Number.isFinite(Number(marginPatch[3])) ? Number(marginPatch[3]) : current[3]
+        ];
+        widget.margin = nextMargin;
+        const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
+        if (layout) {
+            const offset = this.getWidgetOffset(interfaceId, widgetId) || { x: widget.x || 0, y: widget.y || 0 };
+            widget.width = layout.localRect.width;
+            widget.height = layout.localRect.height;
+            widget.x = offset.x;
+            widget.y = offset.y;
+        }
+        this.markDirty();
+        return widget;
+    }
+
+    addWidget(interfaceId, type, overrides = {}, parentId = null) {
+        const guiInterface = this.getInterfaceById(interfaceId);
+        if (!guiInterface) return null;
+        const typeCount = guiInterface.widgets.filter((widget) => widget.type === type).length + 1;
+        const typeLabel = String(type || '')
+            .split('-')
+            .filter(Boolean)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(' ');
+        const baseOverrides = overrides && typeof overrides === 'object' ? { ...overrides } : {};
+        if (!Array.isArray(baseOverrides.pivot) || baseOverrides.pivot.length < 2) {
+            baseOverrides.pivot = [0.5, 0.5];
+        }
+        const widget = createWidget(type, {
+            name: baseOverrides.name || `${typeLabel} ${typeCount}`,
+            parentId,
+            ...baseOverrides
+        });
+        guiInterface.widgets.push(widget);
+        this.selectedInterfaceId = interfaceId;
+        this.selectedWidgetId = widget.id;
+        this.markDirty();
+        return widget;
+    }
+
+    updateWidget(interfaceId, widgetId, patch = {}) {
+        const widgets = this.getWidgets(interfaceId);
+        const index = widgets.findIndex((widget) => widget.id === widgetId);
+        if (index < 0) return null;
+        const current = widgets[index];
+        widgets[index] = sanitizeWidget({ ...current, ...patch, id: current.id, type: current.type });
+        this.markDirty();
+        return widgets[index];
+    }
+
+    getWidgetChildren(interfaceId, widgetId) {
+        return this.getWidgets(interfaceId).filter((widget) => widget.parentId === widgetId);
+    }
+
+    collectWidgetDescendants(interfaceId, widgetId, bucket = new Set()) {
+        this.getWidgetChildren(interfaceId, widgetId).forEach((child) => {
+            if (bucket.has(child.id)) return;
+            bucket.add(child.id);
+            this.collectWidgetDescendants(interfaceId, child.id, bucket);
+        });
+        return bucket;
+    }
+
+    isDescendantWidget(interfaceId, widgetId, candidateParentId) {
+        if (!candidateParentId) return false;
+        const descendants = this.collectWidgetDescendants(interfaceId, widgetId, new Set());
+        return descendants.has(candidateParentId);
+    }
+
+    deleteWidget(interfaceId, widgetId) {
+        const guiInterface = this.getInterfaceById(interfaceId);
+        if (!guiInterface) return false;
+        const idsToDelete = this.collectWidgetDescendants(interfaceId, widgetId, new Set([widgetId]));
+        guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        if (this.selectedWidgetId && idsToDelete.has(this.selectedWidgetId)) {
+            this.selectedWidgetId = null;
+        }
+        this.markDirty();
+        return true;
+    }
+
+    reparentWidget(interfaceId, widgetId, newParentId) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+        if (newParentId === widgetId) return false;
+        if (this.isDescendantWidget(interfaceId, widgetId, newParentId)) return false;
+
+        const absoluteRect = this.getWidgetAbsoluteRect(interfaceId, widgetId);
+        if (!absoluteRect) return false;
+
+        widget.parentId = newParentId || null;
+        const containerRect = this.getContainerRect(interfaceId, widget.parentId);
+        if (!containerRect) return false;
+        const updated = this.applyWidgetLocalRect(interfaceId, widgetId, {
+            x: absoluteRect.x - containerRect.x,
+            y: absoluteRect.y - containerRect.y,
+            width: absoluteRect.width,
+            height: absoluteRect.height
+        });
+        return !!updated;
+    }
+
+    moveWidgetToInterface(sourceInterfaceId, widgetId, targetInterfaceId, newParentId = null) {
+        const sourceInterface = this.getInterfaceById(sourceInterfaceId);
+        const targetInterface = this.getInterfaceById(targetInterfaceId);
+        if (!sourceInterface || !targetInterface) return false;
+        const widget = this.getWidgetById(sourceInterfaceId, widgetId);
+        if (!widget) return false;
+        if (sourceInterfaceId === targetInterfaceId) {
+            return this.reparentWidget(sourceInterfaceId, widgetId, newParentId);
+        }
+
+        const absoluteRect = this.getWidgetAbsoluteRect(sourceInterfaceId, widgetId);
+        if (!absoluteRect) return false;
+
+        const idsToMove = this.collectWidgetDescendants(sourceInterfaceId, widgetId, new Set([widgetId]));
+        const movingWidgets = sourceInterface.widgets.filter((entry) => idsToMove.has(entry.id));
+        sourceInterface.widgets = sourceInterface.widgets.filter((entry) => !idsToMove.has(entry.id));
+
+        movingWidgets.forEach((entry) => {
+            if (entry.id === widgetId) {
+                entry.parentId = newParentId || null;
+            }
+        });
+
+        targetInterface.widgets.push(...movingWidgets);
+        const containerRect = this.getContainerRect(targetInterfaceId, newParentId || null);
+        if (!containerRect) return false;
+        this.applyWidgetLocalRect(targetInterfaceId, widgetId, {
+            x: absoluteRect.x - containerRect.x,
+            y: absoluteRect.y - containerRect.y,
+            width: absoluteRect.width,
+            height: absoluteRect.height
+        });
+        if (this.selectedWidgetId === widgetId) {
+            this.selectedInterfaceId = targetInterfaceId;
+        }
+        return true;
+    }
+
+    getInterfaceTree(interfaceId) {
+        const widgets = this.getWidgets(interfaceId);
+        const map = new Map();
+        widgets.forEach((widget) => {
+            map.set(widget.id, { widget, children: [] });
+        });
+        const roots = [];
+        map.forEach((node) => {
+            if (node.widget.parentId && map.has(node.widget.parentId)) {
+                map.get(node.widget.parentId).children.push(node);
+            } else {
+                roots.push(node);
+            }
+        });
+
+        const sortNodes = (nodes) => {
+            nodes.sort((a, b) => {
+                const aRect = this.getWidgetAbsoluteRect(interfaceId, a.widget.id) || { y: 0, x: 0 };
+                const bRect = this.getWidgetAbsoluteRect(interfaceId, b.widget.id) || { y: 0, x: 0 };
+                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                return a.widget.name.localeCompare(b.widget.name);
+            });
+            nodes.forEach((node) => sortNodes(node.children));
+        };
+        sortNodes(roots);
+        return roots;
+    }
+
+    getWidgetAbsoluteRect(interfaceId, widgetId) {
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+        const chain = [];
+        let current = widget;
+        while (current) {
+            chain.unshift(current);
+            if (!current.parentId) break;
+            current = this.getWidgetById(interfaceId, current.parentId);
+        }
+
+        const viewport = this.getViewportSize();
+        let container = {
+            x: 0,
+            y: 0,
+            width: Math.max(1, Number(viewport.width) || 1),
+            height: Math.max(1, Number(viewport.height) || 1)
+        };
+        let absoluteRect = null;
+        let parentEntry = null;
+        chain.forEach((entry) => {
+            let localRect = null;
+            if (parentEntry && parentEntry.type === 'grid-layout') {
+                const siblings = this.getWidgetChildren(interfaceId, parentEntry.id);
+                const rectsById = getGridLayoutChildLocalRects(
+                    parentEntry,
+                    siblings,
+                    container.width,
+                    container.height
+                );
+                localRect = rectsById.get(entry.id) || null;
+            }
+            if (!localRect) {
+                localRect = getWidgetLocalRect(entry, container.width, container.height);
+            }
+            absoluteRect = {
+                x: container.x + localRect.x,
+                y: container.y + localRect.y,
+                width: localRect.width,
+                height: localRect.height
+            };
+            container = absoluteRect;
+            parentEntry = entry;
+        });
+        return absoluteRect;
+    }
+}
+
+let singleton = null;
+
+export function getProjectGUIEditorSingleton() {
+    if (!singleton) singleton = new ProjectGUIEditor();
+    return singleton;
+}
+
+
+

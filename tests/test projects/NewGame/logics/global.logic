@@ -1,0 +1,34 @@
+{
+    "states": [
+        {
+            "id": "state_ih63pyw",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_ie4find97",
+                    "type": "EDGE-start",
+                    "x": 90,
+                    "y": 106,
+                    "data": {}
+                },
+                {
+                    "id": "node_o67zluvm2",
+                    "type": "EDGE-update",
+                    "x": 105,
+                    "y": 270,
+                    "data": {}
+                }
+            ],
+            "links": [],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_ih63pyw",
+    "startupStateId": "state_ih63pyw",
+    "transform": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1
+    }
+}

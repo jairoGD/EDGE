@@ -1,0 +1,43 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Engine Docs</title>
+  <link rel="stylesheet" href="./assets/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Summary">
+      <div class="sidebar-header">
+        <h1 id="sidebar-title">Documentation</h1>
+        <div class="sidebar-search">
+          <label for="summary-search" class="sidebar-search-label" id="search-label">Search</label>
+          <input id="summary-search" class="sidebar-search-input" type="search" placeholder="Search in documentation" aria-label="Search in documentation" />
+        </div>
+      </div>
+      <nav id="summary-nav" class="summary-nav" aria-label="Documentation Summary"></nav>
+      <p id="summary-empty" class="summary-empty" hidden></p>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <strong id="top-title">Game Engine Docs</strong>
+        </div>
+        <div class="topbar-right">
+          <label for="language-select" class="control-label" id="language-label">Language</label>
+          <select id="language-select" class="control" aria-label="Language"></select>
+        </div>
+      </header>
+
+      <article class="doc-article" id="doc-article">
+        <h2 id="doc-title"></h2>
+        <iframe id="doc-frame" class="doc-frame" title="Documentation Page"></iframe>
+      </article>
+    </main>
+  </div>
+
+  <script src="./assets/js/app.js"></script>
+</body>
+</html>

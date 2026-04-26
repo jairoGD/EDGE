@@ -1,0 +1,145 @@
+{
+    "states": [
+        {
+            "id": "state_1777040073771",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_iy3s3pp9e",
+                    "type": "EDGE-start",
+                    "x": -336.8152199999991,
+                    "y": 149.55879999999965,
+                    "data": {}
+                },
+                {
+                    "id": "node_oz4djqivc",
+                    "type": "EDGE-update",
+                    "x": -226.76813999999965,
+                    "y": 387.35722999999905,
+                    "data": {}
+                },
+                {
+                    "id": "node_f8t9d6w87",
+                    "type": "EDGE-print",
+                    "x": 906.7912633789059,
+                    "y": 103.69229542236329,
+                    "data": {
+                        "value": "seila"
+                    }
+                },
+                {
+                    "id": "node_3xhkr8pzj",
+                    "type": "EDGE-set-position",
+                    "x": 539.7640633789063,
+                    "y": 30.6845954223633,
+                    "data": {
+                        "axisMode": "XYZ",
+                        "value": {
+                            "x": 3,
+                            "y": 0,
+                            "z": 0
+                        },
+                        "singleValue": 0,
+                        "influence": 1
+                    }
+                },
+                {
+                    "id": "node_if73zpq11",
+                    "type": "EDGE-get-object-by-tag",
+                    "x": 602.3006403846055,
+                    "y": 269.5397923873534,
+                    "data": {
+                        "tag": "obstacle"
+                    }
+                },
+                {
+                    "id": "node_7578yny8f",
+                    "type": "EDGE-group-grp_1777043420400_pvytn4",
+                    "x": 248.37996228564305,
+                    "y": 259.30644029997063,
+                    "data": {
+                        "_groupId": "grp_1777043420400_pvytn4",
+                        "_groupVersion": 2
+                    }
+                },
+                {
+                    "id": "node_h84pabs2d",
+                    "type": "EDGE-play-action",
+                    "x": 217.93014517336317,
+                    "y": 478.03166609826235,
+                    "data": {
+                        "speed": 1,
+                        "loop": true,
+                        "blendIn": 0.2,
+                        "blendOut": 0.2,
+                        "blendMode": "Normal",
+                        "influence": 1,
+                        "actionName": "hero_hero_run"
+                    }
+                },
+                {
+                    "id": "node_7nsdr2j5s",
+                    "type": "EDGE-get-object-by-tag",
+                    "x": -120.31935961538841,
+                    "y": 537.9097923873514,
+                    "data": {
+                        "tag": "Player"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_3qqxac8xs",
+                    "sNode": "node_iy3s3pp9e",
+                    "sPort": "execOut",
+                    "tNode": "node_3xhkr8pzj",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_3gvqgs7lk",
+                    "sNode": "node_3xhkr8pzj",
+                    "sPort": "execOut",
+                    "tNode": "node_f8t9d6w87",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_3y2k8o43l",
+                    "sNode": "node_if73zpq11",
+                    "sPort": "output",
+                    "tNode": "node_f8t9d6w87",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_59s6egzcw",
+                    "sNode": "node_iy3s3pp9e",
+                    "sPort": "execOut",
+                    "tNode": "node_7578yny8f",
+                    "tPort": "in_0"
+                },
+                {
+                    "id": "link_98jboweai",
+                    "sNode": "node_oz4djqivc",
+                    "sPort": "execOut",
+                    "tNode": "node_h84pabs2d",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_n5od4kp5m",
+                    "sNode": "node_7nsdr2j5s",
+                    "sPort": "output",
+                    "tNode": "node_h84pabs2d",
+                    "tPort": "targetName"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1777040073771",
+    "startupStateId": null,
+    "transform": {
+        "x": 213.6526494487129,
+        "y": 7.113638716228479,
+        "zoom": 0.6830134553650764
+    }
+}

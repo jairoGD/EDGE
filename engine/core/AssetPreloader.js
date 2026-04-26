@@ -1,0 +1,147 @@
+import * as THREE from 'three';
+
+export class AssetPreloader {
+    constructor(engine) {
+        this.engine = engine;
+        this.handlers = new Map(); // Maps node type to extraction function
+        this.cache = new Map(); // Maps absolute URL to parsed asset
+        this.pendingRequests = new Map(); // Maps URL to Promise
+
+        // Register default handlers
+        this.registerDefaultHandlers();
+    }
+
+    registerDefaultHandlers() {
+        // Register EDGE-play-action to fetch the .action file
+        this.registerHandler('EDGE-play-action', (node) => {
+            if (node && node.data && node.data.actionName) {
+                const actionName = node.data.actionName;
+                if (window.projectRoot) {
+                    const actionPath = window.projectRoot + '/actions/' + actionName + '.action';
+                    return [{
+                        url: `/fs/read?path=${encodeURIComponent(actionPath)}`,
+                        cacheKey: actionPath,
+                        parser: async (res) => {
+                            const json = await res.json();
+                            const clip = THREE.AnimationClip.parse(json);
+                            clip.name = actionName;
+                            return clip;
+                        }
+                    }];
+                }
+            }
+            return [];
+        });
+        this.registerHandler('EDGE-add-objects', (node) => {
+            const prefabRef = node && node.data ? node.data.prefabPath : '';
+            const normalizedPath = this.engine.normalizePrefabAssetPath(prefabRef);
+            if (!normalizedPath) return [];
+
+            const absolutePath = this.engine.absolutizePath(normalizedPath);
+            return [{
+                url: `/fs/read?path=${encodeURIComponent(absolutePath)}`,
+                cacheKey: absolutePath,
+                parser: async (res) => {
+                    const prefabJson = JSON.parse(await res.text());
+                    await this.engine.preloadPrefabRuntimeAssets(prefabJson);
+                    return prefabJson;
+                }
+            }];
+        });
+    }
+
+    /**
+     * Registers a modular extractor for a particular logic node type.
+     * @param {string} nodeType - e.g., 'EDGE-play-action'
+     * @param {Function} extractor - A function that takes a node object and returns an array of { url, cacheKey, parser }
+     */
+    registerHandler(nodeType, extractor) {
+        this.handlers.set(nodeType, extractor);
+    }
+
+    /**
+     * Retrieves an asset from the synchronous cache.
+     * @param {string} cacheKey - The absolute path / key of the asset.
+     * @returns {any} The parsed asset (e.g., AnimationClip), or null if not loaded.
+     */
+    getAsset(cacheKey) {
+        return this.cache.get(cacheKey) || null;
+    }
+
+    /**
+     * Iterates through a logic graph JSON and finds required assets.
+     * @param {Object} logicJson - The logic graph graph data.
+     * @returns {Promise<void>} Resolves when all discovered assets are preloaded.
+     */
+    async preloadFromLogic(logicJson) {
+        if (!logicJson) return;
+
+        // Support both states array (new format) and flat nodes (old format)
+        let allNodes = [];
+        if (logicJson.states && Array.isArray(logicJson.states)) {
+            logicJson.states.forEach(state => {
+                if (state.nodes) allNodes = allNodes.concat(state.nodes);
+            });
+        } else if (logicJson.nodes) {
+            allNodes = logicJson.nodes;
+        }
+
+        const loadPromises = [];
+
+        for (const node of allNodes) {
+            const handler = this.handlers.get(node.type);
+            if (handler) {
+                try {
+                    const assetRequests = handler(node);
+                    if (assetRequests && Array.isArray(assetRequests)) {
+                        for (const req of assetRequests) {
+                            loadPromises.push(this.loadAsset(req.url, req.cacheKey, req.parser));
+                        }
+                    }
+                } catch (e) {
+                    console.error(`[AssetPreloader] Error in handler for ${node.type}:`, e);
+                }
+            }
+        }
+
+        if (loadPromises.length > 0) {
+            await Promise.allSettled(loadPromises);
+        }
+    }
+
+    /**
+     * Handles the fetching and caching of a singular asset.
+     */
+    async loadAsset(url, cacheKey, parser) {
+        if (this.cache.has(cacheKey)) {
+            return this.cache.get(cacheKey);
+        }
+
+        // Deduplicate requests
+        if (this.pendingRequests.has(cacheKey)) {
+            return this.pendingRequests.get(cacheKey);
+        }
+
+        const loadPromise = (async () => {
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status} failed to fetch asset: ${url}`);
+                }
+                const parsedObject = await parser(response);
+                this.cache.set(cacheKey, parsedObject);
+                return parsedObject;
+            } catch (e) {
+                console.error(`[AssetPreloader] Failed to preload asset mapped to ${cacheKey}:`, e);
+                return null;
+            } finally {
+                this.pendingRequests.delete(cacheKey);
+            }
+        })();
+
+        this.pendingRequests.set(cacheKey, loadPromise);
+        return loadPromise;
+    }
+}
+
+

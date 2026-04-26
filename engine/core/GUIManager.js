@@ -1,0 +1,6555 @@
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=7';
+
+import {
+    createDefaultGUIAsset as createDefaultGUIAssetV9,
+    sanitizeGUIAsset as sanitizeGUIAssetV9,
+    getWidgetColorTextureLayers,
+    getWidgetColorTextureLayerStyle,
+    getGridLayoutChildLocalRects,
+    resolvePanelScrollbarBehavior,
+    getWidgetAnchorOffsets,
+    getWidgetLocalRect,
+    getWidgetLocalRectFromOffsetXY,
+    getWidgetOffsetXY,
+    normalizeWidgetAnchor,
+    normalizeWidgetPivot,
+    normalizeProgressBarFillMode,
+    normalizeProgressBarDirection,
+    normalizeSwitchAppearance
+} from '../shared/GUIAsset.js?v=32';
+
+const DEFAULT_CURSOR_SVG = [
+    "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
+    "<path d='M3 2L3 20L8 15L12 22L15 20L11 13L18 13Z' fill='white' stroke='black' stroke-width='1.6' stroke-linejoin='round'/>",
+    "</svg>"
+].join('');
+
+const DEFAULT_CURSOR_IMAGE = `data:image/svg+xml;utf8,${encodeURIComponent(DEFAULT_CURSOR_SVG)}`;
+const GUI_SCROLLBAR_STYLE_TAG_ID = 'EDGE-gui-scrollbar-style';
+const GUI_TEXT_INPUT_STYLE_TAG_ID = 'EDGE-gui-text-input-style';
+const LEGACY_PANEL_SCROLLBAR_ARROW_COLOR = 'rgba(40, 56, 84, 0.92)';
+const LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR = 'rgba(74, 101, 145, 0.97)';
+const DEFAULT_PANEL_SCROLLBAR_STYLE = Object.freeze({
+    trackColor: 'rgba(14, 22, 37, 0.72)',
+    trackRadius: 999,
+    trackBorderWidth: 0,
+    trackBorderColor: 'rgba(0, 0, 0, 0)',
+    thumbColor: 'rgba(124, 171, 252, 0.92)',
+    thumbHoverColor: 'rgba(158, 197, 255, 0.96)',
+    thumbRadius: 999,
+    thumbBorderWidth: 1,
+    thumbBorderColor: 'rgba(8, 13, 22, 0.5)',
+    arrowColor: 'rgba(255, 255, 255, 0.96)',
+    arrowHoverColor: 'rgba(74, 101, 145, 0.97)',
+    arrowShape: 'arrow',
+    arrowRadius: 999,
+    arrowBorderWidth: 0,
+    arrowBorderColor: 'rgba(0, 0, 0, 0)'
+});
+const PANEL_SCROLLBAR_THICKNESS = 12;
+const PANEL_SCROLLBAR_BUTTON_SIZE = 14;
+
+function getScrollbarArrowClipPath(axis = 'y', direction = 'start') {
+    if (axis === 'x') {
+        return direction === 'start'
+            ? 'polygon(100% 0, 0 50%, 100% 100%)'
+            : 'polygon(0 0, 100% 50%, 0 100%)';
+    }
+    return direction === 'start'
+        ? 'polygon(50% 0, 0 100%, 100% 100%)'
+        : 'polygon(0 0, 100% 0, 50% 100%)';
+}
+
+function drawNineSliceToCanvas(ctx, image, layer, targetWidth, targetHeight, options = {}) {
+    if (!ctx || !image) return false;
+    const fitNineSliceEdgePair = (startSize, endSize, totalSize) => {
+        const safeStart = Math.max(0, Math.floor(Number(startSize) || 0));
+        const safeEnd = Math.max(0, Math.floor(Number(endSize) || 0));
+        const safeTotal = Math.max(0, Math.floor(Number(totalSize) || 0));
+        if (safeTotal <= 0) return [0, 0];
+        const pairTotal = safeStart + safeEnd;
+        if (pairTotal <= safeTotal) return [safeStart, safeEnd];
+        if (pairTotal <= 0) return [0, 0];
+
+        const scale = safeTotal / pairTotal;
+        let fittedStart = Math.floor(safeStart * scale);
+        let fittedEnd = Math.floor(safeEnd * scale);
+        let remainder = safeTotal - fittedStart - fittedEnd;
+
+        if (remainder > 0 && safeStart >= safeEnd) {
+            fittedStart += 1;
+            remainder -= 1;
+        }
+        if (remainder > 0) {
+            fittedEnd += remainder;
+        }
+        return [fittedStart, fittedEnd];
+    };
+
+    const sourceWidth = Math.max(0, Math.floor(Number(layer?.textureWidth) || Number(image.naturalWidth) || Number(image.width) || 0));
+    const sourceHeight = Math.max(0, Math.floor(Number(layer?.textureHeight) || Number(image.naturalHeight) || Number(image.height) || 0));
+    const dstWidth = Math.max(0, Math.floor(Number(targetWidth) || 0));
+    const dstHeight = Math.max(0, Math.floor(Number(targetHeight) || 0));
+    if (sourceWidth <= 0 || sourceHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) return false;
+
+    const borders = Array.isArray(layer?.nineSliceBorders) ? layer.nineSliceBorders : [0, 0, 0, 0];
+    const srcLeft = clamp(Number(borders[0]) || 0, 0, sourceWidth);
+    const srcTop = clamp(Number(borders[1]) || 0, 0, sourceHeight);
+    const srcRight = clamp(Number(borders[2]) || 0, 0, Math.max(0, sourceWidth - srcLeft));
+    const srcBottom = clamp(Number(borders[3]) || 0, 0, Math.max(0, sourceHeight - srcTop));
+    const srcCenterWidth = Math.max(0, sourceWidth - srcLeft - srcRight);
+    const srcCenterHeight = Math.max(0, sourceHeight - srcTop - srcBottom);
+
+    const [dstLeft, dstRight] = fitNineSliceEdgePair(srcLeft, srcRight, dstWidth);
+    const [dstTop, dstBottom] = fitNineSliceEdgePair(srcTop, srcBottom, dstHeight);
+    const dstCenterWidth = Math.max(0, dstWidth - dstLeft - dstRight);
+    const dstCenterHeight = Math.max(0, dstHeight - dstTop - dstBottom);
+
+    const cells = [
+        [0, 0, srcLeft, srcTop, 0, 0, dstLeft, dstTop],
+        [srcLeft, 0, srcCenterWidth, srcTop, dstLeft, 0, dstCenterWidth, dstTop],
+        [sourceWidth - srcRight, 0, srcRight, srcTop, dstWidth - dstRight, 0, dstRight, dstTop],
+        [0, srcTop, srcLeft, srcCenterHeight, 0, dstTop, dstLeft, dstCenterHeight],
+        [srcLeft, srcTop, srcCenterWidth, srcCenterHeight, dstLeft, dstTop, dstCenterWidth, dstCenterHeight],
+        [sourceWidth - srcRight, srcTop, srcRight, srcCenterHeight, dstWidth - dstRight, dstTop, dstRight, dstCenterHeight],
+        [0, sourceHeight - srcBottom, srcLeft, srcBottom, 0, dstHeight - dstBottom, dstLeft, dstBottom],
+        [srcLeft, sourceHeight - srcBottom, srcCenterWidth, srcBottom, dstLeft, dstHeight - dstBottom, dstCenterWidth, dstBottom],
+        [sourceWidth - srcRight, sourceHeight - srcBottom, srcRight, srcBottom, dstWidth - dstRight, dstHeight - dstBottom, dstRight, dstBottom]
+    ];
+
+    ctx.clearRect(0, 0, dstWidth, dstHeight);
+    const smoothingEnabled = options?.smoothingEnabled !== false;
+    ctx.imageSmoothingEnabled = smoothingEnabled;
+    if ('imageSmoothingQuality' in ctx) {
+        ctx.imageSmoothingQuality = smoothingEnabled ? 'high' : 'low';
+    }
+    cells.forEach(([sx, sy, sw, sh, dx, dy, dw, dh]) => {
+        if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+        ctx.drawImage(image, sx, sy, sw, sh, dx, dy, dw, dh);
+    });
+    return true;
+}
+
+function resolveRelativeStyleDimension(rawValue, referenceSize = 0) {
+    const text = typeof rawValue === 'string' ? rawValue.trim() : '';
+    const safeReference = Math.max(0, Number(referenceSize) || 0);
+    if (!text) return 0;
+    if (text.endsWith('%')) {
+        const percent = Number.parseFloat(text.slice(0, -1));
+        if (!Number.isFinite(percent)) return 0;
+        return Math.max(0, (percent / 100) * safeReference);
+    }
+    const numeric = Number.parseFloat(text);
+    return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
+}
+
+function resolveInsetConstrainedDimension(startValue, endValue, referenceSize = 0) {
+    const safeReference = Math.max(0, Number(referenceSize) || 0);
+    if (safeReference <= 0) return 0;
+    const start = resolveRelativeStyleDimension(startValue, safeReference);
+    const end = resolveRelativeStyleDimension(endValue, safeReference);
+    const hasStart = start > 0 || String(startValue || '').trim() === '0' || String(startValue || '').trim() === '0px' || String(startValue || '').trim() === '0%';
+    const hasEnd = end > 0 || String(endValue || '').trim() === '0' || String(endValue || '').trim() === '0px' || String(endValue || '').trim() === '0%';
+    if (!hasStart || !hasEnd) return 0;
+    return Math.max(0, safeReference - start - end);
+}
+
+function resolveColorLayerTargetMetrics(target, widget) {
+    const styleWidth = String(target?.style?.width || '').trim();
+    const styleHeight = String(target?.style?.height || '').trim();
+    const styleMinWidth = String(target?.style?.minWidth || '').trim();
+    const styleMinHeight = String(target?.style?.minHeight || '').trim();
+    const rect = typeof target?.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+    const parent = target?.parentElement || null;
+    const parentRect = typeof parent?.getBoundingClientRect === 'function' ? parent.getBoundingClientRect() : null;
+    const widgetWidth = Math.max(0, Number(widget?.width) || 0);
+    const widgetHeight = Math.max(0, Number(widget?.height) || 0);
+    const referenceWidth = Math.max(
+        0,
+        Number(parent?.clientWidth)
+        || Number(parent?.offsetWidth)
+        || Number(parentRect?.width)
+        || widgetWidth
+        || 0
+    );
+    const referenceHeight = Math.max(
+        0,
+        Number(parent?.clientHeight)
+        || Number(parent?.offsetHeight)
+        || Number(parentRect?.height)
+        || widgetHeight
+        || 0
+    );
+
+    const width = Math.max(
+        0,
+        Number(target?.clientWidth)
+        || Number(target?.offsetWidth)
+        || Number(rect?.width)
+        || resolveRelativeStyleDimension(styleWidth, referenceWidth || widgetWidth)
+        || resolveInsetConstrainedDimension(target?.style?.left, target?.style?.right, referenceWidth || widgetWidth)
+        || resolveRelativeStyleDimension(styleMinWidth, referenceWidth || widgetWidth)
+        || widgetWidth
+        || 0
+    );
+    const height = Math.max(
+        0,
+        Number(target?.clientHeight)
+        || Number(target?.offsetHeight)
+        || Number(rect?.height)
+        || resolveRelativeStyleDimension(styleHeight, referenceHeight || widgetHeight)
+        || resolveInsetConstrainedDimension(target?.style?.top, target?.style?.bottom, referenceHeight || widgetHeight)
+        || resolveRelativeStyleDimension(styleMinHeight, referenceHeight || widgetHeight)
+        || widgetHeight
+        || 0
+    );
+    return { width, height };
+}
+
+function normalizeProjectRoot(projectRoot) {
+    return typeof projectRoot === 'string'
+        ? projectRoot.replace(/\\/g, '/').replace(/\/$/, '')
+        : null;
+}
+
+function encodeBuildAssetPathSegments(path) {
+    return String(path || '')
+        .split('/')
+        .filter(Boolean)
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+}
+
+function resolveStaticBuildAssetUrl(assetPath, projectRoot = '') {
+    const buildConfig = typeof window !== 'undefined' ? window.__EDGEBuildConfig || null : null;
+    if (!buildConfig) return '';
+
+    let normalized = String(assetPath || '').replace(/\\/g, '/').trim();
+    if (!normalized) return '';
+    if (/^(?:data:|blob:|https?:)/i.test(normalized)) return normalized;
+
+    const root = normalizeProjectRoot(buildConfig.projectRoot || projectRoot || (typeof window !== 'undefined' ? window.projectRoot : '') || '');
+    const rootLower = String(root || '').toLowerCase();
+    const absoluteProjectRoot = normalizeProjectRoot(buildConfig.projectAbsoluteRoot || '');
+    const absoluteProjectRootLower = String(absoluteProjectRoot || '').toLowerCase();
+    const lower = normalized.toLowerCase();
+
+    if (absoluteProjectRootLower && lower.startsWith(absoluteProjectRootLower)) {
+        normalized = normalized.substring(absoluteProjectRoot.length);
+        if (!normalized.startsWith('/')) normalized = '/' + normalized;
+        normalized = root ? root + normalized : normalized;
+    }
+
+    const lowered = normalized.toLowerCase();
+    const engineMarker = '/engine/';
+    const engineMarkerIndex = lowered.indexOf(engineMarker);
+    if (engineMarkerIndex >= 0) {
+        normalized = 'engine/' + normalized.substring(engineMarkerIndex + engineMarker.length);
+    } else if (lowered.startsWith('/engine/')) {
+        normalized = normalized.substring(1);
+    } else if (lowered.startsWith('engine/')) {
+        // Keep engine-relative path as-is.
+    } else if (rootLower && lowered.startsWith('/' + rootLower + '/')) {
+        normalized = normalized.substring(1);
+    } else if (rootLower && !lowered.startsWith(rootLower + '/')) {
+        normalized = normalized.startsWith('/') ? (root + normalized) : (root + '/' + normalized);
+    }
+
+    normalized = normalized.replace(/^\/+/g, '');
+    if (!normalized) return '';
+
+    let url = './' + encodeBuildAssetPathSegments(normalized);
+    const cacheKey = String(buildConfig.assetCacheKey || buildConfig.generatedAt || '').trim();
+    if (cacheKey) {
+        url += '?v=' + encodeURIComponent(cacheKey);
+    }
+    return url;
+}
+
+function createElement(tag, styles = {}, content = null) {
+    const element = document.createElement(tag);
+    Object.assign(element.style, styles);
+    if (content !== null && content !== undefined) {
+        if (Array.isArray(content)) {
+            content.forEach((entry) => {
+                if (entry === null || entry === undefined) return;
+                if (typeof Node !== 'undefined' && entry instanceof Node) {
+                    element.appendChild(entry);
+                } else {
+                    element.appendChild(document.createTextNode(String(entry)));
+                }
+            });
+        } else if (typeof Node !== 'undefined' && content instanceof Node) {
+            element.appendChild(content);
+        } else {
+            element.textContent = String(content);
+        }
+    }
+    return element;
+}
+
+function applyElementTextColor(element, color) {
+    if (!element?.style) return;
+    const safeColor = typeof color === 'string' ? color : '';
+    element.style.color = safeColor;
+    element.style.webkitTextFillColor = safeColor;
+}
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function clampInt(value, min, max, fallback = min) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return Math.floor(fallback);
+    return Math.floor(clamp(numeric, min, max));
+}
+
+const GUI_WIDGET_VALUE_TYPES = Object.freeze({
+    POSITION_X: 'position x',
+    POSITION_Y: 'position y',
+    WIDTH: 'width',
+    HEIGHT: 'height',
+    ROTATION: 'rotation',
+    SCALE_X: 'scale x',
+    SCALE_Y: 'scale y',
+    OPACITY: 'opacity',
+    PIVOT_X: 'pivot x',
+    PIVOT_Y: 'pivot y',
+    TEXT: 'text',
+    VALUE: 'value',
+    CHECKED: 'checked',
+    ACTIVE_TAB: 'active tab',
+    ACTIVE_OPTION: 'active option'
+});
+
+const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', 'dropdown']);
+
+function isScrollableGUIWidgetType(type) {
+    return type === 'panel' || type === 'grid-layout';
+}
+
+function normalizeWidgetValueType(valueType) {
+    return String(valueType || GUI_WIDGET_VALUE_TYPES.POSITION_X)
+        .trim()
+        .toLowerCase();
+}
+
+function normalizeWidgetRange(rawMinValue, rawMaxValue, fallbackMin = 0, fallbackMax = 1) {
+    let minValue = Number.isFinite(Number(rawMinValue)) ? Number(rawMinValue) : fallbackMin;
+    let maxValue = Number.isFinite(Number(rawMaxValue)) ? Number(rawMaxValue) : fallbackMax;
+    if (maxValue < minValue) {
+        const swap = minValue;
+        minValue = maxValue;
+        maxValue = swap;
+    }
+    if (Math.abs(maxValue - minValue) <= 0.000001) {
+        maxValue = minValue + 1;
+    }
+    return { minValue, maxValue };
+}
+
+function normalizeWidgetValueInRange(rawValue, minValue, maxValue, fallbackValue = minValue) {
+    const fallback = Number.isFinite(Number(fallbackValue)) ? Number(fallbackValue) : minValue;
+    const numeric = Number(rawValue);
+    if (!Number.isFinite(numeric)) return clamp(fallback, minValue, maxValue);
+    return clamp(numeric, minValue, maxValue);
+}
+
+function normalizeWidgetStep(rawStep, fallbackStep = 0) {
+    const numeric = Number(rawStep);
+    if (!Number.isFinite(numeric)) return Math.max(0, Number(fallbackStep) || 0);
+    return Math.max(0, numeric);
+}
+
+function normalizeButtonAppearanceMode(value) {
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return raw === 'sprite' ? 'sprite' : 'default';
+}
+
+export class GUIManager {
+    constructor(engine) {
+        this.engine = engine;
+        this.runtimeVersion = '34';
+        this.projectRoot = null;
+        this.asset = createDefaultGUIAssetV9();
+        this.widgetRecordsById = new Map();
+        this.widgetRecordsByLogicName = new Map();
+        this.pendingWidgetTextByRef = new Map();
+        this.pendingWidgetValueByRefType = new Map();
+        this.activeHoldWidgets = new Map();
+        this.holdTickHandle = null;
+        this.buttonSpriteUrlCache = new Map();
+        this.textureDataUrlsByPath = new Map();
+        this.textureDataUrlPromises = new Map();
+        this.textureImagesByPath = new Map();
+        this.textureImagePromises = new Map();
+        this.nineSliceTextureUrlsByKey = new Map();
+        this.nineSliceTextureUrlPromises = new Map();
+        this.pixelatedTextureUrlsByKey = new Map();
+        this.pixelatedTextureUrlPromises = new Map();
+        this.pixelatedSpriteSheetUrlsByKey = new Map();
+        this.pixelatedSpriteSheetUrlPromises = new Map();
+        this.colorLayerResizeObserverByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
+        this.pendingColorLayerRefreshByTarget = typeof WeakMap === 'function' ? new WeakMap() : null;
+        this.widgetFontFamilyByPath = new Map();
+        this.widgetFontLoadPromises = new Map();
+        this.animatedButtonRecords = new Set();
+        this.animatedSwitchSpriteRecords = new Set();
+        this.animatedSpriteWidgetRecords = new Set();
+        this.animatedDefaultButtonScaleRecords = new Set();
+        this.animatedColorLayerRecords = new Set();
+        this.pendingScrollbarSyncRecords = [];
+        this.pendingScrollbarSyncHandle = null;
+        this.colorLayerAnimationTime = 0;
+        this.runtimeContainerKey = '';
+        this.expandedDropdownWidgetId = null;
+
+        this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
+        this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
+
+        this.cursorState = {
+            x: 0,
+            y: 0,
+            visible: true,
+            texturePath: '',
+            imageUrl: DEFAULT_CURSOR_IMAGE,
+            width: 24,
+            height: 24,
+            hotspotX: 2,
+            hotspotY: 2
+        };
+        this.useInterfaceMipmaps = this.engine?.useInterfaceMipmaps !== undefined ? !!this.engine.useInterfaceMipmaps : true;
+
+        this.boundResize = this.handleResize.bind(this);
+        this.boundWindowFocus = this.handleWindowFocus.bind(this);
+        this.boundWindowBlur = this.handleWindowBlur.bind(this);
+        this.boundVisibilityChange = this.handleVisibilityChange.bind(this);
+        this.boundPointerDown = this.handlePointerDown.bind(this);
+        this.boundPointerLockChange = this.handlePointerLockChange.bind(this);
+        this.boundLockedCanvasPointerDown = this.handleLockedCanvasPointerDown.bind(this);
+        this.boundLockedCanvasPointerUp = this.handleLockedCanvasPointerUp.bind(this);
+        this.boundLockedCanvasPointerCancel = this.handleLockedCanvasPointerCancel.bind(this);
+        this.boundLockedCanvasWheel = this.handleLockedCanvasWheel.bind(this);
+        this.boundRootSelectStart = (event) => {
+            const tagName = String(event?.target?.tagName || '').toUpperCase();
+            if (tagName === 'INPUT' || tagName === 'TEXTAREA') return;
+            event.preventDefault();
+        };
+        this.boundRootDragStart = (event) => {
+            event.preventDefault();
+        };
+        this.lockedPointerHoldKey = '__locked_pointer__';
+
+        this.ensureCursorLockStyleTag();
+        this.ensureSharedScrollbarStyleTag();
+        this.ensureSharedTextInputStyleTag();
+        this.root = this.ensureRoot();
+        this.viewportFrame = createElement('div', {
+            position: 'absolute',
+            left: '0',
+            top: '0',
+            transform: 'none',
+            pointerEvents: 'auto'
+        });
+        this.root.appendChild(this.viewportFrame);
+        this.applyInterfaceMipmapSetting(this.useInterfaceMipmaps);
+
+        this.cursorElement = this.ensureCursorElement();
+
+        window.addEventListener('resize', this.boundResize);
+        window.addEventListener('focus', this.boundWindowFocus);
+        window.addEventListener('blur', this.boundWindowBlur);
+        document.addEventListener('visibilitychange', this.boundVisibilityChange);
+        document.addEventListener('pointerlockchange', this.boundPointerLockChange);
+        window.addEventListener('pointerdown', this.boundPointerDown, true);
+        this.root.addEventListener('selectstart', this.boundRootSelectStart);
+        this.root.addEventListener('dragstart', this.boundRootDragStart);
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (canvas) {
+            canvas.addEventListener('pointerdown', this.boundLockedCanvasPointerDown, true);
+            canvas.addEventListener('pointerup', this.boundLockedCanvasPointerUp, true);
+            canvas.addEventListener('pointercancel', this.boundLockedCanvasPointerCancel, true);
+            canvas.addEventListener('wheel', this.boundLockedCanvasWheel, { capture: true, passive: false });
+        }
+
+        this.setCursor('');
+        this.syncWindowState();
+        this.syncSystemCursorVisibility();
+        this.handleResize();
+        try {
+            console.info(`[GUIManager] Runtime anchor build v${this.runtimeVersion} loaded.`);
+        } catch (_error) {
+            // ignore console failures
+        }
+    }
+
+    destroy() {
+        window.removeEventListener('resize', this.boundResize);
+        window.removeEventListener('focus', this.boundWindowFocus);
+        window.removeEventListener('blur', this.boundWindowBlur);
+        document.removeEventListener('visibilitychange', this.boundVisibilityChange);
+        document.removeEventListener('pointerlockchange', this.boundPointerLockChange);
+        window.removeEventListener('pointerdown', this.boundPointerDown, true);
+        this.root?.removeEventListener('selectstart', this.boundRootSelectStart);
+        this.root?.removeEventListener('dragstart', this.boundRootDragStart);
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (canvas) {
+            canvas.removeEventListener('pointerdown', this.boundLockedCanvasPointerDown, true);
+            canvas.removeEventListener('pointerup', this.boundLockedCanvasPointerUp, true);
+            canvas.removeEventListener('pointercancel', this.boundLockedCanvasPointerCancel, true);
+            canvas.removeEventListener('wheel', this.boundLockedCanvasWheel, true);
+        }
+
+        this.activeHoldWidgets.clear();
+        this.animatedButtonRecords.clear();
+        this.animatedSwitchSpriteRecords.clear();
+        this.animatedSpriteWidgetRecords.clear();
+        this.animatedDefaultButtonScaleRecords.clear();
+        this.animatedColorLayerRecords.clear();
+        this.pendingWidgetTextByRef.clear();
+        this.pendingWidgetValueByRefType.clear();
+        if (this.holdTickHandle !== null) {
+            window.cancelAnimationFrame(this.holdTickHandle);
+            this.holdTickHandle = null;
+        }
+        if (this.pendingScrollbarSyncHandle !== null) {
+            window.cancelAnimationFrame(this.pendingScrollbarSyncHandle);
+            this.pendingScrollbarSyncHandle = null;
+        }
+
+        if (this.cursorElement?.parentNode) {
+            this.cursorElement.parentNode.removeChild(this.cursorElement);
+        }
+
+        if (this.viewportFrame?.parentNode) {
+            this.viewportFrame.parentNode.removeChild(this.viewportFrame);
+        }
+
+        this.windowActive = false;
+        this.pageVisible = false;
+
+        if (typeof document !== 'undefined') {
+            document.documentElement?.classList.remove('EDGE-hide-system-cursor');
+            if (document.body?.style) {
+                document.body.style.removeProperty('cursor');
+            }
+        }
+
+        const cleanupCanvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (cleanupCanvas?.style) {
+            cleanupCanvas.style.removeProperty('cursor');
+        }
+
+        if (this.root?.style) {
+            this.root.style.removeProperty('cursor');
+        }
+    }
+
+    ensureCursorLockStyleTag() {
+        if (typeof document === 'undefined') return;
+
+        let styleTag = document.getElementById('EDGE-runtime-cursor-style');
+        if (styleTag) return;
+
+        styleTag = document.createElement('style');
+        styleTag.id = 'EDGE-runtime-cursor-style';
+        styleTag.textContent = `
+            .EDGE-hide-system-cursor,
+            .EDGE-hide-system-cursor *,
+            .EDGE-hide-system-cursor *::before,
+            .EDGE-hide-system-cursor *::after,
+            .EDGE-hide-system-cursor *::-webkit-scrollbar,
+            .EDGE-hide-system-cursor *::-webkit-scrollbar-thumb,
+            .EDGE-hide-system-cursor *::-webkit-scrollbar-track {
+                cursor: none !important;
+            }
+            .EDGE-hide-system-cursor,
+            .EDGE-hide-system-cursor * {
+                user-select: none !important;
+                -webkit-user-select: none !important;
+            }
+        `;
+        document.head.appendChild(styleTag);
+    }
+
+    ensureSharedScrollbarStyleTag() {
+        if (typeof document === 'undefined') return;
+        if (document.getElementById(GUI_SCROLLBAR_STYLE_TAG_ID)) return;
+
+        const styleTag = document.createElement('style');
+        styleTag.id = GUI_SCROLLBAR_STYLE_TAG_ID;
+        styleTag.textContent = `
+            .EDGE-gui-scrollbar {
+                --EDGE-scrollbar-size: 12px;
+                --EDGE-scrollbar-radius: 999px;
+                --EDGE-scrollbar-track-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.trackColor};
+                --EDGE-scrollbar-track-image: none;
+                --EDGE-scrollbar-track-size: 100% 100%;
+                --EDGE-scrollbar-track-position: center center;
+                --EDGE-scrollbar-track-repeat: no-repeat;
+                --EDGE-scrollbar-track-blend: normal;
+                --EDGE-scrollbar-thumb-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.thumbColor};
+                --EDGE-scrollbar-thumb-hover-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.thumbHoverColor};
+                --EDGE-scrollbar-thumb-image: none;
+                --EDGE-scrollbar-thumb-size: 100% 100%;
+                --EDGE-scrollbar-thumb-position: center center;
+                --EDGE-scrollbar-thumb-repeat: no-repeat;
+                --EDGE-scrollbar-thumb-blend: normal;
+                --EDGE-scrollbar-thumb-hover-image: var(--EDGE-scrollbar-thumb-image);
+                --EDGE-scrollbar-thumb-hover-size: var(--EDGE-scrollbar-thumb-size);
+                --EDGE-scrollbar-thumb-hover-position: var(--EDGE-scrollbar-thumb-position);
+                --EDGE-scrollbar-thumb-hover-repeat: var(--EDGE-scrollbar-thumb-repeat);
+                --EDGE-scrollbar-thumb-hover-blend: var(--EDGE-scrollbar-thumb-blend);
+                --EDGE-scrollbar-arrow-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor};
+                --EDGE-scrollbar-arrow-hover-color: ${DEFAULT_PANEL_SCROLLBAR_STYLE.arrowHoverColor};
+                --EDGE-scrollbar-arrow-image: none;
+                --EDGE-scrollbar-arrow-size: 100% 100%;
+                --EDGE-scrollbar-arrow-position: center center;
+                --EDGE-scrollbar-arrow-repeat: no-repeat;
+                --EDGE-scrollbar-arrow-blend: normal;
+                --EDGE-scrollbar-arrow-hover-image: var(--EDGE-scrollbar-arrow-image);
+                --EDGE-scrollbar-arrow-hover-size: var(--EDGE-scrollbar-arrow-size);
+                --EDGE-scrollbar-arrow-hover-position: var(--EDGE-scrollbar-arrow-position);
+                --EDGE-scrollbar-arrow-hover-repeat: var(--EDGE-scrollbar-arrow-repeat);
+                --EDGE-scrollbar-arrow-hover-blend: var(--EDGE-scrollbar-arrow-blend);
+                scrollbar-width: thin;
+                scrollbar-color: var(--EDGE-scrollbar-thumb-color) var(--EDGE-scrollbar-track-color);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar {
+                width: var(--EDGE-scrollbar-size);
+                height: var(--EDGE-scrollbar-size);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-track {
+                background-color: var(--EDGE-scrollbar-track-color);
+                background-image: var(--EDGE-scrollbar-track-image);
+                background-size: var(--EDGE-scrollbar-track-size);
+                background-position: var(--EDGE-scrollbar-track-position);
+                background-repeat: var(--EDGE-scrollbar-track-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-track-blend);
+                border-radius: var(--EDGE-scrollbar-radius);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-thumb {
+                background-color: var(--EDGE-scrollbar-thumb-color);
+                background-image: var(--EDGE-scrollbar-thumb-image);
+                background-size: var(--EDGE-scrollbar-thumb-size);
+                background-position: var(--EDGE-scrollbar-thumb-position);
+                background-repeat: var(--EDGE-scrollbar-thumb-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-thumb-blend);
+                border-radius: var(--EDGE-scrollbar-radius);
+                border: 1px solid rgba(8, 13, 22, 0.5);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-thumb:hover {
+                background-color: var(--EDGE-scrollbar-thumb-hover-color);
+                background-image: var(--EDGE-scrollbar-thumb-hover-image);
+                background-size: var(--EDGE-scrollbar-thumb-hover-size);
+                background-position: var(--EDGE-scrollbar-thumb-hover-position);
+                background-repeat: var(--EDGE-scrollbar-thumb-hover-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-thumb-hover-blend);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button:double-button {
+                display: none;
+                width: 0;
+                height: 0;
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button {
+                display: block;
+                min-width: var(--EDGE-scrollbar-size);
+                min-height: var(--EDGE-scrollbar-size);
+                background-color: var(--EDGE-scrollbar-arrow-color);
+                background-image: var(--EDGE-scrollbar-arrow-image);
+                background-size: var(--EDGE-scrollbar-arrow-size);
+                background-position: var(--EDGE-scrollbar-arrow-position);
+                background-repeat: var(--EDGE-scrollbar-arrow-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-arrow-blend);
+                border: none;
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-button:hover {
+                background-color: var(--EDGE-scrollbar-arrow-hover-color);
+                background-image: var(--EDGE-scrollbar-arrow-hover-image);
+                background-size: var(--EDGE-scrollbar-arrow-hover-size);
+                background-position: var(--EDGE-scrollbar-arrow-hover-position);
+                background-repeat: var(--EDGE-scrollbar-arrow-hover-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-arrow-hover-blend);
+            }
+            .EDGE-gui-scrollbar::-webkit-scrollbar-corner {
+                background-color: var(--EDGE-scrollbar-track-color);
+                background-image: var(--EDGE-scrollbar-track-image);
+                background-size: var(--EDGE-scrollbar-track-size);
+                background-position: var(--EDGE-scrollbar-track-position);
+                background-repeat: var(--EDGE-scrollbar-track-repeat);
+                background-blend-mode: var(--EDGE-scrollbar-track-blend);
+            }
+            .EDGE-gui-scroll-host {
+                scrollbar-width: none !important;
+                -ms-overflow-style: none;
+            }
+            .EDGE-gui-scroll-host::-webkit-scrollbar {
+                width: 0 !important;
+                height: 0 !important;
+                display: none;
+            }
+            #EDGE-runtime-gui-root .EDGE-gui-scrollbar,
+            #EDGE-runtime-gui-root .EDGE-gui-scrollbar *,
+            #EDGE-runtime-gui-root .EDGE-gui-scroll-host,
+            #EDGE-runtime-gui-root .EDGE-gui-scroll-host * {
+                cursor: none !important;
+                user-select: none !important;
+                -webkit-user-select: none !important;
+            }
+            #EDGE-runtime-gui-root.EDGE-gui-pixelated,
+            #EDGE-runtime-gui-root.EDGE-gui-pixelated * {
+                image-rendering: pixelated !important;
+            }
+        `;
+        document.head.appendChild(styleTag);
+    }
+
+    ensureSharedTextInputStyleTag() {
+        if (typeof document === 'undefined') return;
+        if (document.getElementById(GUI_TEXT_INPUT_STYLE_TAG_ID)) return;
+
+        const styleTag = document.createElement('style');
+        styleTag.id = GUI_TEXT_INPUT_STYLE_TAG_ID;
+        styleTag.textContent = `
+.EDGE-gui-text-input::placeholder {
+    color: var(--EDGE-input-placeholder-color, rgba(229, 236, 250, 0.46));
+    opacity: 1;
+}
+
+.EDGE-gui-text-input::-ms-input-placeholder {
+    color: var(--EDGE-input-placeholder-color, rgba(229, 236, 250, 0.46));
+}
+`;
+        document.head.appendChild(styleTag);
+    }
+    ensureRoot() {
+        let root = document.getElementById('EDGE-runtime-gui-root');
+        if (root) return root;
+
+        root = createElement('div', {
+            position: 'fixed',
+            inset: '0',
+            zIndex: '10000',
+            pointerEvents: 'auto',
+            overflow: 'hidden',
+            fontFamily: "'Segoe UI', Tahoma, sans-serif",
+            userSelect: 'none',
+            WebkitUserSelect: 'none'
+        });
+        root.id = 'EDGE-runtime-gui-root';
+        document.body.appendChild(root);
+        return root;
+    }
+
+    ensureCursorElement() {
+        let cursor = document.getElementById('EDGE-runtime-cursor');
+        if (cursor) return cursor;
+
+        cursor = document.createElement('img');
+        cursor.id = 'EDGE-runtime-cursor';
+        cursor.alt = 'cursor';
+        cursor.draggable = false;
+
+        Object.assign(cursor.style, {
+            position: 'fixed',
+            left: '0',
+            top: '0',
+            width: `${this.cursorState.width}px`,
+            height: `${this.cursorState.height}px`,
+            pointerEvents: 'none',
+            userSelect: 'none',
+            zIndex: '10002',
+            display: 'none',
+            transform: 'translate3d(-9999px, -9999px, 0)',
+            imageRendering: 'auto'
+        });
+
+        this.root.appendChild(cursor);
+        return cursor;
+    }
+
+    applyInterfaceMipmapSetting(useInterfaceMipmaps = true) {
+        this.useInterfaceMipmaps = useInterfaceMipmaps !== false;
+        const root = this.root || this.ensureRoot();
+        const imageRendering = this.useInterfaceMipmaps ? 'auto' : 'pixelated';
+        if (root) {
+            root.classList.toggle('EDGE-gui-pixelated', !this.useInterfaceMipmaps);
+            root.style.imageRendering = imageRendering;
+        }
+        const cursor = this.cursorElement || this.ensureCursorElement();
+        if (cursor) cursor.style.imageRendering = imageRendering;
+        if (typeof this.render === 'function') this.render();
+    }
+
+    getCanvasRect() {
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (canvas && typeof canvas.getBoundingClientRect === 'function') {
+            const rect = canvas.getBoundingClientRect();
+            const width = Math.max(1, Number(rect.width) || Number(canvas.clientWidth) || window.innerWidth || 1);
+            const height = Math.max(1, Number(rect.height) || Number(canvas.clientHeight) || window.innerHeight || 1);
+            return {
+                left: Number(rect.left) || 0,
+                top: Number(rect.top) || 0,
+                width,
+                height
+            };
+        }
+
+        return {
+            left: 0,
+            top: 0,
+            width: Math.max(1, window.innerWidth || 1),
+            height: Math.max(1, window.innerHeight || 1)
+        };
+    }
+
+    getViewportSize() {
+        return {
+            width: Math.max(1, Number(this.asset?.metadata?.viewportWidth) || 1280),
+            height: Math.max(1, Number(this.asset?.metadata?.viewportHeight) || 720)
+        };
+    }
+
+    getRuntimeContainerRect() {
+        const canvasRect = this.getCanvasRect();
+        return {
+            left: canvasRect.left,
+            top: canvasRect.top,
+            x: 0,
+            y: 0,
+            width: Math.max(1, Number(canvasRect.width) || 1),
+            height: Math.max(1, Number(canvasRect.height) || 1)
+        };
+    }
+
+    getRuntimeContainerKey(rect = null) {
+        const source = rect || this.getRuntimeContainerRect();
+        const left = Math.round(Number(source.left) || 0);
+        const top = Math.round(Number(source.top) || 0);
+        const width = Math.round(Math.max(1, Number(source.width) || 1));
+        const height = Math.round(Math.max(1, Number(source.height) || 1));
+        return `${left}|${top}|${width}|${height}`;
+    }
+
+    syncViewportFrameToCanvas() {
+        if (!this.viewportFrame) return;
+        const rect = this.getRuntimeContainerRect();
+        this.viewportFrame.style.left = `${rect.left}px`;
+        this.viewportFrame.style.top = `${rect.top}px`;
+        this.viewportFrame.style.width = `${rect.width}px`;
+        this.viewportFrame.style.height = `${rect.height}px`;
+        this.viewportFrame.style.transform = 'none';
+        return rect;
+    }
+
+    ensureRuntimeContainerSync() {
+        if (!this.viewportFrame) return false;
+        const rect = this.syncViewportFrameToCanvas();
+        const key = this.getRuntimeContainerKey(rect);
+        if (key === this.runtimeContainerKey) return false;
+        this.runtimeContainerKey = key;
+        this.render();
+        return true;
+    }
+
+    handleResize() {
+        if (!this.viewportFrame) return;
+        this.syncViewportFrameToCanvas();
+        this.render();
+        this.refreshCursorElement();
+    }
+
+    handleWindowFocus() {
+        this.windowActive = true;
+        this.syncSystemCursorVisibility();
+        this.refreshCursorElement();
+    }
+
+    handleWindowBlur() {
+        this.windowActive = false;
+        this.syncSystemCursorVisibility();
+        this.refreshCursorElement();
+    }
+
+    handleVisibilityChange() {
+        this.pageVisible = document.visibilityState !== 'hidden';
+        this.syncSystemCursorVisibility();
+        this.refreshCursorElement();
+    }
+
+    handlePointerLockChange() {
+        this.syncSystemCursorVisibility();
+        this.refreshCursorElement();
+    }
+
+    handlePointerDown(event) {
+        // Avoid pointer lock when user is interacting with a GUI button.
+        // Non-interactive GUI areas can still lock for gameplay.
+        const hitRecord = this.getWidgetRecordFromTarget(event ? event.target : null);
+        const expandedDropdownId = String(this.expandedDropdownWidgetId || '').trim();
+        if (expandedDropdownId) {
+            const hitWidgetId = String(hitRecord?.widget?.id || '').trim();
+            if (!this.isWidgetInsideDropdown(hitWidgetId, expandedDropdownId)) {
+                if (this.setExpandedDropdown(null)) this.render();
+            }
+        }
+        if (hitRecord && hitRecord.widget && hitRecord.widget.enabled) {
+            if (INTERACTIVE_WIDGET_TYPES.has(hitRecord.widget.type)) return;
+            if (
+                isScrollableGUIWidgetType(hitRecord.widget.type)
+                && resolvePanelScrollbarBehavior(hitRecord.widget.panelScrollbarSide, 'none').enabled
+            ) {
+                return;
+            }
+        }
+        if (!this.shouldHideSystemCursor()) return;
+
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
+
+        if (typeof document !== 'undefined' && document.pointerLockElement === canvas) return;
+
+        try {
+            const lockResult = canvas.requestPointerLock();
+            if (lockResult && typeof lockResult.catch === 'function') {
+                lockResult.catch(() => { /* ignored */ });
+            }
+        } catch (_error) {
+            // ignored: pointer lock can fail if browser requires stricter user gesture policy
+        }
+    }
+
+    isPointerLockedToCanvas() {
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (!canvas || typeof document === 'undefined') return false;
+        return document.pointerLockElement === canvas;
+    }
+
+    isEditableTarget(target = null) {
+        const candidate = target || (typeof document !== 'undefined' ? document.activeElement : null);
+        if (!candidate || typeof candidate !== 'object') return false;
+        if (candidate.isContentEditable) return true;
+        const tagName = String(candidate.tagName || '').toUpperCase();
+        if (tagName === 'INPUT' || tagName === 'TEXTAREA') return true;
+        return typeof candidate.closest === 'function'
+            && !!candidate.closest('[data-EDGE-widget-kind="text-input"]');
+    }
+
+    prepareTextInputInteraction(inputElement) {
+        if (!inputElement) return;
+        if (typeof document !== 'undefined' && typeof document.exitPointerLock === 'function') {
+            const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+            if (document.pointerLockElement === canvas) {
+                try {
+                    document.exitPointerLock();
+                } catch (_error) {
+                    // Ignore pointer lock exit failures on unsupported browsers.
+                }
+            }
+        }
+        const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+        if (typeof inputElement.focus === 'function' && activeElement !== inputElement) {
+            try {
+                inputElement.focus({ preventScroll: true });
+            } catch (_error) {
+                inputElement.focus();
+            }
+        }
+    }
+
+    getWidgetRecordFromTarget(target) {
+        if (!target) return null;
+        const candidate = (typeof target.closest === 'function')
+            ? target.closest('[data-widget-id]')
+            : ((target.parentElement && typeof target.parentElement.closest === 'function')
+                ? target.parentElement.closest('[data-widget-id]')
+                : null);
+        if (!candidate) return null;
+        const widgetId = (candidate.dataset && candidate.dataset.widgetId)
+            ? candidate.dataset.widgetId
+            : candidate.getAttribute('data-widget-id');
+        if (!widgetId) return null;
+        return this.widgetRecordsById.get(widgetId) || null;
+    }
+
+    getWidgetRecordAtCursor() {
+        if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
+        const rect = this.getCanvasRect();
+        const x = rect.left + (Number(this.cursorState.x) || 0);
+        const y = rect.top + (Number(this.cursorState.y) || 0);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        const target = document.elementFromPoint(Math.round(x), Math.round(y));
+        return this.getWidgetRecordFromTarget(target);
+    }
+
+    getLockedCursorClientPoint() {
+        const rect = this.getCanvasRect();
+        return {
+            x: rect.left + (Number(this.cursorState.x) || 0),
+            y: rect.top + (Number(this.cursorState.y) || 0)
+        };
+    }
+
+    applySliderValueFromClientX(record, clientX) {
+        if (!record || record.widget?.type !== 'slider' || !record.contentElement) return false;
+        const rect = record.contentElement.getBoundingClientRect();
+        const width = Math.max(1, Number(rect.width) || 1);
+        const pointerX = Number(clientX);
+        if (!Number.isFinite(pointerX)) return false;
+        const normalized = clamp((pointerX - rect.left) / width, 0, 1);
+        const rangeState = this.getWidgetRangeState(record.widget, 0, 1, 0.5);
+        const span = Math.max(0.000001, rangeState.maxValue - rangeState.minValue);
+        let nextValue = rangeState.minValue + span * normalized;
+        if (rangeState.step > 0) {
+            const steps = Math.round((nextValue - rangeState.minValue) / rangeState.step);
+            nextValue = rangeState.minValue + steps * rangeState.step;
+        }
+        nextValue = clamp(nextValue, rangeState.minValue, rangeState.maxValue);
+        if (Math.abs((Number(record.widget.value) || 0) - nextValue) <= 0.000001) return false;
+        record.widget.value = nextValue;
+        this.applyWidgetStyles(record);
+        return true;
+    }
+
+    getTabsIndexFromClientPoint(record, clientX, clientY) {
+        if (!record || record.widget?.type !== 'tabs' || !record.contentElement) return -1;
+        const tabs = this.getTabsList(record.widget, record?.tabPageChildren);
+        if (tabs.length <= 0) return -1;
+        const rect = record.contentElement.getBoundingClientRect();
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return -1;
+        const barHeight = clamp(Math.round(Math.max(1, rect.height) * 0.24), 28, 44);
+        if (y < rect.top || y > rect.top + barHeight) return -1;
+        const pad = 2;
+        const innerLeft = rect.left + pad;
+        const innerWidth = Math.max(1, rect.width - pad * 2);
+        const localX = clamp(x - innerLeft, 0, innerWidth - 0.0001);
+        const cell = innerWidth / tabs.length;
+        return clampInt(Math.floor(localX / cell), 0, tabs.length - 1, 0);
+    }
+
+    getPanelScrollbarDragMetrics(record, rect = null) {
+        const viewport = record?.panelScrollViewport;
+        const widget = record?.widget;
+        if (!viewport || !widget) return null;
+        const behavior = resolvePanelScrollbarBehavior(widget.panelScrollbarSide, 'none');
+        if (!behavior.enabled || behavior.axis === 'none') return null;
+
+        const box = rect || viewport.getBoundingClientRect();
+        const axis = behavior.axis === 'x' ? 'x' : 'y';
+        const totalSize = axis === 'y'
+            ? Math.max(1, Number(box.height) || Number(viewport.clientHeight) || 1)
+            : Math.max(1, Number(box.width) || Number(viewport.clientWidth) || 1);
+        const contentSize = axis === 'y'
+            ? Math.max(1, Number(viewport.scrollHeight) || 1)
+            : Math.max(1, Number(viewport.scrollWidth) || 1);
+        const viewportSize = axis === 'y'
+            ? Math.max(1, Number(viewport.clientHeight) || 1)
+            : Math.max(1, Number(viewport.clientWidth) || 1);
+        const maxScroll = Math.max(0, contentSize - viewportSize);
+        const buttonSize = PANEL_SCROLLBAR_BUTTON_SIZE;
+        const thickness = PANEL_SCROLLBAR_THICKNESS;
+        const trackSize = Math.max(1, totalSize - buttonSize * 2);
+        const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
+        const thumbSize = maxScroll > 0
+            ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+            : trackSize;
+        const thumbTravel = Math.max(0, trackSize - thumbSize);
+        const scroll = axis === 'y'
+            ? clamp(Number(viewport.scrollTop) || 0, 0, maxScroll)
+            : clamp(Number(viewport.scrollLeft) || 0, 0, maxScroll);
+        const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+        return {
+            axis,
+            behavior,
+            totalSize,
+            trackSize,
+            contentSize,
+            viewportSize,
+            maxScroll,
+            thumbSize,
+            thumbTravel,
+            thumbPos,
+            buttonSize,
+            thickness
+        };
+    }
+
+    getPanelScrollbarHit(record, clientX, clientY) {
+        if (!record?.widget || !isScrollableGUIWidgetType(record.widget.type) || !record.panelScrollViewport) return null;
+        const rect = record.panelScrollViewport.getBoundingClientRect();
+        const metrics = this.getPanelScrollbarDragMetrics(record, rect);
+        if (!metrics || metrics.maxScroll <= 0) return null;
+
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+
+        const primaryLocal = metrics.axis === 'y'
+            ? (y - rect.top)
+            : (x - rect.left);
+        const crossLocal = metrics.axis === 'y'
+            ? (metrics.behavior.side === 'left' ? (x - rect.left) : (rect.right - x))
+            : (metrics.behavior.side === 'up' ? (y - rect.top) : (rect.bottom - y));
+
+        if (crossLocal < 0 || crossLocal > metrics.thickness) return null;
+        if (primaryLocal < 0 || primaryLocal > metrics.totalSize) return null;
+
+        if (primaryLocal <= metrics.buttonSize) {
+            return { ...metrics.behavior, axis: metrics.axis, part: 'button-start', metrics };
+        }
+        if (primaryLocal >= metrics.totalSize - metrics.buttonSize) {
+            return { ...metrics.behavior, axis: metrics.axis, part: 'button-end', metrics };
+        }
+
+        const trackLocal = clamp(primaryLocal - metrics.buttonSize, 0, metrics.trackSize);
+        const thumbStart = metrics.thumbPos;
+        const thumbEnd = metrics.thumbPos + metrics.thumbSize;
+        const part = (trackLocal >= thumbStart && trackLocal <= thumbEnd) ? 'thumb' : 'track';
+        return { ...metrics.behavior, axis: metrics.axis, part, trackLocal, metrics };
+    }
+
+    stepPanelScrollbar(record, direction = 1, axis = null) {
+        const viewport = record?.panelScrollViewport;
+        if (!viewport) return false;
+        const metrics = this.getPanelScrollbarDragMetrics(record);
+        if (!metrics || metrics.maxScroll <= 0) return false;
+        const safeAxis = axis === 'x' ? 'x' : metrics.axis;
+        const delta = Math.max(24, Math.round(metrics.viewportSize * 0.85)) * (direction >= 0 ? 1 : -1);
+        if (safeAxis === 'y') {
+            viewport.scrollTop = clamp((Number(viewport.scrollTop) || 0) + delta, 0, metrics.maxScroll);
+        } else {
+            viewport.scrollLeft = clamp((Number(viewport.scrollLeft) || 0) + delta, 0, metrics.maxScroll);
+        }
+        return true;
+    }
+
+    applyPanelScrollFromClientPoint(record, clientX, clientY, hit = null) {
+        const viewport = record?.panelScrollViewport;
+        if (!viewport) return false;
+        const rect = viewport.getBoundingClientRect();
+        const resolvedHit = hit || this.getPanelScrollbarHit(record, clientX, clientY);
+        const metrics = resolvedHit?.metrics || this.getPanelScrollbarDragMetrics(record, rect);
+        if (!resolvedHit || !metrics || metrics.maxScroll <= 0) return false;
+
+        if (resolvedHit.part === 'button-start') {
+            return this.stepPanelScrollbar(record, -1, metrics.axis);
+        }
+        if (resolvedHit.part === 'button-end') {
+            return this.stepPanelScrollbar(record, 1, metrics.axis);
+        }
+
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+
+        const primaryLocal = metrics.axis === 'y' ? (y - rect.top) : (x - rect.left);
+        const trackLocal = clamp(primaryLocal - metrics.buttonSize, 0, metrics.trackSize);
+        const thumbCenter = clamp(trackLocal - (metrics.thumbSize * 0.5), 0, metrics.thumbTravel);
+        const nextScroll = metrics.thumbTravel > 0
+            ? (thumbCenter / metrics.thumbTravel) * metrics.maxScroll
+            : 0;
+
+        if (metrics.axis === 'y') {
+            viewport.scrollTop = nextScroll;
+        } else {
+            viewport.scrollLeft = nextScroll;
+        }
+        return true;
+    }
+
+    applyPanelScrollFromDragPayload(payload) {
+        const record = payload?.record;
+        if (!record?.panelScrollViewport) return false;
+        const viewport = record.panelScrollViewport;
+        const point = this.getLockedCursorClientPoint();
+        const x = Number(point.x);
+        const y = Number(point.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+
+        const prevClientX = Number(payload.lastClientX);
+        const prevClientY = Number(payload.lastClientY);
+        const hasPrev = Number.isFinite(prevClientX) && Number.isFinite(prevClientY);
+        const dx = hasPrev ? (x - prevClientX) : 0;
+        const dy = hasPrev ? (y - prevClientY) : 0;
+        payload.lastClientX = x;
+        payload.lastClientY = y;
+
+        const rect = viewport.getBoundingClientRect();
+        const metrics = this.getPanelScrollbarDragMetrics(record, rect);
+        if (!metrics || metrics.maxScroll <= 0 || metrics.thumbTravel <= 0) return false;
+
+        if (metrics.axis === 'y') {
+            let dragAxisClient = Number(payload.dragAxisClient);
+            if (!Number.isFinite(dragAxisClient)) dragAxisClient = y;
+            let axisDelta = Number.isFinite(dy) ? dy : 0;
+            const crossDelta = Math.abs(Number.isFinite(dx) ? dx : 0);
+            if (Math.abs(axisDelta) < 0.1) axisDelta = 0;
+            if (crossDelta > Math.abs(axisDelta) * 2.25 && crossDelta > 0.25) axisDelta = 0;
+            dragAxisClient += axisDelta;
+            payload.dragAxisClient = dragAxisClient;
+
+            const pointerLocal = clamp(dragAxisClient - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+            const rawOffset = Number(payload.thumbGrabOffset);
+            const grabOffset = Number.isFinite(rawOffset)
+                ? clamp(rawOffset, 0, metrics.thumbSize)
+                : Math.round(metrics.thumbSize / 2);
+            const nextThumbPos = clamp(pointerLocal - grabOffset, 0, metrics.thumbTravel);
+            const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
+            viewport.scrollTop = nextScroll;
+            return true;
+        }
+
+        let dragAxisClientX = Number(payload.dragAxisClient);
+        if (!Number.isFinite(dragAxisClientX)) dragAxisClientX = x;
+        let axisDeltaX = Number.isFinite(dx) ? dx : 0;
+        const crossDeltaY = Math.abs(Number.isFinite(dy) ? dy : 0);
+        if (Math.abs(axisDeltaX) < 0.1) axisDeltaX = 0;
+        if (crossDeltaY > Math.abs(axisDeltaX) * 2.25 && crossDeltaY > 0.25) axisDeltaX = 0;
+        dragAxisClientX += axisDeltaX;
+        payload.dragAxisClient = dragAxisClientX;
+
+        const pointerLocalX = clamp(dragAxisClientX - rect.left - metrics.buttonSize, 0, metrics.trackSize);
+        const rawOffsetX = Number(payload.thumbGrabOffset);
+        const grabOffsetX = Number.isFinite(rawOffsetX)
+            ? clamp(rawOffsetX, 0, metrics.thumbSize)
+            : Math.round(metrics.thumbSize / 2);
+        const nextThumbPosX = clamp(pointerLocalX - grabOffsetX, 0, metrics.thumbTravel);
+        const nextScrollX = (nextThumbPosX / metrics.thumbTravel) * metrics.maxScroll;
+        viewport.scrollLeft = nextScrollX;
+        return true;
+    }
+
+    handleLockedCanvasPointerDown(event) {
+        if (!this.isPointerLockedToCanvas()) return;
+        const record = this.getWidgetRecordAtCursor();
+        if (!record || !record.widget || !record.widget.enabled) return;
+        if (
+            isScrollableGUIWidgetType(record.widget.type)
+            && resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none').enabled
+        ) {
+            const point = this.getLockedCursorClientPoint();
+            const hit = this.getPanelScrollbarHit(record, point.x, point.y);
+            if (!hit) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (hit.part === 'thumb') {
+                const rect = record.panelScrollViewport.getBoundingClientRect();
+                const metrics = hit.metrics || this.getPanelScrollbarDragMetrics(record, rect);
+                let thumbGrabOffset = null;
+                if (metrics) {
+                    const pointerLocal = metrics.axis === 'x'
+                        ? clamp(point.x - rect.left - metrics.buttonSize, 0, metrics.trackSize)
+                        : clamp(point.y - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+                    thumbGrabOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
+                }
+                this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                    kind: 'panel-scroll',
+                    interfaceId: record.interfaceId,
+                    widget: record.widget,
+                    record,
+                    thumbGrabOffset,
+                    dragAxisClient: hit.axis === 'x' ? point.x : point.y,
+                    lastClientX: point.x,
+                    lastClientY: point.y
+                });
+                this.startHoldEventLoop();
+            } else {
+                this.applyPanelScrollFromClientPoint(record, point.x, point.y, hit);
+            }
+            return;
+        }
+        if (!INTERACTIVE_WIDGET_TYPES.has(record.widget.type)) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (record.widget.type === 'button') {
+            this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                kind: 'button',
+                interfaceId: record.interfaceId,
+                widget: record.widget,
+                record
+            });
+            if (record.buttonPointersPressed) {
+                record.buttonPointersPressed.add(this.lockedPointerHoldKey);
+            }
+            this.triggerButtonClickAnimation(record);
+            record.buttonHovered = true;
+            this.applyWidgetStyles(record);
+            this.startHoldEventLoop();
+            return;
+        }
+
+        if (record.widget.type === 'slider') {
+            const point = this.getLockedCursorClientPoint();
+            this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
+                kind: 'slider',
+                interfaceId: record.interfaceId,
+                widget: record.widget,
+                record
+            });
+            this.applySliderValueFromClientX(record, point.x);
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'hold');
+            this.startHoldEventLoop();
+            return;
+        }
+
+        if (record.widget.type === 'switch') {
+            record.widget.checked = !record.widget.checked;
+            this.applyWidgetStyles(record);
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
+            return;
+        }
+
+        if (record.widget.type === 'tabs') {
+            const point = this.getLockedCursorClientPoint();
+            const tabIndex = this.getTabsIndexFromClientPoint(record, point.x, point.y);
+            if (tabIndex >= 0 && tabIndex !== record.widget.activeTabIndex) {
+                record.widget.activeTabIndex = tabIndex;
+                this.render();
+            }
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
+            return;
+        }
+
+        if (record.widget.type === 'dropdown') {
+            const nextExpanded = this.isDropdownExpanded(record.widget) ? null : record.widget.id;
+            this.setExpandedDropdown(nextExpanded);
+            this.render();
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'click');
+            this.emitWidgetEvent(record.interfaceId, record.widget, record, 'released');
+        }
+    }
+
+    handleLockedCanvasPointerUp(event) {
+        const payload = this.activeHoldWidgets.get(this.lockedPointerHoldKey);
+        if (!payload) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        this.activeHoldWidgets.delete(this.lockedPointerHoldKey);
+        if (payload.kind === 'button') {
+            if (payload.record?.buttonPointersPressed) {
+                payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
+            }
+            payload.record.buttonHovered = false;
+            this.applyWidgetStyles(payload.record);
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'click');
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'slider') {
+            const point = this.getLockedCursorClientPoint();
+            this.applySliderValueFromClientX(payload.record, point.x);
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'click');
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'panel-scroll') {
+            this.applyPanelScrollFromDragPayload(payload);
+        }
+    }
+
+    handleLockedCanvasPointerCancel(event) {
+        const payload = this.activeHoldWidgets.get(this.lockedPointerHoldKey);
+        if (!payload) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        this.activeHoldWidgets.delete(this.lockedPointerHoldKey);
+        if (payload.kind === 'button') {
+            if (payload.record?.buttonPointersPressed) {
+                payload.record.buttonPointersPressed.delete(this.lockedPointerHoldKey);
+            }
+            this.clearButtonClickAnimationLatch(payload.record);
+            payload.record.buttonHovered = false;
+            this.applyWidgetStyles(payload.record);
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'slider') {
+            this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+            return;
+        }
+
+        if (payload.kind === 'panel-scroll') {
+            // no-op
+        }
+    }
+
+    handleLockedCanvasWheel(event) {
+        if (!this.isPointerLockedToCanvas()) return;
+        const record = this.getWidgetRecordAtCursor();
+        if (!record || !record.widget || !record.panelScrollViewport || !record.widget.enabled) return;
+        if (!isScrollableGUIWidgetType(record.widget.type)) return;
+
+        const behavior = resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none');
+        if (!behavior.enabled || behavior.axis === 'none') return;
+
+        const viewport = record.panelScrollViewport;
+        if (behavior.axis === 'y') {
+            viewport.scrollTop += Number(event.deltaY) || 0;
+        } else {
+            const delta = Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
+                ? (Number(event.deltaX) || 0)
+                : (Number(event.deltaY) || 0);
+            viewport.scrollLeft += delta;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    syncWindowState() {
+        this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
+        this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
+    }
+
+    shouldHideSystemCursor() {
+        return !!(
+            this.engine?.isPlaying
+            && this.windowActive
+            && this.pageVisible
+            && !this.isEditableTarget()
+        );
+    }
+
+    syncSystemCursorVisibility() {
+        const hideCursor = this.shouldHideSystemCursor();
+        const cursorStyle = hideCursor ? 'none' : '';
+
+        if (typeof document !== 'undefined') {
+            document.documentElement?.classList.toggle('EDGE-hide-system-cursor', hideCursor);
+        }
+
+        if (this.root?.style) {
+            if (hideCursor) this.root.style.setProperty('cursor', cursorStyle, 'important');
+            else this.root.style.removeProperty('cursor');
+        }
+
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+        if (canvas?.style) {
+            if (hideCursor) canvas.style.setProperty('cursor', cursorStyle, 'important');
+            else canvas.style.removeProperty('cursor');
+        }
+
+        if (typeof document !== 'undefined' && document.body?.style) {
+            if (hideCursor) document.body.style.setProperty('cursor', cursorStyle, 'important');
+            else document.body.style.removeProperty('cursor');
+        }
+
+        if (!hideCursor && typeof document !== 'undefined' && typeof document.exitPointerLock === 'function') {
+            if (document.pointerLockElement === canvas) {
+                document.exitPointerLock();
+            }
+        }
+    }
+
+    setCursorVisible(visible) {
+        this.cursorState.visible = !!visible;
+        this.refreshCursorElement();
+        return true;
+    }
+
+    setCursorPosition(x, y, options = {}) {
+        const syncInput = options.syncInput !== false;
+        const refresh = options.refresh !== false;
+
+        const nx = Number(x);
+        const ny = Number(y);
+        const rect = this.getCanvasRect();
+        const maxX = Math.max(0, rect.width - 1);
+        const maxY = Math.max(0, rect.height - 1);
+
+        const clampedX = clamp(Number.isFinite(nx) ? nx : 0, 0, maxX);
+        const clampedY = clamp(Number.isFinite(ny) ? ny : 0, 0, maxY);
+
+        this.cursorState.x = clampedX;
+        this.cursorState.y = clampedY;
+
+        if (syncInput && this.engine?.input?.mouse) {
+            this.engine.input.mouse.x = clampedX;
+            this.engine.input.mouse.y = clampedY;
+        }
+
+        if (refresh) this.refreshCursorElement();
+        return true;
+    }
+
+    getCursorPosition() {
+        return {
+            x: Number(this.cursorState.x) || 0,
+            y: Number(this.cursorState.y) || 0
+        };
+    }
+
+    setCursor(texturePath) {
+        const rawPath = texturePath == null ? '' : String(texturePath).trim();
+
+        if (!rawPath) {
+            this.cursorState.texturePath = '';
+            this.cursorState.imageUrl = DEFAULT_CURSOR_IMAGE;
+            if (this.cursorElement) {
+                this.cursorElement.onerror = null;
+                this.cursorElement.src = DEFAULT_CURSOR_IMAGE;
+            }
+            this.refreshCursorElement();
+            return true;
+        }
+
+        const absolutePath = this.engine?.absolutizePath ? this.engine.absolutizePath(rawPath) : rawPath;
+        const imageUrl = `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
+
+        this.cursorState.texturePath = rawPath;
+        this.cursorState.imageUrl = imageUrl;
+
+        if (this.cursorElement) {
+            this.cursorElement.onerror = () => {
+                console.warn(`[GUIManager] Failed to load cursor texture: ${rawPath}`);
+                this.cursorState.texturePath = '';
+                this.cursorState.imageUrl = DEFAULT_CURSOR_IMAGE;
+                this.cursorElement.onerror = null;
+                this.cursorElement.src = DEFAULT_CURSOR_IMAGE;
+                this.refreshCursorElement();
+            };
+            this.cursorElement.src = imageUrl;
+        }
+
+        this.refreshCursorElement();
+        return true;
+    }
+
+    updateCursorFromInput() {
+        const mouse = this.engine?.input?.mouse;
+        if (!mouse) return;
+
+        const mx = Number(mouse.x);
+        const my = Number(mouse.y);
+        if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
+
+        this.setCursorPosition(mx, my, { syncInput: false, refresh: false });
+    }
+
+    refreshCursorElement() {
+        if (!this.cursorElement) return;
+
+        const canShowCursor = this.shouldHideSystemCursor() && this.cursorState.visible;
+        if (!canShowCursor) {
+            this.cursorElement.style.display = 'none';
+            return;
+        }
+
+        const rect = this.getCanvasRect();
+        const px = rect.left + this.cursorState.x - this.cursorState.hotspotX;
+        const py = rect.top + this.cursorState.y - this.cursorState.hotspotY;
+
+        this.cursorElement.style.display = 'block';
+        this.cursorElement.style.width = `${this.cursorState.width}px`;
+        this.cursorElement.style.height = `${this.cursorState.height}px`;
+        this.cursorElement.style.transform = `translate3d(${Math.round(px)}px, ${Math.round(py)}px, 0)`;
+    }
+
+    resolveAssetPath(path) {
+        const raw = typeof path === 'string' ? path.trim() : '';
+        if (!raw) return '';
+        if (/^(?:data:|https?:)/i.test(raw)) return raw;
+
+        if (this.engine?.absolutizePath) {
+            return this.engine.absolutizePath(raw);
+        }
+
+        const normalized = raw.replace(/\\/g, '/');
+        if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith('/')) {
+            return normalized;
+        }
+
+        const root = normalizeProjectRoot(this.projectRoot || this.engine?.projectRoot || window.projectRoot || '');
+        if (!root) return normalized;
+        return `${root}/${normalized.replace(/^\/+/, '')}`;
+    }
+
+    isAnimatedGifTexturePath(texturePath) {
+        return /\.gif(?:$|[?#])/i.test(String(texturePath || '').trim());
+    }
+
+    canUseAnimatedGifImageElement(texturePath, columns = 1, rows = 1) {
+        return this.isAnimatedGifTexturePath(texturePath)
+            && Math.max(1, Math.floor(Number(columns) || 1)) === 1
+            && Math.max(1, Math.floor(Number(rows) || 1)) === 1;
+    }
+
+    getButtonSpriteTextureUrl(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath) return '';
+        if (/^(?:data:|https?:)/i.test(absolutePath)) return absolutePath;
+
+        if (this.buttonSpriteUrlCache.has(absolutePath)) {
+            return this.buttonSpriteUrlCache.get(absolutePath);
+        }
+
+        const url = resolveStaticBuildAssetUrl(
+            absolutePath,
+            this.projectRoot || this.engine?.projectRoot || (typeof window !== 'undefined' ? window.projectRoot : '')
+        ) || `/fs/read?path=${encodeURIComponent(absolutePath)}`;
+        this.buttonSpriteUrlCache.set(absolutePath, url);
+        return url;
+    }
+
+    getTextureDataUrl(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath) return '';
+        if (/^(?:data:)/i.test(absolutePath)) return absolutePath;
+        return this.textureDataUrlsByPath.get(absolutePath) || '';
+    }
+
+    async ensureTextureDataUrl(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath) return '';
+        if (/^(?:data:)/i.test(absolutePath)) return absolutePath;
+        if (this.textureDataUrlsByPath.has(absolutePath)) {
+            return this.textureDataUrlsByPath.get(absolutePath) || '';
+        }
+        if (this.textureDataUrlPromises.has(absolutePath)) {
+            return this.textureDataUrlPromises.get(absolutePath);
+        }
+
+        const assetUrl = this.getButtonSpriteTextureUrl(absolutePath);
+        if (!assetUrl || typeof fetch !== 'function' || typeof FileReader === 'undefined') {
+            return '';
+        }
+
+        const promise = (async () => {
+            try {
+                const response = await fetch(assetUrl);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const blob = await response.blob();
+                const dataUrl = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+                    reader.onerror = () => reject(reader.error || new Error('Failed to read blob as data URL'));
+                    reader.readAsDataURL(blob);
+                });
+                const safeDataUrl = typeof dataUrl === 'string' ? dataUrl : '';
+                this.textureDataUrlsByPath.set(absolutePath, safeDataUrl);
+                this.textureDataUrlPromises.delete(absolutePath);
+                this.render();
+                return safeDataUrl;
+            } catch (_error) {
+                this.textureDataUrlPromises.delete(absolutePath);
+                return '';
+            }
+        })();
+
+        this.textureDataUrlPromises.set(absolutePath, promise);
+        return promise;
+    }
+
+    getNineSliceTextureCacheKey(texturePath, layer, targetMetrics) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        const borders = Array.isArray(layer?.nineSliceBorders) ? layer.nineSliceBorders : [0, 0, 0, 0];
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        return [
+            String(absolutePath || '').toLowerCase(),
+            width,
+            height,
+            this.useInterfaceMipmaps ? 'smooth' : 'pixelated',
+            Math.max(0, Math.floor(Number(borders[0]) || 0)),
+            Math.max(0, Math.floor(Number(borders[1]) || 0)),
+            Math.max(0, Math.floor(Number(borders[2]) || 0)),
+            Math.max(0, Math.floor(Number(borders[3]) || 0)),
+            Math.max(0, Math.floor(Number(layer?.textureWidth) || 0)),
+            Math.max(0, Math.floor(Number(layer?.textureHeight) || 0))
+        ].join('|');
+    }
+
+    getNineSliceTextureUrl(texturePath, layer, targetMetrics) {
+        const cacheKey = this.getNineSliceTextureCacheKey(texturePath, layer, targetMetrics);
+        return this.nineSliceTextureUrlsByKey.get(cacheKey) || '';
+    }
+
+    getPixelatedTextureCacheKey(texturePath, targetMetrics) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        return [
+            String(absolutePath || '').toLowerCase(),
+            width,
+            height
+        ].join('|');
+    }
+
+    getPixelatedTextureUrl(texturePath, targetMetrics) {
+        const cacheKey = this.getPixelatedTextureCacheKey(texturePath, targetMetrics);
+        return this.pixelatedTextureUrlsByKey.get(cacheKey) || '';
+    }
+
+    getPixelatedSpriteSheetCacheKey(texturePath, columns, rows, frameWidth, frameHeight) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        return [
+            String(absolutePath || '').toLowerCase(),
+            Math.max(1, Math.floor(Number(columns) || 1)),
+            Math.max(1, Math.floor(Number(rows) || 1)),
+            Math.max(1, Math.floor(Number(frameWidth) || 1)),
+            Math.max(1, Math.floor(Number(frameHeight) || 1))
+        ].join('|');
+    }
+
+    getPixelatedSpriteSheetUrl(texturePath, columns, rows, frameWidth, frameHeight) {
+        const cacheKey = this.getPixelatedSpriteSheetCacheKey(texturePath, columns, rows, frameWidth, frameHeight);
+        return this.pixelatedSpriteSheetUrlsByKey.get(cacheKey) || '';
+    }
+
+    async ensureTextureImage(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath) return null;
+        if (this.textureImagesByPath.has(absolutePath)) {
+            return this.textureImagesByPath.get(absolutePath) || null;
+        }
+        if (this.textureImagePromises.has(absolutePath)) {
+            return this.textureImagePromises.get(absolutePath);
+        }
+
+        const assetUrl = this.getButtonSpriteTextureUrl(absolutePath);
+        if (!assetUrl || typeof Image === 'undefined') return null;
+
+        const promise = new Promise((resolve) => {
+            const image = new Image();
+            image.onload = () => {
+                this.textureImagesByPath.set(absolutePath, image);
+                this.textureImagePromises.delete(absolutePath);
+                resolve(image);
+            };
+            image.onerror = () => {
+                this.textureImagePromises.delete(absolutePath);
+                resolve(null);
+            };
+            image.src = assetUrl;
+        });
+
+        this.textureImagePromises.set(absolutePath, promise);
+        return promise;
+    }
+
+    async ensureNineSliceTextureUrl(texturePath, layer, targetMetrics) {
+        const cacheKey = this.getNineSliceTextureCacheKey(texturePath, layer, targetMetrics);
+        if (this.nineSliceTextureUrlsByKey.has(cacheKey)) {
+            return this.nineSliceTextureUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.nineSliceTextureUrlPromises.has(cacheKey)) {
+            return this.nineSliceTextureUrlPromises.get(cacheKey);
+        }
+
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return '';
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(texturePath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                const drew = drawNineSliceToCanvas(ctx, image, layer, width, height, {
+                    smoothingEnabled: this.useInterfaceMipmaps !== false
+                });
+                if (!drew) throw new Error('Nine-slice draw failed');
+                const rendered = canvas.toDataURL('image/png');
+                this.nineSliceTextureUrlsByKey.set(cacheKey, rendered);
+                this.nineSliceTextureUrlPromises.delete(cacheKey);
+                this.render();
+                return rendered;
+            } catch (_error) {
+                this.nineSliceTextureUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.nineSliceTextureUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    async ensurePixelatedTextureUrl(texturePath, targetMetrics) {
+        const cacheKey = this.getPixelatedTextureCacheKey(texturePath, targetMetrics);
+        if (this.pixelatedTextureUrlsByKey.has(cacheKey)) {
+            return this.pixelatedTextureUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.pixelatedTextureUrlPromises.has(cacheKey)) {
+            return this.pixelatedTextureUrlPromises.get(cacheKey);
+        }
+
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return '';
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(texturePath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                ctx.clearRect(0, 0, width, height);
+                ctx.imageSmoothingEnabled = false;
+                if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'low';
+                ctx.drawImage(image, 0, 0, width, height);
+                const rendered = canvas.toDataURL('image/png');
+                this.pixelatedTextureUrlsByKey.set(cacheKey, rendered);
+                this.pixelatedTextureUrlPromises.delete(cacheKey);
+                this.render();
+                return rendered;
+            } catch (_error) {
+                this.pixelatedTextureUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.pixelatedTextureUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    async ensurePixelatedSpriteSheetUrl(texturePath, columns, rows, frameWidth, frameHeight) {
+        const cacheKey = this.getPixelatedSpriteSheetCacheKey(texturePath, columns, rows, frameWidth, frameHeight);
+        if (this.pixelatedSpriteSheetUrlsByKey.has(cacheKey)) {
+            return this.pixelatedSpriteSheetUrlsByKey.get(cacheKey) || '';
+        }
+        if (this.pixelatedSpriteSheetUrlPromises.has(cacheKey)) {
+            return this.pixelatedSpriteSheetUrlPromises.get(cacheKey);
+        }
+
+        const safeColumns = Math.max(1, Math.floor(Number(columns) || 1));
+        const safeRows = Math.max(1, Math.floor(Number(rows) || 1));
+        const safeFrameWidth = Math.max(1, Math.floor(Number(frameWidth) || 1));
+        const safeFrameHeight = Math.max(1, Math.floor(Number(frameHeight) || 1));
+
+        const promise = (async () => {
+            try {
+                const image = await this.ensureTextureImage(texturePath);
+                if (!image || typeof document === 'undefined') throw new Error('Texture image unavailable');
+                const canvas = document.createElement('canvas');
+                canvas.width = safeColumns * safeFrameWidth;
+                canvas.height = safeRows * safeFrameHeight;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Canvas context unavailable');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.imageSmoothingEnabled = false;
+                if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'low';
+                ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+                const rendered = canvas.toDataURL('image/png');
+                this.pixelatedSpriteSheetUrlsByKey.set(cacheKey, rendered);
+                this.pixelatedSpriteSheetUrlPromises.delete(cacheKey);
+                this.render();
+                return rendered;
+            } catch (_error) {
+                this.pixelatedSpriteSheetUrlPromises.delete(cacheKey);
+                return '';
+            }
+        })();
+
+        this.pixelatedSpriteSheetUrlPromises.set(cacheKey, promise);
+        return promise;
+    }
+
+    getWidgetFontFamilyFromPath(fontPath) {
+        const absolutePath = this.resolveAssetPath(fontPath);
+        if (!absolutePath || /^(?:data:|https?:)/i.test(absolutePath)) return '';
+        const cacheKey = absolutePath.toLowerCase();
+        let family = this.widgetFontFamilyByPath.get(cacheKey);
+        if (!family) {
+            let hash = 0;
+            for (let i = 0; i < absolutePath.length; i += 1) {
+                hash = ((hash << 5) - hash + absolutePath.charCodeAt(i)) | 0;
+            }
+            family = `EDGEGUIFont_${Math.abs(hash)}`;
+            this.widgetFontFamilyByPath.set(cacheKey, family);
+        }
+
+        if (!this.widgetFontLoadPromises.has(cacheKey)) {
+            const fontUrl = resolveStaticBuildAssetUrl(
+                absolutePath,
+                this.projectRoot || this.engine?.projectRoot || (typeof window !== 'undefined' ? window.projectRoot : '')
+            ) || `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
+            const loadPromise = (async () => {
+                try {
+                    if (typeof FontFace === 'function' && typeof document !== 'undefined' && document.fonts) {
+                        const face = new FontFace(family, `url("${fontUrl}")`);
+                        const loaded = await face.load();
+                        document.fonts.add(loaded);
+                        this.render();
+                    }
+                } catch (error) {
+                    console.warn('[GUIManager] Failed to load widget font:', absolutePath, error);
+                }
+            })();
+            this.widgetFontLoadPromises.set(cacheKey, loadPromise);
+        }
+
+        return family;
+    }
+
+    applyWidgetTypography(record, fontSize, fontWeight) {
+        if (!record || !record.contentElement || !record.widget) return;
+        this.applyTypographyToElement(record.contentElement, record.widget, fontSize, fontWeight);
+    }
+
+    applyTypographyToElement(element, widget, fontSize, fontWeight) {
+        if (!element?.style || !widget) return;
+        const safeSize = Math.max(1, Number(fontSize) || Number(widget.fontSize) || 16);
+        const safeWeight = Math.max(100, Number(fontWeight) || Number(widget.fontWeight) || 500);
+        element.style.fontSize = `${safeSize}px`;
+        element.style.fontWeight = String(safeWeight);
+        element.style.fontStyle = widget.fontItalic ? 'italic' : 'normal';
+
+        const family = this.getWidgetFontFamilyFromPath(widget.fontPath);
+        if (family) {
+            element.style.fontFamily = `"${family}", sans-serif`;
+        } else {
+            element.style.fontFamily = '';
+        }
+
+        const textLayout = typeof widget.textLayout === 'string' ? widget.textLayout.trim().toLowerCase() : 'horizontal';
+        if (textLayout === 'vertical-rl' || textLayout === 'vertical-lr') {
+            element.style.writingMode = textLayout;
+            element.style.webkitWritingMode = textLayout;
+            element.style.textOrientation = 'mixed';
+        } else {
+            element.style.writingMode = 'horizontal-tb';
+            element.style.webkitWritingMode = 'horizontal-tb';
+            element.style.textOrientation = 'mixed';
+        }
+    }
+
+    resolveWidgetTextEffects(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        const textShadowColor = typeof source.textShadowColor === 'string' ? source.textShadowColor : 'rgba(0, 0, 0, 0)';
+        const textShadowX = Number.isFinite(Number(source.textShadowX)) ? Number(source.textShadowX) : 0;
+        const textShadowY = Number.isFinite(Number(source.textShadowY)) ? Number(source.textShadowY) : 0;
+        const textShadowBlur = Number.isFinite(Number(source.textShadowBlur)) ? Math.max(0, Number(source.textShadowBlur)) : 0;
+        const textStrokeColor = typeof source.textStrokeColor === 'string' ? source.textStrokeColor : 'rgba(0, 0, 0, 0)';
+        const textStrokeWidth = Number.isFinite(Number(source.textStrokeWidth)) ? Math.max(0, Number(source.textStrokeWidth)) : 0;
+        return {
+            textShadowColor,
+            textShadowX,
+            textShadowY,
+            textShadowBlur,
+            textStrokeColor,
+            textStrokeWidth
+        };
+    }
+
+    applyTextEffectsToElement(element, effectsSource) {
+        if (!element?.style) return;
+        const effects = this.resolveWidgetTextEffects(effectsSource);
+        element.style.textShadow = `${effects.textShadowX}px ${effects.textShadowY}px ${effects.textShadowBlur}px ${effects.textShadowColor}`;
+        if (effects.textStrokeWidth > 0) {
+            const textStrokeRule = `${effects.textStrokeWidth}px ${effects.textStrokeColor}`;
+            element.style.webkitTextStroke = textStrokeRule;
+            element.style.textStroke = textStrokeRule;
+        } else {
+            element.style.webkitTextStroke = '0px transparent';
+            element.style.textStroke = '0px transparent';
+        }
+    }
+
+    clearColorLayerBackground(target, fallbackColor = 'transparent') {
+        if (!target?.style) return;
+        const safeFallback = typeof fallbackColor === 'string' ? fallbackColor : 'transparent';
+        target.style.backgroundColor = safeFallback;
+        target.style.backgroundImage = 'none';
+        target.style.backgroundSize = '';
+        target.style.backgroundPosition = '';
+        target.style.backgroundRepeat = 'no-repeat';
+        target.style.backgroundBlendMode = 'normal';
+    }
+
+    canRasterizeColorLayerForPixelatedUI(layer, targetMetrics) {
+        if (this.useInterfaceMipmaps !== false) return false;
+        const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
+        const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
+        if (width <= 0 || height <= 0) return false;
+        if (!layer || layer.nineSliceEnabled) return false;
+        if (layer.moveTexture) return false;
+        const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
+        const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
+        if (Math.abs(scaleX - 1) > 0.0001 || Math.abs(scaleY - 1) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveSpeedX) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveSpeedY) || 0) > 0.0001) return false;
+        if (Math.abs(Number(layer.moveRotation) || 0) > 0.0001) return false;
+        return true;
+    }
+
+    hasRasterizedColorLayer(widget, bindingKey, targetMetrics) {
+        const layers = getWidgetColorTextureLayers(widget, bindingKey);
+        return layers.some((layer) => {
+            if (!layer || !String(layer.texturePath || '').trim()) return false;
+            if (layer.nineSliceEnabled) return true;
+            return this.canRasterizeColorLayerForPixelatedUI(layer, targetMetrics);
+        });
+    }
+
+    scheduleColorLayerTargetRefresh(target, widget, bindingKey, fallbackColor) {
+        if (!target?.style || !this.pendingColorLayerRefreshByTarget) return;
+        if (this.pendingColorLayerRefreshByTarget.get(target)) return;
+        this.pendingColorLayerRefreshByTarget.set(target, true);
+        const callback = () => {
+            this.pendingColorLayerRefreshByTarget.delete(target);
+            if (!target?.isConnected) return;
+            this.applyColorLayerBackground(target, widget, bindingKey, fallbackColor);
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => requestAnimationFrame(callback));
+        } else {
+            setTimeout(callback, 0);
+        }
+    }
+
+    ensureColorLayerTargetObserver(target, widget, bindingKey, fallbackColor) {
+        if (!target?.style || typeof ResizeObserver !== 'function' || !this.colorLayerResizeObserverByTarget) return;
+        const existing = this.colorLayerResizeObserverByTarget.get(target);
+        if (existing) {
+            existing.widget = widget;
+            existing.bindingKey = bindingKey;
+            existing.fallbackColor = fallbackColor;
+            return;
+        }
+        const state = {
+            widget,
+            bindingKey,
+            fallbackColor,
+            lastWidth: -1,
+            lastHeight: -1,
+            observer: null
+        };
+        state.observer = new ResizeObserver((entries) => {
+            const entry = Array.isArray(entries) && entries.length > 0 ? entries[0] : null;
+            const nextWidth = Math.round(Number(entry?.contentRect?.width) || Number(target.clientWidth) || 0);
+            const nextHeight = Math.round(Number(entry?.contentRect?.height) || Number(target.clientHeight) || 0);
+            if (nextWidth === state.lastWidth && nextHeight === state.lastHeight) return;
+            state.lastWidth = nextWidth;
+            state.lastHeight = nextHeight;
+            this.scheduleColorLayerTargetRefresh(target, state.widget, state.bindingKey, state.fallbackColor);
+        });
+        state.observer.observe(target);
+        this.colorLayerResizeObserverByTarget.set(target, state);
+    }
+
+    canUseAnimatedGifColorLayer(texturePath, layer) {
+        if (!this.isAnimatedGifTexturePath(texturePath)) return false;
+        if (!layer || layer.nineSliceEnabled || layer.moveTexture) return false;
+        const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
+        const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
+        return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
+    }
+
+    syncAnimatedGifColorLayerHost(target, layers = []) {
+        if (!target) return;
+        const hostKey = '__EDGEAnimatedGifLayerHost';
+        let host = target[hostKey] || null;
+        if (!Array.isArray(layers) || layers.length === 0) {
+            if (host?.isConnected) host.remove();
+            target[hostKey] = null;
+            return;
+        }
+
+        if (!host || !host.isConnected) {
+            host = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                overflow: 'hidden',
+                pointerEvents: 'none',
+                zIndex: '0'
+            });
+            target[hostKey] = host;
+        } else {
+            host.innerHTML = '';
+        }
+
+        if (target.firstChild !== host) {
+            target.prepend(host);
+        }
+
+        if (!target.style.position) {
+            target.style.position = 'relative';
+        }
+        host.style.borderRadius = target.style?.borderRadius || '';
+        host.style.imageRendering = this.useInterfaceMipmaps ? 'auto' : 'pixelated';
+
+        layers.forEach((entry, index) => {
+            const image = createElement('img', {
+                position: 'absolute',
+                inset: '0',
+                width: '100%',
+                height: '100%',
+                objectFit: 'fill',
+                opacity: String(Math.max(0, Math.min(1, Number(entry?.layer?.opacity) || 1))),
+                mixBlendMode: String(entry?.layer?.blendMode || 'normal'),
+                pointerEvents: 'none',
+                zIndex: String(Math.max(1, layers.length - index))
+            });
+            image.alt = '';
+            image.draggable = false;
+            image.src = entry.url;
+            host.appendChild(image);
+        });
+    }
+
+    resolveInterfaceSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
+        if (this.useInterfaceMipmaps !== false) {
+            return this.getButtonSpriteTextureUrl(texturePath);
+        }
+        const renderedUrl = this.getPixelatedSpriteSheetUrl(texturePath, columns, rows, frameWidth, frameHeight);
+        if (renderedUrl) return renderedUrl;
+        this.ensurePixelatedSpriteSheetUrl(texturePath, columns, rows, frameWidth, frameHeight);
+        return this.getButtonSpriteTextureUrl(texturePath);
+    }
+
+    applyColorLayerBackground(target, widget, bindingKey, fallbackColor = 'transparent') {
+        if (!target?.style || !widget) return;
+        const safeFallback = typeof fallbackColor === 'string' ? fallbackColor : 'transparent';
+        const targetMetrics = resolveColorLayerTargetMetrics(target, widget);
+        if (this.hasRasterizedColorLayer(widget, bindingKey, targetMetrics)) {
+            this.ensureColorLayerTargetObserver(target, widget, bindingKey, safeFallback);
+        }
+        const widgetWithTime = {
+            ...widget,
+            __colorLayerTimeSeconds: this.colorLayerAnimationTime
+        };
+        const sourceLayers = getWidgetColorTextureLayers(widget, bindingKey);
+        const animatedGifEntries = [];
+        const filteredLayers = [];
+        sourceLayers.forEach((layer) => {
+            const texturePath = String(layer?.texturePath || '').trim();
+            const textureUrl = texturePath ? this.getButtonSpriteTextureUrl(texturePath) : '';
+            if (textureUrl && this.canUseAnimatedGifColorLayer(texturePath, layer)) {
+                animatedGifEntries.push({ layer, url: textureUrl });
+            } else {
+                filteredLayers.push(layer);
+            }
+        });
+        this.syncAnimatedGifColorLayerHost(target, animatedGifEntries);
+        const styleWidget = animatedGifEntries.length > 0
+            ? {
+                ...widgetWithTime,
+                colorTextureLayers: {
+                    ...(widget?.colorTextureLayers || {}),
+                    [bindingKey]: filteredLayers
+                }
+            }
+            : widgetWithTime;
+        const layerStyle = getWidgetColorTextureLayerStyle(
+            styleWidget,
+            bindingKey,
+            (texturePath, layer) => {
+                if (layer?.nineSliceEnabled) {
+                    const renderedUrl = this.getNineSliceTextureUrl(texturePath, layer, targetMetrics);
+                    if (renderedUrl) return renderedUrl;
+                    this.ensureNineSliceTextureUrl(texturePath, layer, targetMetrics);
+                }
+                if (this.canRasterizeColorLayerForPixelatedUI(layer, targetMetrics)) {
+                    const renderedUrl = this.getPixelatedTextureUrl(texturePath, targetMetrics);
+                    if (renderedUrl) {
+                        return {
+                            url: renderedUrl,
+                            targetFill: true
+                        };
+                    }
+                    this.ensurePixelatedTextureUrl(texturePath, targetMetrics);
+                }
+                return this.getButtonSpriteTextureUrl(texturePath);
+            },
+            targetMetrics
+        );
+        if (!layerStyle) {
+            this.clearColorLayerBackground(target, safeFallback);
+            return;
+        }
+        if (layerStyle.animated && this.currentColorLayerRecord) {
+            this.animatedColorLayerRecords.add(this.currentColorLayerRecord);
+        }
+        target.style.backgroundColor = safeFallback;
+        target.style.backgroundImage = layerStyle.backgroundImage;
+        target.style.backgroundSize = layerStyle.backgroundSize;
+        target.style.backgroundPosition = layerStyle.backgroundPosition;
+        target.style.backgroundRepeat = layerStyle.backgroundRepeat;
+        target.style.backgroundBlendMode = layerStyle.backgroundBlendMode;
+    }
+
+    resolvePanelScrollbarVisualStyle(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        const pickColor = (value, fallback) => (
+            typeof value === 'string' && value.trim()
+                ? value.trim()
+                : fallback
+        );
+        const resolved = {
+            trackColor: pickColor(source.panelScrollbarTrackColor, DEFAULT_PANEL_SCROLLBAR_STYLE.trackColor),
+            trackRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarTrackRadius)) ? Number(source.panelScrollbarTrackRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.trackRadius),
+            trackBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarTrackBorderWidth)) ? Number(source.panelScrollbarTrackBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.trackBorderWidth),
+            trackBorderColor: pickColor(source.panelScrollbarTrackBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.trackBorderColor),
+            thumbColor: pickColor(source.panelScrollbarThumbColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbColor),
+            thumbHoverColor: pickColor(source.panelScrollbarThumbHoverColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbHoverColor),
+            thumbRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarThumbRadius)) ? Number(source.panelScrollbarThumbRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.thumbRadius),
+            thumbBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarThumbBorderWidth)) ? Number(source.panelScrollbarThumbBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.thumbBorderWidth),
+            thumbBorderColor: pickColor(source.panelScrollbarThumbBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.thumbBorderColor),
+            arrowColor: pickColor(source.panelScrollbarArrowColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor),
+            arrowHoverColor: pickColor(source.panelScrollbarArrowHoverColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowHoverColor),
+            arrowShape: String(source.panelScrollbarArrowShape || DEFAULT_PANEL_SCROLLBAR_STYLE.arrowShape).trim().toLowerCase() === 'square' ? 'square' : 'arrow',
+            arrowRadius: Math.max(0, Number.isFinite(Number(source.panelScrollbarArrowRadius)) ? Number(source.panelScrollbarArrowRadius) : DEFAULT_PANEL_SCROLLBAR_STYLE.arrowRadius),
+            arrowBorderWidth: Math.max(0, Number.isFinite(Number(source.panelScrollbarArrowBorderWidth)) ? Number(source.panelScrollbarArrowBorderWidth) : DEFAULT_PANEL_SCROLLBAR_STYLE.arrowBorderWidth),
+            arrowBorderColor: pickColor(source.panelScrollbarArrowBorderColor, DEFAULT_PANEL_SCROLLBAR_STYLE.arrowBorderColor)
+        };
+        if (
+            resolved.arrowColor === LEGACY_PANEL_SCROLLBAR_ARROW_COLOR
+            && resolved.arrowHoverColor === LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR
+        ) {
+            resolved.arrowColor = DEFAULT_PANEL_SCROLLBAR_STYLE.arrowColor;
+        }
+        return resolved;
+    }
+
+    applyPanelScrollbarBinding(record, target, bindingKey, fallbackColor) {
+        if (!record?.widget || !target) return;
+        const previousRecord = this.currentColorLayerRecord;
+        this.currentColorLayerRecord = record;
+        this.applyColorLayerBackground(target, record.widget, bindingKey, fallbackColor);
+        this.currentColorLayerRecord = previousRecord;
+    }
+
+    initializePanelScrollbar(record) {
+        if (!record?.panelScrollViewport || !record?.panelScrollRoot || record.panelScrollbarInitialized) return;
+        const viewport = record.panelScrollViewport;
+        const content = record.panelScrollContent;
+        const root = record.panelScrollRoot;
+        const trackSlot = record.panelScrollTrackSlot;
+        const thumb = record.panelScrollThumb;
+        const buttonStart = record.panelScrollButtonStart;
+        const buttonEnd = record.panelScrollButtonEnd;
+        if (!root || !trackSlot || !thumb || !buttonStart || !buttonEnd) return;
+
+        const stop = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        };
+
+        const sync = () => {
+            this.applyPanelScrollbarVisualStyle(record);
+        };
+
+        viewport.addEventListener('scroll', sync);
+        viewport.addEventListener('wheel', (event) => {
+            event.stopPropagation();
+        }, { passive: true });
+
+        root.addEventListener('wheel', (event) => {
+            if (!record.widget?.enabled) return;
+            const metrics = this.getPanelScrollbarDragMetrics(record);
+            if (!metrics || metrics.maxScroll <= 0) return;
+            const delta = metrics.axis === 'y'
+                ? ((Number(event.deltaY) || 0) || (Number(event.deltaX) || 0))
+                : (Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
+                    ? (Number(event.deltaX) || 0)
+                    : (Number(event.deltaY) || 0));
+            if (metrics.axis === 'y') {
+                viewport.scrollTop = clamp((Number(viewport.scrollTop) || 0) + delta, 0, metrics.maxScroll);
+            } else {
+                viewport.scrollLeft = clamp((Number(viewport.scrollLeft) || 0) + delta, 0, metrics.maxScroll);
+            }
+            event.preventDefault();
+            event.stopPropagation();
+        }, { passive: false });
+
+        buttonStart.addEventListener('pointerenter', () => {
+            record.panelScrollbarStartHovered = true;
+            sync();
+        });
+        buttonStart.addEventListener('pointerleave', () => {
+            record.panelScrollbarStartHovered = false;
+            sync();
+        });
+        buttonEnd.addEventListener('pointerenter', () => {
+            record.panelScrollbarEndHovered = true;
+            sync();
+        });
+        buttonEnd.addEventListener('pointerleave', () => {
+            record.panelScrollbarEndHovered = false;
+            sync();
+        });
+        thumb.addEventListener('pointerenter', () => {
+            record.panelScrollbarThumbHovered = true;
+            sync();
+        });
+        thumb.addEventListener('pointerleave', () => {
+            if (record.panelScrollbarDragPointerId === null || record.panelScrollbarDragPointerId === undefined) {
+                record.panelScrollbarThumbHovered = false;
+                sync();
+            }
+        });
+
+        buttonStart.addEventListener('pointerdown', (event) => {
+            if (!record.widget?.enabled) return;
+            stop(event);
+            this.stepPanelScrollbar(record, -1);
+        });
+        buttonEnd.addEventListener('pointerdown', (event) => {
+            if (!record.widget?.enabled) return;
+            stop(event);
+            this.stepPanelScrollbar(record, 1);
+        });
+        trackSlot.addEventListener('pointerdown', (event) => {
+            if (!record.widget?.enabled || event.target === thumb) return;
+            stop(event);
+            this.applyPanelScrollFromClientPoint(record, event.clientX, event.clientY);
+        });
+
+        thumb.addEventListener('pointerdown', (event) => {
+            if (!record.widget?.enabled) return;
+            stop(event);
+            const hit = this.getPanelScrollbarHit(record, event.clientX, event.clientY);
+            const metrics = hit?.metrics || this.getPanelScrollbarDragMetrics(record);
+            if (!metrics) return;
+            const rect = viewport.getBoundingClientRect();
+            const pointerLocal = metrics.axis === 'x'
+                ? clamp(event.clientX - rect.left - metrics.buttonSize, 0, metrics.trackSize)
+                : clamp(event.clientY - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+            record.panelScrollbarDragPointerId = event.pointerId;
+            record.panelScrollbarDragOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
+            record.panelScrollbarThumbHovered = true;
+            try {
+                thumb.setPointerCapture(event.pointerId);
+            } catch (_error) {
+                // ignore unsupported pointer capture errors
+            }
+            sync();
+        });
+        thumb.addEventListener('pointermove', (event) => {
+            if (record.panelScrollbarDragPointerId !== event.pointerId) return;
+            stop(event);
+            const rect = viewport.getBoundingClientRect();
+            const metrics = this.getPanelScrollbarDragMetrics(record, rect);
+            if (!metrics || metrics.maxScroll <= 0 || metrics.thumbTravel <= 0) return;
+            const pointerLocal = metrics.axis === 'x'
+                ? clamp(event.clientX - rect.left - metrics.buttonSize, 0, metrics.trackSize)
+                : clamp(event.clientY - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+            const nextThumbPos = clamp(pointerLocal - (Number(record.panelScrollbarDragOffset) || 0), 0, metrics.thumbTravel);
+            const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
+            if (metrics.axis === 'y') {
+                viewport.scrollTop = nextScroll;
+            } else {
+                viewport.scrollLeft = nextScroll;
+            }
+        });
+        const endThumbDrag = (event) => {
+            if (record.panelScrollbarDragPointerId !== event.pointerId) return;
+            record.panelScrollbarDragPointerId = null;
+            record.panelScrollbarDragOffset = 0;
+            record.panelScrollbarThumbHovered = false;
+            try {
+                thumb.releasePointerCapture(event.pointerId);
+            } catch (_error) {
+                // ignore unsupported pointer capture errors
+            }
+            sync();
+        };
+        thumb.addEventListener('pointerup', endThumbDrag);
+        thumb.addEventListener('pointercancel', endThumbDrag);
+
+        if (typeof ResizeObserver === 'function') {
+            const observer = new ResizeObserver(() => {
+                this.applyPanelScrollbarVisualStyle(record);
+            });
+            observer.observe(viewport);
+            if (content) observer.observe(content);
+            if (root) observer.observe(root);
+            record.panelScrollbarResizeObserver = observer;
+        }
+
+        record.panelScrollbarInitialized = true;
+    }
+
+    applyPanelScrollbarVisualStyle(record) {
+        const viewport = record?.panelScrollViewport;
+        const root = record?.panelScrollRoot;
+        const trackSlot = record?.panelScrollTrackSlot;
+        const track = record?.panelScrollTrack;
+        const thumb = record?.panelScrollThumb;
+        const buttonStart = record?.panelScrollButtonStart;
+        const buttonStartFill = record?.panelScrollButtonStartFill;
+        const buttonStartGlyphBorder = record?.panelScrollButtonStartGlyphBorder;
+        const buttonStartGlyph = record?.panelScrollButtonStartGlyph;
+        const buttonEnd = record?.panelScrollButtonEnd;
+        const buttonEndFill = record?.panelScrollButtonEndFill;
+        const buttonEndGlyphBorder = record?.panelScrollButtonEndGlyphBorder;
+        const buttonEndGlyph = record?.panelScrollButtonEndGlyph;
+        if (!viewport || !root || !trackSlot || !track || !thumb || !buttonStart || !buttonStartFill || !buttonStartGlyphBorder || !buttonStartGlyph || !buttonEnd || !buttonEndFill || !buttonEndGlyphBorder || !buttonEndGlyph) return;
+
+        const metrics = this.getPanelScrollbarDragMetrics(record);
+        const enabled = !!record?.widget?.enabled;
+        const visuals = this.resolvePanelScrollbarVisualStyle(record.widget);
+        const showScrollbar = !!(metrics && metrics.behavior.enabled && metrics.maxScroll > 0);
+
+        root.style.display = showScrollbar ? 'flex' : 'none';
+        root.style.pointerEvents = enabled && showScrollbar ? 'auto' : 'none';
+        root.style.flexDirection = metrics?.axis === 'y' ? 'column' : 'row';
+        root.style.position = 'absolute';
+        root.style.zIndex = '4';
+        root.style.userSelect = 'none';
+        root.style.WebkitUserSelect = 'none';
+        root.style.cursor = 'none';
+
+        if (metrics?.axis === 'y') {
+            root.style.top = '0';
+            root.style.bottom = '0';
+            root.style.width = `${metrics.thickness}px`;
+            root.style.height = 'auto';
+            root.style.left = metrics.behavior.side === 'left' ? '0' : 'auto';
+            root.style.right = metrics.behavior.side === 'right' ? '0' : 'auto';
+        } else {
+            root.style.left = '0';
+            root.style.right = '0';
+            root.style.height = `${metrics?.thickness || PANEL_SCROLLBAR_THICKNESS}px`;
+            root.style.width = 'auto';
+            root.style.top = metrics?.behavior.side === 'up' ? '0' : 'auto';
+            root.style.bottom = metrics?.behavior.side === 'down' ? '0' : 'auto';
+        }
+
+        buttonStart.style.flex = `0 0 ${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonStart.style.width = metrics?.axis === 'y' ? '100%' : `${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonStart.style.height = metrics?.axis === 'y' ? `${PANEL_SCROLLBAR_BUTTON_SIZE}px` : '100%';
+        buttonEnd.style.flex = `0 0 ${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonEnd.style.width = metrics?.axis === 'y' ? '100%' : `${PANEL_SCROLLBAR_BUTTON_SIZE}px`;
+        buttonEnd.style.height = metrics?.axis === 'y' ? `${PANEL_SCROLLBAR_BUTTON_SIZE}px` : '100%';
+
+        const baseButtonStyles = {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            position: 'relative',
+            boxSizing: 'border-box',
+            border: 'none',
+            padding: '0',
+            margin: '0',
+            overflow: 'hidden'
+        };
+        Object.assign(buttonStart.style, baseButtonStyles);
+        Object.assign(buttonEnd.style, baseButtonStyles);
+        buttonStart.style.borderRadius = metrics?.axis === 'y'
+            ? `${visuals.arrowRadius}px ${visuals.arrowRadius}px 0 0`
+            : `${visuals.arrowRadius}px 0 0 ${visuals.arrowRadius}px`;
+        buttonEnd.style.borderRadius = metrics?.axis === 'y'
+            ? `0 0 ${visuals.arrowRadius}px ${visuals.arrowRadius}px`
+            : `0 ${visuals.arrowRadius}px ${visuals.arrowRadius}px 0`;
+        this.clearColorLayerBackground(buttonStart, 'transparent');
+        this.clearColorLayerBackground(buttonEnd, 'transparent');
+        buttonStart.style.border = 'none';
+        buttonEnd.style.border = 'none';
+
+        [buttonStartFill, buttonEndFill].forEach((fill, index) => {
+            fill.style.position = 'absolute';
+            fill.style.inset = '0';
+            fill.style.borderRadius = index === 0 ? buttonStart.style.borderRadius : buttonEnd.style.borderRadius;
+            fill.style.pointerEvents = 'none';
+            fill.style.opacity = (index === 0 ? record.panelScrollbarStartHovered : record.panelScrollbarEndHovered) ? '1' : '0';
+        });
+
+        const isSquareArrowShape = visuals.arrowShape === 'square';
+        const baseGlyphSize = metrics.axis === 'y' ? 8 : 9;
+        const squareGlyphBoxSize = Math.max(8, Math.min(PANEL_SCROLLBAR_THICKNESS, PANEL_SCROLLBAR_BUTTON_SIZE) - 2);
+        const glyphSize = isSquareArrowShape
+            ? Math.max(4, squareGlyphBoxSize - (Math.max(0, visuals.arrowBorderWidth) * 2))
+            : baseGlyphSize;
+        const glyphBorderSize = isSquareArrowShape
+            ? squareGlyphBoxSize
+            : glyphSize + (Math.max(0, visuals.arrowBorderWidth) * 2);
+        [
+            [buttonStartGlyphBorder, 'start'],
+            [buttonEndGlyphBorder, 'end']
+        ].forEach(([glyphBorder, direction]) => {
+            glyphBorder.style.position = 'absolute';
+            glyphBorder.style.left = '50%';
+            glyphBorder.style.top = '50%';
+            glyphBorder.style.width = `${glyphBorderSize}px`;
+            glyphBorder.style.height = `${glyphBorderSize}px`;
+            glyphBorder.style.transform = 'translate(-50%, -50%)';
+            glyphBorder.style.pointerEvents = 'none';
+            glyphBorder.style.clipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyphBorder.style.WebkitClipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyphBorder.style.borderRadius = isSquareArrowShape ? '0' : '1px';
+            glyphBorder.style.opacity = visuals.arrowBorderWidth > 0 ? '1' : '0';
+        });
+        [
+            [buttonStartGlyph, 'start'],
+            [buttonEndGlyph, 'end']
+        ].forEach(([glyph, direction]) => {
+            glyph.style.position = 'absolute';
+            glyph.style.left = '50%';
+            glyph.style.top = '50%';
+            glyph.style.width = `${glyphSize}px`;
+            glyph.style.height = `${glyphSize}px`;
+            glyph.style.transform = 'translate(-50%, -50%)';
+            glyph.style.pointerEvents = 'none';
+            glyph.style.clipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyph.style.WebkitClipPath = isSquareArrowShape ? 'none' : getScrollbarArrowClipPath(metrics.axis, direction);
+            glyph.style.borderRadius = isSquareArrowShape ? '0' : '1px';
+        });
+
+        trackSlot.style.position = 'relative';
+        trackSlot.style.flex = '1 1 auto';
+        trackSlot.style.minWidth = '0';
+        trackSlot.style.minHeight = '0';
+        trackSlot.style.overflow = 'hidden';
+
+        track.style.position = 'absolute';
+        track.style.inset = '0';
+        track.style.borderRadius = `${visuals.trackRadius}px`;
+        track.style.pointerEvents = 'none';
+        track.style.boxSizing = 'border-box';
+        track.style.border = visuals.trackBorderWidth > 0
+            ? `${visuals.trackBorderWidth}px solid ${visuals.trackBorderColor}`
+            : 'none';
+
+        thumb.style.position = 'absolute';
+        thumb.style.borderRadius = `${visuals.thumbRadius}px`;
+        thumb.style.pointerEvents = enabled ? 'auto' : 'none';
+        thumb.style.boxSizing = 'border-box';
+        thumb.style.border = visuals.thumbBorderWidth > 0
+            ? `${visuals.thumbBorderWidth}px solid ${visuals.thumbBorderColor}`
+            : 'none';
+
+        if (metrics?.axis === 'y') {
+            thumb.style.left = '0';
+            thumb.style.right = '0';
+            thumb.style.top = `${metrics.thumbPos}px`;
+            thumb.style.height = `${metrics.thumbSize}px`;
+            thumb.style.width = '100%';
+        } else {
+            thumb.style.top = '0';
+            thumb.style.bottom = '0';
+            thumb.style.left = `${metrics.thumbPos}px`;
+            thumb.style.width = `${metrics.thumbSize}px`;
+            thumb.style.height = '100%';
+        }
+
+        this.applyPanelScrollbarBinding(record, track, 'panelScrollbarTrackColor', visuals.trackColor);
+        this.applyPanelScrollbarBinding(
+            record,
+            thumb,
+            record.panelScrollbarThumbHovered ? 'panelScrollbarThumbHoverColor' : 'panelScrollbarThumbColor',
+            record.panelScrollbarThumbHovered ? visuals.thumbHoverColor : visuals.thumbColor
+        );
+        this.applyPanelScrollbarBinding(
+            record,
+            buttonStartGlyph,
+            'panelScrollbarArrowColor',
+            visuals.arrowColor
+        );
+        this.applyPanelScrollbarBinding(
+            record,
+            buttonEndGlyph,
+            'panelScrollbarArrowColor',
+            visuals.arrowColor
+        );
+        if (visuals.arrowBorderWidth > 0) {
+            this.applyPanelScrollbarBinding(
+                record,
+                buttonStartGlyphBorder,
+                'panelScrollbarArrowBorderColor',
+                visuals.arrowBorderColor
+            );
+            this.applyPanelScrollbarBinding(
+                record,
+                buttonEndGlyphBorder,
+                'panelScrollbarArrowBorderColor',
+                visuals.arrowBorderColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonStartGlyphBorder, 'transparent');
+            this.clearColorLayerBackground(buttonEndGlyphBorder, 'transparent');
+        }
+        if (record.panelScrollbarStartHovered) {
+            this.applyPanelScrollbarBinding(
+                record,
+                buttonStartFill,
+                'panelScrollbarArrowHoverColor',
+                visuals.arrowHoverColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonStartFill, 'transparent');
+        }
+        if (record.panelScrollbarEndHovered) {
+            this.applyPanelScrollbarBinding(
+                record,
+                buttonEndFill,
+                'panelScrollbarArrowHoverColor',
+                visuals.arrowHoverColor
+            );
+        } else {
+            this.clearColorLayerBackground(buttonEndFill, 'transparent');
+        }
+    }
+
+    getWidgetTransformState(widget) {
+        const source = widget && typeof widget === 'object' ? widget : {};
+        const pivot = normalizeWidgetPivot(source.pivot, [0, 0]);
+        const scaleX = Math.max(0.01, Number(source.scaleX) || 1);
+        const scaleY = Math.max(0.01, Number(source.scaleY) || 1);
+        const rotation = Number(source.rotation) || 0;
+        return {
+            pivotX: pivot[0],
+            pivotY: pivot[1],
+            scaleX,
+            scaleY,
+            rotation
+        };
+    }
+
+    applyWidgetElementTransform(record) {
+        if (!record || !record.element || !record.widget) return;
+        const { element, widget } = record;
+        const transformState = this.getWidgetTransformState(widget);
+        element.style.transformOrigin = `${(transformState.pivotX * 100).toFixed(3)}% ${(transformState.pivotY * 100).toFixed(3)}%`;
+        const hasScale = Math.abs(transformState.scaleX - 1) > 0.0001 || Math.abs(transformState.scaleY - 1) > 0.0001;
+        const hasRotation = Math.abs(transformState.rotation) > 0.0001;
+        element.style.transform = (hasScale || hasRotation)
+            ? `rotate(${transformState.rotation}deg) scale(${transformState.scaleX}, ${transformState.scaleY})`
+            : 'none';
+    }
+
+    getWidgetRangeState(widget, fallbackMin = 0, fallbackMax = 1, fallbackValue = 0) {
+        const range = normalizeWidgetRange(widget?.minValue, widget?.maxValue, fallbackMin, fallbackMax);
+        const value = normalizeWidgetValueInRange(widget?.value, range.minValue, range.maxValue, fallbackValue);
+        const step = normalizeWidgetStep(widget?.step, 0);
+        return {
+            minValue: range.minValue,
+            maxValue: range.maxValue,
+            value,
+            step
+        };
+    }
+
+    getWidgetRangePercent(widget, fallbackMin = 0, fallbackMax = 1, fallbackValue = 0) {
+        const range = this.getWidgetRangeState(widget, fallbackMin, fallbackMax, fallbackValue);
+        const span = Math.max(0.000001, range.maxValue - range.minValue);
+        const percent = clamp((range.value - range.minValue) / span, 0, 1);
+        return {
+            ...range,
+            percent
+        };
+    }
+
+    getTabsList(widget, tabPageChildren = null) {
+        const pageChildren = Array.isArray(tabPageChildren) ? tabPageChildren.filter(Boolean) : [];
+        if (pageChildren.length > 0) {
+            const labels = pageChildren
+                .map((child, index) => {
+                    const rawName = typeof child?.name === 'string' ? child.name.trim() : '';
+                    if (!rawName) return `Tab ${index + 1}`;
+                    return rawName.slice(0, 48);
+                })
+                .filter(Boolean);
+            if (labels.length > 0) return labels;
+        }
+
+        const rawTabs = Array.isArray(widget?.tabs) ? widget.tabs : [];
+        const tabs = rawTabs
+            .map((entry, index) => {
+                if (typeof entry !== 'string') return '';
+                const trimmed = entry.trim();
+                if (!trimmed) return '';
+                return trimmed.slice(0, 48) || `Tab ${index + 1}`;
+            })
+            .filter(Boolean);
+        return tabs.length > 0 ? tabs : ['Tab 1', 'Tab 2', 'Tab 3'];
+    }
+
+    getDropdownOptionLabels(widget, optionChildren = null) {
+        const children = Array.isArray(optionChildren) ? optionChildren.filter(Boolean) : [];
+        return children.map((child, index) => {
+            const rawName = typeof child?.name === 'string' ? child.name.trim() : '';
+            return rawName ? rawName.slice(0, 48) : `Option ${index + 1}`;
+        });
+    }
+
+    getDropdownLabel(widget, optionChildren = null) {
+        const labels = this.getDropdownOptionLabels(widget, optionChildren);
+        const activeIndex = clampInt(widget?.activeOptionIndex, -1, Math.max(-1, labels.length - 1), -1);
+        if (activeIndex >= 0 && labels[activeIndex]) return labels[activeIndex];
+        const fallback = typeof widget?.text === 'string' ? widget.text.trim() : '';
+        return fallback || 'Select...';
+    }
+
+    getDropdownOptionRects(widget, optionChildren = null, layoutRect = null) {
+        const children = Array.isArray(optionChildren) ? optionChildren.filter(Boolean) : [];
+        const parentWidth = Math.max(1, Number(layoutRect?.width) || Number(widget?.width) || 1);
+        const parentHeight = Math.max(1, Number(layoutRect?.height) || Number(widget?.height) || 1);
+        const rects = new Map();
+        let nextY = parentHeight + 2;
+        children.forEach((child) => {
+            const childRect = getWidgetLocalRect(child, parentWidth, parentHeight);
+            const childHeight = Math.max(1, Number(childRect?.height) || Number(child?.height) || parentHeight);
+            rects.set(child.id, {
+                x: 0,
+                y: nextY,
+                width: parentWidth,
+                height: childHeight
+            });
+            nextY += childHeight + 2;
+        });
+        return rects;
+    }
+
+    isDropdownExpanded(widgetOrId) {
+        const widgetId = typeof widgetOrId === 'object'
+            ? String(widgetOrId?.id || '').trim()
+            : String(widgetOrId || '').trim();
+        return !!widgetId && widgetId === String(this.expandedDropdownWidgetId || '').trim();
+    }
+
+    setExpandedDropdown(widgetOrId = null) {
+        const nextId = widgetOrId
+            ? (typeof widgetOrId === 'object' ? String(widgetOrId?.id || '').trim() : String(widgetOrId).trim())
+            : '';
+        const normalizedNextId = nextId || null;
+        if (this.expandedDropdownWidgetId === normalizedNextId) return false;
+        this.expandedDropdownWidgetId = normalizedNextId;
+        return true;
+    }
+
+    isWidgetInsideDropdown(widgetOrId, dropdownId) {
+        const targetId = typeof widgetOrId === 'object'
+            ? String(widgetOrId?.id || '').trim()
+            : String(widgetOrId || '').trim();
+        const ownerId = String(dropdownId || '').trim();
+        if (!targetId || !ownerId) return false;
+        if (targetId === ownerId) return true;
+
+        let current = this.resolveWidgetInAsset(targetId);
+        const visited = new Set();
+        while (current && current.parentId) {
+            if (visited.has(current.id)) break;
+            visited.add(current.id);
+            const parentId = String(current.parentId || '').trim();
+            if (!parentId) break;
+            if (parentId === ownerId) return true;
+            current = this.resolveWidgetInAsset(parentId);
+        }
+        return false;
+    }
+
+    resolveButtonVisualState(widget, stateKey = 'normal') {
+        const base = {
+            color: typeof widget.color === 'string' ? widget.color : '#ffffff',
+            backgroundColor: typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#3b82f6',
+            borderColor: typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff',
+            borderWidth: Math.max(0, Number(widget.borderWidth) || 0),
+            radius: Math.max(0, Number(widget.radius) || 0),
+            fontSize: Math.max(1, Number(widget.fontSize) || 16),
+            fontWeight: Math.max(100, Number(widget.fontWeight) || 600),
+            textShadowColor: 'rgba(0, 0, 0, 0)',
+            textShadowX: 0,
+            textShadowY: 0,
+            textShadowBlur: 0,
+            textStrokeColor: 'rgba(0, 0, 0, 0)',
+            textStrokeWidth: 0,
+            boxShadowColor: 'rgba(0, 0, 0, 0)',
+            boxShadowX: 0,
+            boxShadowY: 0,
+            boxShadowBlur: 0,
+            boxShadowSpread: 0
+        };
+
+        const states = widget && typeof widget.buttonStates === 'object' ? widget.buttonStates : null;
+        const normalState = states && typeof states.normal === 'object' ? states.normal : base;
+        const source = states && typeof states[stateKey] === 'object' ? states[stateKey] : normalState;
+
+        const borderWidthValue = Number(source.borderWidth);
+        const radiusValue = Number(source.radius);
+        const fontSizeValue = Number(source.fontSize);
+        const fontWeightValue = Number(source.fontWeight);
+        const textShadowXValue = Number(source.textShadowX);
+        const textShadowYValue = Number(source.textShadowY);
+        const textShadowBlurValue = Number(source.textShadowBlur);
+        const textStrokeWidthValue = Number(source.textStrokeWidth);
+        const boxShadowXValue = Number(source.boxShadowX);
+        const boxShadowYValue = Number(source.boxShadowY);
+        const boxShadowBlurValue = Number(source.boxShadowBlur);
+        const boxShadowSpreadValue = Number(source.boxShadowSpread);
+
+        return {
+            color: typeof source.color === 'string' ? source.color : base.color,
+            backgroundColor: typeof source.backgroundColor === 'string' ? source.backgroundColor : base.backgroundColor,
+            borderColor: typeof source.borderColor === 'string' ? source.borderColor : base.borderColor,
+            borderWidth: Number.isFinite(borderWidthValue) ? Math.max(0, borderWidthValue) : base.borderWidth,
+            radius: Number.isFinite(radiusValue) ? Math.max(0, radiusValue) : base.radius,
+            fontSize: Number.isFinite(fontSizeValue) ? Math.max(1, fontSizeValue) : base.fontSize,
+            fontWeight: Number.isFinite(fontWeightValue) ? Math.max(100, fontWeightValue) : base.fontWeight,
+            textShadowColor: typeof source.textShadowColor === 'string' ? source.textShadowColor : base.textShadowColor,
+            textShadowX: Number.isFinite(textShadowXValue) ? textShadowXValue : base.textShadowX,
+            textShadowY: Number.isFinite(textShadowYValue) ? textShadowYValue : base.textShadowY,
+            textShadowBlur: Number.isFinite(textShadowBlurValue) ? Math.max(0, textShadowBlurValue) : base.textShadowBlur,
+            textStrokeColor: typeof source.textStrokeColor === 'string' ? source.textStrokeColor : base.textStrokeColor,
+            textStrokeWidth: Number.isFinite(textStrokeWidthValue) ? Math.max(0, textStrokeWidthValue) : base.textStrokeWidth,
+            boxShadowColor: typeof source.boxShadowColor === 'string' ? source.boxShadowColor : base.boxShadowColor,
+            boxShadowX: Number.isFinite(boxShadowXValue) ? boxShadowXValue : base.boxShadowX,
+            boxShadowY: Number.isFinite(boxShadowYValue) ? boxShadowYValue : base.boxShadowY,
+            boxShadowBlur: Number.isFinite(boxShadowBlurValue) ? Math.max(0, boxShadowBlurValue) : base.boxShadowBlur,
+            boxShadowSpread: Number.isFinite(boxShadowSpreadValue) ? boxShadowSpreadValue : base.boxShadowSpread
+        };
+    }
+
+    resolveButtonSpriteState(widget, stateKey = 'idle') {
+        const sheet = this.resolveButtonSpriteSheet(widget);
+        const states = widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null;
+        const fallback = states && typeof states.idle === 'object' ? states.idle : {};
+        const source = states && typeof states[stateKey] === 'object' ? states[stateKey] : fallback;
+
+        const columns = Math.max(1, Math.floor(Number(sheet.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(sheet.rows) || 1));
+        const totalFrames = Math.max(1, columns * rows);
+        const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
+        const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+        const speedRaw = Number(source.speed ?? source.fps);
+
+        return {
+            texturePath: sheet.texturePath,
+            columns,
+            rows,
+            startFrame,
+            endFrame: Math.max(startFrame, endFrame),
+            speed: Number.isFinite(speedRaw) ? Math.max(0.1, speedRaw) : 8,
+            loop: source.loop !== false
+        };
+    }
+
+    resolveButtonSpriteSheet(widget) {
+        const rawSheet = widget && typeof widget.spriteSheet === 'object' ? widget.spriteSheet : {};
+        const states = widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null;
+        const legacyState = states && typeof states.idle === 'object' ? states.idle : {};
+
+        const texturePath = (
+            typeof rawSheet.texturePath === 'string'
+                ? rawSheet.texturePath
+                : (typeof rawSheet.path === 'string' ? rawSheet.path : '')
+        ) || (
+            typeof legacyState.texturePath === 'string'
+                ? legacyState.texturePath
+                : (typeof legacyState.path === 'string' ? legacyState.path : '')
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(rawSheet.columns ?? rawSheet.spriteSheetColumns ?? legacyState.columns ?? legacyState.spriteSheetColumns) || 1));
+        const rows = Math.max(1, Math.floor(Number(rawSheet.rows ?? rawSheet.spriteSheetRows ?? legacyState.rows ?? legacyState.spriteSheetRows) || 1));
+
+        return { texturePath, columns, rows };
+    }
+
+    resolveSwitchSpriteState(widget, stateKey = 'off') {
+        const sheet = this.resolveSwitchSpriteSheet(widget);
+        const states = widget && typeof widget.switchSpriteStates === 'object'
+            ? widget.switchSpriteStates
+            : (widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null);
+        const fallback = states && typeof (states.off || states.idle) === 'object'
+            ? (states.off || states.idle)
+            : {};
+        const source = stateKey === 'on'
+            ? ((states && typeof (states.on || states.click) === 'object') ? (states.on || states.click) : fallback)
+            : ((states && typeof (states.off || states.idle) === 'object') ? (states.off || states.idle) : fallback);
+
+        const columns = Math.max(1, Math.floor(Number(sheet.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(sheet.rows) || 1));
+        const totalFrames = Math.max(1, columns * rows);
+        const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
+        const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+        const speedRaw = Number(source.speed ?? source.fps);
+
+        return {
+            texturePath: sheet.texturePath,
+            columns,
+            rows,
+            startFrame,
+            endFrame: Math.max(startFrame, endFrame),
+            speed: Number.isFinite(speedRaw) ? Math.max(0.1, speedRaw) : 8,
+            loop: source.loop !== false
+        };
+    }
+
+    resolveSwitchSpriteSheet(widget) {
+        const rawSheet = widget && typeof widget.switchSpriteSheet === 'object'
+            ? widget.switchSpriteSheet
+            : (widget && typeof widget.spriteSheet === 'object' ? widget.spriteSheet : {});
+        const states = widget && typeof widget.switchSpriteStates === 'object'
+            ? widget.switchSpriteStates
+            : (widget && typeof widget.spriteStates === 'object' ? widget.spriteStates : null);
+        const legacyState = states && typeof (states.off || states.idle) === 'object'
+            ? (states.off || states.idle)
+            : {};
+
+        const texturePath = (
+            typeof rawSheet.texturePath === 'string'
+                ? rawSheet.texturePath
+                : (typeof rawSheet.path === 'string' ? rawSheet.path : '')
+        ) || (
+            typeof legacyState.texturePath === 'string'
+                ? legacyState.texturePath
+                : (typeof legacyState.path === 'string' ? legacyState.path : '')
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(rawSheet.columns ?? rawSheet.spriteSheetColumns ?? legacyState.columns ?? legacyState.spriteSheetColumns) || 1));
+        const rows = Math.max(1, Math.floor(Number(rawSheet.rows ?? rawSheet.spriteSheetRows ?? legacyState.rows ?? legacyState.spriteSheetRows) || 1));
+
+        return { texturePath, columns, rows };
+    }
+
+    resolveSpriteWidgetSheet(widget) {
+        const texturePath = (
+            typeof widget?.texturePath === 'string'
+                ? widget.texturePath
+                : (typeof widget?.path === 'string'
+                    ? widget.path
+                    : (typeof widget?.texture === 'string' ? widget.texture : ''))
+        ) || '';
+        const columns = Math.max(1, Math.floor(Number(widget?.spriteSheetColumns ?? widget?.columns) || 1));
+        const rows = Math.max(1, Math.floor(Number(widget?.spriteSheetRows ?? widget?.rows) || 1));
+        return { texturePath, columns, rows };
+    }
+
+    resolveSpriteWidgetAnimations(widget) {
+        const sheet = this.resolveSpriteWidgetSheet(widget);
+        const totalFrames = Math.max(1, sheet.columns * sheet.rows);
+        const rawAnimations = Array.isArray(widget?.spriteAnimations) ? widget.spriteAnimations : [];
+        const animations = rawAnimations.map((animation, index) => {
+            const source = animation && typeof animation === 'object' ? animation : {};
+            const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
+            const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+            const fpsRaw = Number(source.fps ?? source.speed);
+            return {
+                name: (typeof source.name === 'string' && source.name.trim()) ? source.name.trim() : `Animation ${index + 1}`,
+                startFrame,
+                endFrame: Math.max(startFrame, endFrame),
+                fps: Number.isFinite(fpsRaw) ? Math.max(0.1, fpsRaw) : 8,
+                loop: source.loop !== false
+            };
+        });
+
+        const activeAnimationIndex = animations.length > 0
+            ? clampInt(widget?.activeAnimationIndex, 0, animations.length - 1, 0)
+            : -1;
+        const activeAnimation = activeAnimationIndex >= 0 ? animations[activeAnimationIndex] : null;
+
+        return {
+            sheet,
+            totalFrames,
+            animateTexture: !!widget?.animateTexture,
+            animations,
+            activeAnimationIndex,
+            activeAnimation
+        };
+    }
+
+    getSpriteWidgetSignature(state) {
+        if (!state || !state.sheet) return '';
+        const animPart = Array.isArray(state.animations)
+            ? state.animations.map((animation) => [
+                animation.name || '',
+                animation.startFrame,
+                animation.endFrame,
+                animation.fps,
+                animation.loop ? 1 : 0
+            ].join(':')).join(';')
+            : '';
+        return [
+            state.sheet.texturePath || '',
+            state.sheet.columns,
+            state.sheet.rows,
+            state.animateTexture ? 1 : 0,
+            state.activeAnimationIndex,
+            animPart
+        ].join('|');
+    }
+
+    getButtonInteractionState(record) {
+        const appearanceMode = normalizeButtonAppearanceMode(record?.widget?.appearanceMode);
+        const pressed = !!record?.buttonPointersPressed && record.buttonPointersPressed.size > 0;
+        const hovered = !!record?.buttonHovered;
+
+        if (appearanceMode === 'sprite') {
+            if (record?.spriteRuntime?.holdClickUntilEnd) return 'click';
+            if (pressed) return 'click';
+            if (hovered) return 'over';
+            return 'idle';
+        }
+
+        if (pressed) return 'click';
+        if (hovered) return 'over';
+        return 'normal';
+    }
+
+    getButtonSpriteSignature(spriteState) {
+        if (!spriteState) return '';
+        return [
+            spriteState.texturePath || '',
+            spriteState.columns,
+            spriteState.rows,
+            spriteState.startFrame,
+            spriteState.endFrame,
+            spriteState.speed,
+            spriteState.loop ? 1 : 0
+        ].join('|');
+    }
+
+    getSwitchSpriteSignature(stateKey, spriteState) {
+        return `${stateKey || 'off'}|${this.getButtonSpriteSignature(spriteState)}`;
+    }
+
+    resolveButtonClickScale(widget) {
+        const raw = Number(widget && widget.clickScale);
+        if (!Number.isFinite(raw)) return 0.92;
+        return clamp(raw, 0.5, 1);
+    }
+
+    resolveButtonClickScaleAnimation(widget) {
+        const animate = !!(widget && widget.clickScaleAnimate);
+        const speedRaw = Number(widget && widget.clickScaleSpeed);
+        const speed = Number.isFinite(speedRaw) ? Math.max(0.01, speedRaw) : 12;
+        return { animate, speed };
+    }
+
+    triggerButtonClickAnimation(record) {
+        if (!record || !record.widget) return;
+        if (normalizeButtonAppearanceMode(record.widget.appearanceMode) !== 'sprite') return;
+
+        if (!record.spriteRuntime) {
+            record.spriteRuntime = {
+                activeState: '',
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                holdClickUntilEnd: false,
+                clickDirection: 1
+            };
+        }
+
+        const runtime = record.spriteRuntime;
+        const clickSprite = this.resolveButtonSpriteState(record.widget, 'click');
+        runtime.holdClickUntilEnd = true;
+        runtime.clickDirection = 1;
+        runtime.activeState = '';
+        runtime.signature = '';
+        runtime.frame = clickSprite.startFrame;
+        runtime.elapsed = 0;
+    }
+
+    clearButtonClickAnimationLatch(record) {
+        if (!record || !record.spriteRuntime) return;
+        if (!record.spriteRuntime.holdClickUntilEnd) return;
+        record.spriteRuntime.clickDirection = -1;
+        record.spriteRuntime.elapsed = 0;
+    }
+
+    applyDefaultButtonScale(record, targetScale, animate, speed) {
+        if (!record || !record.contentElement) return;
+
+        const safeTargetScale = clamp(Number(targetScale) || 1, 0.5, 1);
+        const safeSpeed = Math.max(0.01, Number(speed) || 12);
+
+        if (!record.defaultScaleRuntime) {
+            record.defaultScaleRuntime = {
+                currentScale: 1,
+                targetScale: 1,
+                speed: safeSpeed
+            };
+        }
+
+        const runtime = record.defaultScaleRuntime;
+        if (!Number.isFinite(runtime.currentScale)) runtime.currentScale = 1;
+        runtime.targetScale = safeTargetScale;
+        runtime.speed = safeSpeed;
+
+        record.contentElement.style.transformOrigin = 'center center';
+        record.contentElement.style.transition = 'none';
+
+        if (animate && record.widget?.enabled) {
+            this.animatedDefaultButtonScaleRecords.add(record);
+            record.contentElement.style.transform = `scale(${runtime.currentScale})`;
+            return;
+        }
+
+        runtime.currentScale = safeTargetScale;
+        record.contentElement.style.transform = `scale(${safeTargetScale})`;
+        this.animatedDefaultButtonScaleRecords.delete(record);
+    }
+
+    applyButtonSpriteFrame(record, spriteState, frame) {
+        if (!record || !spriteState) return;
+        const element = record.contentElement;
+        if (!element) return;
+
+        const width = Math.max(1, Number(record.widget?.width) || 1);
+        const height = Math.max(1, Number(record.widget?.height) || 1);
+        this.applySpriteFrameToElement(element, spriteState, frame, width, height);
+    }
+
+    applySpriteFrameToElement(element, spriteState, frame, frameWidth, frameHeight) {
+        if (!element || !spriteState) return;
+        const totalFrames = Math.max(1, spriteState.columns * spriteState.rows);
+        const safeFrame = clampInt(frame, 1, totalFrames, spriteState.startFrame);
+        const frameIndex = Math.max(0, safeFrame - 1);
+        const frameX = frameIndex % spriteState.columns;
+        const frameY = Math.floor(frameIndex / spriteState.columns);
+        const width = Math.max(1, Number(frameWidth) || 1);
+        const height = Math.max(1, Number(frameHeight) || 1);
+
+        element.style.backgroundPosition = `${-frameX * width}px ${-frameY * height}px`;
+    }
+
+    applyButtonDefaultStyles(record, stateKey = 'normal') {
+        const { widget, contentElement } = record;
+        const normalVisual = this.resolveButtonVisualState(widget, 'normal');
+        const hoverVisual = this.resolveButtonVisualState(widget, 'over');
+        const clickVisual = this.resolveButtonVisualState(widget, 'click');
+        const clickScale = this.resolveButtonClickScale(widget);
+        const scaleAnim = this.resolveButtonClickScaleAnimation(widget);
+
+        let backgroundColor = normalVisual.backgroundColor;
+        if (stateKey === 'click') {
+            backgroundColor = clickVisual.backgroundColor || hoverVisual.backgroundColor || normalVisual.backgroundColor;
+        } else if (stateKey === 'over') {
+            backgroundColor = hoverVisual.backgroundColor || normalVisual.backgroundColor;
+        }
+
+        this.animatedButtonRecords.delete(record);
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.justifyContent = 'center';
+        contentElement.style.cursor = 'none';
+        applyElementTextColor(contentElement, normalVisual.color);
+        contentElement.textContent = widget.text || 'Button';
+        this.applyColorLayerBackground(contentElement, widget, `buttonStates.${stateKey}.backgroundColor`, backgroundColor);
+        contentElement.style.border = normalVisual.borderWidth > 0 ? `${normalVisual.borderWidth}px solid ${normalVisual.borderColor}` : 'none';
+        contentElement.style.borderRadius = `${normalVisual.radius}px`;
+        contentElement.style.boxShadow = `${normalVisual.boxShadowX}px ${normalVisual.boxShadowY}px ${normalVisual.boxShadowBlur}px ${normalVisual.boxShadowSpread}px ${normalVisual.boxShadowColor}`;
+        contentElement.style.textShadow = `${normalVisual.textShadowX}px ${normalVisual.textShadowY}px ${normalVisual.textShadowBlur}px ${normalVisual.textShadowColor}`;
+        if (normalVisual.textStrokeWidth > 0) {
+            const textStrokeRule = `${normalVisual.textStrokeWidth}px ${normalVisual.textStrokeColor}`;
+            contentElement.style.webkitTextStroke = textStrokeRule;
+            contentElement.style.textStroke = textStrokeRule;
+        } else {
+            contentElement.style.webkitTextStroke = '0px transparent';
+            contentElement.style.textStroke = '0px transparent';
+        }
+        this.applyWidgetTypography(record, normalVisual.fontSize, normalVisual.fontWeight);
+        contentElement.disabled = !widget.enabled;
+
+        const targetScale = stateKey === 'click' ? clickScale : 1;
+        this.applyDefaultButtonScale(record, targetScale, scaleAnim.animate, scaleAnim.speed);
+    }
+
+    applyButtonSpriteStyles(record, stateKey = 'idle') {
+        const { widget, contentElement } = record;
+        const visual = this.resolveButtonVisualState(widget, 'normal');
+        const sprite = this.resolveButtonSpriteState(widget, stateKey);
+        const width = Math.max(1, Number(record.layoutRect?.width) || Number(widget.width) || 1);
+        const height = Math.max(1, Number(record.layoutRect?.height) || Number(widget.height) || 1);
+        const textureUrl = this.resolveInterfaceSpriteTextureUrl(
+            sprite.texturePath,
+            sprite.columns,
+            sprite.rows,
+            width,
+            height
+        );
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sprite.texturePath, sprite.columns, sprite.rows);
+
+        this.animatedDefaultButtonScaleRecords.delete(record);
+        if (record.defaultScaleRuntime) {
+            record.defaultScaleRuntime.currentScale = 1;
+            record.defaultScaleRuntime.targetScale = 1;
+        }
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.justifyContent = 'center';
+        contentElement.style.cursor = 'none';
+        contentElement.style.transformOrigin = 'center center';
+        contentElement.style.transition = 'none';
+        contentElement.style.transform = 'scale(1)';
+        applyElementTextColor(contentElement, visual.color);
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = `${visual.radius}px`;
+        contentElement.style.boxShadow = 'none';
+        contentElement.style.textShadow = 'none';
+        contentElement.style.webkitTextStroke = '0px transparent';
+        contentElement.style.textStroke = '0px transparent';
+        this.applyWidgetTypography(record, visual.fontSize, visual.fontWeight);
+        this.clearColorLayerBackground(contentElement, textureUrl ? 'transparent' : visual.backgroundColor);
+
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                contentElement.style.position = 'absolute';
+                contentElement.style.isolation = 'isolate';
+                contentElement.textContent = '';
+                const image = createElement('img', {
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none',
+                    zIndex: '0'
+                });
+                image.alt = widget.text || 'Button';
+                image.draggable = false;
+                image.src = textureUrl;
+                const label = createElement('span', {
+                    position: 'relative',
+                    zIndex: '1',
+                    pointerEvents: 'none'
+                }, widget.text || '');
+                applyElementTextColor(label, visual.color);
+                label.style.textShadow = 'none';
+                label.style.webkitTextStroke = '0px transparent';
+                label.style.textStroke = '0px transparent';
+                contentElement.appendChild(image);
+                contentElement.appendChild(label);
+            } else {
+                contentElement.style.backgroundImage = `url("${textureUrl}")`;
+                contentElement.style.backgroundSize = `${sprite.columns * width}px ${sprite.rows * height}px`;
+                contentElement.style.backgroundRepeat = 'no-repeat';
+                contentElement.style.backgroundBlendMode = 'normal';
+                contentElement.textContent = widget.text || '';
+            }
+        } else {
+            this.applyColorLayerBackground(contentElement, widget, 'buttonStates.normal.backgroundColor', visual.backgroundColor);
+            contentElement.textContent = widget.text || '';
+        }
+        contentElement.disabled = !widget.enabled;
+
+        if (!record.spriteRuntime) {
+            record.spriteRuntime = {
+                activeState: '',
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                holdClickUntilEnd: false,
+                clickDirection: 1
+            };
+        }
+
+        const signature = this.getButtonSpriteSignature(sprite);
+        if (record.spriteRuntime.activeState !== stateKey || record.spriteRuntime.signature !== signature) {
+            record.spriteRuntime.activeState = stateKey;
+            record.spriteRuntime.signature = signature;
+            record.spriteRuntime.frame = sprite.startFrame;
+            record.spriteRuntime.elapsed = 0;
+        } else {
+            record.spriteRuntime.frame = clampInt(record.spriteRuntime.frame, sprite.startFrame, sprite.endFrame, sprite.startFrame);
+        }
+
+        if (textureUrl && !useAnimatedGif) {
+            this.applyButtonSpriteFrame(record, sprite, record.spriteRuntime.frame);
+        }
+
+        const frameSpan = Math.max(0, sprite.endFrame - sprite.startFrame);
+        const shouldAnimate = !!textureUrl && !useAnimatedGif && frameSpan > 0 && sprite.speed > 0;
+        if (shouldAnimate && widget.enabled) {
+            this.animatedButtonRecords.add(record);
+        } else {
+            this.animatedButtonRecords.delete(record);
+        }
+    }
+
+    applySpriteWidgetStyles(record) {
+        const { widget, contentElement } = record;
+        const state = this.resolveSpriteWidgetAnimations(widget);
+        const activeAnimation = state.activeAnimation;
+        const width = Math.max(1, Number(record.layoutRect?.width) || Number(widget.width) || 1);
+        const height = Math.max(1, Number(record.layoutRect?.height) || Number(widget.height) || 1);
+        const textureUrl = this.resolveInterfaceSpriteTextureUrl(
+            state.sheet.texturePath,
+            state.sheet.columns,
+            state.sheet.rows,
+            width,
+            height
+        );
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(state.sheet.texturePath, state.sheet.columns, state.sheet.rows);
+
+        this.animatedButtonRecords.delete(record);
+        this.animatedDefaultButtonScaleRecords.delete(record);
+
+        contentElement.style.display = 'block';
+        contentElement.style.padding = '0';
+        contentElement.style.margin = '0';
+        contentElement.style.cursor = 'none';
+        applyElementTextColor(contentElement, widget.color || '#ffffff');
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        this.clearColorLayerBackground(contentElement, textureUrl ? 'transparent' : (widget.backgroundColor || 'transparent'));
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                contentElement.style.position = 'absolute';
+                contentElement.style.isolation = 'isolate';
+                contentElement.textContent = '';
+                const image = createElement('img', {
+                    position: 'absolute',
+                    inset: '0',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none',
+                    zIndex: '0'
+                });
+                image.alt = widget.name || 'Sprite';
+                image.draggable = false;
+                image.src = textureUrl;
+                contentElement.appendChild(image);
+            } else {
+                contentElement.style.backgroundImage = `url("${textureUrl}")`;
+                contentElement.style.backgroundSize = `${state.sheet.columns * width}px ${state.sheet.rows * height}px`;
+                contentElement.style.backgroundRepeat = 'no-repeat';
+                contentElement.style.backgroundBlendMode = 'normal';
+            }
+        } else {
+            this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
+        }
+        this.applyWidgetTypography(record, Math.max(1, Number(widget.fontSize) || 1), Math.max(100, Number(widget.fontWeight) || 100));
+        contentElement.style.transformOrigin = 'center center';
+        contentElement.style.transition = 'none';
+        contentElement.style.transform = `scale(${widget.flipX ? -1 : 1}, ${widget.flipY ? -1 : 1})`;
+        contentElement.style.textAlign = 'left';
+        if (!useAnimatedGif) {
+            contentElement.textContent = '';
+        }
+
+        if (!record.spriteWidgetRuntime) {
+            record.spriteWidgetRuntime = {
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                activeAnimationIndex: -1,
+                isPlaying: false,
+                useManualFrame: false,
+                manualFrame: 1
+            };
+        }
+
+        const runtime = record.spriteWidgetRuntime;
+        const signature = this.getSpriteWidgetSignature(state);
+        const initialFrame = state.animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+
+        if (runtime.signature !== signature) {
+            runtime.signature = signature;
+            runtime.frame = initialFrame;
+            runtime.elapsed = 0;
+            runtime.activeAnimationIndex = state.activeAnimationIndex;
+            runtime.isPlaying = state.animateTexture && !!activeAnimation;
+            runtime.useManualFrame = false;
+            runtime.manualFrame = initialFrame;
+        } else if (state.animateTexture && activeAnimation) {
+            runtime.frame = clampInt(runtime.frame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+            runtime.manualFrame = clampInt(runtime.manualFrame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+        } else {
+            runtime.frame = 1;
+            runtime.elapsed = 0;
+            runtime.activeAnimationIndex = -1;
+            runtime.isPlaying = false;
+            runtime.useManualFrame = false;
+            runtime.manualFrame = 1;
+        }
+
+        if (textureUrl && !useAnimatedGif) {
+            this.applyButtonSpriteFrame(record, {
+                columns: state.sheet.columns,
+                rows: state.sheet.rows,
+                startFrame: 1
+            }, runtime.frame);
+        } else {
+            contentElement.style.backgroundPosition = '';
+        }
+
+        const frameSpan = state.animateTexture && activeAnimation
+            ? Math.max(0, activeAnimation.endFrame - activeAnimation.startFrame)
+            : 0;
+        const shouldAnimate = !!textureUrl
+            && !useAnimatedGif
+            && state.animateTexture
+            && !!activeAnimation
+            && frameSpan > 0
+            && activeAnimation.fps > 0
+            && runtime.isPlaying === true
+            && runtime.useManualFrame !== true;
+
+        if (shouldAnimate && widget.enabled) {
+            this.animatedSpriteWidgetRecords.add(record);
+        } else {
+            this.animatedSpriteWidgetRecords.delete(record);
+        }
+    }
+
+    clearMaskTextureFromElement(element) {
+        if (!element?.style) return;
+        element.style.WebkitMaskImage = 'none';
+        element.style.maskImage = 'none';
+        element.style.WebkitMaskRepeat = 'no-repeat';
+        element.style.maskRepeat = 'no-repeat';
+        element.style.WebkitMaskPosition = '0px 0px';
+        element.style.maskPosition = '0px 0px';
+        element.style.WebkitMaskSize = '100% 100%';
+        element.style.maskSize = '100% 100%';
+    }
+
+    applyMaskTextureToElement(element, spriteState, frame, frameWidth, frameHeight, textureUrl, useAnimatedGif = false) {
+        if (!element?.style) return;
+        this.clearMaskTextureFromElement(element);
+        if (!spriteState || !textureUrl) return;
+
+        const width = Math.max(1, Number(frameWidth) || 1);
+        const height = Math.max(1, Number(frameHeight) || 1);
+        const imageUrl = `url("${textureUrl}")`;
+        element.style.WebkitMaskImage = imageUrl;
+        element.style.maskImage = imageUrl;
+        element.style.WebkitMaskRepeat = 'no-repeat';
+        element.style.maskRepeat = 'no-repeat';
+
+        if (useAnimatedGif) {
+            element.style.WebkitMaskSize = '100% 100%';
+            element.style.maskSize = '100% 100%';
+            element.style.WebkitMaskPosition = 'center';
+            element.style.maskPosition = 'center';
+            return;
+        }
+
+        const totalFrames = Math.max(1, Number(spriteState.columns) * Number(spriteState.rows));
+        const safeFrame = clampInt(frame, 1, totalFrames, 1);
+        const frameIndex = Math.max(0, safeFrame - 1);
+        const frameX = frameIndex % Math.max(1, Number(spriteState.columns) || 1);
+        const frameY = Math.floor(frameIndex / Math.max(1, Number(spriteState.columns) || 1));
+
+        element.style.WebkitMaskSize = `${Math.max(1, Number(spriteState.columns) || 1) * width}px ${Math.max(1, Number(spriteState.rows) || 1) * height}px`;
+        element.style.maskSize = `${Math.max(1, Number(spriteState.columns) || 1) * width}px ${Math.max(1, Number(spriteState.rows) || 1) * height}px`;
+        element.style.WebkitMaskPosition = `${-frameX * width}px ${-frameY * height}px`;
+        element.style.maskPosition = `${-frameX * width}px ${-frameY * height}px`;
+    }
+
+    applyMaskWidgetStyles(record) {
+        const { widget, contentElement, element, maskChildContainer } = record;
+        const state = this.resolveSpriteWidgetAnimations(widget);
+        const activeAnimation = state.activeAnimation;
+        const width = Math.max(1, Number(record.layoutRect?.width) || Number(widget.width) || 1);
+        const height = Math.max(1, Number(record.layoutRect?.height) || Number(widget.height) || 1);
+        const textureUrl = this.resolveInterfaceSpriteTextureUrl(
+            state.sheet.texturePath,
+            state.sheet.columns,
+            state.sheet.rows,
+            width,
+            height
+        );
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(state.sheet.texturePath, state.sheet.columns, state.sheet.rows);
+
+        this.animatedButtonRecords.delete(record);
+        this.animatedDefaultButtonScaleRecords.delete(record);
+
+        element.style.background = 'transparent';
+        element.style.backgroundColor = 'transparent';
+        element.style.border = 'none';
+        element.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        element.style.overflow = 'visible';
+
+        contentElement.style.display = 'block';
+        contentElement.style.padding = '0';
+        contentElement.style.margin = '0';
+        contentElement.style.background = 'transparent';
+        contentElement.style.backgroundColor = 'transparent';
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+        contentElement.style.pointerEvents = 'none';
+
+        if (maskChildContainer?.style) {
+            maskChildContainer.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
+            maskChildContainer.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+            this.applyMaskTextureToElement(maskChildContainer, state.sheet, 1, width, height, textureUrl, useAnimatedGif);
+        }
+
+        if (!record.spriteWidgetRuntime) {
+            record.spriteWidgetRuntime = {
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                activeAnimationIndex: -1
+            };
+        }
+
+        const runtime = record.spriteWidgetRuntime;
+        const signature = this.getSpriteWidgetSignature(state);
+        const initialFrame = state.animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+
+        if (runtime.signature !== signature) {
+            runtime.signature = signature;
+            runtime.frame = initialFrame;
+            runtime.elapsed = 0;
+            runtime.activeAnimationIndex = state.activeAnimationIndex;
+        } else if (state.animateTexture && activeAnimation) {
+            runtime.frame = clampInt(runtime.frame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+        } else {
+            runtime.frame = 1;
+            runtime.elapsed = 0;
+            runtime.activeAnimationIndex = -1;
+        }
+
+        if (maskChildContainer?.style) {
+            this.applyMaskTextureToElement(maskChildContainer, state.sheet, runtime.frame, width, height, textureUrl, useAnimatedGif);
+        }
+
+        const frameSpan = state.animateTexture && activeAnimation
+            ? Math.max(0, activeAnimation.endFrame - activeAnimation.startFrame)
+            : 0;
+        const shouldAnimate = !!textureUrl
+            && !useAnimatedGif
+            && state.animateTexture
+            && !!activeAnimation
+            && frameSpan > 0
+            && activeAnimation.fps > 0;
+
+        if (shouldAnimate && widget.enabled) {
+            this.animatedSpriteWidgetRecords.add(record);
+        } else {
+            this.animatedSpriteWidgetRecords.delete(record);
+        }
+    }
+
+    applySliderWidgetStyles(record) {
+        const { widget, contentElement, layoutRect } = record;
+        const rangeState = this.getWidgetRangePercent(widget, 0, 1, 0.5);
+        widget.minValue = rangeState.minValue;
+        widget.maxValue = rangeState.maxValue;
+        widget.value = rangeState.value;
+        widget.step = rangeState.step;
+
+        const trackColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1e2a3f';
+        const fillColor = typeof widget.fillColor === 'string' ? widget.fillColor : '#4d93ff';
+        const handleColor = typeof widget.handleColor === 'string' ? widget.handleColor : '#f4f6fb';
+        const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+        const radius = Math.max(0, Number(widget.radius) || 0);
+        const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+        const handleSize = Math.max(
+            4,
+            Number.isFinite(Number(widget.sliderHandleSize)) && Number(widget.sliderHandleSize) > 0
+                ? Number(widget.sliderHandleSize)
+                : clamp(Math.round(height * 0.62), 12, 24)
+        );
+        const handleRadius = Math.max(0, Number(widget.sliderHandleRadius) || 0);
+        const handleBorderWidth = Math.max(0, Number(widget.sliderHandleBorderWidth) || 0);
+        const handleBorderColor = typeof widget.sliderHandleBorderColor === 'string'
+            ? widget.sliderHandleBorderColor
+            : 'rgba(8, 13, 21, 0.48)';
+        const handleShadowColor = typeof widget.sliderHandleShadowColor === 'string'
+            ? widget.sliderHandleShadowColor
+            : 'rgba(0, 0, 0, 0.35)';
+        const handleShadowX = Number.isFinite(Number(widget.sliderHandleShadowX)) ? Number(widget.sliderHandleShadowX) : 0;
+        const handleShadowY = Number.isFinite(Number(widget.sliderHandleShadowY)) ? Number(widget.sliderHandleShadowY) : 1;
+        const handleShadowBlur = Number.isFinite(Number(widget.sliderHandleShadowBlur)) ? Math.max(0, Number(widget.sliderHandleShadowBlur)) : 4;
+        const handleShadowSpread = Number.isFinite(Number(widget.sliderHandleShadowSpread)) ? Number(widget.sliderHandleShadowSpread) : 0;
+
+        contentElement.style.position = 'relative';
+        contentElement.style.display = 'block';
+        contentElement.style.overflow = 'visible';
+        this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', trackColor);
+        contentElement.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
+        contentElement.style.borderRadius = `${radius}px`;
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.touchAction = 'none';
+
+        const fill = createElement('div', {
+            position: 'absolute',
+            left: '0',
+            top: '0',
+            bottom: '0',
+            width: `${(rangeState.percent * 100).toFixed(4)}%`,
+            background: fillColor,
+            borderRadius: `${Math.max(0, radius - borderWidth)}px`,
+            pointerEvents: 'none'
+        });
+        this.applyColorLayerBackground(fill, widget, 'fillColor', fillColor);
+
+        const handle = createElement('div', {
+            position: 'absolute',
+            left: `${(rangeState.percent * 100).toFixed(4)}%`,
+            top: '50%',
+            width: `${handleSize}px`,
+            height: `${handleSize}px`,
+            borderRadius: `${handleRadius}px`,
+            background: handleColor,
+            border: handleBorderWidth > 0 ? `${handleBorderWidth}px solid ${handleBorderColor}` : 'none',
+            boxShadow: `${handleShadowX}px ${handleShadowY}px ${handleShadowBlur}px ${handleShadowSpread}px ${handleShadowColor}`,
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'none'
+        });
+        this.applyColorLayerBackground(handle, widget, 'handleColor', handleColor);
+
+        contentElement.appendChild(fill);
+        contentElement.appendChild(handle);
+    }
+
+    applyProgressBarWidgetStyles(record) {
+        const { widget, contentElement, layoutRect } = record;
+        const rangeState = this.getWidgetRangePercent(widget, 0, 1, 0.65);
+        widget.minValue = rangeState.minValue;
+        widget.maxValue = rangeState.maxValue;
+        widget.value = rangeState.value;
+        widget.step = rangeState.step;
+
+        const trackColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1e2a3f';
+        const fillColor = typeof widget.fillColor === 'string' ? widget.fillColor : '#4d93ff';
+        const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+        const radius = Math.max(0, Number(widget.radius) || 0);
+        const fillMode = normalizeProgressBarFillMode(widget.progressFillMode, 'linear');
+        const direction = normalizeProgressBarDirection(widget.progressDirection, 'clockwise');
+        widget.progressFillMode = fillMode;
+        widget.progressDirection = direction;
+
+        contentElement.style.position = 'relative';
+        contentElement.style.display = 'block';
+        contentElement.style.overflow = fillMode === 'circular' ? 'visible' : 'hidden';
+        contentElement.style.border = fillMode === 'circular'
+            ? 'none'
+            : (borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none');
+        contentElement.style.borderRadius = fillMode === 'circular' ? '0px' : `${radius}px`;
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+
+        if (fillMode === 'circular') {
+            this.clearColorLayerBackground(contentElement, 'transparent');
+            const safeWidth = Math.max(1, Number(layoutRect?.width) || Number(widget.width) || 1);
+            const safeHeight = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+            const circleSize = Math.max(8, Math.min(safeWidth, safeHeight));
+            const sweepDegrees = clamp(rangeState.percent, 0, 1) * 360;
+            const maskGradient = `conic-gradient(from -90deg, #000 0deg ${sweepDegrees.toFixed(3)}deg, transparent ${sweepDegrees.toFixed(3)}deg 360deg)`;
+
+            const trackCircle = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: `${circleSize}px`,
+                height: `${circleSize}px`,
+                transform: 'translate(-50%, -50%)',
+                borderRadius: '999px',
+                background: trackColor,
+                border: borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none',
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(trackCircle, widget, 'backgroundColor', trackColor);
+
+            const fillCircle = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: `${circleSize}px`,
+                height: `${circleSize}px`,
+                transform: direction === 'counter-clockwise'
+                    ? 'translate(-50%, -50%) scaleX(-1)'
+                    : 'translate(-50%, -50%)',
+                borderRadius: '999px',
+                background: fillColor,
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: 'none'
+            });
+            this.applyColorLayerBackground(fillCircle, widget, 'fillColor', fillColor);
+            fillCircle.style.webkitMaskImage = maskGradient;
+            fillCircle.style.webkitMaskRepeat = 'no-repeat';
+            fillCircle.style.webkitMaskSize = '100% 100%';
+            fillCircle.style.maskImage = maskGradient;
+            fillCircle.style.maskRepeat = 'no-repeat';
+            fillCircle.style.maskSize = '100% 100%';
+
+            contentElement.appendChild(trackCircle);
+            contentElement.appendChild(fillCircle);
+            return;
+        }
+
+        this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', trackColor);
+        const fill = createElement('div', {
+            position: 'absolute',
+            left: '0',
+            top: '0',
+            bottom: '0',
+            width: `${(rangeState.percent * 100).toFixed(4)}%`,
+            background: fillColor,
+            borderRadius: `${Math.max(0, radius - borderWidth)}px`,
+            pointerEvents: 'none'
+        });
+        this.applyColorLayerBackground(fill, widget, 'fillColor', fillColor);
+        contentElement.appendChild(fill);
+    }
+
+    applyTextInputWidgetStyles(record) {
+        const { widget, contentElement } = record;
+        const backgroundColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1a2333';
+        const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
+        const textColor = typeof widget.color === 'string' ? widget.color : '#f4f6fb';
+        const placeholderColor = typeof widget.placeholderColor === 'string'
+            ? widget.placeholderColor
+            : 'rgba(229, 236, 250, 0.46)';
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+        const radius = Math.max(0, Number(widget.radius) || 0);
+        const maxLength = Math.max(0, Math.floor(Number(widget.maxLength) || 0));
+        const nextValue = widget.text == null ? '' : String(widget.text);
+        const nextPlaceholder = widget.placeholder == null ? '' : String(widget.placeholder);
+
+        contentElement.classList.add('EDGE-gui-text-input');
+        contentElement.style.display = 'block';
+        contentElement.style.padding = '0 12px';
+        contentElement.style.background = 'transparent';
+        contentElement.style.backgroundColor = 'transparent';
+        contentElement.style.cursor = widget.enabled ? 'text' : 'default';
+        contentElement.style.userSelect = 'text';
+        contentElement.style.WebkitUserSelect = 'text';
+        contentElement.style.touchAction = 'manipulation';
+        contentElement.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
+        contentElement.style.borderRadius = `${radius}px`;
+        contentElement.style.caretColor = textColor;
+        contentElement.style.webkitTextFillColor = textColor;
+        contentElement.style.color = textColor;
+        contentElement.style.lineHeight = 'normal';
+        contentElement.style.outline = 'none';
+        contentElement.style.textOverflow = 'ellipsis';
+        contentElement.style.whiteSpace = 'nowrap';
+        contentElement.style.overflow = 'hidden';
+        contentElement.style.transform = 'scale(1)';
+        contentElement.style.transition = 'none';
+        contentElement.style.transformOrigin = 'center center';
+        contentElement.style.setProperty('--EDGE-input-placeholder-color', placeholderColor);
+        contentElement.disabled = !widget.enabled;
+        contentElement.readOnly = !widget.enabled;
+        contentElement.spellcheck = false;
+        contentElement.autocomplete = 'off';
+        contentElement.autocapitalize = 'off';
+        contentElement.setAttribute('data-EDGE-widget-kind', 'text-input');
+        contentElement.setAttribute('type', 'text');
+        if (contentElement.value !== nextValue) {
+            contentElement.value = nextValue;
+        }
+        if (contentElement.placeholder !== nextPlaceholder) {
+            contentElement.placeholder = nextPlaceholder;
+        }
+        if (maxLength > 0) {
+            contentElement.maxLength = maxLength;
+        } else {
+            contentElement.removeAttribute('maxlength');
+        }
+
+        this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', backgroundColor);
+        this.applyWidgetTypography(record, Math.max(1, Number(widget.fontSize) || 1), Math.max(100, Number(widget.fontWeight) || 100));
+        this.applyTextEffectsToElement(contentElement, widget);
+    }
+
+    applyCheckboxWidgetStyles(record) {
+        const { widget, contentElement, layoutRect } = record;
+        const checked = !!widget.checked;
+        const borderWidth = Math.max(0, Number(widget.switchBoxBorderWidth ?? widget.borderWidth) || 0);
+        const borderColor = typeof widget.switchBoxBorderColor === 'string'
+            ? widget.switchBoxBorderColor
+            : (typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff');
+        const uncheckedBg = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1a2438';
+        const checkedBg = typeof widget.checkedBackgroundColor === 'string' ? widget.checkedBackgroundColor : '#4d93ff';
+        const checkmarkColor = typeof widget.checkmarkColor === 'string' ? widget.checkmarkColor : '#ffffff';
+        const checkmarkStrokeColor = typeof widget.switchCheckmarkStrokeColor === 'string'
+            ? widget.switchCheckmarkStrokeColor
+            : 'rgba(0, 0, 0, 0)';
+        const checkmarkStrokeWidth = Math.max(0, Number(widget.switchCheckmarkStrokeWidth) || 0);
+        const labelColor = typeof widget.color === 'string' ? widget.color : '#f4f6fb';
+        const radius = Math.max(0, Number(widget.switchBoxRadius ?? widget.radius) || 0);
+        const boxShadowColor = typeof widget.switchBoxShadowColor === 'string' ? widget.switchBoxShadowColor : 'rgba(0, 0, 0, 0)';
+        const boxShadowX = Number.isFinite(Number(widget.switchBoxShadowX)) ? Number(widget.switchBoxShadowX) : 0;
+        const boxShadowY = Number.isFinite(Number(widget.switchBoxShadowY)) ? Number(widget.switchBoxShadowY) : 0;
+        const boxShadowBlur = Number.isFinite(Number(widget.switchBoxShadowBlur)) ? Math.max(0, Number(widget.switchBoxShadowBlur)) : 0;
+        const boxShadowSpread = Number.isFinite(Number(widget.switchBoxShadowSpread)) ? Number(widget.switchBoxShadowSpread) : 0;
+        const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+        const boxSize = clamp(Math.round(height * 0.62), 14, 26);
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.gap = `${Math.max(6, Math.round(boxSize * 0.45))}px`;
+        contentElement.style.padding = '0 8px';
+        this.clearColorLayerBackground(contentElement, 'transparent');
+        contentElement.style.border = 'none';
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.overflow = 'hidden';
+
+        const box = createElement('div', {
+            width: `${boxSize}px`,
+            height: `${boxSize}px`,
+            minWidth: `${boxSize}px`,
+            borderRadius: `${Math.min(radius, Math.round(boxSize * 0.35))}px`,
+            border: `${Math.max(1, borderWidth || 1)}px solid ${borderColor}`,
+            background: checked ? checkedBg : uncheckedBg,
+            color: checkmarkColor,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontWeight: '700',
+            fontSize: `${Math.max(10, Math.round(boxSize * 0.62))}px`,
+            lineHeight: '1',
+            boxSizing: 'border-box',
+            boxShadow: `${boxShadowX}px ${boxShadowY}px ${boxShadowBlur}px ${boxShadowSpread}px ${boxShadowColor}`,
+            pointerEvents: 'none'
+        }, checked ? '\u2713' : '');
+        this.applyColorLayerBackground(
+            box,
+            widget,
+            checked ? 'checkedBackgroundColor' : 'backgroundColor',
+            checked ? checkedBg : uncheckedBg
+        );
+        if (checkmarkStrokeWidth > 0) {
+            const strokeRule = `${checkmarkStrokeWidth}px ${checkmarkStrokeColor}`;
+            box.style.webkitTextStroke = strokeRule;
+            box.style.textStroke = strokeRule;
+        } else {
+            box.style.webkitTextStroke = '0px transparent';
+            box.style.textStroke = '0px transparent';
+        }
+
+        const label = createElement('div', {
+            flex: '1',
+            minWidth: '0',
+            color: labelColor,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            pointerEvents: 'none'
+        }, widget.text || 'Checkbox');
+        label.style.webkitTextFillColor = labelColor;
+        this.applyTypographyToElement(label, widget, widget.fontSize, widget.fontWeight);
+        this.applyTextEffectsToElement(label, widget);
+
+        contentElement.appendChild(box);
+        contentElement.appendChild(label);
+    }
+
+    applyToggleWidgetStyles(record) {
+        const { widget, contentElement, layoutRect } = record;
+        const checked = !!widget.checked;
+        const onColor = typeof widget.onColor === 'string' ? widget.onColor : '#4d93ff';
+        const offColor = typeof widget.offColor === 'string' ? widget.offColor : '#3b475d';
+        const thumbColor = typeof widget.thumbColor === 'string' ? widget.thumbColor : '#ffffff';
+        const textColor = typeof widget.color === 'string' ? widget.color : '#f4f6fb';
+        const borderWidth = Math.max(0, Number(widget.switchTrackBorderWidth ?? widget.borderWidth) || 0);
+        const borderColor = typeof widget.switchTrackBorderColor === 'string'
+            ? widget.switchTrackBorderColor
+            : (typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff');
+        const trackShadowColor = typeof widget.switchTrackShadowColor === 'string' ? widget.switchTrackShadowColor : 'rgba(0, 0, 0, 0)';
+        const trackShadowX = Number.isFinite(Number(widget.switchTrackShadowX)) ? Number(widget.switchTrackShadowX) : 0;
+        const trackShadowY = Number.isFinite(Number(widget.switchTrackShadowY)) ? Number(widget.switchTrackShadowY) : 0;
+        const trackShadowBlur = Number.isFinite(Number(widget.switchTrackShadowBlur)) ? Math.max(0, Number(widget.switchTrackShadowBlur)) : 0;
+        const trackShadowSpread = Number.isFinite(Number(widget.switchTrackShadowSpread)) ? Number(widget.switchTrackShadowSpread) : 0;
+        const thumbBorderColor = typeof widget.switchThumbBorderColor === 'string' ? widget.switchThumbBorderColor : 'rgba(8, 13, 21, 0.48)';
+        const thumbBorderWidth = Math.max(0, Number(widget.switchThumbBorderWidth) || 0);
+        const thumbShadowColor = typeof widget.switchThumbShadowColor === 'string' ? widget.switchThumbShadowColor : 'rgba(0, 0, 0, 0.35)';
+        const thumbShadowX = Number.isFinite(Number(widget.switchThumbShadowX)) ? Number(widget.switchThumbShadowX) : 0;
+        const thumbShadowY = Number.isFinite(Number(widget.switchThumbShadowY)) ? Number(widget.switchThumbShadowY) : 1;
+        const thumbShadowBlur = Number.isFinite(Number(widget.switchThumbShadowBlur)) ? Math.max(0, Number(widget.switchThumbShadowBlur)) : 4;
+        const thumbShadowSpread = Number.isFinite(Number(widget.switchThumbShadowSpread)) ? Number(widget.switchThumbShadowSpread) : 0;
+        const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+        const trackHeight = clamp(Math.round(height * 0.58), 16, 30);
+        const trackWidth = clamp(Math.round(trackHeight * 1.75), 32, 58);
+        const thumbSize = Math.max(10, trackHeight - 6);
+        const radius = Math.max(0, Number(widget.switchTrackRadius) || Math.round(trackHeight / 2));
+        const thumbRadius = Math.max(0, Number(widget.switchThumbRadius) || 999);
+        const thumbOffset = checked ? (trackWidth - thumbSize - 3) : 3;
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.gap = `${Math.max(8, Math.round(trackHeight * 0.45))}px`;
+        contentElement.style.padding = '0 8px';
+        this.clearColorLayerBackground(contentElement, 'transparent');
+        contentElement.style.border = 'none';
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.overflow = 'hidden';
+
+        const track = createElement('div', {
+            width: `${trackWidth}px`,
+            height: `${trackHeight}px`,
+            minWidth: `${trackWidth}px`,
+            borderRadius: `${radius}px`,
+            background: checked ? onColor : offColor,
+            border: borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none',
+            boxShadow: `${trackShadowX}px ${trackShadowY}px ${trackShadowBlur}px ${trackShadowSpread}px ${trackShadowColor}`,
+            boxSizing: 'border-box',
+            position: 'relative',
+            pointerEvents: 'none'
+        });
+        this.applyColorLayerBackground(track, widget, checked ? 'onColor' : 'offColor', checked ? onColor : offColor);
+        const thumb = createElement('div', {
+            position: 'absolute',
+            left: `${thumbOffset}px`,
+            top: '50%',
+            width: `${thumbSize}px`,
+            height: `${thumbSize}px`,
+            borderRadius: `${thumbRadius}px`,
+            background: thumbColor,
+            border: thumbBorderWidth > 0 ? `${thumbBorderWidth}px solid ${thumbBorderColor}` : 'none',
+            boxShadow: `${thumbShadowX}px ${thumbShadowY}px ${thumbShadowBlur}px ${thumbShadowSpread}px ${thumbShadowColor}`,
+            transform: 'translateY(-50%)',
+            pointerEvents: 'none'
+        });
+        this.applyColorLayerBackground(thumb, widget, 'thumbColor', thumbColor);
+        track.appendChild(thumb);
+
+        const label = createElement('div', {
+            flex: '1',
+            minWidth: '0',
+            color: textColor,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            pointerEvents: 'none'
+        }, widget.text || 'Toggle');
+        label.style.webkitTextFillColor = textColor;
+        this.applyTypographyToElement(label, widget, widget.fontSize, widget.fontWeight);
+        this.applyTextEffectsToElement(label, widget);
+
+        contentElement.appendChild(track);
+        contentElement.appendChild(label);
+    }
+
+    applySwitchSpriteStyles(record) {
+        const { widget, contentElement } = record;
+        const stateKey = widget.checked ? 'on' : 'off';
+        const sprite = this.resolveSwitchSpriteState(widget, stateKey);
+        const height = Math.max(1, Number(record.layoutRect?.height) || Number(widget.height) || 1);
+        const spriteSize = clamp(Math.round(height * 0.68), 14, Math.max(14, height - 4));
+        const textureUrl = this.resolveInterfaceSpriteTextureUrl(
+            sprite.texturePath,
+            sprite.columns,
+            sprite.rows,
+            spriteSize,
+            spriteSize
+        );
+        const useAnimatedGif = !!textureUrl && this.canUseAnimatedGifImageElement(sprite.texturePath, sprite.columns, sprite.rows);
+        const visual = this.resolveButtonVisualState(widget, 'normal');
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.justifyContent = 'flex-start';
+        contentElement.style.gap = `${Math.max(8, Math.round(spriteSize * 0.34))}px`;
+        contentElement.style.cursor = 'none';
+        contentElement.style.transformOrigin = 'center center';
+        contentElement.style.transition = 'none';
+        contentElement.style.transform = 'scale(1)';
+        contentElement.style.padding = '0 8px';
+        contentElement.style.overflow = 'hidden';
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = `${Math.max(0, Number(visual.radius) || 0)}px`;
+        contentElement.style.boxShadow = 'none';
+        contentElement.style.textShadow = 'none';
+        contentElement.style.webkitTextStroke = '0px transparent';
+        contentElement.style.textStroke = '0px transparent';
+        this.applyWidgetTypography(record, visual.fontSize, visual.fontWeight);
+        contentElement.textContent = '';
+
+        const spriteElement = createElement('div', {
+            width: `${spriteSize}px`,
+            height: `${spriteSize}px`,
+            minWidth: `${spriteSize}px`,
+            borderRadius: `${Math.max(2, Math.min(Math.round(spriteSize * 0.2), Math.round(Number(widget.radius) || 0)))}px`,
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            border: 'none',
+            backgroundColor: 'transparent',
+            backgroundRepeat: 'no-repeat',
+            backgroundBlendMode: 'normal'
+        });
+        record.switchSpriteElement = spriteElement;
+
+        if (textureUrl) {
+            if (useAnimatedGif) {
+                const image = createElement('img', {
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'fill',
+                    pointerEvents: 'none'
+                });
+                image.alt = widget.text || 'Switch';
+                image.draggable = false;
+                image.src = textureUrl;
+                spriteElement.appendChild(image);
+            } else {
+                spriteElement.style.backgroundImage = `url("${textureUrl}")`;
+                spriteElement.style.backgroundSize = `${sprite.columns * spriteSize}px ${sprite.rows * spriteSize}px`;
+            }
+        } else {
+            const fallbackColor = stateKey === 'on'
+                ? (widget.onColor || '#4d93ff')
+                : (widget.offColor || widget.backgroundColor || '#3b475d');
+            this.applyColorLayerBackground(spriteElement, widget, stateKey === 'on' ? 'onColor' : 'offColor', fallbackColor);
+        }
+
+        const label = createElement('div', {
+            flex: '1',
+            minWidth: '0',
+            color: visual.color,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            textShadow: 'none',
+            pointerEvents: 'none'
+        }, widget.text || 'Switch');
+        label.style.webkitTextFillColor = visual.color;
+        label.style.webkitTextStroke = '0px transparent';
+        label.style.textStroke = '0px transparent';
+        this.applyTypographyToElement(label, widget, visual.fontSize, visual.fontWeight);
+        this.applyTextEffectsToElement(label, widget);
+
+        contentElement.appendChild(spriteElement);
+        contentElement.appendChild(label);
+        contentElement.disabled = !widget.enabled;
+
+        if (!record.switchSpriteRuntime) {
+            record.switchSpriteRuntime = {
+                activeState: '',
+                signature: '',
+                frame: 1,
+                elapsed: 0
+            };
+        }
+
+        const signature = this.getSwitchSpriteSignature(stateKey, sprite);
+        if (record.switchSpriteRuntime.activeState !== stateKey || record.switchSpriteRuntime.signature !== signature) {
+            record.switchSpriteRuntime.activeState = stateKey;
+            record.switchSpriteRuntime.signature = signature;
+            record.switchSpriteRuntime.frame = sprite.startFrame;
+            record.switchSpriteRuntime.elapsed = 0;
+        } else {
+            record.switchSpriteRuntime.frame = clampInt(
+                record.switchSpriteRuntime.frame,
+                sprite.startFrame,
+                sprite.endFrame,
+                sprite.startFrame
+            );
+        }
+
+        if (!useAnimatedGif) {
+            this.applySpriteFrameToElement(
+                record.switchSpriteElement,
+                sprite,
+                record.switchSpriteRuntime.frame,
+                spriteSize,
+                spriteSize
+            );
+        }
+
+        const frameSpan = Math.max(0, sprite.endFrame - sprite.startFrame);
+        if (textureUrl && !useAnimatedGif && frameSpan > 0 && sprite.speed > 0) {
+            this.animatedSwitchSpriteRecords.add(record);
+        } else {
+            this.animatedSwitchSpriteRecords.delete(record);
+        }
+    }
+
+    applyPanelScrollbarBehavior(record) {
+        const scrollViewport = record?.panelScrollViewport;
+        const scrollContent = record?.panelScrollContent;
+        if (!scrollViewport || !scrollContent) return;
+
+        const behavior = resolvePanelScrollbarBehavior(record?.widget?.panelScrollbarSide, 'none');
+        const enabled = !!record?.widget?.enabled;
+        const root = record?.panelScrollRoot;
+
+        scrollViewport.style.position = 'absolute';
+        scrollViewport.style.left = '0';
+        scrollViewport.style.top = '0';
+        scrollViewport.style.right = '0';
+        scrollViewport.style.bottom = '0';
+        scrollViewport.style.boxSizing = 'border-box';
+        scrollViewport.style.overflowX = 'hidden';
+        scrollViewport.style.overflowY = 'hidden';
+        scrollViewport.style.pointerEvents = enabled ? 'auto' : 'none';
+        scrollViewport.style.zIndex = '1';
+        scrollViewport.style.cursor = 'none';
+        scrollViewport.style.userSelect = 'none';
+        scrollViewport.style.WebkitUserSelect = 'none';
+        scrollViewport.classList.add('EDGE-gui-scroll-host');
+
+        scrollContent.style.position = 'relative';
+        scrollContent.style.width = '100%';
+        scrollContent.style.height = '100%';
+        scrollContent.style.minWidth = '100%';
+        scrollContent.style.minHeight = '100%';
+        scrollContent.style.overflow = 'visible';
+        scrollContent.style.pointerEvents = enabled ? 'auto' : 'none';
+        scrollContent.style.cursor = 'none';
+        scrollContent.style.userSelect = 'none';
+        scrollContent.style.WebkitUserSelect = 'none';
+
+        if (!behavior.enabled) {
+            if (root) {
+                root.style.display = 'none';
+                root.style.pointerEvents = 'none';
+            }
+            return;
+        }
+
+        if (behavior.axis === 'y') {
+            scrollViewport.style.overflowY = 'auto';
+        } else if (behavior.axis === 'x') {
+            scrollViewport.style.overflowX = 'auto';
+        }
+
+        this.initializePanelScrollbar(record);
+        this.applyPanelScrollbarVisualStyle(record);
+    }
+
+    applyTabsWidgetStyles(record) {
+        const { widget, contentElement, layoutRect, element } = record;
+        const tabs = this.getTabsList(widget, record?.tabPageChildren);
+        const activeTabIndex = clampInt(widget.activeTabIndex, 0, tabs.length - 1, 0);
+        widget.activeTabIndex = activeTabIndex;
+
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+        const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
+        const bodyColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1d2433';
+        const tabBarBg = typeof widget.tabBarBackgroundColor === 'string' ? widget.tabBarBackgroundColor : '#111a2d';
+        const activeColor = typeof widget.tabActiveColor === 'string' ? widget.tabActiveColor : '#4d93ff';
+        const inactiveColor = typeof widget.tabInactiveColor === 'string' ? widget.tabInactiveColor : '#28344a';
+        const tabTextColor = typeof widget.tabTextColor === 'string' ? widget.tabTextColor : '#eef2f8';
+        const radius = Math.max(0, Number(widget.radius) || 0);
+        const height = Math.max(1, Number(layoutRect?.height) || Number(widget.height) || 1);
+        const barHeight = clamp(Math.round(height * 0.24), 28, 44);
+
+        // Tabs now work as page-switchers for direct children. Keep the frame on wrapper
+        // and render only the tab strip in the content layer above active child pages.
+        this.applyColorLayerBackground(element, widget, 'backgroundColor', bodyColor);
+        element.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
+        element.style.borderRadius = `${radius}px`;
+        element.style.overflow = 'hidden';
+
+        contentElement.style.display = 'block';
+        contentElement.style.left = '0';
+        contentElement.style.top = '0';
+        contentElement.style.right = '0';
+        contentElement.style.bottom = 'auto';
+        contentElement.style.width = '100%';
+        contentElement.style.height = `${barHeight}px`;
+        contentElement.style.background = 'transparent';
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = '0';
+        contentElement.style.overflow = 'visible';
+        contentElement.style.zIndex = '5';
+        contentElement.style.cursor = 'none';
+        contentElement.style.userSelect = 'none';
+
+        const tabBar = createElement('div', {
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'stretch',
+            gap: '1px',
+            padding: '2px',
+            background: tabBarBg,
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+            borderTopLeftRadius: `${Math.max(0, radius - borderWidth)}px`,
+            borderTopRightRadius: `${Math.max(0, radius - borderWidth)}px`
+        });
+        this.applyColorLayerBackground(tabBar, widget, 'tabBarBackgroundColor', tabBarBg);
+        tabs.forEach((tabLabel, index) => {
+            const active = index === activeTabIndex;
+            const tab = createElement('div', {
+                flex: '1',
+                minWidth: '0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 8px',
+                borderRadius: '6px',
+                background: active ? activeColor : inactiveColor,
+                color: tabTextColor,
+                fontSize: `${Math.max(10, Number(widget.fontSize) || 14)}px`,
+                fontWeight: String(Math.max(100, Number(widget.fontWeight) || 600)),
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                pointerEvents: 'auto'
+            }, tabLabel);
+            this.applyColorLayerBackground(
+                tab,
+                widget,
+                active ? 'tabActiveColor' : 'tabInactiveColor',
+                active ? activeColor : inactiveColor
+            );
+            tab.setAttribute('data-EDGE-tab-index', String(index));
+            tab.style.webkitTextFillColor = tabTextColor;
+            tabBar.appendChild(tab);
+        });
+
+        contentElement.appendChild(tabBar);
+    }
+
+    applyDropdownWidgetStyles(record) {
+        const { widget, contentElement, layoutRect, element } = record;
+        const labels = this.getDropdownOptionLabels(widget, record?.dropdownOptionChildren);
+        const activeIndex = clampInt(widget.activeOptionIndex, -1, Math.max(-1, labels.length - 1), -1);
+        widget.activeOptionIndex = activeIndex;
+        const expanded = this.isDropdownExpanded(widget);
+
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+        const borderColor = typeof widget.borderColor === 'string' ? widget.borderColor : '#8db8ff';
+        const backgroundColor = typeof widget.backgroundColor === 'string' ? widget.backgroundColor : '#1a2333';
+        const textColor = typeof widget.color === 'string' ? widget.color : '#f4f6fb';
+        const arrowColor = typeof widget.dropdownArrowColor === 'string' ? widget.dropdownArrowColor : '#dce8ff';
+        const radius = Math.max(0, Number(widget.radius) || 0);
+        const label = this.getDropdownLabel(widget, record?.dropdownOptionChildren);
+
+        this.applyColorLayerBackground(element, widget, 'backgroundColor', backgroundColor);
+        element.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
+        element.style.borderRadius = `${radius}px`;
+        element.style.overflow = 'visible';
+        element.style.zIndex = expanded ? '800' : 'auto';
+
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.justifyContent = 'space-between';
+        contentElement.style.gap = '10px';
+        contentElement.style.padding = '0 12px';
+        contentElement.style.background = 'transparent';
+        contentElement.style.border = 'none';
+        contentElement.style.borderRadius = '0';
+        contentElement.style.overflow = 'hidden';
+        contentElement.style.cursor = widget.enabled ? 'pointer' : 'default';
+        contentElement.style.userSelect = 'none';
+        contentElement.style.WebkitUserSelect = 'none';
+
+        const labelEl = createElement('div', {
+            flex: '1 1 auto',
+            minWidth: '0',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            color: textColor,
+            pointerEvents: 'none'
+        }, label);
+        this.applyTypographyToElement(labelEl, widget, Math.max(1, Number(widget.fontSize) || 1), Math.max(100, Number(widget.fontWeight) || 100));
+        this.applyTextEffectsToElement(labelEl, widget);
+
+        const arrowEl = createElement('div', {
+            flex: '0 0 auto',
+            width: '0',
+            height: '0',
+            borderLeft: '6px solid transparent',
+            borderRight: '6px solid transparent',
+            borderTop: `7px solid ${arrowColor}`,
+            transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 120ms ease',
+            pointerEvents: 'none'
+        });
+
+        contentElement.appendChild(labelEl);
+        contentElement.appendChild(arrowEl);
+    }
+
+    updateButtonSpriteAnimations(deltaTime) {
+        if (!this.animatedButtonRecords || this.animatedButtonRecords.size === 0) return;
+        const dt = Number(deltaTime);
+        if (!Number.isFinite(dt) || dt <= 0) return;
+
+        this.animatedButtonRecords.forEach((record) => {
+            if (!record || !record.widget || !record.contentElement) return;
+            if (!record.widget.enabled) {
+                this.animatedButtonRecords.delete(record);
+                return;
+            }
+            if (normalizeButtonAppearanceMode(record.widget.appearanceMode) !== 'sprite') {
+                this.animatedButtonRecords.delete(record);
+                return;
+            }
+
+            const stateKey = this.getButtonInteractionState(record);
+            const sprite = this.resolveButtonSpriteState(record.widget, stateKey);
+            const signature = this.getButtonSpriteSignature(sprite);
+            const runtime = record.spriteRuntime || {
+                activeState: '',
+                signature: '',
+                frame: sprite.startFrame,
+                elapsed: 0,
+                holdClickUntilEnd: false,
+                clickDirection: 1
+            };
+            record.spriteRuntime = runtime;
+            const pressed = !!record.buttonPointersPressed && record.buttonPointersPressed.size > 0;
+
+            if (runtime.activeState !== stateKey || runtime.signature !== signature) {
+                runtime.activeState = stateKey;
+                runtime.signature = signature;
+                if (stateKey === 'click' && runtime.holdClickUntilEnd) {
+                    runtime.frame = clampInt(runtime.frame, sprite.startFrame, sprite.endFrame, sprite.startFrame);
+                } else {
+                    runtime.frame = sprite.startFrame;
+                    runtime.clickDirection = 1;
+                }
+                runtime.elapsed = 0;
+                this.applyButtonSpriteFrame(record, sprite, runtime.frame);
+            }
+
+            const frameSpan = Math.max(0, sprite.endFrame - sprite.startFrame);
+            if (frameSpan <= 0 || sprite.speed <= 0) {
+                runtime.frame = sprite.startFrame;
+                runtime.elapsed = 0;
+                this.applyButtonSpriteFrame(record, sprite, runtime.frame);
+                if (stateKey === 'click' && runtime.holdClickUntilEnd && !pressed) {
+                    runtime.holdClickUntilEnd = false;
+                    runtime.clickDirection = 1;
+                    this.applyWidgetStyles(record);
+                }
+                return;
+            }
+
+            const frameDuration = 1 / Math.max(0.1, sprite.speed);
+            runtime.elapsed += dt;
+            let frameChanged = false;
+
+            let refreshStyleAfterClickFinish = false;
+            if (stateKey === 'click' && runtime.holdClickUntilEnd) {
+                let direction = runtime.clickDirection === -1 ? -1 : 1;
+
+                while (runtime.elapsed >= frameDuration) {
+                    runtime.elapsed -= frameDuration;
+
+                    if (direction >= 0) {
+                        if (runtime.frame < sprite.endFrame) {
+                            runtime.frame += 1;
+                            frameChanged = true;
+                            continue;
+                        }
+
+                        if (pressed) {
+                            runtime.frame = sprite.endFrame;
+                            runtime.elapsed = 0;
+                            break;
+                        }
+
+                        direction = -1;
+                        runtime.clickDirection = -1;
+                    }
+
+                    if (runtime.frame > sprite.startFrame) {
+                        runtime.frame -= 1;
+                        frameChanged = true;
+                        continue;
+                    }
+
+                    runtime.frame = sprite.startFrame;
+                    runtime.elapsed = 0;
+                    runtime.holdClickUntilEnd = false;
+                    runtime.clickDirection = 1;
+                    refreshStyleAfterClickFinish = true;
+                    break;
+                }
+
+                if (runtime.holdClickUntilEnd) {
+                    runtime.clickDirection = direction;
+                }
+            } else {
+                while (runtime.elapsed >= frameDuration) {
+                    runtime.elapsed -= frameDuration;
+                    if (runtime.frame < sprite.endFrame) {
+                        runtime.frame += 1;
+                    } else if (sprite.loop) {
+                        runtime.frame = sprite.startFrame;
+                    } else {
+                        runtime.frame = sprite.endFrame;
+                        runtime.elapsed = 0;
+                        break;
+                    }
+                    frameChanged = true;
+                }
+            }
+
+            if (frameChanged) {
+                this.applyButtonSpriteFrame(record, sprite, runtime.frame);
+            }
+            if (refreshStyleAfterClickFinish) {
+                this.applyWidgetStyles(record);
+            }
+        });
+    }
+
+    updateSwitchSpriteAnimations(deltaTime) {
+        if (!this.animatedSwitchSpriteRecords || this.animatedSwitchSpriteRecords.size === 0) return;
+        const dt = Number(deltaTime);
+        if (!Number.isFinite(dt) || dt <= 0) return;
+
+        this.animatedSwitchSpriteRecords.forEach((record) => {
+            if (!record || !record.widget || !record.contentElement || record.widget.type !== 'switch') {
+                this.animatedSwitchSpriteRecords.delete(record);
+                return;
+            }
+            if (!record.widget.enabled) {
+                this.animatedSwitchSpriteRecords.delete(record);
+                return;
+            }
+            if (normalizeSwitchAppearance(record.widget.switchAppearance, 'toggle') !== 'sprite') {
+                this.animatedSwitchSpriteRecords.delete(record);
+                return;
+            }
+
+            const stateKey = record.widget.checked ? 'on' : 'off';
+            const sprite = this.resolveSwitchSpriteState(record.widget, stateKey);
+            const textureUrl = this.getButtonSpriteTextureUrl(sprite.texturePath);
+            const frameSpan = Math.max(0, sprite.endFrame - sprite.startFrame);
+            if (!textureUrl || frameSpan <= 0 || sprite.speed <= 0) {
+                this.animatedSwitchSpriteRecords.delete(record);
+                return;
+            }
+
+            const runtime = record.switchSpriteRuntime || {
+                activeState: '',
+                signature: '',
+                frame: sprite.startFrame,
+                elapsed: 0
+            };
+            record.switchSpriteRuntime = runtime;
+
+            const signature = this.getSwitchSpriteSignature(stateKey, sprite);
+            if (runtime.activeState !== stateKey || runtime.signature !== signature) {
+                runtime.activeState = stateKey;
+                runtime.signature = signature;
+                runtime.frame = sprite.startFrame;
+                runtime.elapsed = 0;
+                const spriteElement = record.switchSpriteElement || null;
+                const spriteSize = clamp(
+                    Math.round((Number(record.layoutRect?.height) || Number(record.widget?.height) || 1) * 0.68),
+                    14,
+                    Math.max(14, (Number(record.layoutRect?.height) || Number(record.widget?.height) || 1) - 4)
+                );
+                this.applySpriteFrameToElement(spriteElement, sprite, runtime.frame, spriteSize, spriteSize);
+            }
+
+            runtime.frame = clampInt(runtime.frame, sprite.startFrame, sprite.endFrame, sprite.startFrame);
+            runtime.elapsed += dt;
+
+            const frameDuration = 1 / Math.max(0.1, sprite.speed);
+            let frameChanged = false;
+            while (runtime.elapsed >= frameDuration) {
+                runtime.elapsed -= frameDuration;
+                if (runtime.frame < sprite.endFrame) {
+                    runtime.frame += 1;
+                    frameChanged = true;
+                    continue;
+                }
+                if (sprite.loop) {
+                    runtime.frame = sprite.startFrame;
+                    frameChanged = true;
+                    continue;
+                }
+                runtime.frame = sprite.endFrame;
+                runtime.elapsed = 0;
+                this.animatedSwitchSpriteRecords.delete(record);
+                break;
+            }
+
+            if (frameChanged) {
+                const spriteElement = record.switchSpriteElement || null;
+                const spriteSize = clamp(
+                    Math.round((Number(record.layoutRect?.height) || Number(record.widget?.height) || 1) * 0.68),
+                    14,
+                    Math.max(14, (Number(record.layoutRect?.height) || Number(record.widget?.height) || 1) - 4)
+                );
+                this.applySpriteFrameToElement(spriteElement, sprite, runtime.frame, spriteSize, spriteSize);
+            }
+        });
+    }
+
+    updateSpriteWidgetAnimations(deltaTime) {
+        if (!this.animatedSpriteWidgetRecords || this.animatedSpriteWidgetRecords.size === 0) return;
+        const dt = Number(deltaTime);
+        if (!Number.isFinite(dt) || dt <= 0) return;
+
+        this.animatedSpriteWidgetRecords.forEach((record) => {
+            if (!record || !record.widget || !record.contentElement) {
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+            if (!record.widget.enabled || (record.widget.type !== 'sprite' && record.widget.type !== 'mask')) {
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+
+            const state = this.resolveSpriteWidgetAnimations(record.widget);
+            const activeAnimation = state.activeAnimation;
+            const textureUrl = this.getButtonSpriteTextureUrl(state.sheet.texturePath);
+            if (!textureUrl || !state.animateTexture || !activeAnimation) {
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+
+            const frameSpan = Math.max(0, activeAnimation.endFrame - activeAnimation.startFrame);
+            if (frameSpan <= 0 || activeAnimation.fps <= 0) {
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+
+            const runtime = record.spriteWidgetRuntime || {
+                signature: '',
+                frame: activeAnimation.startFrame,
+                elapsed: 0,
+                activeAnimationIndex: state.activeAnimationIndex,
+                isPlaying: state.animateTexture && !!activeAnimation,
+                useManualFrame: false,
+                manualFrame: activeAnimation.startFrame
+            };
+            record.spriteWidgetRuntime = runtime;
+
+            const signature = this.getSpriteWidgetSignature(state);
+            if (runtime.signature !== signature) {
+                runtime.signature = signature;
+                runtime.frame = activeAnimation.startFrame;
+                runtime.elapsed = 0;
+                runtime.activeAnimationIndex = state.activeAnimationIndex;
+                runtime.isPlaying = state.animateTexture && !!activeAnimation;
+                runtime.useManualFrame = false;
+                runtime.manualFrame = activeAnimation.startFrame;
+                if (record.widget.type === 'mask') {
+                    const width = Math.max(1, Number(record.layoutRect?.width) || Number(record.widget.width) || 1);
+                    const height = Math.max(1, Number(record.layoutRect?.height) || Number(record.widget.height) || 1);
+                    this.applyMaskTextureToElement(record.maskChildContainer, state.sheet, runtime.frame, width, height, textureUrl, false);
+                } else {
+                    this.applyButtonSpriteFrame(record, {
+                        columns: state.sheet.columns,
+                        rows: state.sheet.rows,
+                        startFrame: 1
+                    }, runtime.frame);
+                }
+            }
+
+            runtime.frame = clampInt(runtime.frame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+            runtime.manualFrame = clampInt(runtime.manualFrame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+            if (runtime.useManualFrame === true) {
+                const manualFrame = clampInt(runtime.manualFrame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame);
+                const frameChanged = runtime.frame !== manualFrame;
+                runtime.frame = manualFrame;
+                runtime.elapsed = 0;
+                if (frameChanged) {
+                    if (record.widget.type === 'mask') {
+                        const width = Math.max(1, Number(record.layoutRect?.width) || Number(record.widget.width) || 1);
+                        const height = Math.max(1, Number(record.layoutRect?.height) || Number(record.widget.height) || 1);
+                        this.applyMaskTextureToElement(record.maskChildContainer, state.sheet, runtime.frame, width, height, textureUrl, false);
+                    } else {
+                        this.applyButtonSpriteFrame(record, {
+                            columns: state.sheet.columns,
+                            rows: state.sheet.rows,
+                            startFrame: 1
+                        }, runtime.frame);
+                    }
+                }
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+
+            if (runtime.isPlaying !== true) {
+                this.animatedSpriteWidgetRecords.delete(record);
+                return;
+            }
+
+            runtime.elapsed += dt;
+
+            const frameDuration = 1 / Math.max(0.1, activeAnimation.fps);
+            let frameChanged = false;
+            while (runtime.elapsed >= frameDuration) {
+                runtime.elapsed -= frameDuration;
+                if (runtime.frame < activeAnimation.endFrame) {
+                    runtime.frame += 1;
+                    frameChanged = true;
+                    continue;
+                }
+
+                if (activeAnimation.loop) {
+                    runtime.frame = activeAnimation.startFrame;
+                    frameChanged = true;
+                    continue;
+                }
+
+                runtime.frame = activeAnimation.endFrame;
+                runtime.elapsed = 0;
+                runtime.isPlaying = false;
+                this.animatedSpriteWidgetRecords.delete(record);
+                break;
+            }
+
+            if (frameChanged) {
+                if (record.widget.type === 'mask') {
+                    const width = Math.max(1, Number(record.layoutRect?.width) || Number(record.widget.width) || 1);
+                    const height = Math.max(1, Number(record.layoutRect?.height) || Number(record.widget.height) || 1);
+                    this.applyMaskTextureToElement(record.maskChildContainer, state.sheet, runtime.frame, width, height, textureUrl, false);
+                } else {
+                    this.applyButtonSpriteFrame(record, {
+                        columns: state.sheet.columns,
+                        rows: state.sheet.rows,
+                        startFrame: 1
+                    }, runtime.frame);
+                }
+            }
+        });
+    }
+
+    updateButtonDefaultScaleAnimations(deltaTime) {
+        if (!this.animatedDefaultButtonScaleRecords || this.animatedDefaultButtonScaleRecords.size === 0) return;
+        const dt = Number(deltaTime);
+        if (!Number.isFinite(dt) || dt <= 0) return;
+
+        this.animatedDefaultButtonScaleRecords.forEach((record) => {
+            if (!record || !record.contentElement || !record.widget) {
+                this.animatedDefaultButtonScaleRecords.delete(record);
+                return;
+            }
+
+            if (!record.widget.enabled || normalizeButtonAppearanceMode(record.widget.appearanceMode) !== 'default') {
+                record.contentElement.style.transform = 'scale(1)';
+                this.animatedDefaultButtonScaleRecords.delete(record);
+                return;
+            }
+
+            const runtime = record.defaultScaleRuntime;
+            if (!runtime) {
+                this.animatedDefaultButtonScaleRecords.delete(record);
+                return;
+            }
+
+            const target = clamp(Number(runtime.targetScale) || 1, 0.5, 1);
+            const speed = Math.max(0.01, Number(runtime.speed) || 12);
+            let current = Number(runtime.currentScale);
+            if (!Number.isFinite(current)) current = 1;
+
+            const alpha = 1 - Math.exp(-speed * dt);
+            const next = current + (target - current) * alpha;
+            const settled = Math.abs(next - target) <= 0.0005;
+            runtime.currentScale = settled ? target : next;
+
+            record.contentElement.style.transformOrigin = 'center center';
+            record.contentElement.style.transition = 'none';
+            record.contentElement.style.transform = `scale(${runtime.currentScale})`;
+
+            if (settled) {
+                this.animatedDefaultButtonScaleRecords.delete(record);
+            }
+        });
+    }
+
+    updateColorLayerAnimations(deltaTime) {
+        if (!this.animatedColorLayerRecords || this.animatedColorLayerRecords.size === 0) return;
+        const dt = Number(deltaTime);
+        if (Number.isFinite(dt) && dt > 0) {
+            this.colorLayerAnimationTime += dt;
+        }
+
+        const animatedRecords = Array.from(this.animatedColorLayerRecords);
+        animatedRecords.forEach((record) => {
+            if (!record || !record.widget || !record.contentElement || !record.element) {
+                this.animatedColorLayerRecords.delete(record);
+                return;
+            }
+            this.applyWidgetStyles(record);
+        });
+    }
+
+    syncLockedPointerHoverState() {
+        if (!this.isPointerLockedToCanvas()) return;
+
+        const hoveredRecord = this.getWidgetRecordAtCursor();
+        const hoveredWidgetId = hoveredRecord && hoveredRecord.widget ? hoveredRecord.widget.id : null;
+
+        this.widgetRecordsById.forEach((record) => {
+            if (!record || !record.widget || record.widget.type !== 'button') return;
+            const nextHovered = !!(record.widget.enabled && hoveredWidgetId && record.widget.id === hoveredWidgetId);
+            if (record.buttonHovered !== nextHovered) {
+                record.buttonHovered = nextHovered;
+                this.applyWidgetStyles(record);
+            }
+        });
+    }
+
+    update() {
+        this.ensureRuntimeContainerSync();
+        this.syncWindowState();
+        this.syncSystemCursorVisibility();
+        this.updateCursorFromInput();
+        this.syncLockedPointerHoverState();
+        this.refreshCursorElement();
+        const dt = this.engine?.time?.deltaTime || 0;
+        this.updateButtonSpriteAnimations(dt);
+        this.updateSwitchSpriteAnimations(dt);
+        this.updateSpriteWidgetAnimations(dt);
+        this.updateButtonDefaultScaleAnimations(dt);
+        this.updateColorLayerAnimations(dt);
+    }
+
+    emitWidgetEvent(guiInterfaceId, widget, record, state = 'click') {
+        if (!widget || !widget.enabled) return;
+
+        if (state === 'click' && widget.parentId) {
+            const parentRecord = this.widgetRecordsById.get(widget.parentId) || null;
+            const parentWidget = parentRecord?.widget || this.resolveWidgetInAsset(widget.parentId);
+            if (parentWidget?.type === 'dropdown' && widget.type !== 'text-input') {
+                const optionChildren = parentRecord?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(parentWidget);
+                const nextIndex = optionChildren.findIndex((entry) => entry?.id === widget.id);
+                if (nextIndex >= 0) {
+                    parentWidget.activeOptionIndex = nextIndex;
+                }
+                this.setExpandedDropdown(null);
+                this.render();
+            }
+        }
+
+        if (!this.engine.triggerGUIEvent) return;
+
+        this.engine.triggerGUIEvent({
+            type: 'click',
+            state,
+            logicOnly: state !== 'click',
+            interfaceId: guiInterfaceId,
+            widgetId: widget.id,
+            logicName: widget.logicName || '',
+            action: widget.action || '',
+            widget: this.createWidgetRef(record)
+        });
+    }
+
+    startHoldEventLoop() {
+        if (this.holdTickHandle !== null) return;
+
+        const tick = () => {
+            if (this.activeHoldWidgets.size === 0) {
+                this.holdTickHandle = null;
+                return;
+            }
+
+            this.activeHoldWidgets.forEach((payload) => {
+                if (payload?.kind === 'slider' && payload.record) {
+                    const point = this.getLockedCursorClientPoint();
+                    this.applySliderValueFromClientX(payload.record, point.x);
+                } else if (payload?.kind === 'panel-scroll' && payload.record) {
+                    this.applyPanelScrollFromDragPayload(payload);
+                }
+                if (payload?.kind === 'panel-scroll') return;
+                this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'hold');
+            });
+
+            this.holdTickHandle = window.requestAnimationFrame(tick);
+        };
+
+        this.holdTickHandle = window.requestAnimationFrame(tick);
+    }
+
+    async loadProjectGUI(projectRoot = this.engine.projectRoot || window.projectRoot) {
+        const normalizedRoot = normalizeProjectRoot(projectRoot);
+        this.projectRoot = normalizedRoot;
+
+        if (!normalizedRoot) {
+            this.asset = createDefaultGUIAssetV9();
+            this.render();
+            return this.asset;
+        }
+
+        const assetPath = `${normalizedRoot}/${PROJECT_GUI_FILENAME}`;
+        try {
+            const response = await fetch(`/fs/read?path=${encodeURIComponent(assetPath)}&t=${Date.now()}`);
+            if (response.ok) {
+                this.asset = sanitizeGUIAssetV9(await response.json());
+            } else {
+                this.asset = createDefaultGUIAssetV9();
+            }
+        } catch (error) {
+            console.warn('[GUIManager] Failed to load project GUI, using defaults.', error);
+            this.asset = createDefaultGUIAssetV9();
+        }
+
+        this.render();
+        return this.asset;
+    }
+
+    render() {
+        if (!this.viewportFrame) return;
+        this.syncViewportFrameToCanvas();
+        this.runtimeContainerKey = this.getRuntimeContainerKey();
+        if (this.expandedDropdownWidgetId && !this.resolveWidgetInAsset(this.expandedDropdownWidgetId)) {
+            this.expandedDropdownWidgetId = null;
+        }
+
+        this.viewportFrame.innerHTML = '';
+        this.pendingScrollbarSyncRecords = [];
+        this.widgetRecordsById.clear();
+        this.widgetRecordsByLogicName.clear();
+        this.activeHoldWidgets.clear();
+        this.animatedButtonRecords.clear();
+        this.animatedSwitchSpriteRecords.clear();
+        this.animatedSpriteWidgetRecords.clear();
+        this.animatedDefaultButtonScaleRecords.clear();
+        this.animatedColorLayerRecords.clear();
+        if (this.holdTickHandle !== null) {
+            window.cancelAnimationFrame(this.holdTickHandle);
+            this.holdTickHandle = null;
+        }
+        if (this.pendingScrollbarSyncHandle !== null) {
+            window.cancelAnimationFrame(this.pendingScrollbarSyncHandle);
+            this.pendingScrollbarSyncHandle = null;
+        }
+
+        const runtimeRect = this.getRuntimeContainerRect();
+
+        const interfaces = [...(this.asset?.interfaces || [])].sort((a, b) => a.layer - b.layer);
+        interfaces.forEach((guiInterface) => {
+            if (!guiInterface.visible) return;
+
+            const layer = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                // Let clicks pass through empty interface space; widgets handle interaction.
+                pointerEvents: 'none'
+            });
+            layer.dataset.interfaceId = guiInterface.id;
+
+            const roots = (guiInterface.widgets || [])
+                .filter((widget) => !widget.parentId && widget.visible)
+                .sort((a, b) => {
+                    const aRect = getWidgetLocalRect(a, runtimeRect.width, runtimeRect.height);
+                    const bRect = getWidgetLocalRect(b, runtimeRect.width, runtimeRect.height);
+                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                    return (a.name || '').localeCompare(b.name || '');
+                });
+
+            roots.forEach((widget) => {
+                layer.appendChild(this.renderWidget(guiInterface, widget, runtimeRect.width, runtimeRect.height));
+            });
+
+            this.viewportFrame.appendChild(layer);
+        });
+
+        this.applyPendingWidgetTextUpdates();
+        this.applyPendingWidgetValueUpdates();
+        this.schedulePanelScrollbarSync();
+    }
+
+    schedulePanelScrollbarSync(frameDelay = 6) {
+        if (!Array.isArray(this.pendingScrollbarSyncRecords) || this.pendingScrollbarSyncRecords.length === 0) return;
+        if (this.pendingScrollbarSyncHandle !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(this.pendingScrollbarSyncHandle);
+            this.pendingScrollbarSyncHandle = null;
+        }
+        if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+            this.syncPanelScrollbarRecords();
+            return;
+        }
+
+        const remainingFrames = Math.max(1, Math.floor(Number(frameDelay) || 1));
+        const tick = (framesLeft) => {
+            this.pendingScrollbarSyncHandle = window.requestAnimationFrame(() => {
+                if (framesLeft > 1) {
+                    tick(framesLeft - 1);
+                    return;
+                }
+                this.pendingScrollbarSyncHandle = null;
+                this.syncPanelScrollbarRecords();
+            });
+        };
+        tick(remainingFrames);
+    }
+
+    syncPanelScrollbarRecords() {
+        if (!Array.isArray(this.pendingScrollbarSyncRecords) || this.pendingScrollbarSyncRecords.length === 0) return;
+        this.pendingScrollbarSyncRecords = this.pendingScrollbarSyncRecords.filter((record) => record?.panelScrollRoot?.isConnected && record?.panelScrollViewport?.isConnected);
+        this.pendingScrollbarSyncRecords.forEach((record) => {
+            this.applyPanelScrollbarVisualStyle(record);
+        });
+    }
+
+    renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null) {
+        const layoutRect = forcedLocalRect || getWidgetLocalRect(widget, containerWidth, containerHeight);
+        const wrapper = createElement('div', {
+            position: 'absolute',
+            left: `${layoutRect.x}px`,
+            top: `${layoutRect.y}px`,
+            width: `${layoutRect.width}px`,
+            height: `${layoutRect.height}px`,
+            boxSizing: 'border-box',
+            overflow: 'visible',
+            pointerEvents: widget.enabled ? 'auto' : 'none',
+            opacity: String(widget.opacity ?? 1)
+        });
+        wrapper.dataset.interfaceId = guiInterface.id;
+        wrapper.dataset.widgetId = widget.id;
+
+        const contentTag = widget.type === 'button'
+            ? 'button'
+            : (widget.type === 'text-input' ? 'input' : 'div');
+        const content = createElement(contentTag, {
+            position: 'absolute',
+            inset: '0',
+            boxSizing: 'border-box'
+        });
+        if (widget.type === 'button') {
+            content.type = 'button';
+            content.style.appearance = 'none';
+            content.style.webkitAppearance = 'none';
+        } else if (widget.type === 'text-input') {
+            content.type = 'text';
+        }
+        wrapper.appendChild(content);
+
+        let childRenderContainer = wrapper;
+        let panelScrollViewport = null;
+        let panelScrollContent = null;
+        let panelScrollRoot = null;
+        let panelScrollTrackSlot = null;
+        let panelScrollTrack = null;
+        let panelScrollThumb = null;
+        let panelScrollButtonStart = null;
+        let panelScrollButtonStartFill = null;
+        let panelScrollButtonStartGlyphBorder = null;
+        let panelScrollButtonStartGlyph = null;
+        let panelScrollButtonEnd = null;
+        let panelScrollButtonEndFill = null;
+        let panelScrollButtonEndGlyphBorder = null;
+        let panelScrollButtonEndGlyph = null;
+        let maskChildContainer = null;
+        if (isScrollableGUIWidgetType(widget.type)) {
+            panelScrollViewport = createElement('div', {
+                position: 'absolute',
+                left: '0',
+                top: '0',
+                right: '0',
+                bottom: '0',
+                boxSizing: 'border-box',
+                overflow: 'visible',
+                pointerEvents: widget.enabled ? 'auto' : 'none',
+                zIndex: '1'
+            });
+            panelScrollContent = createElement('div', {
+                position: 'relative',
+                width: '100%',
+                height: '100%',
+                minWidth: '100%',
+                minHeight: '100%',
+                overflow: 'visible',
+                pointerEvents: widget.enabled ? 'auto' : 'none'
+            });
+            panelScrollViewport.appendChild(panelScrollContent);
+            wrapper.appendChild(panelScrollViewport);
+
+            panelScrollRoot = createElement('div', {
+                position: 'absolute',
+                zIndex: '4',
+                display: 'none',
+                boxSizing: 'border-box',
+                pointerEvents: widget.enabled ? 'auto' : 'none'
+            });
+            panelScrollButtonStart = createElement('div', {
+                boxSizing: 'border-box',
+                cursor: 'none'
+            });
+            panelScrollButtonStartFill = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                opacity: '0'
+            });
+            panelScrollButtonStartGlyph = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            panelScrollButtonStartGlyphBorder = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            panelScrollTrackSlot = createElement('div', {
+                position: 'relative',
+                flex: '1 1 auto',
+                minWidth: '0',
+                minHeight: '0',
+                boxSizing: 'border-box',
+                cursor: 'none'
+            });
+            panelScrollTrack = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none'
+            });
+            panelScrollThumb = createElement('div', {
+                position: 'absolute',
+                boxSizing: 'border-box',
+                cursor: 'none'
+            });
+            panelScrollButtonEnd = createElement('div', {
+                boxSizing: 'border-box',
+                cursor: 'none'
+            });
+            panelScrollButtonEndFill = createElement('div', {
+                position: 'absolute',
+                inset: '0',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                opacity: '0'
+            });
+            panelScrollButtonEndGlyph = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            panelScrollButtonEndGlyphBorder = createElement('div', {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                transform: 'translate(-50%, -50%)'
+            });
+            panelScrollTrackSlot.appendChild(panelScrollTrack);
+            panelScrollTrackSlot.appendChild(panelScrollThumb);
+            panelScrollButtonStart.appendChild(panelScrollButtonStartFill);
+            panelScrollButtonStart.appendChild(panelScrollButtonStartGlyphBorder);
+            panelScrollButtonStart.appendChild(panelScrollButtonStartGlyph);
+            panelScrollButtonEnd.appendChild(panelScrollButtonEndFill);
+            panelScrollButtonEnd.appendChild(panelScrollButtonEndGlyphBorder);
+            panelScrollButtonEnd.appendChild(panelScrollButtonEndGlyph);
+            panelScrollRoot.appendChild(panelScrollButtonStart);
+            panelScrollRoot.appendChild(panelScrollTrackSlot);
+            panelScrollRoot.appendChild(panelScrollButtonEnd);
+            wrapper.appendChild(panelScrollRoot);
+            childRenderContainer = panelScrollContent;
+        }
+        if (widget.type === 'mask') {
+            maskChildContainer = createElement('div', {
+                position: 'absolute',
+                left: '0',
+                top: '0',
+                right: '0',
+                bottom: '0',
+                boxSizing: 'border-box',
+                overflow: 'hidden',
+                pointerEvents: widget.enabled ? 'auto' : 'none',
+                zIndex: '1'
+            });
+            wrapper.appendChild(maskChildContainer);
+            childRenderContainer = maskChildContainer;
+        }
+
+        const record = {
+            interfaceId: guiInterface.id,
+            widget,
+            element: wrapper,
+            contentElement: content,
+            containerWidth: Math.max(1, Number(containerWidth) || 1),
+            containerHeight: Math.max(1, Number(containerHeight) || 1),
+            layoutOverride: forcedLocalRect || null,
+            buttonHovered: false,
+            buttonPointersPressed: new Set(),
+            defaultScaleRuntime: {
+                currentScale: 1,
+                targetScale: 1,
+                speed: 12
+            },
+            spriteRuntime: {
+                activeState: '',
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                holdClickUntilEnd: false,
+                clickDirection: 1
+            },
+            spriteWidgetRuntime: {
+                signature: '',
+                frame: 1,
+                elapsed: 0,
+                activeAnimationIndex: -1
+            },
+            panelScrollRoot,
+            panelScrollTrackSlot,
+            panelScrollTrack,
+            panelScrollThumb,
+            panelScrollButtonStart,
+            panelScrollButtonStartFill,
+            panelScrollButtonStartGlyphBorder,
+            panelScrollButtonStartGlyph,
+            panelScrollButtonEnd,
+            panelScrollButtonEndFill,
+            panelScrollButtonEndGlyphBorder,
+            panelScrollButtonEndGlyph,
+            panelScrollViewport,
+            panelScrollContent,
+            maskChildContainer,
+            panelScrollbarInitialized: false,
+            panelScrollbarDragPointerId: null,
+            panelScrollbarDragOffset: 0,
+            panelScrollbarThumbHovered: false,
+            panelScrollbarStartHovered: false,
+            panelScrollbarEndHovered: false,
+            dropdownOptionChildren: null
+        };
+        this.widgetRecordsById.set(widget.id, record);
+        if (widget.logicName) {
+            this.widgetRecordsByLogicName.set(widget.logicName, record);
+        }
+
+        const allDirectChildren = (guiInterface.widgets || [])
+            .filter((child) => child.parentId === widget.id);
+        const visibleDirectChildren = allDirectChildren.filter((child) => child.visible);
+        record.tabPageChildren = widget.type === 'tabs' ? allDirectChildren.slice() : null;
+        record.dropdownOptionChildren = widget.type === 'dropdown' ? allDirectChildren.slice() : null;
+
+        this.applyWidgetStyles(record);
+
+        if (widget.type === 'button') {
+            const holdKeyForPointer = (pointerId) => `${widget.id}:${pointerId}`;
+            let lastSyntheticClickTime = 0;
+
+            content.addEventListener('pointerenter', () => {
+                record.buttonHovered = true;
+                this.applyWidgetStyles(record);
+            });
+
+            content.addEventListener('pointerleave', () => {
+                record.buttonHovered = false;
+                this.applyWidgetStyles(record);
+            });
+
+            content.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (content.setPointerCapture && event.pointerId !== undefined) {
+                    try {
+                        content.setPointerCapture(event.pointerId);
+                    } catch (_error) {
+                        // Ignore pointer capture issues on unsupported browsers.
+                    }
+                }
+
+                const holdKey = holdKeyForPointer(event.pointerId);
+                this.activeHoldWidgets.set(holdKey, { interfaceId: guiInterface.id, widget, record });
+                record.buttonPointersPressed.add(holdKey);
+                this.triggerButtonClickAnimation(record);
+                this.applyWidgetStyles(record);
+                this.startHoldEventLoop();
+            });
+
+            content.addEventListener('pointerup', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const holdKey = holdKeyForPointer(event.pointerId);
+                const wasHolding = this.activeHoldWidgets.has(holdKey);
+                this.activeHoldWidgets.delete(holdKey);
+                record.buttonPointersPressed.delete(holdKey);
+                this.applyWidgetStyles(record);
+                if (wasHolding) {
+                    this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                    lastSyntheticClickTime = Date.now();
+                }
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+
+            content.addEventListener('pointercancel', (event) => {
+                const holdKey = holdKeyForPointer(event.pointerId);
+                this.activeHoldWidgets.delete(holdKey);
+                record.buttonPointersPressed.delete(holdKey);
+                this.clearButtonClickAnimationLatch(record);
+                this.applyWidgetStyles(record);
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+
+            // Fallback when browser emits native click path without usable pointerup sequence.
+            content.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (Date.now() - lastSyntheticClickTime < 32) return;
+                this.triggerButtonClickAnimation(record);
+                this.applyWidgetStyles(record);
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+            });
+        }
+        if (widget.type === 'switch') {
+            content.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                widget.checked = !widget.checked;
+                this.applyWidgetStyles(record);
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+
+        if (widget.type === 'tabs') {
+            content.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const target = event.target && typeof event.target.closest === 'function'
+                    ? event.target.closest('[data-EDGE-tab-index]')
+                    : null;
+                if (!target) return;
+                const tabs = this.getTabsList(widget, record?.tabPageChildren);
+                const nextIndex = clampInt(
+                    Number(target.getAttribute('data-EDGE-tab-index')),
+                    0,
+                    Math.max(0, tabs.length - 1),
+                    0
+                );
+                if (nextIndex === widget.activeTabIndex) return;
+                widget.activeTabIndex = nextIndex;
+                this.render();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+
+        if (widget.type === 'dropdown') {
+            content.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const nextExpanded = this.isDropdownExpanded(widget) ? null : widget.id;
+                this.setExpandedDropdown(nextExpanded);
+                this.render();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+
+        if (widget.type === 'text-input') {
+            content.addEventListener('pointerdown', (event) => {
+                event.stopPropagation();
+                this.prepareTextInputInteraction(content);
+            });
+            content.addEventListener('click', (event) => {
+                event.stopPropagation();
+                this.prepareTextInputInteraction(content);
+            });
+            content.addEventListener('focus', (event) => {
+                event.stopPropagation();
+                this.prepareTextInputInteraction(content);
+                this.syncSystemCursorVisibility();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'focus');
+            });
+            content.addEventListener('blur', (event) => {
+                event.stopPropagation();
+                widget.text = content.value == null ? '' : String(content.value);
+                this.syncSystemCursorVisibility();
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'blur');
+            });
+            content.addEventListener('input', (event) => {
+                event.stopPropagation();
+                widget.text = content.value == null ? '' : String(content.value);
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'input');
+            });
+            content.addEventListener('change', (event) => {
+                event.stopPropagation();
+                widget.text = content.value == null ? '' : String(content.value);
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'change');
+            });
+            content.addEventListener('keydown', (event) => {
+                event.stopPropagation();
+                if (event.key === 'Enter') {
+                    widget.text = content.value == null ? '' : String(content.value);
+                    this.emitWidgetEvent(guiInterface.id, widget, record, 'submit');
+                }
+            });
+        }
+
+        if (widget.type === 'slider') {
+            const applyPointerValue = (event, emitState = null) => {
+                const rect = content.getBoundingClientRect();
+                const width = Math.max(1, Number(rect.width) || 1);
+                const pointerX = Number(event?.clientX);
+                if (!Number.isFinite(pointerX)) return false;
+                const normalized = clamp((pointerX - rect.left) / width, 0, 1);
+                const rangeState = this.getWidgetRangeState(widget, 0, 1, 0.5);
+                const span = Math.max(0.000001, rangeState.maxValue - rangeState.minValue);
+                let nextValue = rangeState.minValue + span * normalized;
+                if (rangeState.step > 0) {
+                    const steps = Math.round((nextValue - rangeState.minValue) / rangeState.step);
+                    nextValue = rangeState.minValue + steps * rangeState.step;
+                }
+                nextValue = clamp(nextValue, rangeState.minValue, rangeState.maxValue);
+                if (Math.abs((Number(widget.value) || 0) - nextValue) <= 0.000001) {
+                    return false;
+                }
+                widget.value = nextValue;
+                this.applyWidgetStyles(record);
+                if (emitState) this.emitWidgetEvent(guiInterface.id, widget, record, emitState);
+                return true;
+            };
+
+            content.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (content.setPointerCapture && event.pointerId !== undefined) {
+                    try {
+                        content.setPointerCapture(event.pointerId);
+                    } catch (_error) {
+                        // ignore unsupported pointer capture errors
+                    }
+                }
+                record.sliderDragPointerId = event.pointerId;
+                applyPointerValue(event, 'hold');
+            });
+
+            content.addEventListener('pointermove', (event) => {
+                if (record.sliderDragPointerId !== event.pointerId) return;
+                event.preventDefault();
+                event.stopPropagation();
+                applyPointerValue(event, 'hold');
+            });
+
+            content.addEventListener('pointerup', (event) => {
+                if (record.sliderDragPointerId !== event.pointerId) return;
+                event.preventDefault();
+                event.stopPropagation();
+                applyPointerValue(event, null);
+                record.sliderDragPointerId = null;
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+
+            content.addEventListener('pointercancel', (event) => {
+                if (record.sliderDragPointerId !== event.pointerId) return;
+                record.sliderDragPointerId = null;
+                this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+        }
+
+        const children = visibleDirectChildren;
+        const isGridLayout = widget.type === 'grid-layout';
+        const isDropdown = widget.type === 'dropdown';
+        const childLayoutById = isGridLayout
+            ? getGridLayoutChildLocalRects(widget, children, layoutRect.width, layoutRect.height)
+            : (isDropdown
+                ? this.getDropdownOptionRects(widget, children, layoutRect)
+                : null);
+
+        let orderedChildren = [];
+        if (widget.type === 'tabs') {
+            const tabs = this.getTabsList(widget, record.tabPageChildren);
+            const activeTabIndex = clampInt(widget.activeTabIndex, 0, Math.max(0, tabs.length - 1), 0);
+            widget.activeTabIndex = activeTabIndex;
+            const activeChild = allDirectChildren[activeTabIndex] || null;
+            orderedChildren = (activeChild && activeChild.visible) ? [activeChild] : [];
+        } else if (isDropdown) {
+            orderedChildren = this.isDropdownExpanded(widget) ? children.slice() : [];
+        } else if (isGridLayout) {
+            orderedChildren = children;
+        } else {
+            orderedChildren = children.slice().sort((a, b) => {
+                const aRect = getWidgetLocalRect(a, layoutRect.width, layoutRect.height);
+                const bRect = getWidgetLocalRect(b, layoutRect.width, layoutRect.height);
+                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
+                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
+                return (a.name || '').localeCompare(b.name || '');
+            });
+        }
+
+        orderedChildren.forEach((child) => {
+            const forcedChildRect = childLayoutById ? childLayoutById.get(child.id) || null : null;
+            childRenderContainer.appendChild(this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect));
+        });
+
+        if (isScrollableGUIWidgetType(widget.type)) {
+            this.pendingScrollbarSyncRecords.push(record);
+            this.applyPanelScrollbarBehavior(record);
+        }
+
+        return wrapper;
+    }
+
+    applyWidgetStyles(record) {
+        if (!record) return;
+        this.animatedColorLayerRecords.delete(record);
+        const previousColorLayerRecord = this.currentColorLayerRecord;
+        this.currentColorLayerRecord = record;
+
+        try {
+            const { widget, element, contentElement } = record;
+            const layoutRect = record.layoutOverride || getWidgetLocalRect(
+                widget,
+                Math.max(1, Number(record.containerWidth) || 1),
+                Math.max(1, Number(record.containerHeight) || 1)
+            );
+            record.layoutRect = layoutRect;
+            if (!widget.enabled) {
+                if (record.buttonPointersPressed) record.buttonPointersPressed.clear();
+                record.buttonHovered = false;
+                if (record.spriteRuntime) {
+                    record.spriteRuntime.holdClickUntilEnd = false;
+                    record.spriteRuntime.clickDirection = 1;
+                }
+                if (record.spriteWidgetRuntime) {
+                    record.spriteWidgetRuntime.elapsed = 0;
+                }
+                if (record.switchSpriteRuntime) {
+                    record.switchSpriteRuntime.elapsed = 0;
+                }
+            }
+
+            element.style.left = `${layoutRect.x}px`;
+            element.style.top = `${layoutRect.y}px`;
+            element.style.width = `${layoutRect.width}px`;
+            element.style.height = `${layoutRect.height}px`;
+            element.style.opacity = String(widget.opacity ?? 1);
+            element.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+            this.applyWidgetElementTransform(record);
+
+        element.style.background = 'transparent';
+        element.style.backgroundColor = 'transparent';
+        element.style.backgroundImage = 'none';
+        element.style.backgroundRepeat = 'no-repeat';
+        element.style.backgroundSize = '';
+        element.style.backgroundPosition = '';
+        element.style.backgroundBlendMode = 'normal';
+        element.style.border = 'none';
+        element.style.borderRadius = '0px';
+        element.style.boxShadow = 'none';
+        element.style.filter = widget.enabled ? 'none' : 'grayscale(0.35) brightness(0.85)';
+
+        contentElement.textContent = '';
+        contentElement.style.display = 'block';
+        contentElement.style.padding = '0';
+        contentElement.style.margin = '0';
+        contentElement.style.width = '100%';
+        contentElement.style.height = '100%';
+        contentElement.style.border = 'none';
+        contentElement.style.outline = 'none';
+        contentElement.style.boxSizing = 'border-box';
+        contentElement.style.background = 'transparent';
+        contentElement.style.backgroundColor = 'transparent';
+        contentElement.style.backgroundImage = 'none';
+        contentElement.style.backgroundRepeat = 'no-repeat';
+        contentElement.style.backgroundSize = '';
+        contentElement.style.backgroundPosition = '';
+        contentElement.style.boxShadow = 'none';
+        contentElement.style.textShadow = 'none';
+        contentElement.style.webkitTextStroke = '0px transparent';
+        contentElement.style.textStroke = '0px transparent';
+        applyElementTextColor(contentElement, widget.color);
+        contentElement.style.borderRadius = `${widget.radius}px`;
+        contentElement.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
+        this.applyWidgetTypography(record, widget.fontSize, widget.fontWeight);
+        contentElement.style.filter = 'none';
+        contentElement.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+
+        if (isScrollableGUIWidgetType(widget.type)) {
+            this.applyColorLayerBackground(element, widget, 'backgroundColor', widget.backgroundColor);
+            element.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
+            element.style.borderRadius = `${widget.radius}px`;
+            contentElement.style.border = 'none';
+            contentElement.style.borderRadius = '0px';
+            contentElement.style.pointerEvents = 'none';
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            contentElement.style.transformOrigin = 'center center';
+            contentElement.style.transition = 'none';
+            contentElement.style.transform = 'scale(1)';
+            this.applyPanelScrollbarBehavior(record);
+            return;
+        }
+
+        if (widget.type === 'button') {
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            const appearanceMode = normalizeButtonAppearanceMode(widget.appearanceMode);
+            const stateKey = this.getButtonInteractionState(record);
+            if (appearanceMode === 'sprite') {
+                this.applyButtonSpriteStyles(record, stateKey);
+            } else {
+                this.applyButtonDefaultStyles(record, stateKey);
+            }
+            return;
+        }
+
+        if (widget.type === 'sprite') {
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.applySpriteWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'mask') {
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.applyMaskWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'text-input') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyTextInputWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'slider') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applySliderWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'progress-bar') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyProgressBarWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'switch') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            const appearance = normalizeSwitchAppearance(widget.switchAppearance, 'toggle');
+            widget.switchAppearance = appearance;
+            if (appearance === 'sprite') {
+                this.animatedSpriteWidgetRecords.delete(record);
+                this.applySwitchSpriteStyles(record);
+            } else if (appearance === 'checkbox') {
+                this.animatedSwitchSpriteRecords.delete(record);
+                this.animatedSpriteWidgetRecords.delete(record);
+                this.applyCheckboxWidgetStyles(record);
+            } else {
+                this.animatedSwitchSpriteRecords.delete(record);
+                this.animatedSpriteWidgetRecords.delete(record);
+                this.applyToggleWidgetStyles(record);
+            }
+            return;
+        }
+
+        if (widget.type === 'tabs') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyTabsWidgetStyles(record);
+            return;
+        }
+
+        if (widget.type === 'dropdown') {
+            this.animatedButtonRecords.delete(record);
+            this.animatedSwitchSpriteRecords.delete(record);
+            this.animatedSpriteWidgetRecords.delete(record);
+            this.animatedDefaultButtonScaleRecords.delete(record);
+            this.applyDropdownWidgetStyles(record);
+            return;
+        }
+
+        this.animatedButtonRecords.delete(record);
+        this.animatedSwitchSpriteRecords.delete(record);
+        this.animatedSpriteWidgetRecords.delete(record);
+        this.animatedDefaultButtonScaleRecords.delete(record);
+        contentElement.style.display = 'flex';
+        contentElement.style.alignItems = 'center';
+        contentElement.style.padding = '4px 6px';
+        this.applyColorLayerBackground(
+            contentElement,
+            widget,
+            'backgroundColor',
+            widget.backgroundColor === 'transparent' ? 'transparent' : widget.backgroundColor
+        );
+        contentElement.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+        contentElement.style.transformOrigin = 'center center';
+        contentElement.style.transition = 'none';
+        contentElement.style.transform = 'scale(1)';
+        contentElement.textContent = widget.text || 'Label';
+            if (widget.type === 'label') {
+                this.applyTextEffectsToElement(contentElement, widget);
+            }
+        } finally {
+            this.currentColorLayerRecord = previousColorLayerRecord;
+        }
+    }
+
+    createWidgetRef(recordOrWidget) {
+        const widget = recordOrWidget?.widget || recordOrWidget;
+        if (!widget) return null;
+
+        return {
+            __EDGEGUIWidgetRef: true,
+            id: widget.id,
+            logicName: widget.logicName || '',
+            type: widget.type,
+            action: widget.action || '',
+            name: widget.name || '',
+            text: widget.text == null ? '' : String(widget.text),
+            placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
+            textValue: widget.text == null ? '' : String(widget.text),
+            value: Number.isFinite(Number(widget.value)) ? Number(widget.value) : 0,
+            checked: !!widget.checked,
+            activeTabIndex: Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0,
+            activeTabName: this.getTabsList(widget, recordOrWidget?.tabPageChildren || this.getTabPageChildrenFromAsset(widget))[
+                Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0
+            ] || '',
+            activeOptionIndex: Number.isFinite(Number(widget.activeOptionIndex)) ? Math.max(-1, Math.floor(Number(widget.activeOptionIndex))) : -1,
+            activeOptionName: (() => {
+                const labels = this.getDropdownOptionLabels(widget, recordOrWidget?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget));
+                const activeIndex = Number.isFinite(Number(widget.activeOptionIndex)) ? Math.max(-1, Math.floor(Number(widget.activeOptionIndex))) : -1;
+                return activeIndex >= 0 ? (labels[activeIndex] || '') : '';
+            })()
+        };
+    }
+
+    getWidgetRefCandidates(ref) {
+        if (ref == null) return [];
+        if (typeof ref === 'string' || typeof ref === 'number') {
+            const raw = String(ref).trim();
+            return raw ? [raw] : [];
+        }
+        if (typeof ref === 'object') {
+            const candidates = [ref.id, ref.logicName, ref.name]
+                .map((value) => (value == null ? '' : String(value).trim()))
+                .filter((value) => !!value);
+            return [...new Set(candidates)];
+        }
+        return [];
+    }
+
+    resolveWidgetInAsset(ref) {
+        const candidates = this.getWidgetRefCandidates(ref);
+        if (candidates.length === 0) return null;
+        const loweredCandidates = candidates.map((value) => value.toLowerCase());
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        for (const guiInterface of interfaces) {
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            for (const widget of widgets) {
+                const widgetId = widget?.id == null ? '' : String(widget.id).trim();
+                const widgetLogicName = widget?.logicName == null ? '' : String(widget.logicName).trim();
+                const widgetName = widget?.name == null ? '' : String(widget.name).trim();
+
+                if (
+                    (widgetId && candidates.includes(widgetId))
+                    || (widgetLogicName && candidates.includes(widgetLogicName))
+                    || (widgetName && candidates.includes(widgetName))
+                ) {
+                    return widget;
+                }
+
+                const widgetIdLower = widgetId.toLowerCase();
+                const widgetLogicNameLower = widgetLogicName.toLowerCase();
+                const widgetNameLower = widgetName.toLowerCase();
+                if (
+                    (widgetId && loweredCandidates.includes(widgetIdLower))
+                    || (widgetLogicName && loweredCandidates.includes(widgetLogicNameLower))
+                    || (widgetName && loweredCandidates.includes(widgetNameLower))
+                ) {
+                    return widget;
+                }
+            }
+        }
+        return null;
+    }
+
+    getDirectWidgetChildrenFromAsset(widgetRefOrObject) {
+        const widgetId = typeof widgetRefOrObject === 'object'
+            ? String(widgetRefOrObject?.id || '').trim()
+            : String(widgetRefOrObject || '').trim();
+        if (!widgetId) return [];
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        for (const guiInterface of interfaces) {
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            const owner = widgets.find((entry) => String(entry?.id || '').trim() === widgetId);
+            if (!owner) continue;
+            return widgets.filter((entry) => String(entry?.parentId || '').trim() === widgetId);
+        }
+        return [];
+    }
+
+    getTabPageChildrenFromAsset(widgetRefOrObject) {
+        return this.getDirectWidgetChildrenFromAsset(widgetRefOrObject);
+    }
+
+    queuePendingWidgetText(ref, text) {
+        const nextText = text == null ? '' : String(text);
+        const candidates = this.getWidgetRefCandidates(ref);
+        candidates.forEach((candidate) => {
+            this.pendingWidgetTextByRef.set(candidate, nextText);
+        });
+    }
+
+    applyPendingWidgetTextUpdates() {
+        if (!this.pendingWidgetTextByRef || this.pendingWidgetTextByRef.size === 0) return;
+        const entries = [...this.pendingWidgetTextByRef.entries()];
+        entries.forEach(([candidate, text]) => {
+            const record = this.resolveWidgetRecord(candidate);
+            if (record) {
+                record.widget.text = text;
+                this.applyWidgetStyles(record);
+                this.pendingWidgetTextByRef.delete(candidate);
+                return;
+            }
+
+            const widget = this.resolveWidgetInAsset(candidate);
+            if (widget) {
+                widget.text = text;
+                this.pendingWidgetTextByRef.delete(candidate);
+            }
+        });
+    }
+
+    getWidgetRuntimeLayout(record) {
+        if (!record || !record.widget) return null;
+        const containerWidth = Math.max(1, Number(record.containerWidth) || 1);
+        const containerHeight = Math.max(1, Number(record.containerHeight) || 1);
+        const localRect = record.layoutOverride || getWidgetLocalRect(record.widget, containerWidth, containerHeight);
+        const offset = getWidgetOffsetXY(
+            { anchor: record.widget.anchor, pivot: normalizeWidgetPivot(record.widget.pivot) },
+            containerWidth,
+            containerHeight,
+            localRect.x,
+            localRect.y,
+            localRect.width,
+            localRect.height
+        );
+        return { containerWidth, containerHeight, localRect, offset };
+    }
+
+    applyWidgetOffsetAndSize(record, offsetX, offsetY, width, height) {
+        const runtimeLayout = this.getWidgetRuntimeLayout(record);
+        if (!runtimeLayout || !record?.widget) return false;
+
+        const widget = record.widget;
+        const nextWidth = Math.max(1, Number(width) || 1);
+        const nextHeight = Math.max(1, Number(height) || 1);
+        const nextOffsetX = Number(offsetX) || 0;
+        const nextOffsetY = Number(offsetY) || 0;
+        const nextLocalRect = getWidgetLocalRectFromOffsetXY(
+            widget,
+            runtimeLayout.containerWidth,
+            runtimeLayout.containerHeight,
+            nextOffsetX,
+            nextOffsetY,
+            nextWidth,
+            nextHeight
+        );
+        const nextMargin = getWidgetAnchorOffsets(
+            normalizeWidgetAnchor(widget.anchor),
+            nextLocalRect.x,
+            nextLocalRect.y,
+            nextWidth,
+            nextHeight,
+            runtimeLayout.containerWidth,
+            runtimeLayout.containerHeight
+        );
+
+        widget.margin = nextMargin;
+        widget.width = nextWidth;
+        widget.height = nextHeight;
+        widget.x = nextOffsetX;
+        widget.y = nextOffsetY;
+        this.render();
+        return true;
+    }
+
+    queuePendingWidgetValue(ref, valueType, value) {
+        const candidates = this.getWidgetRefCandidates(ref);
+        if (candidates.length === 0) return;
+        const normalizedType = normalizeWidgetValueType(valueType);
+        const nextValue = normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT
+            ? (value == null ? '' : String(value))
+            : Number(value);
+        candidates.forEach((candidate) => {
+            const key = `${candidate}::${normalizedType}`;
+            this.pendingWidgetValueByRefType.set(key, {
+                key,
+                candidate,
+                valueType: normalizedType,
+                value: normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT
+                    ? nextValue
+                    : (Number.isFinite(nextValue) ? nextValue : 0)
+            });
+        });
+    }
+
+    applyPendingWidgetValueUpdates() {
+        if (!this.pendingWidgetValueByRefType || this.pendingWidgetValueByRefType.size === 0) return;
+        const entries = [...this.pendingWidgetValueByRefType.values()];
+        this.pendingWidgetValueByRefType.clear();
+
+        entries.forEach((entry) => {
+            const applied = this.setWidgetValue(entry.candidate, entry.valueType, entry.value, { allowQueue: false });
+            if (!applied) {
+                this.pendingWidgetValueByRefType.set(entry.key, entry);
+            }
+        });
+    }
+
+    getWidgetValue(ref, valueType = GUI_WIDGET_VALUE_TYPES.POSITION_X) {
+        const normalizedType = normalizeWidgetValueType(valueType);
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget) {
+            if (normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT) return '';
+            if (normalizedType === GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION) return -1;
+            return 0;
+        }
+
+        const runtimeLayout = record ? this.getWidgetRuntimeLayout(record) : null;
+        switch (normalizedType) {
+        case GUI_WIDGET_VALUE_TYPES.POSITION_X:
+            return runtimeLayout ? Number(runtimeLayout.offset.x) || 0 : Number(widget.x) || 0;
+        case GUI_WIDGET_VALUE_TYPES.POSITION_Y:
+            return runtimeLayout ? Number(runtimeLayout.offset.y) || 0 : Number(widget.y) || 0;
+        case GUI_WIDGET_VALUE_TYPES.WIDTH:
+            return runtimeLayout ? Number(runtimeLayout.localRect.width) || 0 : Math.max(1, Number(widget.width) || 1);
+        case GUI_WIDGET_VALUE_TYPES.HEIGHT:
+            return runtimeLayout ? Number(runtimeLayout.localRect.height) || 0 : Math.max(1, Number(widget.height) || 1);
+        case GUI_WIDGET_VALUE_TYPES.ROTATION:
+            return Number(widget.rotation) || 0;
+        case GUI_WIDGET_VALUE_TYPES.SCALE_X:
+            return Math.max(0.01, Number(widget.scaleX) || 1);
+        case GUI_WIDGET_VALUE_TYPES.SCALE_Y:
+            return Math.max(0.01, Number(widget.scaleY) || 1);
+        case GUI_WIDGET_VALUE_TYPES.OPACITY: {
+            const opacity = Number(widget.opacity);
+            return Number.isFinite(opacity) ? clamp(opacity, 0, 1) : 1;
+        }
+        case GUI_WIDGET_VALUE_TYPES.PIVOT_X:
+            return normalizeWidgetPivot(widget.pivot, [0, 0])[0];
+        case GUI_WIDGET_VALUE_TYPES.PIVOT_Y:
+            return normalizeWidgetPivot(widget.pivot, [0, 0])[1];
+        case GUI_WIDGET_VALUE_TYPES.TEXT:
+            return widget.text == null ? '' : String(widget.text);
+        case GUI_WIDGET_VALUE_TYPES.VALUE: {
+            const rangeState = this.getWidgetRangeState(widget, 0, 1, 0);
+            return rangeState.value;
+        }
+        case GUI_WIDGET_VALUE_TYPES.CHECKED:
+            return widget.checked ? 1 : 0;
+        case GUI_WIDGET_VALUE_TYPES.ACTIVE_TAB: {
+            const tabPages = record?.tabPageChildren || this.getTabPageChildrenFromAsset(widget);
+            const tabs = this.getTabsList(widget, tabPages);
+            return clampInt(widget.activeTabIndex, 0, Math.max(0, tabs.length - 1), 0);
+        }
+        case GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION: {
+            const optionChildren = record?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget);
+            const options = this.getDropdownOptionLabels(widget, optionChildren);
+            return clampInt(widget.activeOptionIndex, -1, Math.max(-1, options.length - 1), -1);
+        }
+        default:
+            return 0;
+        }
+    }
+
+    setWidgetValue(ref, valueType, value, options = {}) {
+        const normalizedType = normalizeWidgetValueType(valueType);
+        const allowQueue = options.allowQueue !== false;
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        const safeTextValue = value == null ? '' : String(value);
+        const numericValue = Number(value);
+        const safeValue = Number.isFinite(numericValue) ? numericValue : 0;
+
+        if (!widget) {
+            if (allowQueue) {
+                this.queuePendingWidgetValue(
+                    ref,
+                    normalizedType,
+                    normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT ? safeTextValue : safeValue
+                );
+                return true;
+            }
+            return false;
+        }
+
+        if (normalizedType === GUI_WIDGET_VALUE_TYPES.POSITION_X || normalizedType === GUI_WIDGET_VALUE_TYPES.POSITION_Y) {
+            if (!record) {
+                if (normalizedType === GUI_WIDGET_VALUE_TYPES.POSITION_X) widget.x = safeValue;
+                else widget.y = safeValue;
+                if (allowQueue) this.queuePendingWidgetValue(ref, normalizedType, safeValue);
+                return false;
+            }
+            const layout = this.getWidgetRuntimeLayout(record);
+            if (!layout) return false;
+            const nextOffsetX = normalizedType === GUI_WIDGET_VALUE_TYPES.POSITION_X ? safeValue : layout.offset.x;
+            const nextOffsetY = normalizedType === GUI_WIDGET_VALUE_TYPES.POSITION_Y ? safeValue : layout.offset.y;
+            return this.applyWidgetOffsetAndSize(record, nextOffsetX, nextOffsetY, layout.localRect.width, layout.localRect.height);
+        }
+
+        if (normalizedType === GUI_WIDGET_VALUE_TYPES.WIDTH || normalizedType === GUI_WIDGET_VALUE_TYPES.HEIGHT) {
+            const nextSize = Math.max(1, safeValue);
+            if (!record) {
+                if (normalizedType === GUI_WIDGET_VALUE_TYPES.WIDTH) widget.width = nextSize;
+                else widget.height = nextSize;
+                if (allowQueue) this.queuePendingWidgetValue(ref, normalizedType, nextSize);
+                return false;
+            }
+            const layout = this.getWidgetRuntimeLayout(record);
+            if (!layout) return false;
+            const nextWidth = normalizedType === GUI_WIDGET_VALUE_TYPES.WIDTH ? nextSize : layout.localRect.width;
+            const nextHeight = normalizedType === GUI_WIDGET_VALUE_TYPES.HEIGHT ? nextSize : layout.localRect.height;
+            return this.applyWidgetOffsetAndSize(record, layout.offset.x, layout.offset.y, nextWidth, nextHeight);
+        }
+
+        if (normalizedType === GUI_WIDGET_VALUE_TYPES.ROTATION) {
+            widget.rotation = safeValue;
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.SCALE_X) {
+            widget.scaleX = Math.max(0.01, safeValue);
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.SCALE_Y) {
+            widget.scaleY = Math.max(0.01, safeValue);
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.OPACITY) {
+            widget.opacity = clamp(safeValue, 0, 1);
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.PIVOT_X || normalizedType === GUI_WIDGET_VALUE_TYPES.PIVOT_Y) {
+            const pivot = normalizeWidgetPivot(widget.pivot, [0, 0]);
+            if (normalizedType === GUI_WIDGET_VALUE_TYPES.PIVOT_X) pivot[0] = clamp(safeValue, 0, 1);
+            else pivot[1] = clamp(safeValue, 0, 1);
+            widget.pivot = normalizeWidgetPivot(pivot, widget.pivot);
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.TEXT) {
+            widget.text = safeTextValue;
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.VALUE) {
+            const rangeState = this.getWidgetRangeState(widget, 0, 1, safeValue);
+            widget.minValue = rangeState.minValue;
+            widget.maxValue = rangeState.maxValue;
+            widget.value = clamp(safeValue, rangeState.minValue, rangeState.maxValue);
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.CHECKED) {
+            widget.checked = safeValue > 0.5;
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.ACTIVE_TAB) {
+            const tabPages = record?.tabPageChildren || this.getTabPageChildrenFromAsset(widget);
+            const tabs = this.getTabsList(widget, tabPages);
+            widget.activeTabIndex = clampInt(safeValue, 0, Math.max(0, tabs.length - 1), 0);
+            this.render();
+            return true;
+        } else if (normalizedType === GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION) {
+            const optionChildren = record?.dropdownOptionChildren || this.getTabPageChildrenFromAsset(widget);
+            const options = this.getDropdownOptionLabels(widget, optionChildren);
+            widget.activeOptionIndex = clampInt(safeValue, -1, Math.max(-1, options.length - 1), -1);
+            this.render();
+            return true;
+        } else {
+            return false;
+        }
+
+        if (record) {
+            this.applyWidgetStyles(record);
+        }
+        return true;
+    }
+
+    resolveWidgetRecord(ref) {
+        if (!ref) return null;
+        if (typeof ref === 'number') return this.resolveWidgetRecord(String(ref));
+
+        if (typeof ref === 'string') {
+            const raw = ref.trim();
+            if (!raw) return null;
+
+            const directMatch = this.widgetRecordsById.get(raw) || this.widgetRecordsByLogicName.get(raw) || null;
+            if (directMatch) return directMatch;
+
+            const lowered = raw.toLowerCase();
+            for (const record of this.widgetRecordsById.values()) {
+                const widgetId = record?.widget?.id == null ? '' : String(record.widget.id).trim();
+                const widgetLogicName = record?.widget?.logicName == null ? '' : String(record.widget.logicName).trim();
+                const widgetName = record?.widget?.name == null ? '' : String(record.widget.name).trim();
+                if (
+                    (widgetId && widgetId.toLowerCase() === lowered)
+                    || (widgetLogicName && widgetLogicName.toLowerCase() === lowered)
+                    || (widgetName && widgetName.toLowerCase() === lowered)
+                ) {
+                    return record;
+                }
+            }
+            return null;
+        }
+
+        if (typeof ref === 'object') {
+            if (ref.id != null) {
+                const idKey = String(ref.id).trim();
+                if (idKey && this.widgetRecordsById.has(idKey)) {
+                    return this.widgetRecordsById.get(idKey);
+                }
+            }
+            if (ref.logicName != null) {
+                const logicKey = String(ref.logicName).trim();
+                if (logicKey && this.widgetRecordsByLogicName.has(logicKey)) {
+                    return this.widgetRecordsByLogicName.get(logicKey);
+                }
+            }
+
+            const fallbackRaw = ref.id ?? ref.logicName ?? ref.name;
+            if (fallbackRaw != null) {
+                return this.resolveWidgetRecord(String(fallbackRaw));
+            }
+        }
+
+        return null;
+    }
+
+    resolveInterface(ref) {
+        if (!ref) return null;
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        if (interfaces.length === 0) return null;
+
+        if (typeof ref === 'object') {
+            if (ref.id) {
+                const byId = interfaces.find((entry) => String(entry.id) === String(ref.id));
+                if (byId) return byId;
+            }
+            if (ref.name) {
+                const byName = interfaces.find((entry) => String(entry.name) === String(ref.name));
+                if (byName) return byName;
+            }
+        }
+
+        const raw = String(ref).trim();
+        if (!raw) return null;
+
+        let match = interfaces.find((entry) => String(entry.id) === raw || String(entry.name) === raw);
+        if (match) return match;
+
+        const lowered = raw.toLowerCase();
+        match = interfaces.find((entry) => (
+            String(entry.id).toLowerCase() === lowered
+            || String(entry.name).toLowerCase() === lowered
+        ));
+        return match || null;
+    }
+
+    _setInterfaceVisible(ref, visible) {
+        const guiInterface = this.resolveInterface(ref);
+        if (!guiInterface) return false;
+        const nextVisible = !!visible;
+        if (guiInterface.visible !== nextVisible) {
+            guiInterface.visible = nextVisible;
+            this.render();
+        }
+        return true;
+    }
+
+    setInterface(ref) {
+        const guiInterface = this.resolveInterface(ref);
+        if (!guiInterface) return false;
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        let changed = false;
+        interfaces.forEach((entry) => {
+            const nextVisible = entry.id === guiInterface.id;
+            if (!!entry.visible !== nextVisible) {
+                entry.visible = nextVisible;
+                changed = true;
+            }
+        });
+        if (changed) this.render();
+        return true;
+    }
+
+    addInterface(ref) {
+        return this._setInterfaceVisible(ref, true);
+    }
+
+    removeInterface(ref) {
+        return this._setInterfaceVisible(ref, false);
+    }
+
+    getWidget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        if (record) return this.createWidgetRef(record);
+        const widget = this.resolveWidgetInAsset(ref);
+        return widget ? this.createWidgetRef(widget) : null;
+    }
+
+    setWidgetText(ref, text) {
+        const record = this.resolveWidgetRecord(ref);
+        const nextText = text == null ? '' : String(text);
+        if (record) {
+            record.widget.text = nextText;
+            this.applyWidgetStyles(record);
+            return true;
+        }
+
+        const widget = this.resolveWidgetInAsset(ref);
+        if (widget) {
+            widget.text = nextText;
+            return true;
+        }
+
+        this.queuePendingWidgetText(ref, nextText);
+        return true;
+    }
+
+    getWidgetText(ref) {
+        return this.getWidgetValue(ref, GUI_WIDGET_VALUE_TYPES.TEXT);
+    }
+
+    setWidgetVisible(ref, visible) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record) return false;
+        record.widget.visible = !!visible;
+        this.render();
+        return true;
+    }
+
+    setWidgetEnabled(ref, enabled) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record) return false;
+        record.widget.enabled = !!enabled;
+        this.applyWidgetStyles(record);
+        return true;
+    }
+
+    resolveSwitchWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'switch') return null;
+        return { record, widget };
+    }
+
+    getSwitchWidgetValue(ref) {
+        const target = this.resolveSwitchWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        return !!target.widget.checked;
+    }
+
+    setSwitchWidgetValue(ref, checked) {
+        const target = this.resolveSwitchWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        target.widget.checked = !!checked;
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    resolveSliderWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'slider') return null;
+        return { record, widget };
+    }
+
+    getSliderWidgetPercent(ref) {
+        const target = this.resolveSliderWidgetControlTarget(ref);
+        if (!target?.widget) return 0;
+        return this.getWidgetRangePercent(target.widget, 0, 1, 0.5).percent;
+    }
+
+    setSliderWidgetPercent(ref, percent = 0) {
+        const target = this.resolveSliderWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        const normalized = clamp(Number(percent) || 0, 0, 1);
+        const rangeState = this.getWidgetRangeState(target.widget, 0, 1, 0.5);
+        const span = Math.max(0.000001, rangeState.maxValue - rangeState.minValue);
+        let nextValue = rangeState.minValue + span * normalized;
+        if (rangeState.step > 0) {
+            const steps = Math.round((nextValue - rangeState.minValue) / rangeState.step);
+            nextValue = rangeState.minValue + steps * rangeState.step;
+        }
+        target.widget.minValue = rangeState.minValue;
+        target.widget.maxValue = rangeState.maxValue;
+        target.widget.value = clamp(nextValue, rangeState.minValue, rangeState.maxValue);
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    resolveGridLayoutWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'grid-layout') return null;
+        return { record, widget };
+    }
+
+    getGridLayoutWidgetChildren(ref, options = {}) {
+        const target = this.resolveGridLayoutWidgetControlTarget(ref);
+        if (!target?.widget) return [];
+        const visibleOnly = options.visibleOnly !== false;
+        const children = this.getDirectWidgetChildrenFromAsset(target.widget);
+        return visibleOnly ? children.filter((child) => child && child.visible !== false) : children.filter(Boolean);
+    }
+
+    getGridLayoutWidgetChildCount(ref) {
+        return this.getGridLayoutWidgetChildren(ref).length;
+    }
+
+    getGridLayoutWidgetChildByIndex(ref, index = 0) {
+        const children = this.getGridLayoutWidgetChildren(ref);
+        const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+        const child = children[safeIndex] || null;
+        if (!child) return null;
+        const childRecord = this.resolveWidgetRecord(child) || null;
+        return this.createWidgetRef(childRecord || child);
+    }
+
+    getGridLayoutWidgetChildByName(ref, name = '') {
+        const query = String(name || '').trim().toLowerCase();
+        if (!query) return null;
+        const child = this.getGridLayoutWidgetChildren(ref).find((entry) => {
+            const candidates = [
+                entry?.name,
+                entry?.logicName,
+                entry?.id
+            ].map((value) => String(value || '').trim().toLowerCase());
+            return candidates.includes(query);
+        }) || null;
+        if (!child) return null;
+        const childRecord = this.resolveWidgetRecord(child) || null;
+        return this.createWidgetRef(childRecord || child);
+    }
+
+    resolveProgressBarWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'progress-bar') return null;
+        return { record, widget };
+    }
+
+    getProgressBarWidgetPercent(ref) {
+        const target = this.resolveProgressBarWidgetControlTarget(ref);
+        if (!target?.widget) return 0;
+        return this.getWidgetRangePercent(target.widget, 0, 1, 0).percent;
+    }
+
+    setProgressBarWidgetPercent(ref, percent = 0) {
+        const target = this.resolveProgressBarWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        const normalized = clamp(Number(percent) || 0, 0, 1);
+        const rangeState = this.getWidgetRangeState(target.widget, 0, 1, 0);
+        const span = Math.max(0.000001, rangeState.maxValue - rangeState.minValue);
+        let nextValue = rangeState.minValue + span * normalized;
+        if (rangeState.step > 0) {
+            const steps = Math.round((nextValue - rangeState.minValue) / rangeState.step);
+            nextValue = rangeState.minValue + steps * rangeState.step;
+        }
+        target.widget.minValue = rangeState.minValue;
+        target.widget.maxValue = rangeState.maxValue;
+        target.widget.value = clamp(nextValue, rangeState.minValue, rangeState.maxValue);
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    getProgressBarWidgetFillEnd(ref) {
+        const target = this.resolveProgressBarWidgetControlTarget(ref);
+        if (!target?.record?.contentElement || typeof target.record.contentElement.getBoundingClientRect !== 'function') {
+            return { x: 0, y: 0 };
+        }
+
+        const { widget, record } = target;
+        const rect = record.contentElement.getBoundingClientRect();
+        const containerRect = this.getRuntimeContainerRect();
+        const percent = this.getWidgetRangePercent(widget, 0, 1, 0).percent;
+        const fillMode = normalizeProgressBarFillMode(widget.progressFillMode, 'linear');
+        const direction = normalizeProgressBarDirection(widget.progressDirection, 'clockwise');
+        const borderWidth = Math.max(0, Number(widget.borderWidth) || 0);
+
+        let x = 0;
+        let y = 0;
+
+        if (fillMode === 'circular') {
+            const circleSize = Math.max(1, Math.min(Number(rect.width) || 0, Number(rect.height) || 0));
+            const radius = Math.max(0, (circleSize * 0.5) - borderWidth * 0.5);
+            const centerX = (Number(rect.left) || 0) + (Number(rect.width) || 0) * 0.5;
+            const centerY = (Number(rect.top) || 0) + (Number(rect.height) || 0) * 0.5;
+            const sweep = clamp(percent, 0, 1) * Math.PI * 2;
+            const angle = -Math.PI / 2 + (direction === 'counter-clockwise' ? -sweep : sweep);
+            x = centerX + Math.cos(angle) * radius;
+            y = centerY + Math.sin(angle) * radius;
+        } else {
+            const innerLeft = (Number(rect.left) || 0) + borderWidth;
+            const innerRight = (Number(rect.right) || (Number(rect.left) || 0)) - borderWidth;
+            const usableWidth = Math.max(1, innerRight - innerLeft);
+            x = innerLeft + usableWidth * clamp(percent, 0, 1);
+            y = (Number(rect.top) || 0) + (Number(rect.height) || 0) * 0.5;
+        }
+
+        const localX = x - (Number(containerRect?.left) || 0);
+        const localY = y - (Number(containerRect?.top) || 0);
+        return {
+            x: Number.isFinite(localX) ? localX : 0,
+            y: Number.isFinite(localY) ? localY : 0
+        };
+    }
+
+    setProgressBarWidgetMin(ref, minValue = 0) {
+        const target = this.resolveProgressBarWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        const safeMin = Number.isFinite(Number(minValue)) ? Number(minValue) : 0;
+        let nextMax = Number.isFinite(Number(target.widget.maxValue)) ? Number(target.widget.maxValue) : (safeMin + 1);
+        if (nextMax <= safeMin) nextMax = safeMin + 1;
+        target.widget.minValue = safeMin;
+        target.widget.maxValue = nextMax;
+        target.widget.value = clamp(Number(target.widget.value) || safeMin, safeMin, nextMax);
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    setProgressBarWidgetMax(ref, maxValue = 1) {
+        const target = this.resolveProgressBarWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        const currentMin = Number.isFinite(Number(target.widget.minValue)) ? Number(target.widget.minValue) : 0;
+        let safeMax = Number.isFinite(Number(maxValue)) ? Number(maxValue) : (currentMin + 1);
+        if (safeMax <= currentMin) safeMax = currentMin + 1;
+        target.widget.minValue = currentMin;
+        target.widget.maxValue = safeMax;
+        target.widget.value = clamp(Number(target.widget.value) || currentMin, currentMin, safeMax);
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    resolveSpriteWidgetControlTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget || widget.type !== 'sprite') return null;
+        return {
+            record,
+            widget,
+            state: this.resolveSpriteWidgetAnimations(widget)
+        };
+    }
+
+    resolveSpriteWidgetAnimationIndex(target, animationRef = '', options = {}) {
+        const animations = Array.isArray(target?.state?.animations) ? target.state.animations : [];
+        if (animations.length === 0) return -1;
+        const allowCurrent = options.allowCurrent !== false;
+        const rawRef = animationRef == null ? '' : String(animationRef).trim();
+        if (!rawRef) {
+            if (allowCurrent && Number.isFinite(target?.widget?.activeAnimationIndex)) {
+                return clampInt(target.widget.activeAnimationIndex, 0, animations.length - 1, 0);
+            }
+            return 0;
+        }
+
+        const asNumber = Number(rawRef);
+        if (Number.isFinite(asNumber) && !rawRef.includes('.')) {
+            const oneBased = Math.floor(asNumber) - 1;
+            if (oneBased >= 0 && oneBased < animations.length) return oneBased;
+            const zeroBased = Math.floor(asNumber);
+            if (zeroBased >= 0 && zeroBased < animations.length) return zeroBased;
+        }
+
+        const lowered = rawRef.toLowerCase();
+        return animations.findIndex((animation) => String(animation?.name || '').trim().toLowerCase() === lowered);
+    }
+
+    ensureSpriteWidgetRuntime(target) {
+        if (!target?.record) return null;
+        const activeAnimation = target.state?.activeAnimation;
+        const initialFrame = activeAnimation ? activeAnimation.startFrame : 1;
+        if (!target.record.spriteWidgetRuntime) {
+            target.record.spriteWidgetRuntime = {
+                signature: this.getSpriteWidgetSignature(target.state),
+                frame: initialFrame,
+                elapsed: 0,
+                activeAnimationIndex: target.state?.activeAnimationIndex ?? -1,
+                isPlaying: !!(target.state?.animateTexture && activeAnimation),
+                useManualFrame: false,
+                manualFrame: initialFrame
+            };
+        }
+        return target.record.spriteWidgetRuntime;
+    }
+
+    refreshSpriteWidgetTarget(target) {
+        if (!target?.record) return true;
+        this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    getSpriteWidgetAnimationState(ref, animationRef = '') {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return null;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: true });
+        const animation = animationIndex >= 0 ? target.state.animations[animationIndex] : null;
+        const runtime = target.record?.spriteWidgetRuntime || null;
+        const fallbackFrame = animation ? animation.startFrame : 1;
+        const currentFrame = runtime
+            ? clampInt(runtime.useManualFrame ? runtime.manualFrame : runtime.frame, 1, Math.max(1, target.state.totalFrames), fallbackFrame)
+            : fallbackFrame;
+        return {
+            animationIndex,
+            animation,
+            currentFrame,
+            isPlaying: runtime ? runtime.isPlaying === true : !!(target.state.animateTexture && animation),
+            flipX: !!target.widget.flipX,
+            flipY: !!target.widget.flipY
+        };
+    }
+
+    setSpriteWidgetActiveAnimation(ref, animationRef = '', options = {}) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: false });
+        if (animationIndex < 0) return false;
+        const animation = target.state.animations[animationIndex];
+        if (!animation) return false;
+
+        target.widget.activeAnimationIndex = animationIndex;
+        target.widget.animateTexture = options.play !== false;
+
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.activeAnimationIndex = animationIndex;
+            runtime.frame = animation.startFrame;
+            runtime.elapsed = 0;
+            runtime.isPlaying = options.play !== false;
+            runtime.useManualFrame = false;
+            runtime.manualFrame = animation.startFrame;
+        }
+
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetAnimationFrameRange(ref, animationRef = '', startFrame = 1, endFrame = 1) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: true });
+        if (animationIndex < 0) return false;
+        const totalFrames = Math.max(1, target.state.totalFrames);
+        const nextStart = clampInt(startFrame, 1, totalFrames, 1);
+        const nextEnd = clampInt(endFrame, nextStart, totalFrames, nextStart);
+        const source = target.widget.spriteAnimations?.[animationIndex];
+        if (!source) return false;
+        source.startFrame = nextStart;
+        source.endFrame = nextEnd;
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetAnimationFps(ref, animationRef = '', fps = 8) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: true });
+        if (animationIndex < 0) return false;
+        const source = target.widget.spriteAnimations?.[animationIndex];
+        if (!source) return false;
+        source.fps = Math.max(0.1, Number(fps) || 0.1);
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetAnimationLoop(ref, animationRef = '', loop = true) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: true });
+        if (animationIndex < 0) return false;
+        const source = target.widget.spriteAnimations?.[animationIndex];
+        if (!source) return false;
+        source.loop = !!loop;
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetFlip(ref, flipX = false, flipY = false) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        target.widget.flipX = !!flipX;
+        target.widget.flipY = !!flipY;
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    getSpriteWidgetCurrentFrame(ref, animationRef = '') {
+        const state = this.getSpriteWidgetAnimationState(ref, animationRef);
+        return state ? state.currentFrame : 0;
+    }
+
+    setSpriteWidgetFrame(ref, frame = 1, options = {}) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, options.animationRef || '', { allowCurrent: true });
+        const activeAnimation = animationIndex >= 0 ? target.state.animations[animationIndex] : null;
+        const totalFrames = Math.max(1, target.state.totalFrames);
+        const nextFrame = activeAnimation
+            ? clampInt(frame, activeAnimation.startFrame, activeAnimation.endFrame, activeAnimation.startFrame)
+            : clampInt(frame, 1, totalFrames, 1);
+        if (animationIndex >= 0) {
+            target.widget.activeAnimationIndex = animationIndex;
+        }
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.activeAnimationIndex = animationIndex >= 0 ? animationIndex : runtime.activeAnimationIndex;
+            runtime.frame = nextFrame;
+            runtime.elapsed = options.resetElapsed === false ? runtime.elapsed : 0;
+            runtime.isPlaying = options.pause === true ? false : runtime.isPlaying === true;
+            runtime.useManualFrame = true;
+            runtime.manualFrame = nextFrame;
+        }
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    stopSpriteWidgetAnimation(ref, animationRef = '') {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, animationRef, { allowCurrent: true });
+        if (animationIndex < 0) return false;
+        const animation = target.state.animations[animationIndex];
+        const startFrame = animation ? animation.startFrame : 1;
+        target.widget.activeAnimationIndex = animationIndex;
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.activeAnimationIndex = animationIndex;
+            runtime.frame = startFrame;
+            runtime.elapsed = 0;
+            runtime.isPlaying = false;
+            runtime.useManualFrame = true;
+            runtime.manualFrame = startFrame;
+        }
+        this.animatedSpriteWidgetRecords.delete(target.record);
+        return this.refreshSpriteWidgetTarget(target);
+    }
+
+    setSpriteWidgetAnimationPlayback(ref, isPlaying, options = {}) {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+        const animationIndex = this.resolveSpriteWidgetAnimationIndex(target, options.animationRef || '', { allowCurrent: true });
+        if (animationIndex < 0) return false;
+        const animation = target.state.animations[animationIndex];
+        if (!animation) return false;
+
+        target.widget.activeAnimationIndex = animationIndex;
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.activeAnimationIndex = animationIndex;
+            if (options.resetToStart === true || options.restart === true) {
+                runtime.frame = animation.startFrame;
+                runtime.manualFrame = animation.startFrame;
+                runtime.elapsed = 0;
+            }
+            runtime.useManualFrame = false;
+            runtime.isPlaying = !!isPlaying;
+        }
+
+        if (isPlaying && target.record) {
+            this.animatedSpriteWidgetRecords.add(target.record);
+        } else if (target.record) {
+            this.animatedSpriteWidgetRecords.delete(target.record);
+        }
+        return this.refreshSpriteWidgetTarget(target);
+    }
+}
+
+
+
+
+
+
+
+

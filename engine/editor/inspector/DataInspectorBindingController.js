@@ -1,0 +1,164 @@
+import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+export function createDataInspectorBindingController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const THREERef = options.THREE || globalThis.THREE;
+    const PropertyChangeCommandRef = options.PropertyChangeCommand || windowRef?.PropertyChangeCommand;
+    const SetTransformCommandRef = options.SetTransformCommand || windowRef?.SetTransformCommand;
+
+    if (!windowRef || !THREERef || !PropertyChangeCommandRef || !SetTransformCommandRef) return null;
+    if (windowRef.__dataInspectorBindingController) return windowRef.__dataInspectorBindingController;
+
+    const getHistory = () => (typeof options.getHistory === 'function' ? options.getHistory() : windowRef.historyRef);
+    const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
+    const captureTransform = (...args) => {
+        if (typeof options.captureTransform === 'function') return options.captureTransform(...args);
+        if (typeof windowRef.captureTransform === 'function') return windowRef.captureTransform(...args);
+        return null;
+    };
+    const markSceneDirty = () => {
+        if (typeof options.markSceneDirty === 'function') {
+            options.markSceneDirty();
+            return;
+        }
+        if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+    };
+    const refreshOutliner = () => {
+        if (typeof options.refreshOutliner === 'function') {
+            options.refreshOutliner();
+            return;
+        }
+        if (typeof windowRef.refreshOutliner === 'function') windowRef.refreshOutliner();
+    };
+
+    function setObjectViewportVisibility(obj) {
+        if (!obj || !obj.mesh) return;
+        obj.mesh.visible = obj.enabled !== false && !obj.invisible;
+    }
+
+    function executePropertyChange(obj, property, nextValue) {
+        if (!obj) return false;
+        const history = getHistory();
+        const engine = getEngine();
+        if (!history || !engine) return false;
+        const previousValue = obj[property];
+        if (previousValue === nextValue) return false;
+        const command = new PropertyChangeCommandRef(engine, obj.uuid, property, previousValue, nextValue);
+        history.execute(command);
+        markSceneDirty();
+        return true;
+    }
+
+    function bindTransformInput({ obj, target, isVirtual = false, id, prop, axis, isDegrees = false }) {
+        const input = document.getElementById(id);
+        if (!input || !target || !target[prop]) return;
+
+        let startTransform = null;
+
+        input.addEventListener('focus', () => {
+            startTransform = captureTransform(target);
+        });
+
+        const updateValue = () => {
+            const value = parseFloat(input.value);
+            if (!Number.isFinite(value)) return;
+
+            target[prop][axis] = isDegrees ? THREERef.MathUtils.degToRad(value) : value;
+
+            if (!isVirtual && prop === 'scale' && obj.physicsType !== 'NONE' && typeof obj.initPhysicsBody === 'function' && getEngine()) {
+                obj.initPhysicsBody(getEngine());
+            }
+
+            markSceneDirty();
+        };
+
+        input.addEventListener('input', updateValue);
+
+        input.addEventListener('change', () => {
+            if (!startTransform) return;
+            const endTransform = captureTransform(target);
+            if (!endTransform) {
+                startTransform = null;
+                return;
+            }
+
+            const changed = !startTransform.position.equals(endTransform.position)
+                || !startTransform.rotation.equals(endTransform.rotation)
+                || !startTransform.scale.equals(endTransform.scale);
+
+            if (changed && !isVirtual) {
+                const history = getHistory();
+                const engine = getEngine();
+                if (history && engine) {
+                    const command = new SetTransformCommandRef(engine, obj.uuid, startTransform, endTransform);
+                    history.execute(command);
+                }
+            }
+
+            startTransform = null;
+        });
+
+        input.addEventListener('blur', () => {
+            startTransform = null;
+        });
+    }
+
+    function bindDataInspectorControls({ obj, target, isVirtual = false, isLockedVirtual = false } = {}) {
+        if (!obj || !target) return;
+
+        const nameInput = document.getElementById('inspector-name');
+        if (nameInput && !isVirtual) {
+            nameInput.addEventListener('change', () => {
+                const nextValue = String(nameInput.value || '').trim();
+                if (!nextValue) return;
+                executePropertyChange(obj, 'name', nextValue);
+            });
+        }
+
+        const invisibleCheckbox = document.getElementById('inspector-invisible');
+        if (invisibleCheckbox) {
+            invisibleCheckbox.addEventListener('change', () => {
+                const changed = executePropertyChange(obj, 'invisible', invisibleCheckbox.checked);
+                if (!changed) return;
+                setObjectViewportVisibility(obj);
+                refreshOutliner();
+            });
+        }
+
+        const lockCheckbox = document.getElementById('inspector-lock');
+        if (lockCheckbox && !isVirtual) {
+            lockCheckbox.addEventListener('change', () => {
+                const changed = executePropertyChange(obj, 'editorUnpickable', lockCheckbox.checked);
+                if (!changed) return;
+                refreshOutliner();
+            });
+        }
+
+        if (isLockedVirtual) return;
+
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-pos-x', prop: 'position', axis: 'x' });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-pos-y', prop: 'position', axis: 'y' });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-pos-z', prop: 'position', axis: 'z' });
+
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-rot-x', prop: 'rotation', axis: 'x', isDegrees: true });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-rot-y', prop: 'rotation', axis: 'y', isDegrees: true });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-rot-z', prop: 'rotation', axis: 'z', isDegrees: true });
+
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-scale-x', prop: 'scale', axis: 'x' });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-scale-y', prop: 'scale', axis: 'y' });
+        bindTransformInput({ obj, target, isVirtual, id: 'inspector-scale-z', prop: 'scale', axis: 'z' });
+    }
+
+    const controller = {
+        bindDataInspectorControls,
+        installGlobals() {
+            windowRef.bindDataInspectorControls = bindDataInspectorControls;
+            return controller;
+        }
+    };
+
+    controller.installGlobals();
+    windowRef.__dataInspectorBindingController = controller;
+    setEditorContextValue('dataInspectorBindingController', controller);
+    return controller;
+}

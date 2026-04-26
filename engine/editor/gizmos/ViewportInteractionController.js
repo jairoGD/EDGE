@@ -1,0 +1,601 @@
+﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+export function createViewportInteractionController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const documentRef = options.documentRef || globalThis.document;
+    const THREE = options.THREE || globalThis.THREE;
+
+    if (!windowRef || !documentRef || !THREE) return null;
+    if (windowRef.__viewportInteractionController) return windowRef.__viewportInteractionController;
+
+    const getRaycaster = () => (typeof options.getRaycaster === 'function' ? options.getRaycaster() : null);
+    const getMouseRay = (event) => (typeof options.getMouseRay === 'function' ? options.getMouseRay(event) : false);
+    const getSelectedObjects = () => {
+        if (typeof options.getSelectedObjects === 'function') return options.getSelectedObjects();
+        if (typeof windowRef.getSelectedObjects === 'function') return windowRef.getSelectedObjects();
+        return [];
+    };
+    const getSelectedObjectUUIDs = () => (typeof options.getSelectedObjectUUIDs === 'function' ? (options.getSelectedObjectUUIDs() || []) : []);
+
+    const SetTransformCommand = options.SetTransformCommand || globalThis.SetTransformCommand;
+    const CompositeCommand = options.CompositeCommand || globalThis.CompositeCommand;
+
+    const window = windowRef;
+    const document = documentRef;
+    const raycaster = getRaycaster();
+
+    if (!raycaster) return null;
+
+        function captureTransform(go) {
+            return {
+                position: go.mesh.position.clone(),
+                rotation: go.mesh.rotation.clone(),
+                scale: go.mesh.scale.clone()
+            };
+        }
+
+        function clearObjectAndAssetSelection(pushToHistory = true) {
+            if (typeof window.clearSelection === 'function') {
+                window.clearSelection(pushToHistory);
+            }
+            if (typeof window.selectFile === 'function') {
+                window.selectFile(null);
+            }
+        }
+
+        window.addEventListener('mousedown', (event) => {
+            // Only trigger on canvas
+            const canvas = document.querySelector('#gl-canvas');
+            if (event.target !== canvas) return;
+
+            if (window.currentMode === 'translate') window.activeGizmo = window.positionGizmo;
+            else if (window.currentMode === 'rotate') window.activeGizmo = window.rotationGizmo;
+            else if (window.currentMode === 'scale') window.activeGizmo = window.scaleGizmo;
+
+            getMouseRay(event);
+
+            // 1. CHECK GIZMO INTERSECTION
+            if (event.button === 0 && window.activeGizmo && window.activeGizmo.visible) {
+                const intersects = raycaster.intersectObject(window.activeGizmo, true);
+                for (let i = 0; i < intersects.length; i++) {
+                    const object = intersects[i].object;
+                    if (object.userData && object.userData.axis) {
+                        window.selectedAxis = object.userData.axis;
+                        window.isDragging = true;
+                        window.isFirstDragFrame = true; // Mark start of drag for angle-based logic
+
+                        // CAPTURE START STATE
+                        if (window.activeGizmo.target) {
+                            const selected = getSelectedObjects();
+                            if (selected.length === 1) {
+                                window.startTransform = captureTransform(selected[0]);
+                            } else if (selected.length > 1) {
+                                // Capture all selected objects
+                                window.startTransform = selected.map(obj => ({
+                                    uuid: obj.uuid,
+                                    data: captureTransform(obj),
+                                    offsetFromProxy: new THREE.Vector3().subVectors((obj.mesh || obj).position, window.activeGizmo.target.position)
+                                }));
+                            }
+                        }
+
+                        if (window.selectedAxis === 'XZ') {
+                            const planeNormal = new THREE.Vector3(0, 1, 0);
+                            if (window.isLocal) planeNormal.applyQuaternion(window.activeGizmo.target.quaternion);
+
+                            // If camera is too parallel to the plane, fallback to camera-facing plane for stability
+                            const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                            if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
+                                window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
+                            } else {
+                                window.dragPlane.setFromNormalAndCoplanarPoint(planeNormal, window.activeGizmo.position);
+                            }
+                        } else if (window.selectedAxis === 'SCREEN') {
+                            const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                            window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
+                        } else {
+                            window.dragPlane.setFromNormalAndCoplanarPoint(
+                                window.engineRef.camera.getWorldDirection(new THREE.Vector3()),
+                                window.activeGizmo.position
+                            );
+                        }
+                        raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                        return; // Found gizmo, stop here
+                    }
+                }
+            }
+
+            // 2. IF NO GIZMO, CHECK OBJECT INTERSECTION (Left Click Selection)
+            if (event.button === 0) { // Left click only
+                // Enable both layer 0 (GameObjects) and layer 1 (Gizmos/Helpers) for selection
+                raycaster.layers.enable(0);
+                raycaster.layers.enable(1);
+                const sceneIntersects = raycaster.intersectObject(window.engineRef.scene, true);
+                if (sceneIntersects.length > 0) {
+                    // Find the first object that belongs to a GameObject
+                    for (let i = 0; i < sceneIntersects.length; i++) {
+                        let hit = sceneIntersects[i].object;
+                        let foundGO = null;
+
+                        // Traverse up to find the gameObject link
+                        hit.traverseAncestors((parent) => {
+                            if (!foundGO && parent.userData && parent.userData.gameObject) {
+                                foundGO = parent.userData.gameObject;
+                            }
+                        });
+                        // Also check the hit object itself
+                        if (!foundGO && hit.userData && hit.userData.gameObject) {
+                            foundGO = hit.userData.gameObject;
+                        }
+
+                        if (foundGO) {
+                            // Skip objects that are locked from viewport selection
+                            if (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true) {
+                                continue; // Let the ray pass through to the next hit
+                            }
+                            console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
+                            if (window.selectGameObject) {
+                                window.selectGameObject(foundGO.uuid, event.shiftKey);
+                            }
+                            return;
+                        }
+                    }
+                }
+
+                if (!event.shiftKey) {
+                    clearObjectAndAssetSelection(true);
+                }
+            }
+        });
+
+        window.addEventListener('mousedown', (event) => {
+            if (event.button !== 0) return;
+            const target = event.target;
+            if (!target || typeof target.closest !== 'function') return;
+
+            const isLogicEditorClick = !!target.closest('#panel-logiceditor-container');
+            const isGuiEditorClick = !!target.closest('.panel-gui-editor-container');
+            if (!isLogicEditorClick && !isGuiEditorClick) return;
+
+            // Clicking inside GUI/Logic editor should leave scene/file selections cleared.
+            clearObjectAndAssetSelection(false);
+        });
+
+        // Helper for consistent highlighting
+        function setGizmoHighlight(gizmo, activeAxis) {
+            const axes = ['X', 'Y', 'Z'];
+            const colors = { X: 0xff0000, Y: 0x00ff00, Z: 0x0000ff };
+
+            axes.forEach(axis => {
+                const isHighlight = (axis === activeAxis);
+                const color = isHighlight ? 0xffffff : colors[axis];
+
+                // RotationGizmo
+                if (gizmo['gizmo' + axis]) {
+                    gizmo['gizmo' + axis].material.color.setHex(color);
+                }
+
+                if (gizmo.gizmoScreen) {
+                    const isScreen = (activeAxis === 'SCREEN');
+                    gizmo.gizmoScreen.material.color.setHex(isScreen ? 0xffffff : 0xcccccc);
+                }
+
+                // PositionGizmo
+                if (gizmo['arrow' + axis]) {
+                    const arrow = gizmo['arrow' + axis];
+                    if (arrow.line) arrow.line.material.color.setHex(color);
+                    if (arrow.cone) arrow.cone.material.color.setHex(color);
+                }
+
+                // ScaleGizmo
+                if (gizmo['line' + axis]) gizmo['line' + axis].material.color.setHex(color);
+                if (gizmo['box' + axis]) gizmo['box' + axis].material.color.setHex(color);
+            });
+
+            // Handle XZ Plane Highlight (PositionGizmo & ScaleGizmo)
+            if (gizmo.planeXZ) {
+                const isXZ = (activeAxis === 'XZ');
+                gizmo.planeXZ.material.opacity = isXZ ? 0.8 : 0.3;
+                gizmo.planeXZ.material.color.setHex(isXZ ? 0xffffff : 0xffff00);
+            }
+
+            // Handle Uniform Scale / Trackball / Pan Highlight (Center Handles)
+            if (gizmo.boxXYZ || gizmo.sphereXYZ) {
+                const isXYZ = (activeAxis === 'XYZ');
+                const highlightColor = isXYZ ? 0x00ffff : 0xcccccc;
+                if (gizmo.boxXYZ) {
+                    gizmo.boxXYZ.material.color.setHex(highlightColor);
+                    // For PositionGizmo center box, also maybe highlight it?
+                    // The logic above already sets hex, but let's ensure it's visible if it's a mesh
+                }
+                if (gizmo.sphereXYZ) {
+                    gizmo.sphereXYZ.material.visible = isXYZ;
+                    gizmo.sphereXYZ.material.color.setHex(highlightColor);
+                    gizmo.sphereXYZ.material.transparent = true;
+                    gizmo.sphereXYZ.material.opacity = isXYZ ? 0.2 : 0.05;
+                }
+            }
+
+            // Handle XY Plane Highlight (ScaleGizmo)
+            if (gizmo.planeXY) {
+                const isXY = (activeAxis === 'XY');
+                gizmo.planeXY.material.opacity = isXY ? 0.8 : 0.3;
+                gizmo.planeXY.material.color.setHex(isXY ? 0xffffff : 0xffff00);
+            }
+        }
+
+        window.addEventListener('mousemove', (event) => {
+            // Update Raycaster for both Dragging and Hover
+            getMouseRay(event);
+
+            // HOVER LOGIC (When not dragging)
+            if (!window.isDragging && window.activeGizmo && window.activeGizmo.visible) {
+                const intersects = raycaster.intersectObject(window.activeGizmo, true);
+                let hoveredSomething = false;
+
+                for (let i = 0; i < intersects.length; i++) {
+                    const obj = intersects[i].object;
+                    if (obj.userData && obj.userData.axis) {
+                        setGizmoHighlight(window.activeGizmo, obj.userData.axis);
+                        document.body.style.cursor = 'pointer';
+                        hoveredSomething = true;
+                        break;
+                    }
+                }
+
+                if (!hoveredSomething) {
+                    setGizmoHighlight(window.activeGizmo, null); // Reset
+                    document.body.style.cursor = 'default';
+                }
+            }
+
+            if (!window.isDragging || !window.selectedAxis || !window.activeGizmo.target) return;
+
+            // ... Existing Drag Logic ...
+            if (!raycaster.ray.intersectPlane(window.dragPlane, window.intersectionPoint)) return;
+
+            window.worldDelta.subVectors(window.intersectionPoint, window.previousPoint);
+            window.previousPoint.copy(window.intersectionPoint);
+
+            window.axisVector.set(0, 0, 0);
+            if (window.selectedAxis === 'X') window.axisVector.x = 1;
+            if (window.selectedAxis === 'Y') window.axisVector.y = 1;
+            if (window.selectedAxis === 'Z') window.axisVector.z = 1;
+
+            if (window.selectedAxis === 'SCREEN') {
+                window.engineRef.camera.getWorldDirection(window.axisVector);
+                window.axisVector.negate(); // Axis points towards camera
+            }
+
+            // UNIFORM/PLANE SCALE: Use Screen X (Camera Right) as control axis
+            if (window.currentMode === 'scale' && (window.selectedAxis === 'XYZ' || window.selectedAxis === 'XZ')) {
+                const camDir = new THREE.Vector3();
+                window.engineRef.camera.getWorldDirection(camDir);
+                const camRight = new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up).normalize();
+                window.axisVector.copy(camRight);
+            }
+
+            // Apply Local Orientation for standard axes (Not SCREEN, Not XYZ)
+            if (window.isLocal && window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'SCREEN') {
+                window.axisVector.applyQuaternion(window.activeGizmo.target.quaternion);
+            }
+            if (window.currentMode === 'rotate') {
+                // IMPROVED ROTATION
+                const viewDir = new THREE.Vector3().subVectors(window.engineRef.camera.position, window.activeGizmo.target.position).normalize();
+                const tangent = new THREE.Vector3().crossVectors(window.axisVector, viewDir).normalize();
+
+                const p1 = window.activeGizmo.target.position.clone();
+                p1.project(window.engineRef.camera);
+                const p2 = window.activeGizmo.target.position.clone().add(tangent);
+                p2.project(window.engineRef.camera);
+                const screenTangent = new THREE.Vector2(p2.x - p1.x, p2.y - p1.y).normalize();
+
+                const mouseDelta = new THREE.Vector2(event.movementX, -event.movementY).normalize();
+                const magnitude = Math.sqrt(event.movementX * event.movementX + event.movementY * event.movementY);
+
+                const influence = mouseDelta.dot(screenTangent);
+                const amount = influence * magnitude * 0.005;
+
+                let rotationAmount = amount;
+
+                if (window.selectedAxis === 'XYZ') {
+                    // TRACKBALL ROTATION: Rotate around camera Up and Right axes
+                    const camUp = new THREE.Vector3().copy(window.engineRef.camera.up).normalize();
+                    const camDir = new THREE.Vector3();
+                    window.engineRef.camera.getWorldDirection(camDir);
+                    const camRight = new THREE.Vector3().crossVectors(camDir, camUp).normalize();
+
+                    const sensitivity = 0.005;
+                    const rotX = event.movementX * sensitivity;
+                    const rotY = event.movementY * sensitivity;
+
+                    // Apply to target (or MultiSelectionProxy)
+                    window.activeGizmo.target.rotateOnWorldAxis(camUp, rotX);
+                    window.activeGizmo.target.rotateOnWorldAxis(camRight, rotY);
+
+                    // Multi-selection Propagator
+                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
+                        const selected = getSelectedObjects();
+                        const pivot = window.activeGizmo.target.position;
+
+                        selected.forEach(go => {
+                            // 1. Rotate Orientation
+                            go.mesh.rotateOnWorldAxis(camUp, rotX);
+                            go.mesh.rotateOnWorldAxis(camRight, rotY);
+
+                            // 2. Orbit Position around Pivot
+                            const worldPos = new THREE.Vector3();
+                            go.mesh.getWorldPosition(worldPos);
+
+                            let relative = worldPos.sub(pivot);
+                            relative.applyAxisAngle(camUp, rotX);
+                            relative.applyAxisAngle(camRight, rotY);
+
+                            const newWorldPos = pivot.clone().add(relative);
+                            if (go.mesh.parent) {
+                                go.mesh.parent.worldToLocal(newWorldPos);
+                            }
+                            go.mesh.position.copy(newWorldPos);
+                        });
+                    }
+
+                    return;
+                }
+
+                if (window.selectedAxis === 'SCREEN') {
+                    // SCREEN Axis: Angle-based "Wheel" tracking
+                    const screenPos = window.activeGizmo.position.clone().project(window.engineRef.camera);
+                    const canvas = document.querySelector('#gl-canvas');
+                    const rect = canvas.getBoundingClientRect();
+                    const centerX = rect.left + (screenPos.x * 0.5 + 0.5) * rect.width;
+                    const centerY = rect.top + ((-screenPos.y) * 0.5 + 0.5) * rect.height;
+
+                    const currentAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX);
+
+                    if (window.isFirstDragFrame) {
+                        window.lastRotationAngle = currentAngle;
+                        window.isFirstDragFrame = false;
+                        return;
+                    }
+
+                    rotationAmount = -(currentAngle - window.lastRotationAngle);
+
+                    // Handle wrapping
+                    if (rotationAmount > Math.PI) rotationAmount -= Math.PI * 2;
+                    if (rotationAmount < -Math.PI) rotationAmount += Math.PI * 2;
+
+                    window.lastRotationAngle = currentAngle;
+                }
+
+                window.activeGizmo.target.rotateOnWorldAxis(window.axisVector.normalize(), rotationAmount);
+
+                // Multi-selection Propagator - Rotation
+                if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
+                    const selected = getSelectedObjects();
+                    const pivot = window.activeGizmo.target.position;
+                    const axis = window.axisVector; // Already normalized line above
+
+                    selected.forEach(go => {
+                        // 1. Rotate Orientation
+                        go.mesh.rotateOnWorldAxis(axis, rotationAmount);
+
+                        // 2. Orbit Position around Pivot
+                        const worldPos = new THREE.Vector3();
+                        go.mesh.getWorldPosition(worldPos);
+
+                        const relative = worldPos.sub(pivot);
+                        relative.applyAxisAngle(axis, rotationAmount);
+                        const newWorldPos = pivot.clone().add(relative);
+
+                        // Convert back to local space if parented
+                        if (go.mesh.parent) {
+                            go.mesh.parent.worldToLocal(newWorldPos);
+                        }
+                        go.mesh.position.copy(newWorldPos);
+                    });
+                }
+
+            } else {
+                // The moveAmount is calculated here for constrained movement, but not used for XYZ or XZ plane
+                // const moveAmount = window.worldDelta.dot(window.axisVector.normalize());
+
+                if (window.currentMode === 'translate') {
+                    let moveVector;
+                    if (window.selectedAxis === 'XYZ') {
+                        // SCREEN-SPACE PAN: Use full 3D world delta
+                        moveVector = window.worldDelta.clone();
+                    } else if (window.selectedAxis === 'XZ') {
+                        // Horizontal plane movement (Local or World)
+                        const upVector = new THREE.Vector3(0, 1, 0);
+                        if (window.isLocal) upVector.applyQuaternion(window.activeGizmo.target.quaternion);
+
+                        // Movement is the full worldDelta minus the component along the normal (upVector)
+                        const verticalComponent = upVector.clone().multiplyScalar(window.worldDelta.dot(upVector));
+                        moveVector = window.worldDelta.clone().sub(verticalComponent);
+                    } else {
+                        // CONSTRAINED MOVEMENT: Project delta onto axis
+                        const moveAmount = window.worldDelta.dot(window.axisVector.normalize()); // Recalculate here
+                        moveVector = window.axisVector.clone().multiplyScalar(moveAmount);
+                    }
+
+                    window.activeGizmo.target.position.add(moveVector);
+
+                    // Multi-selection Propagator - Translate
+                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
+                        const selected = getSelectedObjects();
+                        selected.forEach(go => {
+                            if (go.mesh) {
+                                // Apply the same moveVector to all selected objects
+                                go.mesh.position.add(moveVector);
+                            }
+                        });
+                    }
+                }
+                else if (window.currentMode === 'scale') {
+                    // Capture previous scale to calculate ratio
+                    const prevScale = window.activeGizmo.target.scale.clone();
+
+                    // Re-calculate moveAmount for scaling
+                    const moveAmount = window.worldDelta.dot(window.axisVector.normalize());
+
+                    if (window.selectedAxis === 'XYZ') {
+                        // UNIFORM SCALE
+                        // Use X movement or dot product for amount
+                        const uniformAmount = moveAmount; // Already calculated from dot product
+                        window.activeGizmo.target.scale.addScalar(uniformAmount);
+                    } else if (window.selectedAxis === 'XZ') {
+                        // XZ PLANE SCALE
+                        window.activeGizmo.target.scale.x += moveAmount;
+                        window.activeGizmo.target.scale.z += moveAmount;
+                    } else {
+                        if (window.selectedAxis === 'X') window.activeGizmo.target.scale.x += moveAmount;
+                        if (window.selectedAxis === 'Y') window.activeGizmo.target.scale.y += moveAmount;
+                        if (window.selectedAxis === 'Z') window.activeGizmo.target.scale.z += moveAmount;
+                    }
+
+                    // Multi-selection Propagator - Scale
+                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
+                        const selected = getSelectedObjects();
+                        const pivot = window.activeGizmo.target.position;
+
+                        // Calculate ratios (avoid div by zero, default to 1)
+                        const rx = (prevScale.x === 0) ? 1 : (window.activeGizmo.target.scale.x / prevScale.x);
+                        const ry = (prevScale.y === 0) ? 1 : (window.activeGizmo.target.scale.y / prevScale.y);
+                        const rz = (prevScale.z === 0) ? 1 : (window.activeGizmo.target.scale.z / prevScale.z);
+
+                        selected.forEach(go => {
+                            // IGNORE NON-SCALABLE OBJECTS
+                            if (go.type === 'Camera' || go.type === 'GlobalLight' || go.type === 'DirectionalLight') return;
+
+                            // 1. Scale Dimensions
+                            go.mesh.scale.x *= rx;
+                            go.mesh.scale.y *= ry;
+                            go.mesh.scale.z *= rz;
+
+                            // 2. Repo offset from pivot
+                            const worldPos = new THREE.Vector3();
+                            go.mesh.getWorldPosition(worldPos);
+                            const relative = worldPos.sub(pivot);
+
+                            relative.x *= rx;
+                            relative.y *= ry;
+                            relative.z *= rz;
+
+                            const newWorldPos = pivot.clone().add(relative);
+                            if (go.mesh.parent) {
+                                go.mesh.parent.worldToLocal(newWorldPos);
+                            }
+                            go.mesh.position.copy(newWorldPos);
+                        });
+                    }
+                }
+
+                window.activeGizmo.updatePosition(window.isLocal);
+
+                // Sync physics while dragging so debug wireframes follow instantly
+                if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
+                    getSelectedObjects().forEach(go => {
+                        if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                    });
+                } else if (window.activeGizmo.target.userData && window.activeGizmo.target.userData.gameObject) {
+                    const go = window.activeGizmo.target.userData.gameObject;
+                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                }
+            }
+
+            // Update Inspector values in real-time (efficient, no DOM recreation)
+            if (window.updateInspectorValues) window.updateInspectorValues();
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            // Reset Highlight on mouse up (just in case)
+            if (window.activeGizmo) setGizmoHighlight(window.activeGizmo, null);
+            // Don't interfere with input/button/select elements
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
+                return;
+            }
+
+            // End Dragging
+            if (window.isDragging && window.activeGizmo && window.activeGizmo.target) {
+                // Multi-Selection Logic
+                if (window.activeGizmo.target.name === 'MultiSelectionProxy') {
+                    if (window.startTransform && Array.isArray(window.startTransform)) {
+                        const commands = [];
+                        // startTransform is array of {uuid, data, offsetFromProxy}
+                        const selected = getSelectedObjects(); // Use list for efficient lookup
+                        window.startTransform.forEach(item => {
+                            const obj = selected.find(s => s.uuid === item.uuid);
+                            if (obj) {
+                                const startData = item.data;
+                                const endData = captureTransform(obj);
+
+                                if (!startData.position.equals(endData.position) ||
+                                    !startData.rotation.equals(endData.rotation) ||
+                                    !startData.scale.equals(endData.scale)) {
+
+                                    commands.push(new SetTransformCommand(window.engineRef, obj.uuid, startData, endData));
+
+                                    // CRITICAL: Reinitialize physics if scale changed (only for standard GameObjects)
+                                    if (!obj.isVirtual && !startData.scale.equals(endData.scale) && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
+                                        console.log(`Gizmo scale changed for "${obj.name}" (${obj.physicsType}), reinitializing physics...`);
+                                        obj.initPhysicsBody(window.engineRef);
+                                    }
+                                }
+                            }
+                        });
+
+                        if (commands.length > 0) {
+                            window.historyRef.execute(new CompositeCommand("Multi-Transform", commands));
+                        }
+                    }
+                }
+                // Single Object Logic
+                else {
+                    const selectedObjs = getSelectedObjects();
+                    if (selectedObjs.length === 1 && window.startTransform && !Array.isArray(window.startTransform)) {
+                        const obj = selectedObjs[0];
+                        const endTransform = captureTransform(obj);
+
+                        // Check if changed
+                        if (!window.startTransform.position.equals(endTransform.position) ||
+                            !window.startTransform.rotation.equals(endTransform.rotation) ||
+                            !window.startTransform.scale.equals(endTransform.scale)) {
+
+                            // Push Command
+                            const cmd = new SetTransformCommand(window.engineRef, obj.uuid, window.startTransform, endTransform);
+                            window.historyRef.execute(cmd);
+
+                            // CRITICAL: Reinitialize physics if scale changed (only for standard GameObjects)
+                            if (!obj.isVirtual && !window.startTransform.scale.equals(endTransform.scale) && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
+                                console.log(`Gizmo scale changed for "${obj.name}" (${obj.physicsType}), reinitializing physics...`);
+                                obj.initPhysicsBody(window.engineRef);
+                            }
+                        }
+                    }
+                }
+
+                window.startTransform = null;
+
+                // Final Inspector refresh after manipulation ends
+                if (window.refreshInspector) window.refreshInspector();
+            }
+            window.selectedAxis = null;
+            window.isDragging = false;
+        });
+
+
+
+    const controller = {
+        captureTransform,
+        setGizmoHighlight,
+        installGlobals() {
+            windowRef.captureTransform = captureTransform;
+            return controller;
+        }
+    };
+
+    controller.installGlobals();
+    windowRef.__viewportInteractionController = controller;
+    setEditorContextValue('viewportInteractionController', controller);
+    return controller;
+}

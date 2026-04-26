@@ -1,0 +1,239 @@
+﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+export function createProjectAssetCreationController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const THREERef = options.THREE || globalThis.THREE;
+
+    if (!windowRef || !THREERef) return null;
+    if (windowRef.__projectAssetCreationController) return windowRef.__projectAssetCreationController;
+
+    const getProjectRoot = () => (typeof options.getProjectRoot === 'function' ? options.getProjectRoot() : (windowRef.projectRoot || ''));
+    const getEditorModal = () => (typeof options.getEditorModal === 'function' ? options.getEditorModal() : windowRef.EditorModal);
+    const loadDirectory = (...args) => {
+        if (typeof options.loadDirectory === 'function') return options.loadDirectory(...args);
+        if (typeof windowRef.loadDirectory === 'function') return windowRef.loadDirectory(...args);
+        return undefined;
+    };
+    const showToast = (...args) => {
+        if (typeof options.showToast === 'function') {
+            options.showToast(...args);
+            return;
+        }
+        if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
+    };
+
+    function alertUser(message) {
+        if (typeof options.alertUser === 'function') {
+            options.alertUser(message);
+            return;
+        }
+        if (typeof windowRef.alert === 'function') windowRef.alert(message);
+    }
+
+    async function uiAddLogic(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Logic Name:', 'NewLogic')
+            : null;
+        if (!name) return;
+
+        const filename = name.endsWith('.logic') ? name : name + '.logic';
+        const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/logics');
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+
+        const defaultLogic = {
+            last_node_id: 0,
+            last_link_id: 0,
+            nodes: [],
+            links: [],
+            groups: [],
+            config: {},
+            extra: {},
+            version: 0.4
+        };
+
+        try {
+            const res = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: JSON.stringify(defaultLogic, null, 2)
+                })
+            });
+
+            if (res.ok) {
+                showToast('Logic file created: ' + filename);
+                loadDirectory(targetDir || (projectRoot.replace(/\\/g, '/') + '/logics'));
+            } else {
+                alertUser('Failed to create logic file: ' + await res.text());
+            }
+        } catch (error) {
+            console.error('Error creating logic:', error);
+            alertUser('Error creating logic: ' + error.message);
+        }
+    }
+
+    async function uiAddMaterial(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Material Name:', 'NewMaterial')
+            : null;
+        if (!name) return;
+
+        const filename = name.endsWith('.mat') ? name : name + '.mat';
+        const parentPath = targetDir || projectRoot;
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+
+        const defaultMat = {
+            metadata: { version: 4.5, type: 'Material', generator: 'Material.toJSON' },
+            uuid: THREERef.MathUtils.generateUUID(),
+            type: 'MeshStandardMaterial',
+            color: 16777215,
+            roughness: 0.5,
+            metalness: 0,
+            emissive: 0,
+            side: 0
+        };
+
+        try {
+            await windowRef.fetch('/api/save', {
+                method: 'POST',
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: JSON.stringify(defaultMat, null, 2)
+                })
+            });
+
+            showToast('Material Created!');
+            loadDirectory(parentPath);
+        } catch (error) {
+            alertUser('Error creating material: ' + error);
+        }
+    }
+
+    async function uiAddScriptAsset(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Script Name:', 'NewScript')
+            : null;
+        if (!name) return;
+
+        const filename = name.endsWith('.js') ? name : name + '.js';
+        const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/scripts');
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+        const template = `
+export function start(ctx) {
+    console.log("Script ${filename} started on " + ctx.gameObject.name);
+}
+
+export function update(ctx) {
+    // const deltaTime = ctx.time.deltaTime;
+}
+`.trimStart();
+
+        try {
+            const res = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: template
+                })
+            });
+
+            if (!res.ok) {
+                alertUser('Failed to create script file: ' + await res.text());
+                return;
+            }
+
+            showToast('Script file created: ' + filename);
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('scripteditor');
+            }
+            if (typeof windowRef.uiScriptEditorLoad === 'function') {
+                windowRef.uiScriptEditorLoad(fullPath);
+            }
+        } catch (error) {
+            console.error('Error creating script:', error);
+            alertUser('Error creating script: ' + error.message);
+        }
+    }
+
+    async function uiAddDatabase(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Database Name:', 'NewDatabase')
+            : null;
+        if (!name) return;
+
+        const filename = name.endsWith('.db') ? name : name + '.db';
+        const parentPath = targetDir || projectRoot;
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+
+        try {
+            const res = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: '[]'
+                })
+            });
+
+            if (res.ok) {
+                showToast('Database file created: ' + filename);
+                loadDirectory(parentPath);
+            } else {
+                alertUser('Failed to create database file: ' + await res.text());
+            }
+        } catch (error) {
+            console.error('Error creating database:', error);
+            alertUser('Error creating database: ' + error.message);
+        }
+    }
+
+    const controller = {
+        uiAddLogic,
+        uiAddMaterial,
+        uiAddScriptAsset,
+        uiAddDatabase,
+        installGlobals() {
+            windowRef.uiAddLogic = uiAddLogic;
+            windowRef.uiAddMaterial = uiAddMaterial;
+            windowRef.uiAddScriptAsset = uiAddScriptAsset;
+            windowRef.uiAddDatabase = uiAddDatabase;
+            return controller;
+        }
+    };
+
+    controller.installGlobals();
+    windowRef.__projectAssetCreationController = controller;
+    setEditorContextValue('projectAssetCreationController', controller);
+    return controller;
+}

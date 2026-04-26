@@ -1,0 +1,163 @@
+{
+  "metadata": {
+    "type": "EDGEProjectGUI",
+    "version": 1,
+    "viewportWidth": 1280,
+    "viewportHeight": 720,
+    "widgetTemplates": []
+  },
+  "interfaces": [
+    {
+      "id": "interface-1mogkjmnzfbe1b",
+      "name": "Main Interface",
+      "layer": 0,
+      "visible": true,
+      "interactive": true,
+      "widgets": [
+        {
+          "id": "widget-k5d3y9modxl77n",
+          "type": "button",
+          "parentId": null,
+          "name": "Button 1",
+          "x": 122,
+          "y": 639,
+          "width": 180,
+          "height": 48,
+          "anchor": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            32,
+            615,
+            -212,
+            -663
+          ],
+          "text": "Button",
+          "visible": true,
+          "enabled": true,
+          "logicName": "",
+          "action": "",
+          "color": "#ffffff",
+          "backgroundColor": "#3b82f6",
+          "borderColor": "#8db8ff",
+          "borderWidth": 1,
+          "radius": 8,
+          "fontSize": 18,
+          "fontWeight": 700,
+          "textLayout": "horizontal",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {},
+          "appearanceMode": "default",
+          "clickScale": 0.92,
+          "clickScaleAnimate": false,
+          "clickScaleSpeed": 12,
+          "buttonStates": {
+            "normal": {
+              "color": "#ffffff",
+              "backgroundColor": "#3b82f6",
+              "borderColor": "#8db8ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "over": {
+              "color": "#ffffff",
+              "backgroundColor": "#4d93ff",
+              "borderColor": "#a8caff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "click": {
+              "color": "#ffffff",
+              "backgroundColor": "#2f70dc",
+              "borderColor": "#75a9ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            }
+          },
+          "spriteSheet": {
+            "texturePath": "",
+            "columns": 1,
+            "rows": 1
+          },
+          "spriteStates": {
+            "idle": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "over": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "click": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2858 @@
+﻿const _cache = Symbol('logicCache');
+const _jitCache = Symbol('jitCache');
+const GUI_NODE_TYPES = new Set(['Quintal-on-gui-click', 'Quintal-get-gui-widget', 'Quintal-set-widget-text', 'Quintal-set-widget-visible', 'Quintal-set-widget-enabled', 'Quintal-set-cursor-visible', 'Quintal-set-cursor', 'Quintal-set-mouse-position', 'Quintal-get-mouse-position']);
+const TARGET_CONTEXT_NODE_TYPES = new Set([
+    'Quintal-apply-movement',
+    'Quintal-is-ground',
+    'Quintal-set-velocity',
+    'Quintal-jump',
+    'Quintal-set-angular-velocity',
+    'Quintal-apply-impulse',
+    'Quintal-rotate',
+    'Quintal-play-action',
+    'Quintal-raycast',
+    'Quintal-character-controller',
+    'Quintal-3rd-person-camera',
+    'Quintal-motion-sensor',
+    'Quintal-get-object-var',
+    'Quintal-set-object-var'
+]);
+
+export class LogicRunner {
+    constructor(engine) {
+        this.engine = engine;
+        this.gameObject = null;
+        this.isRunning = false;
+        this.frameCounter = 0;
+    }
+
+    _deepClone(value) {
+        if (typeof globalThis.structuredClone === 'function') {
+            return globalThis.structuredClone(value);
+        }
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    _normalizeGroupLibrary(rawLibrary) {
+        const normalized = { version: 1, groups: [] };
+        if (!rawLibrary || typeof rawLibrary !== 'object') return normalized;
+        const sourceGroups = Array.isArray(rawLibrary.groups) ? rawLibrary.groups : [];
+        normalized.version = Number.isFinite(Number(rawLibrary.version)) ? Number(rawLibrary.version) : 1;
+        normalized.groups = sourceGroups.map((group, index) => ({
+            id: group && group.id ? String(group.id) : `grp_${index}`,
+            name: group && group.name ? String(group.name) : `Group ${index + 1}`,
+            inputs: Array.isArray(group && group.inputs) ? group.inputs : [],
+            outputs: Array.isArray(group && group.outputs) ? group.outputs : [],
+            nodes: Array.isArray(group && group.nodes) ? group.nodes : [],
+            links: Array.isArray(group && group.links) ? group.links : []
+        }));
+        return normalized;
+    }
+
+    _normalizeLogicShape(logicData) {
+        if (!logicData.states) {
+            logicData.states = [{
+                id: 'default',
+                name: 'Main',
+                nodes: logicData.nodes || [],
+                links: logicData.links || []
+            }];
+            logicData.activeStateId = 'default';
+        }
+        return logicData;
+    }
+
+    _findCyclicGroupIds(groupsById, groupPrefix = 'Quintal-group-') {
+        const dependencies = new Map();
+
+        groupsById.forEach((group, groupId) => {
+            const deps = new Set();
+            const nodes = Array.isArray(group && group.nodes) ? group.nodes : [];
+            nodes.forEach((node) => {
+                if (!node || typeof node.type !== 'string' || !node.type.startsWith(groupPrefix)) return;
+                const idFromType = String(node.type).slice(groupPrefix.length);
+                const depId = node.data && node.data._groupId ? String(node.data._groupId) : idFromType;
+                if (depId) deps.add(depId);
+            });
+            dependencies.set(groupId, deps);
+        });
+
+        const visiting = new Set();
+        const visited = new Set();
+        const stack = [];
+        const cyclic = new Set();
+
+        const markCycleFrom = (groupId) => {
+            const startIndex = stack.indexOf(groupId);
+            if (startIndex >= 0) {
+                for (let i = startIndex; i < stack.length; i++) {
+                    cyclic.add(stack[i]);
+                }
+            }
+            cyclic.add(groupId);
+        };
+
+        const dfs = (groupId) => {
+            if (visited.has(groupId)) return;
+            if (visiting.has(groupId)) {
+                markCycleFrom(groupId);
+                return;
+            }
+
+            visiting.add(groupId);
+            stack.push(groupId);
+
+            const deps = dependencies.get(groupId) || new Set();
+            deps.forEach((depId) => {
+                if (!groupsById.has(depId)) return;
+                if (visiting.has(depId)) {
+                    markCycleFrom(depId);
+                    return;
+                }
+                dfs(depId);
+            });
+
+            stack.pop();
+            visiting.delete(groupId);
+            visited.add(groupId);
+        };
+
+        groupsById.forEach((_group, groupId) => dfs(groupId));
+        return cyclic;
+    }
+
+    expandGroups(logicData, groupLibrary = null) {
+        const cloned = this._deepClone(logicData || {});
+        this._normalizeLogicShape(cloned);
+
+        const library = this._normalizeGroupLibrary(groupLibrary || cloned._groupLibrary || {});
+        if (!Array.isArray(library.groups) || library.groups.length === 0) {
+            return cloned;
+        }
+
+        const groupsById = new Map();
+        library.groups.forEach((group) => {
+            if (!group || !group.id) return;
+            groupsById.set(String(group.id), group);
+        });
+
+        const GROUP_PREFIX = 'Quintal-group-';
+        const GROUP_INPUT_NODE_TYPE = 'Quintal-group-inputs';
+        const GROUP_OUTPUT_NODE_TYPE = 'Quintal-group-outputs';
+        const cyclicGroupIds = this._findCyclicGroupIds(groupsById, GROUP_PREFIX);
+        const warnedMissing = new Set();
+        const warnedCyclic = new Set();
+
+        const createLink = (sNode, sPort, tNode, tPort) => ({
+            id: 'link_' + Math.random().toString(36).substr(2, 9),
+            sNode,
+            sPort,
+            tNode,
+            tPort
+        });
+
+        (cloned.states || []).forEach((state) => {
+            state.nodes = Array.isArray(state.nodes) ? state.nodes : [];
+            state.links = Array.isArray(state.links) ? state.links : [];
+
+            const maxPasses = 64;
+            let pass = 0;
+
+            while (pass < maxPasses) {
+                pass += 1;
+
+                const nodes = Array.isArray(state.nodes) ? state.nodes : [];
+                const links = Array.isArray(state.links) ? state.links : [];
+                const groupNodes = nodes.filter((node) => node && typeof node.type === 'string' && node.type.startsWith(GROUP_PREFIX));
+                if (groupNodes.length === 0) break;
+
+                const groupNodeIds = new Set(groupNodes.map((node) => node.id));
+                const nextNodes = nodes.filter((node) => !groupNodeIds.has(node.id)).map((node) => this._deepClone(node));
+                const nextLinks = links
+                    .filter((link) => !groupNodeIds.has(link.sNode) && !groupNodeIds.has(link.tNode))
+                    .map((link) => this._deepClone(link));
+
+                let expandedAny = false;
+
+                groupNodes.forEach((instanceNode) => {
+                    const groupIdFromType = String(instanceNode.type).slice(GROUP_PREFIX.length);
+                    const groupId = (instanceNode.data && instanceNode.data._groupId) ? String(instanceNode.data._groupId) : groupIdFromType;
+                    const groupDef = groupsById.get(groupId);
+
+                    const inboundInstanceLinks = links.filter((link) => link.tNode === instanceNode.id);
+                    const outboundInstanceLinks = links.filter((link) => link.sNode === instanceNode.id);
+
+                    const keepAsInstance = () => {
+                        nextNodes.push(this._deepClone(instanceNode));
+                        const seen = new Set();
+                        [...inboundInstanceLinks, ...outboundInstanceLinks].forEach((link) => {
+                            if (!link || !link.id || seen.has(link.id)) return;
+                            seen.add(link.id);
+                            nextLinks.push(this._deepClone(link));
+                        });
+                    };
+
+                    if (!groupDef) {
+                        if (!warnedMissing.has(groupId)) {
+                            console.warn('[Quintal Logic] Group definition not found for group id:', groupId);
+                            warnedMissing.add(groupId);
+                        }
+                        keepAsInstance();
+                        return;
+                    }
+
+                    if (cyclicGroupIds.has(groupId)) {
+                        if (!warnedCyclic.has(groupId)) {
+                            console.warn('[Quintal Logic] Cyclic group dependency detected. Group expansion skipped for:', groupId);
+                            warnedCyclic.add(groupId);
+                        }
+                        keepAsInstance();
+                        return;
+                    }
+
+                    expandedAny = true;
+
+                    const internalNodesRaw = Array.isArray(groupDef.nodes) ? groupDef.nodes : [];
+                    const internalNodes = internalNodesRaw.filter((internalNode) => (
+                        internalNode &&
+                        internalNode.type !== GROUP_INPUT_NODE_TYPE &&
+                        internalNode.type !== GROUP_OUTPUT_NODE_TYPE
+                    ));
+                    const internalNodeIds = new Set(internalNodes.map((internalNode) => internalNode.id));
+                    const internalLinksRaw = Array.isArray(groupDef.links) ? groupDef.links : [];
+                    const internalLinks = internalLinksRaw.filter((internalLink) => (
+                        internalLink &&
+                        internalNodeIds.has(internalLink.sNode) &&
+                        internalNodeIds.has(internalLink.tNode)
+                    ));
+                    const inputDefs = Array.isArray(groupDef.inputs) ? groupDef.inputs : [];
+                    const outputDefs = Array.isArray(groupDef.outputs) ? groupDef.outputs : [];
+
+                    const idMap = new Map();
+                    internalNodes.forEach((internalNode) => {
+                        if (!internalNode || !internalNode.id) return;
+                        idMap.set(internalNode.id, instanceNode.id + '__' + internalNode.id);
+                    });
+
+                    internalNodes.forEach((internalNode) => {
+                        if (!internalNode || !internalNode.id) return;
+                        const clonedInternal = this._deepClone(internalNode);
+                        clonedInternal.id = idMap.get(internalNode.id);
+                        nextNodes.push(clonedInternal);
+                    });
+
+                    internalLinks.forEach((internalLink) => {
+                        if (!internalLink) return;
+                        const mappedSource = idMap.get(internalLink.sNode);
+                        const mappedTarget = idMap.get(internalLink.tNode);
+                        if (!mappedSource || !mappedTarget) return;
+                        nextLinks.push(createLink(mappedSource, internalLink.sPort, mappedTarget, internalLink.tPort));
+                    });
+
+                    const inputById = new Map(inputDefs.map((def) => [String(def.id), def]));
+                    const outputById = new Map(outputDefs.map((def) => [String(def.id), def]));
+
+                    inboundInstanceLinks.forEach((inboundLink) => {
+                        const inputDef = inputById.get(String(inboundLink.tPort));
+                        if (!inputDef || !inputDef.targetNodeId || !inputDef.targetPortId) return;
+                        const mappedTargetNode = idMap.get(inputDef.targetNodeId);
+                        if (!mappedTargetNode) return;
+                        nextLinks.push(createLink(inboundLink.sNode, inboundLink.sPort, mappedTargetNode, inputDef.targetPortId));
+                    });
+
+                    outboundInstanceLinks.forEach((outboundLink) => {
+                        const outputDef = outputById.get(String(outboundLink.sPort));
+                        if (!outputDef || !outputDef.sourceNodeId || !outputDef.sourcePortId) return;
+                        const mappedSourceNode = idMap.get(outputDef.sourceNodeId);
+                        if (!mappedSourceNode) return;
+                        nextLinks.push(createLink(mappedSourceNode, outputDef.sourcePortId, outboundLink.tNode, outboundLink.tPort));
+                    });
+                });
+
+                state.nodes = nextNodes;
+                state.links = nextLinks;
+
+                if (!expandedAny) break;
+            }
+
+            if (pass >= maxPasses) {
+                console.warn('[Quintal Logic] Group expansion stopped due to max pass safety limit.');
+            }
+        });
+
+        return cloned;
+    }
+
+    _ensureIndex(logicData) {
+        if (logicData[_cache] && logicData[_cache].source === logicData) {
+            return logicData[_cache];
+        }
+
+        this._normalizeLogicShape(logicData);
+
+        const stateIndices = new Map();
+        logicData.states.forEach(state => {
+            const nodes = state.nodes || [];
+            const links = state.links || [];
+
+            const nodeMap = new Map();
+            const entryNodesByEvent = new Map();
+
+            nodes.forEach(n => {
+                nodeMap.set(n.id, n);
+                if (n.type && n.type.startsWith('Quintal-')) {
+                    const event = n.type.substring(6); // 'update', 'start', etc.
+                    if (!entryNodesByEvent.has(event)) entryNodesByEvent.set(event, []);
+                    entryNodesByEvent.get(event).push(n);
+                }
+            });
+
+            // Indexed by target (for Data resolution)
+            const linksByTarget = new Map();
+            // Indexed by source (for Execution flow)
+            const linksBySource = new Map();
+
+            links.forEach(l => {
+                // Target index
+                if (!linksByTarget.has(l.tNode)) linksByTarget.set(l.tNode, new Map());
+                linksByTarget.get(l.tNode).set(l.tPort, l);
+
+                // Source index
+                if (!linksBySource.has(l.sNode)) linksBySource.set(l.sNode, new Map());
+                const sourcePortMap = linksBySource.get(l.sNode);
+                if (!sourcePortMap.has(l.sPort)) sourcePortMap.set(l.sPort, []);
+                sourcePortMap.get(l.sPort).push(l);
+            });
+
+            stateIndices.set(state.id, { nodes: nodeMap, entryNodesByEvent, linksByTarget, linksBySource, links });
+        });
+
+        const index = { states: stateIndices, source: logicData };
+        logicData[_cache] = index;
+        return index;
+    }
+
+    compile(logicData, eventType = 'update', stateId) {
+        const cacheKey = `${stateId}_${eventType}`;
+        if (logicData[_jitCache] && logicData[_jitCache][cacheKey]) {
+            return logicData[_jitCache][cacheKey];
+        }
+
+        const mainIndex = this._ensureIndex(logicData);
+        const index = mainIndex.states.get(stateId);
+        if (!index) return null;
+        if (Array.from(index.nodes.values()).some(node => GUI_NODE_TYPES.has(node.type) || TARGET_CONTEXT_NODE_TYPES.has(node.type))) return null;
+
+        const entryNodes = index.entryNodesByEvent.get(eventType) || [];
+
+        let code = `// JIT Compiled Quintal Logic: ${eventType} (State: ${stateId})\n`;
+        code += `const Quintal = engine.Quintal;\n`;
+        code += `const input = engine.input;\n`;
+        code += `const self = gameObject;\n`;
+
+        // Declare and retrieve node data from the gameObject to ensure persistence across frames
+        code += `if (!gameObject._Quintal_node_data) gameObject._Quintal_node_data = new Map();\n`;
+        const nidMap = new Map();
+        for (const [nodeId, node] of index.nodes) {
+            const safeId = nodeId.replace(/-/g, '_');
+            nidMap.set(nodeId, safeId);
+            code += `let node_${safeId}_data = (() => {
+                let d = gameObject._Quintal_node_data.get("${nodeId}");
+                if (!d) { d = {}; gameObject._Quintal_node_data.set("${nodeId}", d); }
+                return d;
+            })();\n`;
+        }
+        code += `\n`;
+
+        const visited = new Set();
+        const nodeCode = (node) => {
+            if (!node || visited.has(node.id)) return "";
+            visited.add(node.id);
+
+            let precode = "";
+            let str = `// Node: ${node.title || node.type} (${node.id})\n`;
+            const sourcePortMap = index.linksBySource.get(node.id);
+
+            // Resolve inputs (simplistic for now)
+            const getVal = (portId, component = null) => {
+                const targetMap = index.linksByTarget.get(node.id);
+                const link = targetMap ? targetMap.get(portId) : null;
+                if (link) {
+                    const sNode = index.nodes.get(link.sNode);
+                    if (sNode) {
+                        if (sNode.type === 'Quintal-get-object') {
+                            return `engine.gameObjects.find(go => go.name === "${sNode.data.objName}")`;
+                        }
+                        if (sNode.type === 'Quintal-get-var') {
+                            return `(engine.gcData?.globalVars?.find(v => v.name === "${sNode.data.varName}")?.val || 0)`;
+                        }
+
+                        // Pure Data Node Handling (e.g. GET INPUT)
+                        if (sNode.type === 'Quintal-key') {
+                            const key = sNode.data.keyName ? `"${sNode.data.keyName}"` : '"Any"';
+                            const state = sNode.data.state || '"hold"';
+                            const snid = link.sNode.replace(/-/g, '_');
+
+                            let codeSnippet = '0';
+                            if (state === 'pressed') {
+                                codeSnippet = `(() => {
+                                    const isDown = input.down(${key});
+                                    const wasDown = !!node_${snid}_data._wasDown;
+                                    node_${snid}_data._wasDown = isDown;
+                                    return (isDown && !wasDown) ? 1 : 0;
+                                })()`;
+                            } else if (state === 'released') {
+                                codeSnippet = `(() => {
+                                    const isDown = input.down(${key});
+                                    const wasDown = !!node_${snid}_data._wasDown;
+                                    node_${snid}_data._wasDown = isDown;
+                                    return (!isDown && wasDown) ? 1 : 0;
+                                })()`;
+                            } else if (state === 'hold') codeSnippet = `(input.down(${key}) ? 1 : 0)`;
+                            else if (state === 'Axis') codeSnippet = `(input.axis ? input.axis(${key}) : 0)`;
+                            else if (state === 'Axis2') codeSnippet = `(input.axis2 ? input.axis2(${key}) : {x:0,y:0})`;
+
+                            return `(node_${snid}_data["output"] = ${codeSnippet})${component ? '["' + component + '"]' : ''}`;
+                        }
+
+                        // JIT data dependencies lazily
+                        if (!visited.has(link.sNode)) {
+                            precode += nodeCode(sNode);
+                        }
+
+                        return `node_${link.sNode.replace(/-/g, '_')}_data["${link.sPort}"]${component ? '["' + component + '"]' : ''}`;
+                    }
+                }
+                const inlineVal = node.data ? node.data[portId] : undefined;
+                if (inlineVal === undefined) return 0;
+                if (typeof inlineVal === 'string') return `"${inlineVal}"`;
+                if (typeof inlineVal === 'object') return component ? inlineVal[component] : JSON.stringify(inlineVal);
+                return inlineVal;
+            };
+
+
+            if (node.type === 'Quintal-apply-movement') {
+                const vx = getVal('vec3', 'x');
+                const vy = getVal('vec3', 'y');
+                const vz = getVal('vec3', 'z');
+                const isLocal = getVal('isGlobal');
+                const target = `self`; // simplified
+                str += `if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) { self._rotationLockYRequested = true; }\n`;
+                str += `Quintal.move(${target}, ${vx}, ${vy}, ${vz}, !${isLocal});\n`;
+            }
+
+            if (node.type === 'Quintal-set-velocity') {
+                const vx = getVal('velocity', 'x');
+                const vy = getVal('velocity', 'y');
+                const vz = getVal('velocity', 'z');
+                const isLocal = getVal('isLocal');
+                const targetCode = getVal('targetName');
+                str += `
+{
+    let target = ${targetCode};
+    if (!target || target === "[Self]") target = self;
+    else if (typeof target === "string") target = engine.gameObjects.find(go => go.name === target || go.uuid === target);
+    if (target) Quintal.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+}
+`;
+            }
+
+            if (node.type === 'Quintal-jump') {
+                const targetCode = getVal('target');
+                const forceCode = getVal('jumpForce');
+                const maxJumpsCode = getVal('maxJumps');
+
+                str += `
+{
+    let target = ${targetCode};
+    if (!target || target === "[Self]") target = gameObject;
+    else if (typeof target === "string") target = engine.gameObjects.find(go => go.name === target || go.uuid === target);
+    if (target) engine.Quintal.jump(target, ${forceCode}, ${maxJumpsCode});
+}
+`;
+            }
+
+            if (node.type === 'Quintal-set-angular-velocity') {
+                const ax = getVal('velocity', 'x');
+                const ay = getVal('velocity', 'y');
+                const az = getVal('velocity', 'z');
+                const isLocal = getVal('isLocal');
+                const targetCode = getVal('targetName');
+                str += `
+{
+    let target = ${targetCode};
+    if (!target || target === "[Self]") target = self;
+    else if (typeof target === "string") target = engine.gameObjects.find(go => go.name === target || go.uuid === target);
+    if (target) Quintal.setAngularVelocity(target, ${ax}, ${ay}, ${az}, !${isLocal});
+}
+`;
+            }
+
+            if (node.type === 'Quintal-apply-impulse') {
+                const ix = getVal('impulse', 'x');
+                const iy = getVal('impulse', 'y');
+                const iz = getVal('impulse', 'z');
+                const isLocal = getVal('isLocal');
+                const targetCode = getVal('targetName');
+                str += `
+// Apply Impulse JIT
+{
+    let target = ${targetCode};
+    if (!target || target === "[Self]") target = self;
+    else if (target === "@camera") target = { mesh: engine.camera, body: null };
+    else if (typeof target === "string") {
+        target = engine.gameObjects.find(go => go.name === target || go.uuid === target);
+    }
+    
+    if (target) {
+        let impX = parseFloat(${ix}) || 0;
+        let impY = parseFloat(${iy}) || 0;
+        let impZ = parseFloat(${iz}) || 0;
+        if (${isLocal}) {
+            const q = target.mesh ? target.mesh.quaternion : (target.quaternion || new THREE.Quaternion());
+            const v = new THREE.Vector3(impX, impY, impZ).applyQuaternion(q);
+            impX = v.x; impY = v.y; impZ = v.z;
+        }
+        Quintal.applyImpulse(target, impX, impY, impZ);
+    }
+}
+`;
+            }
+
+            if (node.type === 'Quintal-set-var') {
+                const varName = getVal('varName');
+                const value = getVal('value');
+                str += `
+// Set Global Var JIT
+{
+    const vName = ${varName};
+    const vVal = ${value};
+    if (!engine.gcData) engine.gcData = {};
+    if (!engine.gcData.globalVars) engine.gcData.globalVars = [];
+    let variable = engine.gcData.globalVars.find(v => v.name === vName);
+    if (variable) {
+        variable.val = vVal;
+    } else {
+        engine.gcData.globalVars.push({ name: vName, val: vVal });
+    }
+}
+`;
+            }
+
+            if (node.type === 'Quintal-rotate') {
+                const vx = getVal('vec3', 'x');
+                const vy = getVal('vec3', 'y');
+                const vz = getVal('vec3', 'z');
+                const isLocal = getVal('isGlobal');
+                const target = `self`; // simplified
+                str += `self._rotationLockYRequested = true;\n`;
+                str += `Quintal.rotate(${target}, ${vx}, ${vy}, ${vz}, !${isLocal});\n`;
+            }
+
+            if (node.type === 'Quintal-play-action') {
+                const targetName = getVal('targetName');
+                const actionName = getVal('actionName');
+                const speed = getVal('speed');
+                const loop = getVal('loop');
+                const transition = getVal('transition');
+                const target = `self`; // simplified
+                str += `Quintal.playAction(${target}, ${actionName}, parseFloat(${speed}) || 1.0, !!${loop}, parseFloat(${transition}) || 0.0);\n`;
+            }
+
+
+            if (node.type === 'Quintal-add-objects') {
+                const prefabPath = getVal('prefabPath');
+                const atObject = getVal('atObject');
+                const local = getVal('local');
+                const offsetAdjust = getVal('offsetAdjust');
+                const position = getVal('position');
+                const lifeTime = getVal('lifeTime');
+                const nid = node.id.replace(/-/g, '_');
+                str += `
+{
+    const created_${nid} = engine.logicRunner.spawnPrefabFromLogic(${prefabPath}, ${atObject}, ${position}, ${offsetAdjust}, ${local}, ${lifeTime}, node_${nid}_data);
+    node_${nid}_data["addedObject"] = created_${nid};
+}
+`;
+            }
+            if (node.type === 'Quintal-print') {
+                const val = getVal('value');
+                const nid = node.id.replace(/-/g, '_');
+                str += `
+                {
+                    let v = ${val};
+                    let display;
+                    if (v === null) display = "null";
+                    else if (v === undefined) display = "undefined";
+                    else if (typeof v === 'object') {
+                        if (v.name) display = v.name;
+                        else if (v.constructor && v.constructor.name !== 'Object' && v.constructor.name !== 'Vector3') display = v.constructor.name;
+                        else if (v.x !== undefined && v.y !== undefined) {
+                            let sx = Number(v.x).toFixed(2);
+                            let sy = Number(v.y).toFixed(2);
+                            let sz = v.z !== undefined ? ', ' + Number(v.z).toFixed(2) : '';
+                            display = "(" + sx + ", " + sy + sz + ")";
+                        }
+                        else try { display = JSON.stringify(v); } catch(e) { display = "[Object]"; }
+                    }
+                    else display = String(v);
+                    
+                    engine.print(\`\${self.name}: \${display}\`);
+                    node_${nid}_data["output"] = v;
+                }
+                `;
+            }
+
+            if (node.type === 'Quintal-compare') {
+                const a = getVal('a');
+                const b = getVal('b');
+                const op = getVal('op');
+                str += `let cmp_${node.id.replace(/-/g, '_')} = false;\n`;
+                str += `switch(${op}) {\n`; // Fixed: op should be evaluated, not string literal
+                str += `  case "==": cmp_${node.id.replace(/-/g, '_')} = (${a} == ${b}); break;\n`;
+                str += `  case "!=": cmp_${node.id.replace(/-/g, '_')} = (${a} != ${b}); break;\n`;
+                str += `  case ">": cmp_${node.id.replace(/-/g, '_')} = (${a} > ${b}); break;\n`;
+                str += `  case "<": cmp_${node.id.replace(/-/g, '_')} = (${a} < ${b}); break;\n`;
+                str += `  case ">=": cmp_${node.id.replace(/-/g, '_')} = (${a} >= ${b}); break;\n`;
+                str += `  case "<=": cmp_${node.id.replace(/-/g, '_')} = (${a} <= ${b}); break;\n`;
+                str += `}\n`;
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = cmp_${node.id.replace(/-/g, '_')};\n`;
+            }
+
+            if (node.type === 'Quintal-branch') {
+                const cond = getVal('condition');
+                str += `if (${cond}) {\n`;
+                const tMap = index.linksBySource.get(node.id);
+                if (tMap) {
+                    (tMap.get('true') || []).forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                }
+                str += `} else {\n`;
+                if (tMap) {
+                    (tMap.get('false') || []).forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                }
+                str += `}\n`;
+            }
+
+            if (node.type === 'Quintal-wait') {
+                const timeStr = getVal('time');
+                const repeatStr = getVal('repeat');
+                const onceStr = getVal('once');
+
+                str += `
+                    if (!self._Quintal_timers) self._Quintal_timers = new Map();
+                    let timerData = self._Quintal_timers.get("${node.id}");
+                    const activeState = (context && context.script && context.script.state) ? context.script.state.activeStateId : (self._logicStates ? self._logicStates.get(context.logicData) : null);
+                    
+                    if (!timerData || timerData.stateId !== activeState) {
+                        timerData = { acc: 0, hasTriggered: false, stateId: activeState };
+                        self._Quintal_timers.set("${node.id}", timerData);
+                    }
+
+                    const dt = (engine.time.deltaTime || 0) * 1000;
+                    timerData.acc += dt;
+
+                    let shouldTrigger = false;
+                    let outputVal = false;
+                    const timeMs = parseFloat(${timeStr}) || 0;
+
+                    if (timerData.acc >= timeMs) {
+                        if (${repeatStr}) {
+                            shouldTrigger = true;
+                            outputVal = true;
+                            timerData.acc -= timeMs;
+                        } else if (${onceStr}) {
+                            if (!timerData.hasTriggered) {
+                                shouldTrigger = true;
+                                outputVal = true;
+                                timerData.hasTriggered = true;
+                            }
+                        } else {
+                            shouldTrigger = true;
+                            outputVal = true;
+                        }
+                    }
+
+                    node_${node.id.replace(/-/g, '_')}_data["output"] = outputVal;
+                    if (shouldTrigger) {
+                `;
+                const sourcePortMap = index.linksBySource.get(node.id);
+                if (sourcePortMap) {
+                    const links = sourcePortMap.get('execOut') || [];
+                    links.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                }
+                str += `}\n`;
+            }
+
+            if (node.type === 'Quintal-get-object-var') {
+                const target = getVal('target');
+                const varName = getVal('varName');
+                const nid = node.id.replace(/-/g, '_');
+                str += `let target_${nid} = ${target};\n`;
+                str += `if (!target_${nid} || target_${nid} === "[Self]") target_${nid} = self;\n`;
+                str += `else if (typeof target_${nid} === "string") target_${nid} = engine.gameObjects.find(go => go.name === target_${nid} || go.uuid === target_${nid});\n`;
+                str += `let val_${nid} = 0;\n`;
+                str += `if (target_${nid} && target_${nid}.vars) {\n`;
+                str += `  const v = target_${nid}.vars.find(vv => vv.name === ${varName});\n`;
+                str += `  if (v) val_${nid} = v.value;\n`;
+                str += `}\n`;
+                str += `node_${nid}_data["value"] = val_${nid};\n`;
+            }
+
+            if (node.type === 'Quintal-set-object-var') {
+                const target = getVal('target');
+                const varName = getVal('varName');
+                const value = getVal('value');
+                const nid = node.id.replace(/-/g, '_');
+                str += `let target_${nid} = ${target};\n`;
+                str += `if (!target_${nid} || target_${nid} === "[Self]") target_${nid} = self;\n`;
+                str += `else if (typeof target_${nid} === "string") target_${nid} = engine.gameObjects.find(go => go.name === target_${nid} || go.uuid === target_${nid});\n`;
+                str += `if (target_${nid} && target_${nid}.vars) {\n`;
+                str += `  const v = target_${nid}.vars.find(vv => vv.name === ${varName});\n`;
+                str += `  if (v) v.value = ${value};\n`;
+                str += `}\n`;
+            }
+
+            if (node.type === 'Quintal-motion-sensor') {
+                const target = getVal('target');
+                const isLocal = getVal('local');
+                const axis = getVal('axis');
+                const threshold = getVal('threshold');
+                const nid = node.id.replace(/-/g, '_');
+
+                str += `
+                    let isMoving_${nid} = false;
+                    let target_${nid} = ${target};
+                    if (!target_${nid} || target_${nid} === "[Self]") target_${nid} = gameObject;
+                    else if (typeof target_${nid} === "string") {
+                        target_${nid} = engine.gameObjects.find(go => go.name === target_${nid} || go.uuid === target_${nid});
+                    }
+
+                    if (target_${nid} && target_${nid}.body) {
+                        const vel = target_${nid}.body.linvel();
+                        const v = new THREE.Vector3(vel.x, vel.y, vel.z); // Raw world velocity
+
+                        const axis = ${axis} || 'All axis';
+                        const threshold = parseFloat(${threshold}) || 0.1;
+
+                        switch (axis) {
+                            case 'All axis': isMoving_${nid} = v.length() >= threshold; break;
+                            case '+X axis': isMoving_${nid} = v.x >= threshold; break;
+                            case '-X axis': isMoving_${nid} = v.x <= -threshold; break;
+                            case '+Y axis': isMoving_${nid} = v.y >= threshold; break;
+                            case '-Y axis': isMoving_${nid} = v.y <= -threshold; break;
+                            case '+Z axis': isMoving_${nid} = v.z >= threshold; break;
+                            case '-Z axis': isMoving_${nid} = v.z <= -threshold; break;
+                        }
+                    }
+                    node_${nid}_data["moving"] = isMoving_${nid};
+                `;
+            }
+
+            if (node.type === 'Quintal-set-state') {
+                const state = getVal('state');
+                str += `const targetState = ${state};\n`;
+                str += `const stateObj = context.logicData.states.find(s => s.name === targetState || s.id === targetState);\n`;
+                str += `if (stateObj) {\n`;
+                str += `  if (context.script && context.script.state) context.script.state.activeStateId = stateObj.id;\n`;
+                str += `  else if (gameObject._logicStates) gameObject._logicStates.set(context.logicData, stateObj.id);\n`;
+                str += `  engine.logicRunner.execute(gameObject, context.logicData, 'start', context);\n`;
+                str += `}\n`;
+            }
+
+            if (node.type === 'Quintal-raycast') {
+                const target = getVal('target');
+                const dx = getVal('direction', 'x');
+                const dy = getVal('direction', 'y');
+                const dz = getVal('direction', 'z');
+                const dist = getVal('distance');
+                const tag = getVal('tag');
+                const shape = getVal('shape');
+                const angle = getVal('angle');
+                const showDebug = getVal('showDebug');
+                const xRay = getVal('xRay');
+                const nid = node.id.replace(/-/g, '_');
+
+                str += `
+{
+    let originObj = ${target};
+    if (!originObj || originObj === "[Self]") originObj = self;
+    else if (originObj === "@camera") originObj = { mesh: engine.camera };
+    else if (typeof originObj === "string") {
+        originObj = engine.gameObjects.find(go => go.name === originObj || go.uuid === originObj);
+    }
+    let hit = false;
+    let hitObject = null;
+    let hitPoint = { x: 0, y: 0, z: 0 };
+    if (originObj && originObj.mesh) {
+        const startPos = new THREE.Vector3();
+        originObj.mesh.getWorldPosition(startPos);
+        const rawDir = new THREE.Vector3(parseFloat(${dx}) || 0, parseFloat(${dy}) || 0, parseFloat(${dz}) || 0);
+        if (rawDir.lengthSq() < 0.00001) rawDir.set(0, 0, 1);
+        const worldDir = rawDir.clone().applyQuaternion(originObj.mesh.quaternion).normalize();
+        
+        const distVal = parseFloat(${dist}) || 10;
+        const tagVal = ${tag};
+        const shapeVal = ${shape} || 'Line';
+        const isXRay = !!${xRay};
+
+        if (shapeVal === 'Line') {
+            const endPos = startPos.clone().add(worldDir.clone().multiplyScalar(distVal));
+            const ray = new RAPIER.Ray(startPos, worldDir);
+            
+            if (isXRay) {
+                let bestDist = Infinity;
+                engine.physicsWorld.intersectionsWithRay(ray, distVal, true, (hitInfo) => {
+                    const collider = hitInfo.collider;
+                    const body = collider.parent();
+                    const hitGo = engine.gameObjects.find(go => go.body === body);
+                    if (hitGo && hitGo !== originObj && (!tagVal || (hitGo.tags && hitGo.tags.includes(tagVal)))) {
+                        if (hitInfo.toi < bestDist) {
+                            bestDist = hitInfo.toi;
+                            hit = true;
+                            hitObject = hitGo;
+                            const hPos = ray.pointAt(hitInfo.toi);
+                            hitPoint = { x: hPos.x, y: hPos.y, z: hPos.z };
+                        }
+                    }
+                    return true;
+                });
+            } else {
+                const hitInfo = engine.physicsWorld.castRay(ray, distVal, true, null, null, null, originObj.body);
+                if (hitInfo) {
+                    const collider = hitInfo.collider;
+                    const body = collider.parent();
+                    const hitGo = engine.gameObjects.find(go => go.body === body);
+                    if (hitGo && hitGo !== originObj && (!tagVal || (hitGo.tags && hitGo.tags.includes(tagVal)))) {
+                        hit = true;
+                        hitObject = hitGo;
+                        const hPos = ray.pointAt(hitInfo.toi);
+                        hitPoint = { x: hPos.x, y: hPos.y, z: hPos.z };
+                    }
+                }
+            }
+            if (${showDebug} && engine.debugDrawLine) engine.debugDrawLine(startPos.clone(), endPos.clone(), hit ? 0x00ff00 : 0xff0000);
+        }
+ else {
+            const angleVal = parseFloat(${angle}) || 45;
+            const sampleRays = [worldDir.clone()];
+            if (shapeVal === 'Cone') {
+                const angleRad = (angleVal * Math.PI) / 180;
+                const axis = worldDir.clone();
+                const tangent = (Math.abs(axis.y) > 0.9) ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+                tangent.cross(axis).normalize();
+                const bitangent = axis.clone().cross(tangent).normalize();
+                for (let i = 0; i < 4; i++) {
+                    const theta = (i / 4) * Math.PI * 2;
+                    const sDir = axis.clone()
+                        .add(tangent.clone().multiplyScalar(Math.cos(theta) * Math.tan(angleRad)))
+                        .add(bitangent.clone().multiplyScalar(Math.sin(theta) * Math.tan(angleRad)))
+                        .normalize();
+                    sampleRays.push(sDir);
+                }
+            } else if (shapeVal === 'Disk') {
+                const forward = worldDir.clone(); forward.y = 0; forward.normalize();
+                const angleRad = (angleVal * Math.PI) / 180;
+                sampleRays.push(forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angleRad));
+                sampleRays.push(forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -angleRad));
+            }
+
+            for (const sDir of sampleRays) {
+                const ray = new RAPIER.Ray(startPos, sDir);
+                const hitInfo = engine.physicsWorld.castRay(ray, distVal, true, null, null, null, originObj.body);
+                if (hitInfo) {
+                    const collider = hitInfo.collider;
+                    const body = collider.parent();
+                    const hGo = engine.gameObjects.find(go => go.body === body);
+                    if (hGo && hGo !== originObj && (!tagVal || (hGo.tags && hGo.tags.includes(tagVal)))) {
+                        const hP = ray.pointAt(hitInfo.toi);
+                        const d = startPos.distanceTo({ x: hP.x, y: hP.y, z: hP.z });
+                        if (!hit || d < startPos.distanceTo(hitPoint)) {
+                            hit = true; hitObject = hGo;
+                            hitPoint = { x: hP.x, y: hP.y, z: hP.z };
+                        }
+                    }
+                }
+                if (hit && !isXRay) break;
+            }
+
+            if (!hit || isXRay) {
+                const candidates = engine.gameObjects.filter(go => {
+                    if (go === originObj) return false;
+                    if (tagVal && !(go.tags && go.tags.includes(tagVal))) return false;
+                    const goPos = new THREE.Vector3(); go.mesh.getWorldPosition(goPos);
+                    const d = startPos.distanceTo(goPos);
+                    if (d > distVal) return false;
+                    const toObj = goPos.clone().sub(startPos).normalize();
+                    if (shapeVal === 'Cone') {
+                        return (worldDir.angleTo(toObj) * 180 / Math.PI) <= angleVal;
+                    } else if (shapeVal === 'Disk') {
+                        const flatStart = new THREE.Vector3(startPos.x, 0, startPos.z);
+                        const flatGo = new THREE.Vector3(goPos.x, 0, goPos.z);
+                        const flatWorldDir = new THREE.Vector3(worldDir.x, 0, worldDir.z).normalize();
+                        const flatToObj = flatGo.clone().sub(flatStart).normalize();
+                        return (flatWorldDir.angleTo(flatToObj) * 180 / Math.PI) <= angleVal && Math.abs(goPos.y - startPos.y) < 1.0;
+                    }
+                    return false;
+                });
+
+                candidates.sort((a,b) => {
+                    const pa = new THREE.Vector3(); a.mesh.getWorldPosition(pa);
+                    const pb = new THREE.Vector3(); b.mesh.getWorldPosition(pb);
+                    return startPos.distanceTo(pa) - startPos.distanceTo(pb);
+                });
+
+                for (const cand of candidates) {
+                    const tPos = new THREE.Vector3(); cand.mesh.getWorldPosition(tPos);
+                    const d = startPos.distanceTo(tPos);
+                    if (hit && d >= startPos.distanceTo(hitPoint)) continue;
+
+                    const dirToCand = tPos.clone().sub(startPos).normalize();
+                    const ray = new RAPIER.Ray(startPos, dirToCand);
+                    const hitInfo = engine.physicsWorld.castRay(ray, d, true, null, null, null, originObj.body);
+
+                    let isObstructed = false;
+                    if (hitInfo && !isXRay) {
+                        const collider = hitInfo.collider;
+                        const body = collider.parent();
+                        const hGo = engine.gameObjects.find(go => go.body === body);
+                        if (hGo && hGo !== cand && hGo !== originObj) isObstructed = true;
+                    }
+                    if (!isObstructed) {
+                        hit = true; hitObject = cand; hitPoint = {x:tPos.x, y:tPos.y, z:tPos.z};
+                        if (!isXRay) break;
+                    }
+                }
+            }
+            if (${showDebug} && hit && engine.debugDrawLine) engine.debugDrawLine(startPos.clone(), new THREE.Vector3(hitPoint.x, hitPoint.y, hitPoint.z), 0x00ff00);
+        }
+
+        if (${showDebug} && engine.debugDrawLine) {
+            const color = 0x555555;
+            const segments = 12;
+
+            if (shapeVal === 'Cone') {
+                const angleRad = (angleVal * Math.PI) / 180;
+                const axis = worldDir.clone();
+                const tangent = (Math.abs(axis.y) > 0.9) ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+                tangent.cross(axis).normalize();
+                const bitangent = axis.clone().cross(tangent).normalize();
+                const radius = Math.tan(angleRad) * distVal;
+                const points = [];
+
+                for (let i = 0; i < segments; i++) {
+                    const theta = (i / segments) * Math.PI * 2;
+                    const p = startPos.clone()
+                        .add(axis.clone().multiplyScalar(distVal))
+                        .add(tangent.clone().multiplyScalar(Math.cos(theta) * radius))
+                        .add(bitangent.clone().multiplyScalar(Math.sin(theta) * radius));
+                    points.push(p);
+                }
+                for (let i = 0; i < segments; i++) {
+                    const pCurrent = points[i];
+                    const pNext = points[(i + 1) % segments];
+                    engine.debugDrawLine(startPos.clone(), pCurrent, color);
+                    engine.debugDrawLine(pCurrent, pNext, color);
+                }
+            } else if (shapeVal === 'Disk') {
+                const forward = worldDir.clone(); forward.y = 0; forward.normalize();
+                const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
+                const points = [];
+                const isFullCircle = angleVal >= 180;
+                const sweepAngle = isFullCircle ? 360 : angleVal * 2;
+                const halfSweep = isFullCircle ? 180 : angleVal;
+
+                for (let i = 0; i <= segments; i++) {
+                    const theta = ((-halfSweep + (i / segments) * sweepAngle) * Math.PI) / 180;
+                    const p = startPos.clone()
+                        .add(forward.clone().multiplyScalar(Math.cos(theta) * distVal))
+                        .add(right.clone().multiplyScalar(Math.sin(theta) * distVal));
+                    points.push(p);
+                }
+
+                for (let i = 0; i < points.length - 1; i++) {
+                    engine.debugDrawLine(points[i], points[i + 1], color);
+                }
+                if (!isFullCircle) {
+                    engine.debugDrawLine(startPos.clone(), points[0], color);
+                    engine.debugDrawLine(startPos.clone(), points[points.length - 1], color);
+                }
+            }
+        }
+    }
+    node_${nid}_data["hit"] = (hit ? 1 : 0);
+    node_${nid}_data["hitObject"] = hitObject;
+    node_${nid}_data["hitPoint"] = hitPoint;
+}
+`;
+            }
+
+            if (node.type === 'Quintal-and') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    parts.push(`(Number(${getVal(`dyn_${i}`)}) !== 0)`);
+                }
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = ${parts.join(' && ')};\n`;
+            }
+
+            if (node.type === 'Quintal-or') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    parts.push(`(Number(${getVal(`dyn_${i}`)}) !== 0)`);
+                }
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = ${parts.join(' || ')};\n`;
+            }
+
+            if (node.type === 'Quintal-not') {
+                const val = getVal('input');
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = !(Number(${val}) !== 0);\n`;
+            }
+
+            if (node.type === 'Quintal-add') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    parts.push(`Number(${getVal(`dyn_${i}`)})`);
+                }
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = ${parts.join(' + ')};\n`;
+            }
+
+            if (node.type === 'Quintal-sub') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Number(${getVal('a')}) - Number(${getVal('b')});\n`;
+            }
+
+            if (node.type === 'Quintal-mul') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    parts.push(`Number(${getVal(`dyn_${i}`)})`);
+                }
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = ${parts.join(' * ')};\n`;
+            }
+
+            if (node.type === 'Quintal-div') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Number(${getVal('a')}) / Number(${getVal('b')});\n`;
+            }
+
+            if (node.type === 'Quintal-mod') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Number(${getVal('a')}) % Number(${getVal('b')});\n`;
+            }
+
+            if (node.type === 'Quintal-is-ground') {
+                const target = getVal('target');
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = engine.Quintal ? engine.Quintal.isGrounded(${target} ? ${target} : gameObject) : false;\n`;
+            }
+
+            if (node.type === 'Quintal-pow') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.pow(Number(${getVal('a')}), Number(${getVal('b')}));\n`;
+            }
+
+            if (node.type === 'Quintal-abs') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.abs(Number(${getVal('input')}));\n`;
+            }
+
+            if (node.type === 'Quintal-clamp') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.max(Number(${getVal('min')}), Math.min(Number(${getVal('max')}), Number(${getVal('input')})));\n`;
+            }
+
+            if (node.type === 'Quintal-sin') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.sin(Number(${getVal('input')}));\n`;
+            }
+
+            if (node.type === 'Quintal-cos') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.cos(Number(${getVal('input')}));\n`;
+            }
+
+            if (node.type === 'Quintal-tan') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["output"] = Math.tan(Number(${getVal('input')}));\n`;
+            }
+
+            if (node.type === 'Quintal-separate-xyz') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["x"] = Number(${getVal('vector', 'x')}) || 0;\n`;
+                str += `node_${node.id.replace(/-/g, '_')}_data["y"] = Number(${getVal('vector', 'y')}) || 0;\n`;
+                str += `node_${node.id.replace(/-/g, '_')}_data["z"] = Number(${getVal('vector', 'z')}) || 0;\n`;
+            }
+
+            if (node.type === 'Quintal-combine-xyz') {
+                str += `node_${node.id.replace(/-/g, '_')}_data["vector"] = { x: Number(${getVal('x')}) || 0, y: Number(${getVal('y')}) || 0, z: Number(${getVal('z')}) || 0 };\n`;
+            }
+            if (node.type === 'Quintal-3rd-person-camera') {
+                const target = getVal('target');
+                const player = getVal('player');
+                const ax = getVal('axisX');
+                const ay = getVal('axisY');
+                const minD = getVal('minDist');
+                const maxD = getVal('maxDist');
+                const baseD = getVal('baseDist');
+                const sx = getVal('sensX');
+                const sy = getVal('sensY');
+                const yOffset = getVal('yOffset');
+                const camOffsetH = getVal('camOffset', 'x');
+                const camOffsetV = getVal('camOffset', 'y');
+                const invX = getVal('invX');
+                const invY = getVal('invY');
+                const colTag = getVal('colTag');
+
+                str += `
+// 3rd Person Camera Logic JIT
+let camGo = ${target};
+let playerGo = ${player};
+if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
+    const rawPos = playerGo.mesh.position;
+    const pPos = new THREE.Vector3(rawPos.x, rawPos.y + parseFloat(${yOffset}), rawPos.z);
+    
+    if (!camGo._camState) {
+        // Initialize state based on current scene positions
+        const cPos = camGo.mesh.position;
+        const dx = cPos.x - pPos.x;
+        const dy = cPos.y - pPos.y;
+        const dz = cPos.z - pPos.z;
+        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) || 5.0;
+        const pitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
+        const yaw = Math.atan2(dx, dz);
+        camGo._camState = { yaw, pitch, distance: dist };
+    }
+
+    let aX = ${ax};
+    let aY = ${ay};
+    // Fallback: If disconnected aX/aY are passed as string raw data, query input axis map directly.
+    if (typeof aX === 'string') aX = engine.input.axis(aX);
+    if (typeof aY === 'string') aY = engine.input.axis(aY);
+    
+    aX = parseFloat(aX) || 0;
+    aY = parseFloat(aY) || 0;
+
+    if (${invX}) aX = -aX;
+    if (${invY}) aY = -aY;
+
+    // Time.deltaTime is available globally via engine.time
+    const dt = engine.time ? engine.time.deltaTime : 0.016;
+
+    camGo._camState.yaw -= aX * (parseFloat(${sx}) * 50.0) * dt;
+    camGo._camState.pitch += aY * (parseFloat(${sy}) * 50.0) * dt;
+
+    // Clamp Pitch to avoid gimbal lock (-89 to 89 degrees)
+    const maxPitch = (Math.PI / 2) - 0.02;
+    camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
+
+    // Clamp Distance using external base parameter
+    camGo._camState.distance = Math.max(parseFloat(${minD}), Math.min(parseFloat(${maxD}), parseFloat(${baseD})));
+
+    // Spherical to Cartesian
+    const cy = Math.cos(camGo._camState.yaw);
+    const sy_ = Math.sin(camGo._camState.yaw);
+    const cp = Math.cos(camGo._camState.pitch);
+    const sp = Math.sin(camGo._camState.pitch);
+
+    const d = camGo._camState.distance;
+    const offset = {
+        x: d * cp * sy_,
+        y: d * sp,
+        z: d * cp * cy
+    };
+
+    const targetPos = new THREE.Vector3(pPos.x + offset.x, pPos.y + offset.y, pPos.z + offset.z);
+
+    // Camera framing offset values (used in look target so camera distance stays stable).
+    const camH = parseFloat(${camOffsetH}) || 0;
+    const camV = parseFloat(${camOffsetV}) || 0;
+
+    // Camera Collision All-Hits Raycast (Safe loop using THREE.Raycaster)
+    if (${colTag}) {
+        const _raycaster = new THREE.Raycaster();
+        const dir = new THREE.Vector3().subVectors(targetPos, pPos).normalize();
+        _raycaster.set(pPos, dir);
+        _raycaster.far = Math.max(1e-6, targetPos.distanceTo(pPos));
+
+        const collidableMeshes = [];
+        const tgtTag = String(${colTag}).trim();
+        for (let i = 0; i < engine.gameObjects.length; i++) {
+            const go = engine.gameObjects[i];
+            // Don't collide with the camera itself or the target player
+            if (go !== camGo && go !== playerGo && go.mesh && go.tags.some(t => t.trim() === tgtTag)) {
+                collidableMeshes.push(go.mesh);
+            }
+        }
+
+        const intersects = _raycaster.intersectObjects(collidableMeshes, true);
+        if (intersects.length > 0) {
+            // First hit is the closest
+            const hit = intersects[0];
+            const fraction = hit.distance / Math.max(1e-6, targetPos.distanceTo(pPos));
+            targetPos.lerpVectors(pPos, targetPos, Math.max(0, fraction - 0.05)); // Slight padding
+        }
+    }
+
+    camGo.mesh.position.copy(targetPos);
+    
+    if (camGo.body && engine.Quintal) {
+        engine.Quintal.move(camGo, camGo.mesh.position.x, camGo.mesh.position.y, camGo.mesh.position.z, true); // true = raw set
+    }
+    
+        const lookTarget = pPos.clone();
+    if (camH !== 0 || camV !== 0) {
+        const forwardVec = new THREE.Vector3().subVectors(pPos, targetPos).normalize();
+        const worldUp = new THREE.Vector3(0, 1, 0);
+        const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
+        if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
+        rightVec.normalize();
+        const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
+        lookTarget.addScaledVector(rightVec, camH);
+        lookTarget.addScaledVector(upVec, camV);
+    }
+
+    camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+}
+`;
+            }
+
+            if (node.type === 'Quintal-character-controller') {
+                const target = getVal('target');
+                const hData = getVal('horizontal');
+                const vData = getVal('vertical');
+                const speed = getVal('moveSpeed');
+                const relObj = getVal('relativeBy');
+                const fwdAxis = getVal('forwardAxis');
+                const turnSpeed = getVal('turnSpeed');
+
+                str += `
+// Character Controller JIT
+let ctrlGo = ${target};
+if (!ctrlGo) ctrlGo = gameObject;
+
+if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
+    if (!ctrlGo._ctrlState) {
+        ctrlGo._ctrlState = { jumpCount: 0, grounded: false, lastYPos: ctrlGo.mesh.position.y };
+    }
+
+    let hAx = ${hData};
+    let vAx = ${vData};
+    if (typeof hAx === 'string') hAx = engine.input.axis(hAx);
+    if (typeof vAx === 'string') vAx = engine.input.axis(vAx);
+    hAx = parseFloat(hAx) || 0;
+    vAx = parseFloat(vAx) || 0;
+
+    const dt = engine.time ? engine.time.deltaTime : 0.016;
+    const moveVector = new THREE.Vector3();
+
+    // 2D Movement Calculation (Proj)
+    let relTo = ${relObj};
+    if (typeof relTo === 'string' && relTo === '@camera') relTo = { mesh: engine.camera };
+    
+    if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
+        const camDir = new THREE.Vector3();
+        relTo.mesh.getWorldDirection(camDir);
+        camDir.negate();
+        // NO NEGATE: Camera already points in the look direction (local -Z)
+        const fwd2d = camDir.clone(); fwd2d.y = 0;
+        if (fwd2d.lengthSq() < 0.001) {
+            const upProj = new THREE.Vector3(0,1,0).applyQuaternion(relTo.mesh.quaternion);
+            fwd2d.copy(upProj); fwd2d.y = 0;
+        }
+        fwd2d.normalize();
+        const right2d = new THREE.Vector3().crossVectors(fwd2d, new THREE.Vector3(0, 1, 0)).normalize();
+
+        moveVector.addScaledVector(fwd2d, vAx);
+        moveVector.addScaledVector(right2d, hAx);
+    } else if (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001) {
+        // Global Space Base
+        moveVector.set(hAx, 0, -vAx);
+    }
+
+    if (moveVector.lengthSq() > 1.0) moveVector.normalize();
+    // Lock Y rotation only when actually moving
+    if (moveVector.lengthSq() > 0.001) { ctrlGo._rotationLockYRequested = true; }
+
+    // Physics Update
+    const currentVel = ctrlGo.body.linvel();
+    let curY = currentVel.y;
+    
+    // WARNING: If jump is forcing a kinetic descent, do not abruptly snap Y velocity if we're falling without world gravity.
+    if (ctrlGo._kineticActive) {
+        curY = ctrlGo._vVel;
+    }
+    
+    const targetVelX = moveVector.x * parseFloat(${speed});
+    const targetVelZ = moveVector.z * parseFloat(${speed});
+    
+    ctrlGo.body.setLinvel({ x: targetVelX, y: curY, z: targetVelZ }, true);
+    ctrlGo.body.wakeUp();
+
+    // Character Rotation Logic
+    if (moveVector.x !== 0 || moveVector.z !== 0) {
+        let fAxisVal = ${fwdAxis} || '+Z';
+        let rotationOffset = 0;
+        if (fAxisVal === '+Z') rotationOffset = 0;
+        else if (fAxisVal === '-Z') rotationOffset = Math.PI;
+        else if (fAxisVal === '+X') rotationOffset = -Math.PI / 2;
+        else if (fAxisVal === '-X') rotationOffset = Math.PI / 2;
+
+        const targetAngle = Math.atan2(moveVector.x, moveVector.z) - rotationOffset;
+        
+        ctrlGo.mesh.rotation.order = "YXZ";
+        ctrlGo.mesh.rotation.x = 0;
+        ctrlGo.mesh.rotation.z = 0;
+
+        const tSpeed = parseFloat(${turnSpeed}) || 10.0;
+        let curY_mesh = ctrlGo.mesh.rotation.y;
+        let diff = targetAngle - curY_mesh;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        ctrlGo.mesh.rotation.y += diff * Math.min(1.0, tSpeed * dt);
+
+        // Physics Sync (Rotation Only)
+        if (ctrlGo.body) {
+            const q = ctrlGo.mesh.quaternion;
+            ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+            ctrlGo.body.wakeUp();
+        }
+    }
+
+    // Grounded Detection
+    const yDelta = Math.abs(ctrlGo.mesh.position.y - ctrlGo._ctrlState.lastYPos);
+    if (Math.abs(curY) < 0.1 && yDelta < 0.05) {
+        ctrlGo._ctrlState.grounded = true;
+    } else if (curY < -0.5) {
+        ctrlGo._ctrlState.grounded = false;
+    }
+    ctrlGo._ctrlState.lastYPos = ctrlGo.mesh.position.y;
+}
+`;
+            }
+
+            // Follow EXEC flow
+            if (sourcePortMap) {
+                if (node.type === 'Quintal-branch') {
+                    const cond = getVal('condition');
+                    str += `if (!!${cond}) {\n`;
+                    const trueLinks = sourcePortMap.get('true') || [];
+                    trueLinks.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                    str += `} else {\n`;
+                    const falseLinks = sourcePortMap.get('false') || [];
+                    falseLinks.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                    str += `}\n`;
+                } else if (node.type === 'Quintal-sequence') {
+                    const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                    for (let i = 0; i < n; i++) {
+                        const links = sourcePortMap.get(`dyn_${i}`) || [];
+                        links.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                    }
+                } else {
+                    for (const [portId, links] of sourcePortMap) {
+                        if (portId.startsWith('exec')) {
+                            links.forEach(l => str += nodeCode(index.nodes.get(l.tNode)));
+                        }
+                    }
+                }
+            }
+
+            return precode + str;
+        };
+
+        entryNodes.forEach(node => {
+            code += nodeCode(node);
+        });
+
+        try {
+            const compiledFn = new Function('engine', 'gameObject', 'context', code);
+            if (!logicData[_jitCache]) logicData[_jitCache] = {};
+            logicData[_jitCache][cacheKey] = compiledFn;
+            // console.log(`[JIT] Compiled ${eventType} logic for ${gameObject.name}`);
+            return compiledFn;
+        } catch (e) {
+            console.error("[JIT] Compilation failed:", e);
+            console.log("Source code:", code);
+            return null;
+        }
+    }
+
+    execute(gameObject, logicData, eventType = 'update', context = null) {
+        if (!gameObject || !logicData) return;
+
+        let stateId;
+
+        // 1. Check if we have a script context with persistent state
+        if (context && context.script && context.script.state) {
+            stateId = context.script.state.activeStateId;
+        }
+
+        // 2. Fallback to runtime-only state tracking
+        if (!stateId) {
+            if (!gameObject._logicStates) gameObject._logicStates = new Map();
+            stateId = gameObject._logicStates.get(logicData);
+        }
+
+        // 3. Fallback to logic's default active state (or designated startup state)
+        if (!stateId) {
+            this._ensureIndex(logicData); // Ensure migration if needed
+            stateId = logicData.startupStateId || (logicData.states[0] ? logicData.states[0].id : null);
+        }
+
+        // Ensure it's stored for consistency
+        if (context && context.script && context.script.state) {
+            context.script.state.activeStateId = stateId;
+        } else {
+            if (!gameObject._logicStates) gameObject._logicStates = new Map();
+            gameObject._logicStates.set(logicData, stateId);
+        }
+
+        if (eventType === 'start') {
+            this._resetStateTimers(gameObject, logicData, stateId);
+        }
+
+        // Try JIT
+        const compiled = this.compile(logicData, eventType, stateId);
+        if (compiled) {
+            try {
+                compiled(this.engine, gameObject, { ...context, logicData });
+                return;
+            } catch (e) {
+                console.error("[JIT] Execution failed, falling back to interpreter:", e);
+                // Continue to interpreter
+            }
+        }
+
+        // Save current context for re-entrancy (e.g. state switch triggers another execute)
+        const prevGo = this.gameObject;
+        const prevCtx = this.context;
+
+        this.gameObject = gameObject;
+        this.context = { ...context, logicData };
+        this.frameCounter++;
+
+        const mainIndex = this._ensureIndex(logicData);
+        const index = mainIndex.states.get(stateId);
+        if (!index) return;
+
+        // Find entry nodes for the given event type (O(1) lookup)
+        const entryNodes = index.entryNodesByEvent.get(eventType) || [];
+
+        entryNodes.forEach(node => {
+            this.executeNode(node, logicData, index);
+        });
+
+        // Restore context for re-entrancy
+        this.gameObject = prevGo;
+        this.context = prevCtx;
+    }
+
+    _hasInputLink(node, fieldId, index) {
+        if (!node || !fieldId || !index || !index.linksByTarget) return false;
+        const targetMap = index.linksByTarget.get(node.id);
+        return !!(targetMap && targetMap.get(fieldId));
+    }
+
+    _hasExplicitTargetValue(targetValue) {
+        if (targetValue === undefined || targetValue === null) return false;
+        if (typeof targetValue === 'string') return targetValue.trim() !== '';
+        return true;
+    }
+
+    _resolveTargetFromInput(node, fieldId, targetValue, index, fallbackToSelfWhenUnset = true) {
+        const hasLink = this._hasInputLink(node, fieldId, index);
+        const hasExplicitTarget = this._hasExplicitTargetValue(targetValue);
+        const allowSelfFallback = !!fallbackToSelfWhenUnset && !hasLink && !hasExplicitTarget;
+        return this._resolveTarget(targetValue, allowSelfFallback);
+    }
+
+    resolveData(node, fieldId, logicData, component = null, index = null) {
+        // index should be passed from execute (state-specific)
+        if (!index) return 0;
+
+        // 1. Check if there's an incoming link to this port (O(1))
+        const targetMap = index.linksByTarget.get(node.id);
+        const link = targetMap ? targetMap.get(fieldId) : null;
+
+        let val;
+        if (link) {
+            const sNode = index.nodes.get(link.sNode);
+            if (sNode) {
+                // If the source node is a data node (Math, Logic, etc.), evaluate it now
+                const dataTypes = [
+                    'Quintal-compare', 'Quintal-and', 'Quintal-or', 'Quintal-not',
+                    'Quintal-add', 'Quintal-sub', 'Quintal-mul', 'Quintal-div', 'Quintal-mod', 'Quintal-pow',
+                    'Quintal-abs', 'Quintal-clamp', 'Quintal-sin', 'Quintal-cos', 'Quintal-tan',
+                    'Quintal-separate-xyz', 'Quintal-combine-xyz',
+                    'Quintal-key', 'Quintal-motion-sensor', 'Quintal-is-ground', 'Quintal-get-gui-widget', 'Quintal-get-mouse-position'
+                ];
+
+                if (dataTypes.includes(sNode.type)) {
+                    this.executeNode(sNode, logicData, index, true); // skipFollow = true
+                }
+
+                // Dynamic resolution for GetObject
+                if (sNode.type === 'Quintal-get-object') {
+                    const name = sNode.data['objName'];
+                    return this.engine.gameObjects.find(go => go.name === name);
+                }
+
+                if (sNode.type === 'Quintal-get-var') {
+                    const varName = sNode.data['varName'];
+                    return (this.engine.gcData?.globalVars?.find(v => v.name === varName)?.val || 0);
+                }
+
+                if (sNode.type === 'Quintal-get-object-var') {
+                    const targetName = this.resolveData(sNode, 'target', logicData, null, index);
+                    const varName = this.resolveData(sNode, 'varName', logicData, null, index);
+                    let target = this._resolveTargetFromInput(sNode, 'target', targetName, index, true);
+                    if (target && target.vars) {
+                        const v = target.vars.find(vv => vv.name === varName);
+                        return v ? v.value : 0;
+                    }
+                    return 0;
+                }
+
+                if (sNode.data && sNode.data[link.sPort] !== undefined) {
+                    val = sNode.data[link.sPort];
+                }
+            }
+        } else {
+            // 2. Fallback to inline data
+            if (node.data && node.data[fieldId] !== undefined) {
+                val = node.data[fieldId];
+            }
+        }
+
+        if (val === undefined) return 0;
+        if (component && typeof val === 'object') return val[component] || 0;
+        return val;
+    }
+
+    _calculateKeyResult(node, logicData, index) {
+        const keyName = this.resolveData(node, 'keyName', logicData, null, index);
+        const state = this.resolveData(node, 'state', logicData, null, index);
+
+        let triggered = false;
+        let val = 0;
+
+        const input = this.engine.input;
+        if (input) {
+            const isDown = input.down(keyName);
+            if (!node.data) node.data = {};
+            const wasDown = !!node.data._wasDown;
+            node.data._wasDown = isDown;
+
+            if (state === 'pressed') {
+                triggered = (isDown && !wasDown);
+                val = triggered ? 1 : 0;
+            }
+            else if (state === 'hold') {
+                triggered = isDown;
+                val = triggered ? 1 : 0;
+            }
+            else if (state === 'released') {
+                triggered = (!isDown && wasDown);
+                val = triggered ? 1 : 0;
+            }
+            else if (state === 'Axis') {
+                val = input.axis ? input.axis(keyName) : 0;
+                triggered = true;
+            }
+            else if (state === 'Axis2') {
+                val = input.axis2 ? input.axis2(keyName) : { x: 0, y: 0 };
+                triggered = true;
+            }
+        }
+
+        if (!node.data) node.data = {};
+        node.data['output'] = val;
+
+        return { val, triggered };
+    }
+
+    _resolveWorldPositionInput(positionInput) {
+        if (positionInput && typeof positionInput === 'object') {
+            if (positionInput.mesh && typeof positionInput.mesh.getWorldPosition === 'function') {
+                const worldPos = new THREE.Vector3();
+                positionInput.mesh.getWorldPosition(worldPos);
+                return { x: worldPos.x, y: worldPos.y, z: worldPos.z };
+            }
+
+            if (positionInput.x !== undefined && positionInput.y !== undefined) {
+                return {
+                    x: Number(positionInput.x) || 0,
+                    y: Number(positionInput.y) || 0,
+                    z: Number(positionInput.z) || 0
+                };
+            }
+        }
+
+        if (typeof positionInput === 'string') {
+            const trimmed = positionInput.trim();
+            if (!trimmed) return null;
+
+            const target = this._resolveTarget(trimmed, false);
+            if (target && target.mesh && typeof target.mesh.getWorldPosition === 'function') {
+                const worldPos = new THREE.Vector3();
+                target.mesh.getWorldPosition(worldPos);
+                return { x: worldPos.x, y: worldPos.y, z: worldPos.z };
+            }
+        }
+
+        return null;
+    }
+
+    _resolveSpawnPosition(atObjectInput, positionInput, offsetInput) {
+        const anchorPosition = this._resolveWorldPositionInput(atObjectInput);
+        const explicitPosition = this._resolveWorldPositionInput(positionInput);
+        const offset = this._resolveWorldPositionInput(offsetInput) || { x: 0, y: 0, z: 0 };
+        const basePosition = anchorPosition || explicitPosition || { x: 0, y: 0, z: 0 };
+
+        return {
+            x: (Number(basePosition.x) || 0) + (Number(offset.x) || 0),
+            y: (Number(basePosition.y) || 0) + (Number(offset.y) || 0),
+            z: (Number(basePosition.z) || 0) + (Number(offset.z) || 0)
+        };
+    }
+
+
+    _resolveSpawnAnchorObject(atObjectInput) {
+        if (atObjectInput && typeof atObjectInput === 'object') {
+            if (atObjectInput.uuid) {
+                const found = this.engine.gameObjects.find((go) => go && go.uuid === atObjectInput.uuid);
+                if (found) return found;
+            }
+            if (atObjectInput.mesh) return atObjectInput;
+        }
+
+        if (typeof atObjectInput === 'string') {
+            const trimmed = atObjectInput.trim();
+            if (!trimmed) return null;
+            const target = this._resolveTarget(trimmed, false);
+            if (target && target.mesh) return target;
+        }
+
+        return null;
+    }
+
+    _applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, localEnabled) {
+        if (!localEnabled) return;
+
+        const anchorObject = this._resolveSpawnAnchorObject(atObjectInput);
+        if (!anchorObject || !anchorObject.mesh || !createdRoots.length) return;
+
+        anchorObject.mesh.updateMatrixWorld(true);
+        const anchorWorldQuat = new THREE.Quaternion();
+        anchorObject.mesh.getWorldQuaternion(anchorWorldQuat);
+
+        const pivot = new THREE.Vector3(
+            Number(spawnPosition?.x) || 0,
+            Number(spawnPosition?.y) || 0,
+            Number(spawnPosition?.z) || 0
+        );
+
+        createdRoots.forEach((root) => {
+            if (!root || !root.mesh) return;
+
+            root.mesh.updateMatrixWorld(true);
+            const rootWorldPos = new THREE.Vector3();
+            const rootWorldQuat = new THREE.Quaternion();
+            root.mesh.getWorldPosition(rootWorldPos);
+            root.mesh.getWorldQuaternion(rootWorldQuat);
+
+            const rotatedOffset = rootWorldPos.clone().sub(pivot).applyQuaternion(anchorWorldQuat);
+            const nextWorldPos = pivot.clone().add(rotatedOffset);
+            const nextWorldQuat = anchorWorldQuat.clone().multiply(rootWorldQuat);
+
+            if (root.mesh.parent && root.mesh.parent.type !== 'Scene') {
+                root.mesh.parent.updateMatrixWorld(true);
+                root.mesh.parent.worldToLocal(nextWorldPos);
+                const parentWorldQuat = new THREE.Quaternion();
+                root.mesh.parent.getWorldQuaternion(parentWorldQuat);
+                nextWorldQuat.premultiply(parentWorldQuat.invert());
+            }
+
+            root.mesh.position.copy(nextWorldPos);
+            root.mesh.quaternion.copy(nextWorldQuat);
+            root.mesh.updateMatrixWorld(true);
+
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || !instanceObject.syncPhysicsToMesh) return;
+                instanceObject.syncPhysicsToMesh();
+            });
+        });
+    }
+
+    _collectSpawnedRoots(created) {
+        return Array.isArray(created) ? created.filter(Boolean) : (created ? [created] : []);
+    }
+
+    _scheduleSpawnLifetime(spawnedRoots, lifeTimeMs) {
+        const delayMs = Number(lifeTimeMs) || 0;
+        if (delayMs <= 0) return;
+
+        spawnedRoots.forEach((root) => {
+            if (!root || !root.uuid) return;
+            globalThis.setTimeout(() => {
+                const liveRoot = this.engine.gameObjects.find((go) => go && go.uuid === root.uuid);
+                if (!liveRoot) return;
+                this.engine.removeGameObjectRecursive(liveRoot);
+            }, delayMs);
+        });
+    }
+
+    spawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
+        const normalizedPath = this.engine.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath) {
+            if (runtimeState && !runtimeState._missingPrefabRefWarned) {
+                console.warn('[Quintal Logic] Spawn Prefab requires a prefab asset.');
+                runtimeState._missingPrefabRefWarned = true;
+            }
+            if (runtimeState) runtimeState.addedObject = null;
+            return null;
+        }
+
+        const prefabData = this.engine.getCachedPrefabDefinition(normalizedPath);
+        if (!prefabData) {
+            if (runtimeState && !runtimeState._prefabPreloadRequested) {
+                runtimeState._prefabPreloadRequested = true;
+                this.engine.requestPrefabDefinition(normalizedPath)
+                    .catch((error) => {
+                        console.error('[Quintal Logic] Failed to preload prefab for Spawn Prefab:', normalizedPath, error);
+                    })
+                    .finally(() => {
+                        if (runtimeState) runtimeState._prefabPreloadRequested = false;
+                    });
+            }
+            if (runtimeState && !runtimeState._prefabNotReadyWarned) {
+                console.warn('[Quintal Logic] Prefab is not preloaded yet for Spawn Prefab:', normalizedPath);
+                runtimeState._prefabNotReadyWarned = true;
+            }
+            if (runtimeState) runtimeState.addedObject = null;
+            return null;
+        }
+
+        const spawnPosition = this._resolveSpawnPosition(atObjectInput, positionInput, offsetInput);
+        const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
+        const createdRoots = this._collectSpawnedRoots(created);
+        const primaryRoot = createdRoots.length > 0 ? createdRoots[0] : null;
+        this._applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, !!localEnabled);
+        this.engine.primeRuntimeScriptsForRoots(createdRoots);
+        this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
+
+        if (runtimeState) {
+            runtimeState.addedObject = primaryRoot;
+            runtimeState._prefabNotReadyWarned = false;
+        }
+
+        return primaryRoot;
+    }
+
+    executeNode(node, logicData, index = null, skipFollow = false) {
+        if (!node || !index) return;
+
+        if (node.type === 'Quintal-start' || node.type === 'Quintal-update') {
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-apply-movement') {
+            const vx = this.resolveData(node, 'vec3', logicData, 'x', index);
+            const vy = this.resolveData(node, 'vec3', logicData, 'y', index);
+            const vz = this.resolveData(node, 'vec3', logicData, 'z', index);
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            const isLocal = this.resolveData(node, 'isGlobal', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) {
+                // Only lock Y rotation if actually applying horizontal movement
+                const mvx = parseFloat(vx) || 0;
+                const mvz = parseFloat(vz) || 0;
+                if (Math.abs(mvx) > 0.001 || Math.abs(mvz) > 0.001) {
+                    target._rotationLockYRequested = true;
+                }
+                this.engine.Quintal.move(target, vx, vy, vz, !isLocal);
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-is-ground') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+
+            const isGrounded = (target && this.engine.Quintal) ? this.engine.Quintal.isGrounded(target) : false;
+            if (!node.data) node.data = {};
+            node.data['output'] = isGrounded;
+            return;
+        }
+
+        if (node.type === 'Quintal-set-velocity') {
+            const vx = this.resolveData(node, 'velocity', logicData, 'x', index);
+            const vy = this.resolveData(node, 'velocity', logicData, 'y', index);
+            const vz = this.resolveData(node, 'velocity', logicData, 'z', index);
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            const isLocal = this.resolveData(node, 'isLocal', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) this.engine.Quintal.setVelocity(target, vx, vy, vz, !isLocal);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-jump') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            const force = this.resolveData(node, 'jumpForce', logicData, null, index);
+            const maxJumps = this.resolveData(node, 'maxJumps', logicData, null, index);
+
+            let target = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+            if (target) {
+                this.engine.Quintal.jump(target, force, maxJumps);
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-set-angular-velocity') {
+            const ax = this.resolveData(node, 'velocity', logicData, 'x', index);
+            const ay = this.resolveData(node, 'velocity', logicData, 'y', index);
+            const az = this.resolveData(node, 'velocity', logicData, 'z', index);
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            const isLocal = this.resolveData(node, 'isLocal', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) this.engine.Quintal.setAngularVelocity(target, ax, ay, az, !isLocal);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-apply-impulse') {
+            const ix = this.resolveData(node, 'impulse', logicData, 'x', index);
+            const iy = this.resolveData(node, 'impulse', logicData, 'y', index);
+            const iz = this.resolveData(node, 'impulse', logicData, 'z', index);
+            const isLocal = this.resolveData(node, 'isLocal', logicData, null, index);
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) {
+                let impX = parseFloat(ix) || 0;
+                let impY = parseFloat(iy) || 0;
+                let impZ = parseFloat(iz) || 0;
+                if (isLocal) {
+                    const q = target.mesh.quaternion;
+                    const v = new THREE.Vector3(impX, impY, impZ).applyQuaternion(q);
+                    impX = v.x; impY = v.y; impZ = v.z;
+                }
+                this.engine.Quintal.applyImpulse(target, impX, impY, impZ);
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-print') {
+            const val = this.resolveData(node, 'value', logicData, null, index);
+
+            const stringify = (v) => {
+                if (v === null) return "null";
+                if (v === undefined) return "undefined";
+                if (typeof v === 'object') {
+                    if (v.name) return v.name;
+                    if (v.constructor && v.constructor.name !== 'Object' && v.constructor.name !== 'Vector3') return v.constructor.name;
+                    if (v.x !== undefined && v.y !== undefined) {
+                        return `(${Number(v.x).toFixed(2)}, ${Number(v.y).toFixed(2)}${v.z !== undefined ? ', ' + Number(v.z).toFixed(2) : ''})`;
+                    }
+                    try { return JSON.stringify(v); } catch (e) { return "[Object]"; }
+                }
+                return String(v);
+            };
+
+            this.engine.print(`${this.gameObject.name}: ${stringify(val)}`);
+
+            if (!node.data) node.data = {};
+            node.data['output'] = val;
+
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-branch') {
+            const condition = this.resolveData(node, 'condition', logicData, null, index);
+            if (condition) {
+                this._followExec(node, 'true', logicData, index);
+            } else {
+                this._followExec(node, 'false', logicData, index);
+            }
+            return;
+        }
+
+        if (node.type === 'Quintal-branch') {
+            const condition = this.resolveData(node, 'condition', logicData, null, index);
+            if (condition) {
+                this._followExec(node, 'true', logicData, index);
+            } else {
+                this._followExec(node, 'false', logicData, index);
+            }
+            return;
+        }
+
+        if (node.type === 'Quintal-wait') {
+            const timeMs = this.resolveData(node, 'time', logicData, null, index) || 0;
+            const repeat = this.resolveData(node, 'repeat', logicData, null, index);
+            const once = this.resolveData(node, 'once', logicData, null, index);
+
+            if (!this.gameObject._Quintal_timers) this.gameObject._Quintal_timers = new Map();
+            let timerData = this.gameObject._Quintal_timers.get(node.id);
+
+            const activeState = (this.context && this.context.script && this.context.script.state) ? this.context.script.state.activeStateId : (this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null);
+
+            if (!timerData || timerData.stateId !== activeState) {
+                timerData = { acc: 0, hasTriggered: false, stateId: activeState };
+                this.gameObject._Quintal_timers.set(node.id, timerData);
+            }
+
+            const dt = (this.engine.time.deltaTime || 0) * 1000;
+            timerData.acc += dt;
+
+            let shouldTrigger = false;
+            let outputVal = false;
+
+            if (timerData.acc >= timeMs) {
+                if (repeat) {
+                    shouldTrigger = true;
+                    outputVal = true;
+                    timerData.acc -= timeMs;
+                } else if (once) {
+                    if (!timerData.hasTriggered) {
+                        shouldTrigger = true;
+                        outputVal = true;
+                        timerData.hasTriggered = true;
+                    }
+                } else {
+                    shouldTrigger = true;
+                    outputVal = true;
+                }
+            }
+
+            if (!node.data) node.data = {};
+            node.data['output'] = outputVal;
+
+            if (shouldTrigger && !skipFollow) {
+                this._followExec(node, 'execOut', logicData, index);
+            }
+            return;
+        }
+
+        if (node.type === 'Quintal-rotate') {
+            const vx = this.resolveData(node, 'vec3', logicData, 'x', index);
+            const vy = this.resolveData(node, 'vec3', logicData, 'y', index);
+            const vz = this.resolveData(node, 'vec3', logicData, 'z', index);
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            const isLocal = this.resolveData(node, 'isGlobal', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) {
+                target._rotationLockYRequested = true;
+                this.engine.Quintal.rotate(target, vx, vy, vz, !isLocal);
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-play-action') {
+            const targetName = this.resolveData(node, 'targetName', logicData, null, index);
+            const actionName = this.resolveData(node, 'actionName', logicData, null, index);
+            const speed = this.resolveData(node, 'speed', logicData, null, index);
+            const loop = this.resolveData(node, 'loop', logicData, null, index);
+            const transition = this.resolveData(node, 'transition', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'targetName', targetName, index, true);
+            if (target) this.engine.Quintal.playAction(target, actionName, speed, loop, transition);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+
+        if (node.type === 'Quintal-add-objects') {
+            const prefabRef = this.resolveData(node, 'prefabPath', logicData, null, index);
+            const atObjectInput = this.resolveData(node, 'atObject', logicData, null, index);
+            const localEnabled = this.resolveData(node, 'local', logicData, null, index);
+            const offsetInput = this.resolveData(node, 'offsetAdjust', logicData, null, index);
+            const positionInput = this.resolveData(node, 'position', logicData, null, index);
+            const lifeTimeMs = this.resolveData(node, 'lifeTime', logicData, null, index);
+            if (!node.data) node.data = {};
+            node.data['addedObject'] = this.spawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, node.data);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-raycast') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            const dirData = this.resolveData(node, 'direction', logicData, 'x', index); // Need components if vec3? 
+            // Resolve vec3 is special in LogicRunner
+            const dx = this.resolveData(node, 'direction', logicData, 'x', index);
+            const dy = this.resolveData(node, 'direction', logicData, 'y', index);
+            const dz = this.resolveData(node, 'direction', logicData, 'z', index);
+            const dist = parseFloat(this.resolveData(node, 'distance', logicData, null, index)) || 10.0;
+            const tag = this.resolveData(node, 'tag', logicData, null, index);
+            const shape = this.resolveData(node, 'shape', logicData, null, index) || 'Line';
+            const angle = parseFloat(this.resolveData(node, 'angle', logicData, null, index)) || 45.0;
+            const showDebug = this.resolveData(node, 'showDebug', logicData, null, index);
+            const xRay = this.resolveData(node, 'xRay', logicData, null, index);
+
+            let originObj = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+
+            let hit = false;
+            let hitObject = null;
+            let hitPoint = { x: 0, y: 0, z: 0 };
+
+            if (originObj && originObj.mesh) {
+                const startPos = new THREE.Vector3();
+                originObj.mesh.getWorldPosition(startPos);
+
+                const rawDir = new THREE.Vector3(parseFloat(dx) || 0, parseFloat(dy) || 0, parseFloat(dz) || 0);
+                if (rawDir.lengthSq() < 0.00001) rawDir.set(0, 0, 1);
+                const worldDir = rawDir.clone().applyQuaternion(originObj.mesh.quaternion).normalize();
+
+                if (shape === 'Line') {
+                    const endPos = startPos.clone().add(worldDir.clone().multiplyScalar(dist));
+                    const ray = new RAPIER.Ray(startPos, worldDir);
+
+                    if (xRay) {
+                        let bestDist = Infinity;
+                        this.engine.physicsWorld.intersectionsWithRay(ray, dist, true, (hitInfo) => {
+                            const collider = hitInfo.collider;
+                            const body = collider.parent();
+                            const hitGo = this.engine.gameObjects.find(go => go.body === body);
+
+                            if (hitGo && hitGo !== originObj && (!tag || (hitGo.tags && hitGo.tags.includes(tag)))) {
+                                if (hitInfo.toi < bestDist) {
+                                    bestDist = hitInfo.toi;
+                                    hit = true;
+                                    hitObject = hitGo;
+                                    const hPos = ray.pointAt(hitInfo.toi);
+                                    hitPoint = { x: hPos.x, y: hPos.y, z: hPos.z };
+                                }
+                            }
+                            return true;
+                        });
+                    } else {
+                        // castRay(ray, maxToi, solid, filterGroups, filterPredicate, filterExcludeCollider, filterExcludeRigidBody)
+                        const hitInfo = this.engine.physicsWorld.castRay(ray, dist, true, null, null, null, originObj.body);
+                        if (hitInfo) {
+                            const collider = hitInfo.collider;
+                            const body = collider.parent();
+                            const hitGo = this.engine.gameObjects.find(go => go.body === body);
+                            if (hitGo && hitGo !== originObj && (!tag || (hitGo.tags && hitGo.tags.includes(tag)))) {
+                                hit = true;
+                                hitObject = hitGo;
+                                const hPos = ray.pointAt(hitInfo.toi);
+                                hitPoint = { x: hPos.x, y: hPos.y, z: hPos.z };
+                            }
+                        }
+                    }
+
+                    if (showDebug && this.engine.debugDrawLine) this.engine.debugDrawLine(startPos.clone(), endPos.clone(), hit ? 0x00ff00 : 0xff0000);
+                } else {
+                    // CONE or DISK: Multi-ray sampling + Candidate-based pivot check
+                    const sampleRays = [worldDir.clone()]; // Always include central ray
+
+                    if (shape === 'Cone') {
+                        const angleRad = (angle * Math.PI) / 180;
+                        const axis = worldDir.clone();
+                        const tangent = (Math.abs(axis.y) > 0.9) ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+                        tangent.cross(axis).normalize();
+                        const bitangent = axis.clone().cross(tangent).normalize();
+                        for (let i = 0; i < 4; i++) {
+                            const theta = (i / 4) * Math.PI * 2;
+                            const edgeDir = axis.clone()
+                                .add(tangent.clone().multiplyScalar(Math.cos(theta) * Math.tan(angleRad)))
+                                .add(bitangent.clone().multiplyScalar(Math.sin(theta) * Math.tan(angleRad)))
+                                .normalize();
+                            sampleRays.push(edgeDir);
+                        }
+                    } else if (shape === 'Disk') {
+                        const forward = worldDir.clone(); forward.y = 0; forward.normalize();
+                        const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
+                        const angleRad = (angle * Math.PI) / 180;
+                        sampleRays.push(forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), angleRad));
+                        sampleRays.push(forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -angleRad));
+                    }
+
+                    // 1. Ray Samples (Surface detection)
+                    for (const sDir of sampleRays) {
+                        const ray = new RAPIER.Ray(startPos, sDir);
+                        const hitInfo = this.engine.physicsWorld.castRay(ray, dist, true, null, null, null, originObj.body);
+
+                        if (hitInfo) {
+                            const collider = hitInfo.collider;
+                            const body = collider.parent();
+                            const hitGo = this.engine.gameObjects.find(go => go.body === body);
+                            if (hitGo && hitGo !== originObj && (!tag || (hitGo.tags && hitGo.tags.includes(tag)))) {
+                                const hPos = ray.pointAt(hitInfo.toi);
+                                const d = startPos.distanceTo({ x: hPos.x, y: hPos.y, z: hPos.z });
+
+                                // Check if this is closer than existing hit (or first hit)
+                                if (!hit || d < startPos.distanceTo(hitPoint)) {
+                                    hit = true;
+                                    hitObject = hitGo;
+                                    hitPoint = { x: hPos.x, y: hPos.y, z: hPos.z };
+                                }
+                            }
+                        }
+                        if (hit && !xRay) break;
+                    }
+
+                    // 2. Candidate Search (Pivot-based detection for small objects between rays)
+                    if (!hit || xRay) {
+                        const candidates = this.engine.gameObjects.filter(go => {
+                            if (go === originObj) return false;
+                            if (tag && !(go.tags && go.tags.includes(tag))) return false;
+                            const goPos = new THREE.Vector3(); go.mesh.getWorldPosition(goPos);
+                            const d = startPos.distanceTo(goPos);
+                            if (d > dist) return false;
+                            const toObj = goPos.clone().sub(startPos).normalize();
+                            if (shape === 'Cone') {
+                                return (worldDir.angleTo(toObj) * 180 / Math.PI) <= angle;
+                            } else if (shape === 'Disk') {
+                                const flatStart = new THREE.Vector3(startPos.x, 0, startPos.z);
+                                const flatGo = new THREE.Vector3(goPos.x, 0, goPos.z);
+                                const flatWorldDir = new THREE.Vector3(worldDir.x, 0, worldDir.z).normalize();
+                                const flatToObj = flatGo.clone().sub(flatStart).normalize();
+                                return (flatWorldDir.angleTo(flatToObj) * 180 / Math.PI) <= angle && Math.abs(goPos.y - startPos.y) < 1.0;
+                            }
+                            return false;
+                        });
+
+                        candidates.sort((a, b) => {
+                            const pa = new THREE.Vector3(); a.mesh.getWorldPosition(pa);
+                            const pb = new THREE.Vector3(); b.mesh.getWorldPosition(pb);
+                            return startPos.distanceTo(pa) - startPos.distanceTo(pb);
+                        });
+
+                        for (const cand of candidates) {
+                            const tPos = new THREE.Vector3(); cand.mesh.getWorldPosition(tPos);
+                            const d = startPos.distanceTo(tPos);
+
+                            // If we already have a closer surface hit, skip
+                            if (hit && d >= startPos.distanceTo(hitPoint)) continue;
+
+                            const dirToCand = tPos.clone().sub(startPos).normalize();
+                            const ray = new RAPIER.Ray(startPos, dirToCand);
+                            const hitInfo = this.engine.physicsWorld.castRay(ray, d, true, null, null, null, originObj.body);
+
+                            let isObstructed = false;
+                            if (hitInfo && !xRay) {
+                                const collider = hitInfo.collider;
+                                const body = collider.parent();
+                                const hGo = this.engine.gameObjects.find(go => go.body === body);
+                                if (hGo && hGo !== cand && hGo !== originObj) isObstructed = true;
+                            }
+                            if (!isObstructed) {
+                                hit = true; hitObject = cand; hitPoint = { x: tPos.x, y: tPos.y, z: tPos.z };
+                                if (!xRay) break;
+                            }
+                        }
+                    }
+
+                    if (showDebug && hit && this.engine.debugDrawLine) {
+                        this.engine.debugDrawLine(startPos.clone(), new THREE.Vector3(hitPoint.x, hitPoint.y, hitPoint.z), 0x00ff00);
+                    }
+
+                    if (showDebug && this.engine.debugDrawLine) {
+                        const color = 0x555555;
+                        const segments = 12;
+
+                        if (shape === 'Cone') {
+                            const angleRad = (angle * Math.PI) / 180;
+                            const axis = worldDir.clone();
+                            const tangent = (Math.abs(axis.y) > 0.9) ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+                            tangent.cross(axis).normalize();
+                            const bitangent = axis.clone().cross(tangent).normalize();
+                            const radius = Math.tan(angleRad) * dist;
+                            const points = [];
+
+                            for (let i = 0; i < segments; i++) {
+                                const theta = (i / segments) * Math.PI * 2;
+                                const p = startPos.clone()
+                                    .add(axis.clone().multiplyScalar(dist))
+                                    .add(tangent.clone().multiplyScalar(Math.cos(theta) * radius))
+                                    .add(bitangent.clone().multiplyScalar(Math.sin(theta) * radius));
+                                points.push(p);
+                            }
+                            for (let i = 0; i < segments; i++) {
+                                const pCurrent = points[i];
+                                const pNext = points[(i + 1) % segments];
+                                this.engine.debugDrawLine(startPos.clone(), pCurrent, color);
+                                this.engine.debugDrawLine(pCurrent, pNext, color);
+                            }
+                        } else if (shape === 'Disk') {
+                            const forward = worldDir.clone(); forward.y = 0; forward.normalize();
+                            const right = new THREE.Vector3(0, 1, 0).cross(forward).normalize();
+                            const points = [];
+                            const isFullCircle = angle >= 180;
+                            const sweepAngle = isFullCircle ? 360 : angle * 2;
+                            const halfSweep = isFullCircle ? 180 : angle;
+
+                            for (let i = 0; i <= segments; i++) {
+                                const theta = ((-halfSweep + (i / segments) * sweepAngle) * Math.PI) / 180;
+                                const p = startPos.clone()
+                                    .add(forward.clone().multiplyScalar(Math.cos(theta) * dist))
+                                    .add(right.clone().multiplyScalar(Math.sin(theta) * dist));
+                                points.push(p);
+                            }
+
+                            for (let i = 0; i < points.length - 1; i++) {
+                                this.engine.debugDrawLine(points[i], points[i + 1], color);
+                            }
+                            if (!isFullCircle) {
+                                this.engine.debugDrawLine(startPos.clone(), points[0], color);
+                                this.engine.debugDrawLine(startPos.clone(), points[points.length - 1], color);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!node.data) node.data = {};
+            node.data['hit'] = hit;
+            node.data['hitObject'] = hitObject;
+            node.data['hitPoint'] = hitPoint;
+
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-set-state') {
+            const targetState = this.resolveData(node, 'state', logicData, null, index);
+            if (targetState) {
+                const stateObj = logicData.states.find(s => s.name === targetState || s.id === targetState);
+                if (stateObj) {
+                    const stateId = stateObj.id;
+                    if (this.context && this.context.script && this.context.script.state) {
+                        this.context.script.state.activeStateId = stateId;
+                    } else if (this.gameObject._logicStates) {
+                        this.gameObject._logicStates.set(logicData, stateId);
+                    }
+                    // Trigger 'start' event for the new state
+                    this.execute(this.gameObject, logicData, 'start', this.context);
+                }
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-character-controller') {
+            const targetStr = this.resolveData(node, 'target', logicData, null, index);
+            let ctrlGo = this._resolveTargetFromInput(node, 'target', targetStr, index, true);
+
+            if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
+
+                if (!ctrlGo._ctrlState) {
+                    ctrlGo._ctrlState = { grounded: false, lastYPos: ctrlGo.mesh.position.y };
+                }
+
+                let hAxData = this.resolveData(node, 'horizontal', logicData, null, index);
+                let vAxData = this.resolveData(node, 'vertical', logicData, null, index);
+                let hAx = typeof hAxData === 'string' ? (this.engine.input ? this.engine.input.axis(hAxData) : 0) : hAxData;
+                let vAx = typeof vAxData === 'string' ? (this.engine.input ? this.engine.input.axis(vAxData) : 0) : vAxData;
+                hAx = parseFloat(hAx) || 0;
+                vAx = parseFloat(vAx) || 0;
+
+                const speed = parseFloat(this.resolveData(node, 'moveSpeed', logicData, null, index)) || 5.0;
+                const fwdAxis = this.resolveData(node, 'forwardAxis', logicData, null, index) || '+Z';
+
+                const moveVector = new THREE.Vector3();
+
+                const relObjStr = this.resolveData(node, 'relativeBy', logicData, null, index);
+                let relTo = this._resolveTargetFromInput(node, 'relativeBy', relObjStr, index, false);
+
+                if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
+                    // 2D Projection Base (from camera or target)
+                    const camFwd = new THREE.Vector3();
+                    relTo.mesh.getWorldDirection(camFwd);
+                    camFwd.negate(); // User fix: camera needs negation
+
+                    const fwd2d = camFwd.clone();
+                    fwd2d.y = 0;
+
+                    if (fwd2d.lengthSq() < 0.001) {
+                        // Camera looking straight up/down, fallback to up-projected
+                        const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(relTo.mesh.quaternion);
+                        fwd2d.copy(camUp);
+                        fwd2d.y = 0;
+                    }
+                    fwd2d.normalize();
+
+                    // Right = Forward x Up
+                    const right2d = new THREE.Vector3().crossVectors(fwd2d, new THREE.Vector3(0, 1, 0)).normalize();
+
+                    // moveVector = Fwd*V + Right*H
+                    moveVector.addScaledVector(fwd2d, vAx);
+                    moveVector.addScaledVector(right2d, hAx);
+                } else if (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001) {
+                    // Global Space Base (Standard Game Mapping: Vertical moves North/South, Horizontal moves East/West)
+                    // We treat North as -Z (Standard)
+                    moveVector.set(hAx, 0, -vAx);
+                }
+
+                if (moveVector.lengthSq() > 1.0) moveVector.normalize();
+
+                // Lock Y rotation only when actually moving
+                if (moveVector.lengthSq() > 0.001) {
+                    ctrlGo._rotationLockYRequested = true;
+                }
+
+                const currentVel = ctrlGo.body.linvel();
+                let curY = currentVel.y;
+
+                // WARNING: If jump is forcing a kinetic descent, do not abruptly snap Y velocity to 0 (which is the physical state since we are translating).
+                // Use _vVel if kinetic is active so we don't fight the jump controller.
+                if (ctrlGo._kineticActive) {
+                    curY = ctrlGo._vVel;
+                }
+
+                if (this.engine.physicsWorld) {
+                    ctrlGo.body.setLinvel({ x: moveVector.x * speed, y: curY, z: moveVector.z * speed }, true);
+                    ctrlGo.body.wakeUp();
+                }
+
+                if (moveVector.lengthSq() > 0.001) {
+                    // Character Rotation Logic
+                    let rotationOffset = 0;
+                    if (fwdAxis === '+Z') rotationOffset = 0;
+                    else if (fwdAxis === '-Z') rotationOffset = Math.PI;
+                    else if (fwdAxis === '+X') rotationOffset = -Math.PI / 2;
+                    else if (fwdAxis === '-X') rotationOffset = Math.PI / 2;
+                    else if (fwdAxis === '+Y') rotationOffset = 0; // Fallback
+                    else if (fwdAxis === '-Y') rotationOffset = Math.PI; // Fallback
+
+                    const targetAngle = Math.atan2(moveVector.x, moveVector.z) - rotationOffset;
+
+                    // Ensure upright posture
+                    ctrlGo.mesh.rotation.order = "YXZ";
+                    ctrlGo.mesh.rotation.x = 0;
+                    ctrlGo.mesh.rotation.z = 0;
+
+                    // Smooth Rotation Interpolation
+                    const turnSpeed = parseFloat(this.resolveData(node, 'turnSpeed', logicData, null, index)) || 10.0;
+                    const delta = this.engine.time ? this.engine.time.deltaTime : 0.016;
+
+                    let currentY_val = ctrlGo.mesh.rotation.y;
+                    let diff = targetAngle - currentY_val;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+
+                    ctrlGo.mesh.rotation.y += diff * Math.min(1.0, turnSpeed * delta);
+
+                    // SYNC ROTATION TO PHYSICS BODY (Manual, no velocity reset)
+                    if (ctrlGo.body) {
+                        const q = ctrlGo.mesh.quaternion;
+                        ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+                        ctrlGo.body.wakeUp();
+                    }
+
+                    // Grounded Detection
+                    const yDelta = Math.abs(ctrlGo.mesh.position.y - ctrlGo._ctrlState.lastYPos);
+                    if (Math.abs(curY) < 0.1 && yDelta < 0.05) {
+                        ctrlGo._ctrlState.grounded = true;
+                    } else if (curY < -0.5) {
+                        ctrlGo._ctrlState.grounded = false;
+                    }
+                    ctrlGo._ctrlState.lastYPos = ctrlGo.mesh.position.y;
+                }
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-3rd-person-camera') {
+            const camTargetStr = this.resolveData(node, 'target', logicData, null, index);
+            const playerTargetStr = this.resolveData(node, 'player', logicData, null, index);
+            let camGo = this._resolveTargetFromInput(node, 'target', camTargetStr, index, true);
+            let playerGo = this._resolveTargetFromInput(node, 'player', playerTargetStr, index, true);
+
+            if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
+                const yOffset = parseFloat(this.resolveData(node, 'yOffset', logicData, null, index));
+                const camOffsetH = parseFloat(this.resolveData(node, 'camOffset', logicData, 'x', index)) || 0;
+                const camOffsetV = parseFloat(this.resolveData(node, 'camOffset', logicData, 'y', index)) || 0;
+                const rawPos = playerGo.mesh.position;
+                const pPos = new THREE.Vector3(rawPos.x, rawPos.y + (isNaN(yOffset) ? 1.0 : yOffset), rawPos.z);
+
+                if (!camGo._camState) {
+                    const cPos = camGo.mesh.position;
+                    const dx = cPos.x - pPos.x;
+                    const dy = cPos.y - pPos.y;
+                    const dz = cPos.z - pPos.z;
+                    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 5.0;
+                    const pitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
+                    const yaw = Math.atan2(dx, dz);
+                    camGo._camState = { yaw, pitch, distance: dist };
+                }
+
+                let axData = this.resolveData(node, 'axisX', logicData, null, index);
+                let ayData = this.resolveData(node, 'axisY', logicData, null, index);
+
+                let ax = typeof axData === 'string' ? (this.engine.input ? this.engine.input.axis(axData) : 0) : axData;
+                let ay = typeof ayData === 'string' ? (this.engine.input ? this.engine.input.axis(ayData) : 0) : ayData;
+                ax = parseFloat(ax) || 0;
+                ay = parseFloat(ay) || 0;
+
+                const minD = parseFloat(this.resolveData(node, 'minDist', logicData, null, index));
+                const maxD = parseFloat(this.resolveData(node, 'maxDist', logicData, null, index));
+                const baseD = parseFloat(this.resolveData(node, 'baseDist', logicData, null, index));
+                const sx = parseFloat(this.resolveData(node, 'sensX', logicData, null, index));
+                const sy = parseFloat(this.resolveData(node, 'sensY', logicData, null, index));
+                const invX = this.resolveData(node, 'invX', logicData, null, index);
+                const invY = this.resolveData(node, 'invY', logicData, null, index);
+                const colTag = this.resolveData(node, 'colTag', logicData, null, index);
+
+                if (invX) ax = -ax;
+                if (invY) ay = -ay;
+
+                const dt = this.engine.time ? this.engine.time.deltaTime : 0.016;
+
+                camGo._camState.yaw -= ax * (sx * 50.0) * dt;
+                camGo._camState.pitch += ay * (sy * 50.0) * dt;
+
+                const maxPitch = (Math.PI / 2) - 0.02;
+                camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
+                camGo._camState.distance = Math.max(minD, Math.min(maxD, isNaN(baseD) ? 5.0 : baseD));
+
+                const cy = Math.cos(camGo._camState.yaw);
+                const sy_ = Math.sin(camGo._camState.yaw);
+                const cp = Math.cos(camGo._camState.pitch);
+                const sp = Math.sin(camGo._camState.pitch);
+
+                const d = camGo._camState.distance;
+                const offset = {
+                    x: d * cp * sy_,
+                    y: d * sp,
+                    z: d * cp * cy
+                };
+
+    const targetPos = new THREE.Vector3(pPos.x + offset.x, pPos.y + offset.y, pPos.z + offset.z);
+
+                // Camera framing offset is applied on look target so camera distance stays stable.
+
+                if (colTag) {
+                    const dir = new THREE.Vector3().subVectors(targetPos, pPos).normalize();
+                    const _raycaster = new THREE.Raycaster(pPos, dir, 0, Math.max(1e-6, targetPos.distanceTo(pPos)));
+
+                    const collidableMeshes = [];
+                    const tgtTag = String(colTag).trim();
+                    for (let i = 0; i < this.engine.gameObjects.length; i++) {
+                        const go = this.engine.gameObjects[i];
+                        if (go !== camGo && go !== playerGo && go.mesh && go.tags.some(t => t.trim() === tgtTag)) {
+                            collidableMeshes.push(go.mesh);
+                        }
+                    }
+
+                    const intersects = _raycaster.intersectObjects(collidableMeshes, true);
+                    if (intersects.length > 0) {
+                        const hit = intersects[0];
+                        const fraction = hit.distance / Math.max(1e-6, targetPos.distanceTo(pPos));
+                        targetPos.lerpVectors(pPos, targetPos, Math.max(0, fraction - 0.05));
+                    }
+                }
+
+                camGo.mesh.position.copy(targetPos);
+                if (camGo.body && this.engine.Quintal) {
+                    this.engine.Quintal.move(camGo, targetPos.x, targetPos.y, targetPos.z, true);
+                }
+
+                const lookTarget = pPos.clone();
+                if (camOffsetH !== 0 || camOffsetV !== 0) {
+                    const forwardVec = new THREE.Vector3().subVectors(pPos, targetPos).normalize();
+                    const worldUp = new THREE.Vector3(0, 1, 0);
+                    const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
+                    if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
+                    rightVec.normalize();
+                    const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
+                    lookTarget.addScaledVector(rightVec, camOffsetH);
+                    lookTarget.addScaledVector(upVec, camOffsetV);
+                }
+
+                camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-key') {
+            this._calculateKeyResult(node, logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-branch') {
+            const condition = this.resolveData(node, 'condition', logicData, null, index);
+            this._followExec(node, Number(condition) !== 0 ? 'true' : 'false', logicData, index);
+
+            return;
+        }
+
+        if (node.type === 'Quintal-compare') {
+            const a = this.resolveData(node, 'a', logicData, null, index);
+            const b = this.resolveData(node, 'b', logicData, null, index);
+            const op = this.resolveData(node, 'op', logicData, null, index);
+
+            let res = false;
+            switch (op) {
+                case '==': res = (a == b); break;
+                case '!=': res = (a != b); break;
+                case '>': res = (a > b); break;
+                case '<': res = (a < b); break;
+                case '>=': res = (a >= b); break;
+                case '<=': res = (a <= b); break;
+            }
+
+            if (!node.data) node.data = {};
+            node.data['output'] = res;
+        }
+
+        if (node.type === 'Quintal-and') {
+            const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+            let result = true;
+            for (let i = 0; i < n; i++) {
+                const val = this.resolveData(node, `dyn_${i}`, logicData, null, index);
+                if (Number(val) === 0) {
+                    result = false;
+                    break;
+                }
+            }
+            if (!node.data) node.data = {};
+            node.data['output'] = result;
+        }
+
+        if (node.type === 'Quintal-or') {
+            const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+            let result = false;
+            for (let i = 0; i < n; i++) {
+                const val = this.resolveData(node, `dyn_${i}`, logicData, null, index);
+                if (Number(val) !== 0) {
+                    result = true;
+                    break;
+                }
+            }
+            if (!node.data) node.data = {};
+            node.data['output'] = result;
+        }
+
+        if (node.type === 'Quintal-not') {
+            const val = this.resolveData(node, 'input', logicData, null, index);
+            if (!node.data) node.data = {};
+            node.data['output'] = !(Number(val) !== 0);
+        }
+
+        if (node.type === 'Quintal-add') {
+            const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+            let sum = 0;
+            for (let i = 0; i < n; i++) {
+                sum += Number(this.resolveData(node, `dyn_${i}`, logicData, null, index));
+            }
+            if (!node.data) node.data = {};
+            node.data['output'] = sum;
+        }
+
+        if (node.type === 'Quintal-sub') {
+            const a = Number(this.resolveData(node, 'a', logicData, null, index));
+            const b = Number(this.resolveData(node, 'b', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = a - b;
+        }
+
+        if (node.type === 'Quintal-mul') {
+            const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+            let prod = 1;
+            for (let i = 0; i < n; i++) {
+                prod *= Number(this.resolveData(node, `dyn_${i}`, logicData, null, index));
+            }
+            if (!node.data) node.data = {};
+            node.data['output'] = prod;
+        }
+
+        if (node.type === 'Quintal-div') {
+            const a = Number(this.resolveData(node, 'a', logicData, null, index));
+            const b = Number(this.resolveData(node, 'b', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = a / b;
+        }
+
+        if (node.type === 'Quintal-mod') {
+            const a = Number(this.resolveData(node, 'a', logicData, null, index));
+            const b = Number(this.resolveData(node, 'b', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = a % b;
+        }
+
+        if (node.type === 'Quintal-pow') {
+            const a = Number(this.resolveData(node, 'a', logicData, null, index));
+            const b = Number(this.resolveData(node, 'b', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.pow(a, b);
+        }
+
+        if (node.type === 'Quintal-abs') {
+            const val = Number(this.resolveData(node, 'input', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.abs(val);
+        }
+
+        if (node.type === 'Quintal-clamp') {
+            const val = Number(this.resolveData(node, 'input', logicData, null, index));
+            const min = Number(this.resolveData(node, 'min', logicData, null, index));
+            const max = Number(this.resolveData(node, 'max', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.max(min, Math.min(max, val));
+        }
+
+        if (node.type === 'Quintal-sin') {
+            const rad = Number(this.resolveData(node, 'input', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.sin(rad);
+        }
+
+        if (node.type === 'Quintal-cos') {
+            const rad = Number(this.resolveData(node, 'input', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.cos(rad);
+        }
+
+        if (node.type === 'Quintal-tan') {
+            const rad = Number(this.resolveData(node, 'input', logicData, null, index));
+            if (!node.data) node.data = {};
+            node.data['output'] = Math.tan(rad);
+        }
+
+        if (node.type === 'Quintal-separate-xyz') {
+            const x = Number(this.resolveData(node, 'vector', logicData, 'x', index)) || 0;
+            const y = Number(this.resolveData(node, 'vector', logicData, 'y', index)) || 0;
+            const z = Number(this.resolveData(node, 'vector', logicData, 'z', index)) || 0;
+            if (!node.data) node.data = {};
+            node.data['x'] = x;
+            node.data['y'] = y;
+            node.data['z'] = z;
+        }
+
+        if (node.type === 'Quintal-combine-xyz') {
+            const x = Number(this.resolveData(node, 'x', logicData, null, index)) || 0;
+            const y = Number(this.resolveData(node, 'y', logicData, null, index)) || 0;
+            const z = Number(this.resolveData(node, 'z', logicData, null, index)) || 0;
+            if (!node.data) node.data = {};
+            node.data['vector'] = { x, y, z };
+        }
+        if (node.type === 'Quintal-sequence') {
+            const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+            for (let i = 0; i < n; i++) {
+                this._followExec(node, `dyn_${i}`, logicData, index);
+            }
+            return;
+        }
+
+        if (node.type === 'Quintal-motion-sensor') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            const isLocal = this.resolveData(node, 'local', logicData, null, index);
+            const axis = this.resolveData(node, 'axis', logicData, null, index) || 'All axis';
+            const threshold = parseFloat(this.resolveData(node, 'threshold', logicData, null, index)) || 0.1;
+
+            let target = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+            let isMoving = false;
+
+            if (target && target.body) {
+                const vel = target.body.linvel();
+                let v = new THREE.Vector3(vel.x, vel.y, vel.z);
+
+                // Use raw world velocity (no local rotation, no platform subtraction)
+
+                switch (axis) {
+                    case 'All axis': isMoving = v.length() >= threshold; break;
+                    case '+X axis': isMoving = v.x >= threshold; break;
+                    case '-X axis': isMoving = v.x <= -threshold; break;
+                    case '+Y axis': isMoving = v.y >= threshold; break;
+                    case '-Y axis': isMoving = v.y <= -threshold; break;
+                    case '+Z axis': isMoving = v.z >= threshold; break;
+                    case '-Z axis': isMoving = v.z <= -threshold; break;
+                }
+            }
+
+            if (!node.data) node.data = {};
+            node.data['moving'] = isMoving;
+        }
+
+        if (node.type === 'Quintal-get-var') {
+            const varName = this.resolveData(node, 'varName', logicData, null, index);
+            let val = (this.engine.gcData?.globalVars?.find(v => v.name === varName)?.val || 0);
+            if (!node.data) node.data = {};
+            node.data['output'] = val;
+        }
+        if (node.type === 'Quintal-get-gui-widget') {
+            const logicName = this.resolveData(node, 'logicName', logicData, null, index);
+            if (!node.data) node.data = {};
+            node.data['output'] = this.engine.Quintal ? this.engine.Quintal.getWidget(logicName) : null;
+        }
+        if (node.type === 'Quintal-get-mouse-position') {
+            const mousePos = this.engine.Quintal ? this.engine.Quintal.getMousePosition() : { x: 0, y: 0 };
+            if (!node.data) node.data = {};
+            node.data['x'] = Number(mousePos.x) || 0;
+            node.data['y'] = Number(mousePos.y) || 0;
+        }
+        if (node.type === 'Quintal-set-cursor-visible') {
+            const visible = this.resolveData(node, 'visible', logicData, null, index);
+            if (this.engine.Quintal) this.engine.Quintal.setCursorVisible(!!visible);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-cursor') {
+            const texturePath = this.resolveData(node, 'texture', logicData, null, index);
+            if (this.engine.Quintal) this.engine.Quintal.setCursor(texturePath);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-mouse-position') {
+            const x = Number(this.resolveData(node, 'x', logicData, null, index)) || 0;
+            const y = Number(this.resolveData(node, 'y', logicData, null, index)) || 0;
+            if (this.engine.Quintal) this.engine.Quintal.setMousePosition(x, y);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-var') {
+            const varName = this.resolveData(node, 'varName', logicData, null, index);
+            const value = this.resolveData(node, 'value', logicData, null, index);
+
+            const variable = this.engine.gcData?.globalVars?.find(v => v.name === varName);
+            if (variable) {
+                variable.val = value;
+            } else {
+                // If variable doesn't exist, create it (or handle as error)
+                if (!this.engine.gcData) this.engine.gcData = {};
+                if (!this.engine.gcData.globalVars) this.engine.gcData.globalVars = [];
+                this.engine.gcData.globalVars.push({ name: varName, val: value });
+            }
+
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        if (node.type === 'Quintal-on-collision') {
+            if (!node.data) node.data = {};
+            node.data['other'] = (this.context && this.context.other) ? this.context.other : null;
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-on-gui-click') {
+            const filterName = this.resolveData(node, 'logicName', logicData, null, index);
+            const stateFilterRaw = this.resolveData(node, 'state', logicData, null, index);
+            const stateFilter = (typeof stateFilterRaw === 'string' && stateFilterRaw.trim())
+                ? stateFilterRaw.trim().toLowerCase()
+                : 'click';
+
+            const guiEvent = (this.context && this.context.guiEvent) ? this.context.guiEvent : null;
+            if (!guiEvent) return;
+
+            const guiStateRaw = (typeof guiEvent.state === 'string' && guiEvent.state.trim())
+                ? guiEvent.state
+                : (typeof guiEvent.type === 'string' ? guiEvent.type : 'click');
+            const guiState = String(guiStateRaw).trim().toLowerCase();
+
+            if (stateFilter && guiState !== stateFilter) return;
+            if (filterName && guiEvent.logicName !== filterName) return;
+
+            if (!node.data) node.data = {};
+            node.data['widget'] = guiEvent.widget || null;
+            node.data['action'] = guiEvent.action || '';
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-widget-text') {
+            const widgetRef = this.resolveData(node, 'widget', logicData, null, index);
+            const textValue = this.resolveData(node, 'text', logicData, null, index);
+            if (this.engine.Quintal) this.engine.Quintal.setWidgetText(widgetRef, textValue);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-widget-visible') {
+            const widgetRef = this.resolveData(node, 'widget', logicData, null, index);
+            const visible = this.resolveData(node, 'visible', logicData, null, index);
+            if (this.engine.Quintal) this.engine.Quintal.setWidgetVisible(widgetRef, !!visible);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-set-widget-enabled') {
+            const widgetRef = this.resolveData(node, 'widget', logicData, null, index);
+            const enabled = this.resolveData(node, 'enabled', logicData, null, index);
+            if (this.engine.Quintal) this.engine.Quintal.setWidgetEnabled(widgetRef, !!enabled);
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+        if (node.type === 'Quintal-get-object-var') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            const varName = this.resolveData(node, 'varName', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+            let val = 0;
+            if (target && target.vars) {
+                const v = target.vars.find(vv => vv.name === varName);
+                val = v ? v.value : 0;
+            }
+            if (!node.data) node.data = {};
+            node.data['value'] = val;
+        }
+
+        if (node.type === 'Quintal-set-object-var') {
+            const targetName = this.resolveData(node, 'target', logicData, null, index);
+            const varName = this.resolveData(node, 'varName', logicData, null, index);
+            const value = this.resolveData(node, 'value', logicData, null, index);
+            let target = this._resolveTargetFromInput(node, 'target', targetName, index, true);
+            if (target && target.vars) {
+                const v = target.vars.find(vv => vv.name === varName);
+                if (v) v.value = value;
+            }
+            this._followExec(node, 'execOut', logicData, index);
+            return;
+        }
+
+        // Follow default execution flow (O(1) lookup)
+        this._followExec(node, 'exec', logicData, index);
+    }
+    _resolveTarget(targetName, fallbackToSelf = true) {
+        const fallbackTarget = fallbackToSelf ? this.gameObject : null;
+        if (targetName === undefined || targetName === null) {
+            return fallbackTarget;
+        }
+        if (typeof targetName === 'string') {
+            const trimmed = targetName.trim();
+            if (!trimmed) return fallbackTarget;
+            if (trimmed === '[Self]') return this.gameObject;
+            if (trimmed === '@camera') return { mesh: this.engine.camera };
+            const found = this.engine.gameObjects.find(go => go.name === trimmed || go.uuid === trimmed);
+            return found || fallbackTarget;
+        }
+        if (typeof targetName === 'object') {
+            if (targetName && targetName.uuid) {
+                const found = this.engine.gameObjects.find(go => go.uuid === targetName.uuid);
+                return found || fallbackTarget;
+            }
+            return targetName || fallbackTarget;
+        }
+        return fallbackTarget;
+    }
+
+    _followExec(node, portId, logicData, index) {
+        const sourcePortMap = index.linksBySource.get(node.id);
+        if (!sourcePortMap) return;
+        // If portId is 'exec', it means follow all exec ports (execOut, execIn, etc.)
+        const links = sourcePortMap.get(portId) || (portId === 'exec' ? Array.from(sourcePortMap.entries()).filter(([k]) => k.startsWith('exec')).flatMap(([k, v]) => v) : []);
+        links.forEach(link => {
+            const targetNode = index.nodes.get(link.tNode);
+            if (targetNode) this.executeNode(targetNode, logicData, index);
+        });
+    }
+
+    _resetStateTimers(gameObject, logicData, stateId) {
+        if (!gameObject._Quintal_timers) return;
+        const mainIndex = this._ensureIndex(logicData);
+        const index = mainIndex.states.get(stateId);
+        if (!index) return;
+
+        for (const nodeId of index.nodes.keys()) {
+            gameObject._Quintal_timers.delete(nodeId);
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+

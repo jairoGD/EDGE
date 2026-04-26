@@ -1,0 +1,25 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "ec4a18fc-cc35-4157-9416-9652c4da6d15",
+  "type": "MeshStandardMaterial",
+  "name": "Material_ec4a18fc-cc35-4157-9416-9652c4da6d15",
+  "color": 16777215,
+  "roughness": 1,
+  "metalness": 1,
+  "emissive": 0,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "envMapIntensity": 1,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}

@@ -1,0 +1,7092 @@
+import { NodeRegistry } from './NodeRegistry.js?v=67';
+import { SnapshotCommand } from '../history/Commands.js?v=13';
+
+const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
+const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
+const GROUP_INPUT_NODE_ID = '__group_inputs__';
+const GROUP_OUTPUT_NODE_ID = '__group_outputs__';
+
+export class LogicSystem {
+    constructor(container) {
+        this.container = container;
+        this.svg = null;
+        this.graphLayer = null; // Layer that scales/pans
+        this.nodes = [];
+        this.links = [];
+        this.states = [];
+        this.activeStateId = null;
+        this.startupStateId = null;
+        this.selectedNodes = [];
+        this.registry = new NodeRegistry(this);
+        this.groupLibrary = { version: 1, groups: [] };
+        this.groupLibraryPath = null;
+        this._groupLibraryLoaded = false;
+        this.onSelectionChange = null; // Callback for UI
+        this.onViewContextChange = null; // Callback for logic breadcrumb UI
+        this.viewContext = { mode: 'state', stateId: null, groupId: null, groupNodeId: null };
+
+        this.transform = { x: 0, y: 0, zoom: 1 };
+        this.isPanning = false;
+        this.isDragging = false;
+        this.isConnecting = false;
+        this.isSelectionBox = false;
+        this.isResizingFrame = false;
+        this.startPort = null;
+        this.tempLink = null;
+        this.draggedNodes = [];
+        this._manualDraggedNodeIds = new Set();
+        this.dragOffset = { x: 0, y: 0 };
+        this.resizeStart = null;
+        this.resizingFrame = null;
+        this.lastMousePos = { x: 0, y: 0 };
+        this.clipboard = null;
+        this.allCollapsed = false;
+        this._selectionLockCount = 0;
+        this._prevBodyUserSelect = '';
+        this._prevBodyWebkitUserSelect = '';
+        this._historySuspend = 0;
+        this.dragHistorySnapshot = null;
+        this.frameResizeHistorySnapshot = null;
+
+        // Performance state
+        this.rafId = null;
+        this.mouseState = { clientX: 0, clientY: 0, needsUpdate: false };
+
+        this.typeColors = {
+            'exec': '#ffffff',
+            'float': '#4fc1ff',
+            'int': '#9cdcfe',
+            'string': '#ce9178',
+            'sound': '#ce9178',
+            'scene': '#ce9178',
+            'prefab': '#ce9178',
+            'boolean': '#4ec9b0',
+            'object': '#c586c0',
+            'vec3': '#3498db',
+            'vec2': '#3498db',
+            'select': '#aaaaaa',
+            'toggle': '#4ec9b0',
+            'any': '#f1c40f'
+        };
+
+        this.init();
+        this.startLoop();
+    }
+
+    startLoop() {
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        const loop = () => {
+            this.onFrame();
+            this.rafId = requestAnimationFrame(loop);
+        };
+        this.rafId = requestAnimationFrame(loop);
+    }
+
+    onFrame() {
+        if (!this.mouseState.needsUpdate) return;
+        this.mouseState.needsUpdate = false;
+
+        // PERFORMANCE: Only proceed with layout-heavy calculations if we are actually interacting
+        const isInteracting = this.isConnecting || this.isDragging || this.isSelectionBox || this.isPanning || this.isResizingFrame;
+        if (!isInteracting) return;
+
+        if (!this.svgRect) {
+            this.svgRect = this.svg.getBoundingClientRect();
+        }
+
+        const e = this.mouseState;
+        const currentPos = this.getRelativePos(e.clientX, e.clientY, this.svgRect);
+
+        if (this.isConnecting && this.tempLink) {
+            this.updatePath(this.tempLink, this.startPort.pos, currentPos);
+        } else if (this.isResizingFrame && this.resizingFrame) {
+            const frameNode = this.resizingFrame;
+            const start = this.resizeStart || { x: currentPos.x, y: currentPos.y, width: this._getFrameWidth(frameNode), height: this._getFrameHeight(frameNode) };
+            const dx = currentPos.x - start.x;
+            const dy = currentPos.y - start.y;
+            if (!frameNode.data || typeof frameNode.data !== 'object') frameNode.data = {};
+            frameNode.data.frameWidth = Math.max(180, Math.round(start.width + dx));
+            frameNode.data.frameHeight = Math.max(90, Math.round(start.height + dy));
+            this._updateFrameNodeGeometry(frameNode);
+        } else if (this.isDragging && this.draggedNodes.length > 0) {
+            const dx = currentPos.x - this.dragOffset.x;
+            const dy = currentPos.y - this.dragOffset.y;
+
+            this.draggedNodes.forEach(n => {
+                n.x = n.startX + dx;
+                n.y = n.startY + dy;
+                n.elements.group.setAttribute("transform", `translate(${n.x}, ${n.y})`);
+            });
+
+            if (this.activeLinks) {
+                this.activeLinks.forEach(l => this.updateLinkPos(l));
+            }
+        } else if (this.isSelectionBox) {
+            const x = Math.min(this.selectionStart.x, currentPos.x);
+            const y = Math.min(this.selectionStart.y, currentPos.y);
+            const w = Math.abs(this.selectionStart.x - currentPos.x);
+            const h = Math.abs(this.selectionStart.y - currentPos.y);
+            this.selectionRect.setAttribute("x", x);
+            this.selectionRect.setAttribute("y", y);
+            this.selectionRect.setAttribute("width", w);
+            this.selectionRect.setAttribute("height", h);
+            this.nodes.forEach(node => {
+                const bounds = this._getNodeBounds(node);
+                const inBox = bounds.x < x + w && bounds.x + bounds.width > x && bounds.y < y + h && bounds.y + bounds.height > y;
+                if (inBox) this.selectNode(node, true);
+                else if (!this.mouseState.ctrlKey) this.deselectNode(node);
+            });
+        } else if (this.isPanning) {
+            const dx = e.clientX - this.lastMousePos.x;
+            const dy = e.clientY - this.lastMousePos.y;
+            this.transform.x += dx;
+            this.transform.y += dy;
+            this.lastMousePos = { x: e.clientX, y: e.clientY };
+            this.updateTransform();
+        }
+    }
+
+    init() {
+        this.container.innerHTML = '';
+        this.container.style.background = '#1a1a1a';
+        this.container.style.overflow = 'hidden';
+        this.container.style.position = 'relative';
+
+        this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        this.svg.setAttribute("width", "100%");
+        this.svg.setAttribute("height", "100%");
+        this.svg.style.cursor = 'crosshair';
+        this.svg.style.display = 'block';
+
+        // Grid pattern
+        const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+        const pattern = document.createElementNS("http://www.w3.org/2000/svg", "pattern");
+        pattern.setAttribute("id", "logic-grid");
+        pattern.setAttribute("width", "40");
+        pattern.setAttribute("height", "40");
+        pattern.setAttribute("patternUnits", "userSpaceOnUse");
+
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", "M 40 0 L 0 0 0 40");
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "#333");
+        path.setAttribute("stroke-width", "1");
+
+        pattern.appendChild(path);
+        defs.appendChild(pattern);
+        this.svg.appendChild(defs);
+
+        this.graphLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+
+        // Rect for grid
+        this.gridRect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        this.gridRect.setAttribute("width", "100000");
+        this.gridRect.setAttribute("height", "100000");
+        this.gridRect.setAttribute("x", "-50000");
+        this.gridRect.setAttribute("y", "-50000");
+        this.gridRect.setAttribute("fill", "url(#logic-grid)");
+        this.graphLayer.appendChild(this.gridRect);
+
+        // Layers for better Z-order management
+        this.linksLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        this.nodesLayer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        this.graphLayer.appendChild(this.linksLayer);
+        this.graphLayer.appendChild(this.nodesLayer);
+
+        this.svg.appendChild(this.graphLayer);
+        this.container.appendChild(this.svg);
+
+        this.setupEvents();
+        this.updateTransform();
+
+        // Cached rect for coordinate conversion
+        this.svgRect = this.svg.getBoundingClientRect();
+        if (!this._resizeHandler) {
+            this._resizeHandler = () => {
+                if (this.svg) this.svgRect = this.svg.getBoundingClientRect();
+            };
+            window.addEventListener('resize', this._resizeHandler);
+        }
+    }
+
+    reparent(newContainer) {
+        this.container = newContainer;
+        this.container.innerHTML = '';
+        this.container.style.background = '#1a1a1a';
+        this.container.style.overflow = 'hidden';
+        this.container.style.position = 'relative';
+
+        if (this.svg) {
+            this.container.appendChild(this.svg);
+            // Refresh rect after reparent
+            requestAnimationFrame(() => {
+                this.svgRect = this.svg.getBoundingClientRect();
+            });
+        }
+    }
+
+    _setGlobalTextSelectionDisabled(disabled) {
+        if (!document || !document.body) return;
+
+        if (disabled) {
+            this._selectionLockCount += 1;
+            if (this._selectionLockCount > 1) return;
+            this._prevBodyUserSelect = document.body.style.userSelect;
+            this._prevBodyWebkitUserSelect = document.body.style.webkitUserSelect;
+            document.body.style.userSelect = 'none';
+            document.body.style.webkitUserSelect = 'none';
+            return;
+        }
+
+        this._selectionLockCount = Math.max(0, this._selectionLockCount - 1);
+        if (this._selectionLockCount > 0) return;
+        document.body.style.userSelect = this._prevBodyUserSelect || '';
+        document.body.style.webkitUserSelect = this._prevBodyWebkitUserSelect || '';
+    }
+
+    _clearGlobalTextSelectionLock() {
+        this._selectionLockCount = 0;
+        if (!document || !document.body) return;
+        document.body.style.userSelect = this._prevBodyUserSelect || '';
+        document.body.style.webkitUserSelect = this._prevBodyWebkitUserSelect || '';
+    }
+    _isGroupNodeType(type) {
+        return typeof type === 'string' && type.startsWith('EDGE-group-') && type !== GROUP_INPUT_NODE_TYPE && type !== GROUP_OUTPUT_NODE_TYPE;
+    }
+
+    _isGroupInputNodeType(type) {
+        return String(type || '') === GROUP_INPUT_NODE_TYPE;
+    }
+
+    _isGroupOutputNodeType(type) {
+        return String(type || '') === GROUP_OUTPUT_NODE_TYPE;
+    }
+
+    _isGroupIONodeType(type) {
+        return this._isGroupInputNodeType(type) || this._isGroupOutputNodeType(type);
+    }
+
+    _isCoreProtectedNodeType(type) {
+        return type === 'EDGE-start' || type === 'EDGE-update';
+    }
+    _isProtectedNode(node) {
+        if (!node) return false;
+        if (this._isCoreProtectedNodeType(node.type)) return true;
+        return this._isGroupIONodeType(node.type);
+    }
+
+    _isFrameNodeType(type) {
+        return String(type || '') === 'EDGE-frame';
+    }
+
+    _isFrameNode(node) {
+        return !!node && this._isFrameNodeType(node.type);
+    }
+
+    _isRerouteNodeType(type) {
+        return String(type || '') === 'EDGE-reroute';
+    }
+
+    _isRerouteNode(node) {
+        return !!node && this._isRerouteNodeType(node.type);
+    }
+
+    _normalizeRerouteMode(value) {
+        const raw = String(value || '').trim().toLowerCase();
+        if (raw === 'exec' || raw === 'flow') return 'exec';
+        if (raw === 'value' || raw === 'data' || raw === 'any') return 'value';
+        return '';
+    }
+
+    _getRerouteStoredMode(node) {
+        if (!this._isRerouteNode(node)) return '';
+        const raw = node && node.data ? node.data._rerouteMode : '';
+        return this._normalizeRerouteMode(raw);
+    }
+
+    _setRerouteStoredMode(node, mode) {
+        if (!this._isRerouteNode(node)) return false;
+        const normalized = this._normalizeRerouteMode(mode);
+        const previous = this._getRerouteStoredMode(node);
+        if (previous === normalized) return false;
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        if (normalized) node.data._rerouteMode = normalized;
+        else delete node.data._rerouteMode;
+        return true;
+    }
+
+    _inferRerouteModeFromLinks(node) {
+        if (!this._isRerouteNode(node)) return '';
+        let sawValue = false;
+
+        for (const link of this.links) {
+            if (!link) continue;
+            const isSource = String(link.sNode) === String(node.id);
+            const isTarget = String(link.tNode) === String(node.id);
+            if (!isSource && !isTarget) continue;
+
+            const otherNodeId = isSource ? link.tNode : link.sNode;
+            const otherPortId = isSource ? link.tPort : link.sPort;
+            const otherNode = this.nodes.find((entry) => String(entry.id) === String(otherNodeId));
+            if (!otherNode) continue;
+
+            if (this._isRerouteNode(otherNode)) {
+                const otherMode = this._getRerouteStoredMode(otherNode);
+                if (otherMode === 'exec') return 'exec';
+                if (otherMode === 'value') sawValue = true;
+                continue;
+            }
+
+            const otherPort = this.getPortConfig(otherNode, otherPortId);
+            const otherType = String(otherPort && otherPort.type ? otherPort.type : '').trim().toLowerCase();
+            if (otherType === 'exec') return 'exec';
+            if (otherType) sawValue = true;
+        }
+        if (sawValue) return 'value';
+        return '';
+    }
+
+    _refreshRerouteModes(nodeIds = []) {
+        const targets = [];
+        const seen = new Set();
+        const addCandidate = (node) => {
+            if (!this._isRerouteNode(node)) return;
+            const key = String(node.id || '');
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            targets.push(node);
+        };
+
+        if (Array.isArray(nodeIds) && nodeIds.length > 0) {
+            nodeIds.forEach((nodeId) => {
+                const node = this.nodes.find((entry) => String(entry.id) === String(nodeId));
+                addCandidate(node);
+            });
+        } else {
+            this.nodes.forEach((node) => addCandidate(node));
+        }
+
+        if (targets.length === 0) return false;
+
+        let changed = false;
+        const changedNodeIds = new Set();
+        targets.forEach((node) => {
+            const nextMode = this._inferRerouteModeFromLinks(node);
+            const didChange = this._setRerouteStoredMode(node, nextMode);
+            if (!didChange) return;
+            changed = true;
+            changedNodeIds.add(String(node.id));
+
+            const wasSelected = this.selectedNodes.includes(node);
+            if (node.elements && node.elements.group) {
+                this.reRenderNode(node);
+                if (wasSelected && node.elements && node.elements.rect) {
+                    node.elements.rect.setAttribute('stroke', '#3498db');
+                    node.elements.rect.setAttribute('stroke-width', '2');
+                }
+            }
+        });
+
+        if (!changed) return false;
+        this.links.forEach((link) => {
+            if (!link) return;
+            if (changedNodeIds.has(String(link.sNode)) || changedNodeIds.has(String(link.tNode))) {
+                this.updateLinkPos(link);
+            }
+        });
+        return true;
+    }
+
+    _getFrameWidth(node) {
+        const raw = Number(node && node.data ? node.data.frameWidth : undefined);
+        if (Number.isFinite(raw)) return Math.max(180, Math.round(raw));
+        return 320;
+    }
+
+    _getFrameHeight(node) {
+        const raw = Number(node && node.data ? node.data.frameHeight : undefined);
+        if (Number.isFinite(raw)) return Math.max(90, Math.round(raw));
+        return 220;
+    }
+
+    _getNodeWidth(node) {
+        if (this._isFrameNode(node)) return this._getFrameWidth(node);
+        if (this._isRerouteNode(node)) return 32;
+        return 180;
+    }
+
+    _getNodeHeight(node) {
+        if (this._isFrameNode(node)) return this._getFrameHeight(node);
+        if (this._isRerouteNode(node)) return 32;
+        const raw = Number(node && node.height);
+        if (Number.isFinite(raw)) return Math.max(18, raw);
+        return 100;
+    }
+
+    _getNodeBounds(node) {
+        return {
+            x: Number(node && node.x) || 0,
+            y: Number(node && node.y) || 0,
+            width: this._getNodeWidth(node),
+            height: this._getNodeHeight(node)
+        };
+    }
+
+    _getNodeCenter(node) {
+        const bounds = this._getNodeBounds(node);
+        return {
+            x: bounds.x + bounds.width * 0.5,
+            y: bounds.y + bounds.height * 0.5
+        };
+    }
+
+    _containsPoint(bounds, x, y, padding = 0) {
+        if (!bounds) return false;
+        return (
+            x >= bounds.x + padding &&
+            y >= bounds.y + padding &&
+            x <= bounds.x + bounds.width - padding &&
+            y <= bounds.y + bounds.height - padding
+        );
+    }
+
+    _getFrameParentId(node) {
+        const raw = node && node.data ? node.data._frameParentId : null;
+        const normalized = String(raw || '').trim();
+        return normalized || null;
+    }
+
+    _setFrameParentId(node, frameId) {
+        if (!node) return;
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        const normalized = String(frameId || '').trim();
+        if (normalized) node.data._frameParentId = normalized;
+        else delete node.data._frameParentId;
+    }
+
+    _getFrameChildren(frameId) {
+        const targetId = String(frameId || '');
+        if (!targetId) return [];
+        return this.nodes.filter((entry) => this._getFrameParentId(entry) === targetId);
+    }
+
+    _getFrameTitle(node) {
+        const raw = node && node.data ? node.data.frameTitle : null;
+        const safe = String(raw == null ? '' : raw).trim();
+        return safe || 'FRAME';
+    }
+
+    _renameFrameNode(node, nextTitle, options = {}) {
+        if (!this._isFrameNode(node)) return false;
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const currentTitle = this._getFrameTitle(node);
+        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim() || 'FRAME';
+        if (currentTitle === safeTitle) return false;
+
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        node.data.frameTitle = safeTitle;
+        if (node.elements && node.elements.frameTitle) {
+            node.elements.frameTitle.textContent = safeTitle;
+        }
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Rename Frame', beforeSnapshot);
+        }
+        return true;
+    }
+
+    async _promptFrameTitle(initialTitle = 'FRAME') {
+        const currentTitle = String(initialTitle == null ? '' : initialTitle);
+        if (typeof window !== 'undefined' && window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+            return await window.EditorModal.prompt('Frame name', currentTitle);
+        }
+        return null;
+    }
+
+    _collectDragFollowers(baseNodes = []) {
+        const result = [];
+        const added = new Set();
+        const queue = [];
+
+        baseNodes.forEach((node) => {
+            if (!node || added.has(node.id)) return;
+            added.add(node.id);
+            result.push(node);
+            if (this._isFrameNode(node)) queue.push(node);
+        });
+
+        while (queue.length > 0) {
+            const frame = queue.shift();
+            this._getFrameChildren(frame.id).forEach((child) => {
+                if (!child || added.has(child.id)) return;
+                added.add(child.id);
+                result.push(child);
+                if (this._isFrameNode(child)) queue.push(child);
+            });
+        }
+
+        return result;
+    }
+
+    _findTargetFrameForNode(node) {
+        if (!node || this._isFrameNode(node)) return null;
+        const center = this._getNodeCenter(node);
+        let best = null;
+        let bestArea = Infinity;
+
+        this.nodes.forEach((candidate) => {
+            if (!this._isFrameNode(candidate)) return;
+            if (candidate.id === node.id) return;
+            const bounds = this._getNodeBounds(candidate);
+            if (!this._containsPoint(bounds, center.x, center.y, 6)) return;
+            const area = bounds.width * bounds.height;
+            if (area < bestArea) {
+                best = candidate;
+                bestArea = area;
+            }
+        });
+
+        return best;
+    }
+
+    _updateDraggedNodeFrameMembership() {
+        if (!this.isDragging || !Array.isArray(this.draggedNodes)) return false;
+        if (!this._manualDraggedNodeIds || this._manualDraggedNodeIds.size === 0) return false;
+
+        let changed = false;
+        this.draggedNodes.forEach((node) => {
+            if (!node || this._isFrameNode(node)) return;
+            if (!this._manualDraggedNodeIds.has(String(node.id))) return;
+
+            const currentParentId = this._getFrameParentId(node);
+            const targetFrame = this._findTargetFrameForNode(node);
+            const targetParentId = targetFrame ? String(targetFrame.id) : null;
+
+            if (currentParentId === targetParentId) return;
+            this._setFrameParentId(node, targetParentId);
+            changed = true;
+        });
+
+        return changed;
+    }
+
+    _cleanupMissingFrameParents() {
+        const frameIds = new Set(this.nodes.filter((node) => this._isFrameNode(node)).map((node) => String(node.id)));
+        this.nodes.forEach((node) => {
+            const parentId = this._getFrameParentId(node);
+            if (!parentId) return;
+            if (String(parentId) === String(node.id)) {
+                this._setFrameParentId(node, null);
+                return;
+            }
+            if (frameIds.has(parentId)) return;
+            this._setFrameParentId(node, null);
+        });
+    }
+
+    _reapplyNodeLayerOrder() {
+        if (!this.nodesLayer) return;
+        const frames = [];
+        const regular = [];
+
+        this.nodes.forEach((node) => {
+            const group = node && node.elements ? node.elements.group : null;
+            if (!group) return;
+            if (this._isFrameNode(node)) frames.push(group);
+            else regular.push(group);
+        });
+
+        const frag = document.createDocumentFragment();
+        frames.forEach((group) => frag.appendChild(group));
+        regular.forEach((group) => frag.appendChild(group));
+        this.nodesLayer.appendChild(frag);
+    }
+
+    _beginNodeDrag(node, currentPos, keepSelection = false) {
+        if (!node) return false;
+        if (!keepSelection && !this.selectedNodes.includes(node)) this.clearSelection();
+        this.selectNode(node, true);
+        this.isDragging = true;
+        this._setGlobalTextSelectionDisabled(true);
+        this._manualDraggedNodeIds = new Set(this.selectedNodes.map((entry) => String(entry.id)));
+        this.draggedNodes = this._collectDragFollowers(this.selectedNodes);
+        this.dragOffset = currentPos;
+        this.draggedNodes.forEach((entry) => {
+            entry.startX = entry.x;
+            entry.startY = entry.y;
+        });
+        this.selectedNodes.forEach((entry) => {
+            if (!this._isFrameNode(entry) && entry.elements && entry.elements.group) {
+                this.nodesLayer.appendChild(entry.elements.group);
+            }
+        });
+
+        const draggedIds = new Set(this.draggedNodes.map((entry) => entry.id));
+        this.activeLinks = this.links.filter((link) => draggedIds.has(link.sNode) || draggedIds.has(link.tNode));
+        this.dragHistorySnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        return true;
+    }
+
+    _normalizeColorHex(value) {
+        const raw = String(value || '').trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw.toLowerCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(raw)) {
+            const r = raw[1];
+            const g = raw[2];
+            const b = raw[3];
+            return ('#' + r + r + g + g + b + b).toLowerCase();
+        }
+        return null;
+    }
+
+    _canCustomizeNodeHeaderColor(node) {
+        if (!node) return false;
+        if (this._isCoreProtectedNodeType(node.type)) return false;
+        if (this._isGroupIONodeType(node.type)) return false;
+        return true;
+    }
+
+    _resolveNodeHeaderColor(node, _config) {
+        const type = String(node && node.type || '');
+        if (type === 'EDGE-start') return '#2ecc71';
+        if (type === 'EDGE-update') return '#e74c3c';
+        if (this._isGroupInputNodeType(type)) return '#2ecc71';
+        if (this._isGroupOutputNodeType(type)) return '#e74c3c';
+
+        const customColor = this._normalizeColorHex(node && node.data ? node.data._customColor : null);
+        if (customColor) return customColor;
+
+        const configCategory = String(_config && _config.category ? _config.category : '').trim().toLowerCase();
+        if (configCategory === 'events') {
+            const configColor = this._normalizeColorHex(_config && _config.color ? _config.color : null);
+            if (configColor) return configColor;
+        }
+
+        return '#444444';
+    }
+
+    setSelectedNodesHeaderColor(color, options = {}) {
+        const safeColor = this._normalizeColorHex(color);
+        if (!safeColor) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const historyLabel = options.historyLabel || 'Logic: Change Node Color';
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        let changed = false;
+        this.selectedNodes.forEach((node) => {
+            if (!this._canCustomizeNodeHeaderColor(node)) return;
+            node.data = node.data || {};
+            if (String(node.data._customColor || '').toLowerCase() === safeColor) return;
+            node.data._customColor = safeColor;
+            if (node.elements && node.elements.header) {
+                node.elements.header.setAttribute('fill', safeColor);
+            }
+            changed = true;
+        });
+
+        if (changed && beforeSnapshot) {
+            this._pushHistorySnapshot(historyLabel, beforeSnapshot);
+        }
+
+        return changed;
+    }
+
+    _getGroupIONode(side = 'input') {
+        const targetType = side === 'output' ? GROUP_OUTPUT_NODE_TYPE : GROUP_INPUT_NODE_TYPE;
+        return this.nodes.find((node) => node.type === targetType) || null;
+    }
+    _getGroupIOPorts(node) {
+        const group = this._getCurrentGroupRecord();
+        if (!group || !node || !this._isGroupIONodeType(node.type)) {
+            return { inputs: [], outputs: [] };
+        }
+
+        if (this._isGroupInputNodeType(node.type)) {
+            const outputs = (Array.isArray(group.inputs) ? group.inputs : []).map((port, index) => ({
+                id: String(port.id || `in_${index}`),
+                label: String(port.name || port.id || `Input ${index + 1}`),
+                type: String(port.type || 'any'),
+                description: this._buildPortDescription(port, 'output')
+            }));
+            return { inputs: [], outputs };
+        }
+
+        const inputs = (Array.isArray(group.outputs) ? group.outputs : []).map((port, index) => ({
+            id: String(port.id || `out_${index}`),
+            label: String(port.name || port.id || `Output ${index + 1}`),
+            type: String(port.type || 'any'),
+            description: this._buildPortDescription(port, 'input')
+        }));
+        return { inputs, outputs: [] };
+    }
+    _buildPortDescription(port, side = 'input') {
+        const existing = port && typeof port.description === 'string' ? port.description.trim() : '';
+        if (existing) return existing;
+
+        const type = String((port && port.type) || '').toLowerCase();
+        const rawLabel = String(
+            (port && (port.label || port.name || port.id))
+            || (side === 'input' ? 'input' : 'output')
+        ).trim();
+
+        if (type === 'exec') {
+            return side === 'input' ? 'Runs when execution arrives.' : 'Continues execution flow.';
+        }
+
+        if (side === 'input') {
+            return `Expects ${rawLabel} value.`;
+        }
+        return `Returns ${rawLabel} value.`;
+    }
+
+    _getDynamicMinPortCount(config) {
+        const rawMin = Number(config && config.dynamicMinPorts);
+        if (Number.isFinite(rawMin)) {
+            return Math.max(0, Math.floor(rawMin));
+        }
+        return 2;
+    }
+
+    _getDynamicPortCount(node, config) {
+        const minPorts = this._getDynamicMinPortCount(config);
+        const rawCount = Number(node && node.data && node.data._dynamicPortCount);
+        if (!Number.isFinite(rawCount)) return minPorts;
+        return Math.max(minPorts, Math.floor(rawCount));
+    }
+
+    _dynamicPortIndex(portId) {
+        const match = /^dyn_(\d+)$/.exec(String(portId || ''));
+        if (!match) return -1;
+        return Number(match[1]);
+    }
+
+    _normalizeDynamicPorts(node) {
+        if (!node) return false;
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        if (!config || !config.dynamic || !config.dynamicPort) return false;
+
+        const side = config.dynamicPort.side === 'input' ? 'input' : 'output';
+        const nodeKey = side === 'input' ? 'tNode' : 'sNode';
+        const portKey = side === 'input' ? 'tPort' : 'sPort';
+        const usedPortIds = [];
+        const seen = new Set();
+
+        this.links.forEach((link) => {
+            if (!link || String(link[nodeKey]) !== String(node.id)) return;
+            const currentPortId = String(link[portKey] || '');
+            if (this._dynamicPortIndex(currentPortId) < 0 || seen.has(currentPortId)) return;
+            seen.add(currentPortId);
+            usedPortIds.push(currentPortId);
+        });
+
+        usedPortIds.sort((a, b) => this._dynamicPortIndex(a) - this._dynamicPortIndex(b));
+
+        const remap = new Map();
+        usedPortIds.forEach((oldPortId, nextIndex) => {
+            const nextPortId = 'dyn_' + nextIndex;
+            if (oldPortId !== nextPortId) {
+                remap.set(oldPortId, nextPortId);
+            }
+        });
+
+        let linksRewired = false;
+        if (remap.size > 0) {
+            this.links.forEach((link) => {
+                if (!link || String(link[nodeKey]) !== String(node.id)) return;
+                const currentPortId = String(link[portKey] || '');
+                const nextPortId = remap.get(currentPortId);
+                if (!nextPortId) return;
+                link[portKey] = nextPortId;
+                linksRewired = true;
+            });
+        }
+
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        const minPorts = this._getDynamicMinPortCount(config);
+        const targetCount = Math.max(minPorts, usedPortIds.length + 1);
+        const currentCount = this._getDynamicPortCount(node, config);
+        const countChanged = currentCount !== targetCount;
+        if (countChanged) {
+            node.data._dynamicPortCount = targetCount;
+        }
+
+        if (linksRewired || countChanged) {
+            this.reRenderNode(node);
+            return true;
+        }
+        return false;
+    }
+
+    _normalizeDynamicPortsForNodes(nodeIds = []) {
+        let changed = false;
+        const visited = new Set();
+        nodeIds.forEach((nodeId) => {
+            const key = String(nodeId || '');
+            if (!key || visited.has(key)) return;
+            visited.add(key);
+            const node = this.nodes.find((entry) => String(entry.id) === key);
+            if (!node) return;
+            if (this._normalizeDynamicPorts(node)) changed = true;
+        });
+        return changed;
+    }
+
+    _getNodeRenderablePorts(node, config) {
+        if (this._isGroupIONodeType(node && node.type)) {
+            return this._getGroupIOPorts(node);
+        }
+
+        if (this._isRerouteNode(node)) {
+            const mode = this._getRerouteStoredMode(node) || 'auto';
+            const type = mode === 'exec' ? 'exec' : 'any';
+            return {
+                inputs: [{ id: 'in', label: '', type }],
+                outputs: [{ id: 'out', label: '', type }]
+            };
+        }
+
+        const nodeData = (node && node.data && typeof node.data === 'object') ? node.data : {};
+        const readVisibilityValue = (fieldName) => {
+            const key = String(fieldName || '').trim();
+            if (!key) return '';
+            const direct = nodeData[key];
+            if (direct !== undefined && direct !== null) return String(direct).trim().toLowerCase();
+            return '';
+        };
+
+        // Backward-compat: old graphs may still keep this selector as "filter".
+        let currentEffect = readVisibilityValue('effect');
+        if (!currentEffect) currentEffect = readVisibilityValue('filter');
+
+        const isPortVisibleForNode = (port) => {
+            if (!port) return false;
+            const rawVisibleFor = port.visibleFor;
+            if (rawVisibleFor === undefined || rawVisibleFor === null) return true;
+            let visibilityField = 'effect';
+            let allowed = rawVisibleFor;
+
+            if (!Array.isArray(rawVisibleFor) && typeof rawVisibleFor === 'object') {
+                visibilityField = String(rawVisibleFor.field || rawVisibleFor.key || 'effect').trim() || 'effect';
+                allowed = rawVisibleFor.values ?? rawVisibleFor.only ?? rawVisibleFor.in ?? [];
+            }
+
+            const allowedList = Array.isArray(allowed) ? allowed : [allowed];
+            const currentValue = visibilityField === 'effect'
+                ? currentEffect
+                : readVisibilityValue(visibilityField);
+            if (allowedList.length === 0) return true;
+            const normalizedAllowed = allowedList
+                .map((entry) => String(entry).trim().toLowerCase())
+                .filter((entry) => entry.length > 0);
+            if (normalizedAllowed.length === 0) return true;
+            if (normalizedAllowed.includes('*')) return true;
+            return normalizedAllowed.includes(currentValue);
+        };
+
+        const inputs = [...((config && config.inputs) || [])].map((port) => ({
+            ...port,
+            description: this._buildPortDescription(port, 'input')
+        })).filter(isPortVisibleForNode);
+        const outputs = [...((config && config.outputs) || [])].map((port) => ({
+            ...port,
+            description: this._buildPortDescription(port, 'output')
+        })).filter(isPortVisibleForNode);
+
+        if (config && config.dynamic) {
+            const n = this._getDynamicPortCount(node, config);
+            for (let i = 0; i < n; i++) {
+                const dp = config.dynamicPort;
+                if (!dp) break;
+                const port = {
+                    ...dp,
+                    id: 'dyn_' + i,
+                    label: dp.label ? dp.label + ' ' + i : '',
+                    description: this._buildPortDescription(dp, dp.side === 'input' ? 'input' : 'output')
+                };
+                if (dp.side === 'input') inputs.push(port);
+                else outputs.push(port);
+            }
+        }
+
+        return { inputs, outputs };
+    }
+
+    _applyPostProcessPreviewFromGraph() {
+        const engine = window.engineRef;
+        if (!engine) return;
+        if (engine.isPlaying) return;
+        if (typeof engine.getScenePostProcessStack !== 'function') return;
+        if (typeof engine.setScenePostProcessStack !== 'function') return;
+
+        // Post-process is scene-driven now; keep graph edits from overriding inspector state.
+        engine.setScenePostProcessStack(engine.getScenePostProcessStack());
+    }
+
+    _handleInlineNodeDataChange(_node) {
+    }
+
+    _getPortDefinitionFromNode(node, portId) {
+        if (!node || !portId) return null;
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        const renderable = this._getNodeRenderablePorts(node, config);
+        const ports = [...(renderable.inputs || []), ...(renderable.outputs || [])];
+        return ports.find((port) => String(port.id) === String(portId)) || null;
+    }
+
+    _isNodeOutputPort(node, portId) {
+        if (!node || !portId) return false;
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        const renderable = this._getNodeRenderablePorts(node, config);
+        return (renderable.outputs || []).some((port) => String(port.id) === String(portId));
+    }
+
+    _createGroupIOLink(sNode, sPort, tNode, tPort) {
+        return {
+            id: 'link_' + Math.random().toString(36).substr(2, 9),
+            sNode,
+            sPort,
+            tNode,
+            tPort
+        };
+    }
+
+    _syncGroupPortMappingsFromIONodes(group, sourceLinks = null) {
+        if (!group) return;
+        const links = Array.isArray(sourceLinks) ? sourceLinks : (Array.isArray(group.links) ? group.links : []);
+
+        const inputs = Array.isArray(group.inputs) ? group.inputs : [];
+        inputs.forEach((port) => {
+            const link = links.find((candidate) => (
+                candidate &&
+                String(candidate.sNode) === GROUP_INPUT_NODE_ID &&
+                String(candidate.sPort) === String(port.id)
+            ));
+            if (link) {
+                port.targetNodeId = String(link.tNode);
+                port.targetPortId = String(link.tPort);
+            } else {
+                delete port.targetNodeId;
+                delete port.targetPortId;
+            }
+        });
+
+        const outputs = Array.isArray(group.outputs) ? group.outputs : [];
+        outputs.forEach((port) => {
+            const link = links.find((candidate) => (
+                candidate &&
+                String(candidate.tNode) === GROUP_OUTPUT_NODE_ID &&
+                String(candidate.tPort) === String(port.id)
+            ));
+            if (link) {
+                port.sourceNodeId = String(link.sNode);
+                port.sourcePortId = String(link.sPort);
+            } else {
+                delete port.sourceNodeId;
+                delete port.sourcePortId;
+            }
+        });
+    }
+
+    _ensureGroupEditorStructure(group) {
+        if (!group || !Array.isArray(group.nodes)) return;
+        if (!Array.isArray(group.links)) group.links = [];
+        if (!Array.isArray(group.inputs)) group.inputs = [];
+        if (!Array.isArray(group.outputs)) group.outputs = [];
+
+        const keepNodes = [];
+        let inputNode = null;
+        let outputNode = null;
+
+        group.nodes.forEach((node) => {
+            if (!node) return;
+            if (String(node.type) === GROUP_INPUT_NODE_TYPE) {
+                if (!inputNode) {
+                    inputNode = node;
+                    keepNodes.push(node);
+                }
+                return;
+            }
+            if (String(node.type) === GROUP_OUTPUT_NODE_TYPE) {
+                if (!outputNode) {
+                    outputNode = node;
+                    keepNodes.push(node);
+                }
+                return;
+            }
+            keepNodes.push(node);
+        });
+        group.nodes = keepNodes;
+
+        const contentNodes = group.nodes.filter((node) => !this._isGroupIONodeType(node.type));
+        const bounds = contentNodes.reduce((acc, node) => {
+            const x = Number(node.x) || 0;
+            const y = Number(node.y) || 0;
+            acc.minX = Math.min(acc.minX, x);
+            acc.maxX = Math.max(acc.maxX, x);
+            acc.minY = Math.min(acc.minY, y);
+            return acc;
+        }, { minX: 0, maxX: 280, minY: 0 });
+
+        if (!inputNode) {
+            inputNode = {
+                id: GROUP_INPUT_NODE_ID,
+                type: GROUP_INPUT_NODE_TYPE,
+                x: bounds.minX - 260,
+                y: bounds.minY,
+                data: {}
+            };
+            group.nodes.push(inputNode);
+        } else {
+            inputNode.id = GROUP_INPUT_NODE_ID;
+            inputNode.type = GROUP_INPUT_NODE_TYPE;
+            inputNode.data = inputNode.data || {};
+            if (!Number.isFinite(Number(inputNode.x))) inputNode.x = bounds.minX - 260;
+            if (!Number.isFinite(Number(inputNode.y))) inputNode.y = bounds.minY;
+        }
+
+        if (!outputNode) {
+            outputNode = {
+                id: GROUP_OUTPUT_NODE_ID,
+                type: GROUP_OUTPUT_NODE_TYPE,
+                x: bounds.maxX + 260,
+                y: bounds.minY,
+                data: {}
+            };
+            group.nodes.push(outputNode);
+        } else {
+            outputNode.id = GROUP_OUTPUT_NODE_ID;
+            outputNode.type = GROUP_OUTPUT_NODE_TYPE;
+            outputNode.data = outputNode.data || {};
+            if (!Number.isFinite(Number(outputNode.x))) outputNode.x = bounds.maxX + 260;
+            if (!Number.isFinite(Number(outputNode.y))) outputNode.y = bounds.minY;
+        }
+
+        const validNodeIds = new Set(group.nodes.map((node) => String(node.id)));
+        const validInputPortIds = new Set(group.inputs.map((port, index) => String(port.id || `in_${index}`)));
+        const validOutputPortIds = new Set(group.outputs.map((port, index) => String(port.id || `out_${index}`)));
+
+        const links = [];
+        const seenPortRoute = new Set();
+        (Array.isArray(group.links) ? group.links : []).forEach((link) => {
+            if (!link) return;
+            const sNode = String(link.sNode || '');
+            const tNode = String(link.tNode || '');
+            if (!validNodeIds.has(sNode) || !validNodeIds.has(tNode)) return;
+
+            if (sNode === GROUP_INPUT_NODE_ID && !validInputPortIds.has(String(link.sPort || ''))) return;
+            if (tNode === GROUP_OUTPUT_NODE_ID && !validOutputPortIds.has(String(link.tPort || ''))) return;
+
+            const key = (
+                sNode === GROUP_INPUT_NODE_ID
+                    ? `input:${String(link.sPort)}`
+                    : (tNode === GROUP_OUTPUT_NODE_ID ? `output:${String(link.tPort)}` : '')
+            );
+            if (key) {
+                if (seenPortRoute.has(key)) return;
+                seenPortRoute.add(key);
+            }
+
+            links.push({
+                id: String(link.id || ('link_' + Math.random().toString(36).substr(2, 9))),
+                sNode,
+                sPort: String(link.sPort || ''),
+                tNode,
+                tPort: String(link.tPort || '')
+            });
+        });
+
+        group.inputs.forEach((port) => {
+            const routeExists = links.some((link) => (
+                String(link.sNode) === GROUP_INPUT_NODE_ID &&
+                String(link.sPort) === String(port.id || '')
+            ));
+            if (routeExists) return;
+            if (!port.targetNodeId || !port.targetPortId) return;
+            if (!validNodeIds.has(String(port.targetNodeId))) return;
+            links.push(this._createGroupIOLink(
+                GROUP_INPUT_NODE_ID,
+                String(port.id || ''),
+                String(port.targetNodeId),
+                String(port.targetPortId)
+            ));
+        });
+
+        group.outputs.forEach((port) => {
+            const routeExists = links.some((link) => (
+                String(link.tNode) === GROUP_OUTPUT_NODE_ID &&
+                String(link.tPort) === String(port.id || '')
+            ));
+            if (routeExists) return;
+            if (!port.sourceNodeId || !port.sourcePortId) return;
+            if (!validNodeIds.has(String(port.sourceNodeId))) return;
+            links.push(this._createGroupIOLink(
+                String(port.sourceNodeId),
+                String(port.sourcePortId),
+                GROUP_OUTPUT_NODE_ID,
+                String(port.id || '')
+            ));
+        });
+
+        group.links = links;
+        this._syncGroupPortMappingsFromIONodes(group, links);
+    }
+
+    _syncEditingGroupPortMappings() {
+        if (this.viewContext.mode !== 'group') return;
+        const group = this._getCurrentGroupRecord();
+        if (!group) return;
+
+        const snapshot = this._serializeActiveGraph();
+        group.nodes = snapshot.nodes;
+        group.links = snapshot.links;
+        this._syncGroupPortMappingsFromIONodes(group, group.links);
+
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._refreshGroupRegistry();
+        this._notifyViewContextChange();
+    }
+
+    _getGroupIdFromNode(node) {
+        if (!node) return null;
+        if (node.data && node.data._groupId) return String(node.data._groupId);
+        if (this._isGroupNodeType(node.type)) {
+            return String(node.type).slice('EDGE-group-'.length);
+        }
+        return null;
+    }
+
+    _getCurrentStateRecord() {
+        return this.states.find(s => s.id === this.activeStateId) || null;
+    }
+
+    _getCurrentGroupRecord() {
+        if (this.viewContext.mode !== 'group' || !this.viewContext.groupId) return null;
+        return this._getGroupById(this.viewContext.groupId);
+    }
+
+    _serializeActiveGraph() {
+        return {
+            nodes: this.nodes.map(n => ({ id: n.id, type: n.type, x: n.x, y: n.y, data: n.data })),
+            links: this.links.map(l => ({ id: l.id, sNode: l.sNode, sPort: l.sPort, tNode: l.tNode, tPort: l.tPort }))
+        };
+    }
+
+    _getHistory() {
+        if (typeof window === 'undefined') return null;
+        const history = window.historyRef;
+        if (!history || typeof history.execute !== 'function') return null;
+        return history;
+    }
+
+    _cloneValue(value) {
+        if (typeof globalThis.structuredClone === 'function') {
+            return globalThis.structuredClone(value);
+        }
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    _runWithoutHistory(callback) {
+        this._historySuspend += 1;
+        try {
+            return callback();
+        } finally {
+            this._historySuspend = Math.max(0, this._historySuspend - 1);
+        }
+    }
+
+    _areSnapshotsEqual(a, b) {
+        try {
+            return JSON.stringify(a) === JSON.stringify(b);
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    _captureHistorySnapshot() {
+        const snapshot = {
+            states: this._cloneValue(Array.isArray(this.states) ? this.states : []),
+            activeStateId: this.activeStateId,
+            startupStateId: this.startupStateId,
+            viewContext: this._cloneValue(this.viewContext || { mode: 'state', stateId: null, groupId: null, groupNodeId: null }),
+            groupLibrary: this._cloneValue(this.groupLibrary || this._createDefaultGroupLibrary()),
+            transform: this._cloneValue(this.transform || { x: 0, y: 0, zoom: 1 })
+        };
+
+        const graphSnapshot = this._cloneValue(this._serializeActiveGraph());
+        if (snapshot.viewContext.mode === 'group' && snapshot.viewContext.groupId) {
+            const groups = Array.isArray(snapshot.groupLibrary && snapshot.groupLibrary.groups) ? snapshot.groupLibrary.groups : [];
+            const group = groups.find((entry) => entry && entry.id === snapshot.viewContext.groupId);
+            if (group) {
+                group.nodes = graphSnapshot.nodes;
+                group.links = graphSnapshot.links;
+                this._syncGroupPortMappingsFromIONodes(group, group.links);
+            }
+        } else {
+            const states = Array.isArray(snapshot.states) ? snapshot.states : [];
+            const state = states.find((entry) => entry && entry.id === snapshot.activeStateId) || states[0] || null;
+            if (state) {
+                snapshot.activeStateId = state.id;
+                state.nodes = graphSnapshot.nodes;
+                state.links = graphSnapshot.links;
+            }
+        }
+
+        return snapshot;
+    }
+
+    _applyHistorySnapshot(snapshot) {
+        if (!snapshot || typeof snapshot !== 'object') return;
+
+        this._runWithoutHistory(() => {
+            const safe = this._cloneValue(snapshot);
+            this.states = Array.isArray(safe.states) ? safe.states : [];
+            this.groupLibrary = (safe.groupLibrary && typeof safe.groupLibrary === 'object')
+                ? safe.groupLibrary
+                : this._createDefaultGroupLibrary();
+            this._refreshGroupRegistry();
+
+            this.activeStateId = safe.activeStateId || (this.states[0] ? this.states[0].id : null);
+            this.startupStateId = safe.startupStateId || null;
+
+            const nextTransform = safe.transform || {};
+            this.transform = {
+                x: Number(nextTransform.x) || 0,
+                y: Number(nextTransform.y) || 0,
+                zoom: Math.max(0.1, Math.min(3, Number(nextTransform.zoom) || 1))
+            };
+
+            const requestedContext = (safe.viewContext && typeof safe.viewContext === 'object')
+                ? safe.viewContext
+                : { mode: 'state', stateId: this.activeStateId, groupId: null, groupNodeId: null };
+
+            if (requestedContext.mode === 'group' && requestedContext.groupId) {
+                const group = this._getGroupById(requestedContext.groupId);
+                if (group) {
+                    this.viewContext = {
+                        mode: 'group',
+                        stateId: requestedContext.stateId || this.activeStateId,
+                        groupId: group.id,
+                        groupNodeId: requestedContext.groupNodeId || null
+                    };
+                    this._renderGraph(group.nodes, group.links, false);
+                } else {
+                    const fallbackState = this.states.find((entry) => entry.id === this.activeStateId) || this.states[0] || null;
+                    this.viewContext = {
+                        mode: 'state',
+                        stateId: fallbackState ? fallbackState.id : null,
+                        groupId: null,
+                        groupNodeId: null
+                    };
+                    if (fallbackState) {
+                        this.activeStateId = fallbackState.id;
+                        this._renderGraph(fallbackState.nodes, fallbackState.links, true);
+                    } else {
+                        this.activeStateId = null;
+                        this._renderGraph([], [], true);
+                    }
+                }
+            } else {
+                const state = this.states.find((entry) => entry.id === this.activeStateId) || this.states[0] || null;
+                this.viewContext = {
+                    mode: 'state',
+                    stateId: state ? state.id : null,
+                    groupId: null,
+                    groupNodeId: null
+                };
+                if (state) {
+                    this.activeStateId = state.id;
+                    this._renderGraph(state.nodes, state.links, true);
+                } else {
+                    this.activeStateId = null;
+                    this._renderGraph([], [], true);
+                }
+            }
+
+            this.updateTransform();
+            this._notifyViewContextChange();
+            if (window.refreshLogicStates) window.refreshLogicStates();
+            if (this.onSelectionChange) this.onSelectionChange(this.selectedNodes.length);
+        });
+    }
+
+    _pushHistorySnapshot(name, beforeSnapshot) {
+        if (this._historySuspend > 0) return;
+        if (!beforeSnapshot) return;
+
+        const history = this._getHistory();
+        if (!history || !SnapshotCommand) return;
+
+        const afterSnapshot = this._captureHistorySnapshot();
+        if (this._areSnapshotsEqual(beforeSnapshot, afterSnapshot)) return;
+
+        history.execute(new SnapshotCommand(
+            name,
+            (snapshot) => this._applyHistorySnapshot(snapshot),
+            beforeSnapshot,
+            afterSnapshot,
+            { alreadyApplied: true }
+        ));
+    }
+
+    _persistActiveGraph() {
+        const snapshot = this._serializeActiveGraph();
+
+        if (this.viewContext.mode === 'group') {
+            const group = this._getCurrentGroupRecord();
+            if (!group) return;
+            group.nodes = snapshot.nodes;
+            group.links = snapshot.links;
+            this._syncGroupPortMappingsFromIONodes(group, group.links);
+            group.meta = group.meta || {};
+            group.meta.updatedAt = Date.now();
+            return;
+        }
+
+        const state = this._getCurrentStateRecord();
+        if (!state) return;
+        state.nodes = snapshot.nodes;
+        state.links = snapshot.links;
+    }
+
+    _renderGraph(nodesData = [], linksData = [], ensureCoreNodes = false) {
+        this.nodes = [];
+        this.links = [];
+        if (this.nodesLayer) this.nodesLayer.innerHTML = '';
+        if (this.linksLayer) this.linksLayer.innerHTML = '';
+        this.clearSelection();
+
+        (Array.isArray(nodesData) ? nodesData : []).forEach((n) => {
+            const node = { ...n, elements: {} };
+            this.nodes.push(node);
+            this.renderNode(node);
+        });
+
+        this._cleanupMissingFrameParents();
+        this._reapplyNodeLayerOrder();
+
+        (Array.isArray(linksData) ? linksData : []).forEach((l) => {
+            const link = { ...l, el: this.createPath() };
+            this.links.push(link);
+            this.updateLinkPos(link);
+        });
+
+        this._refreshRerouteModes(this.nodes.map((node) => node.id));
+
+        if (ensureCoreNodes) {
+            if (!this.nodes.some(n => n.type === 'EDGE-start')) this.addNode('EDGE-start', 50, 50, {}, { recordHistory: false });
+            if (!this.nodes.some(n => n.type === 'EDGE-update')) this.addNode('EDGE-update', 50, 150, {}, { recordHistory: false });
+        }
+
+        this._reapplyNodeLayerOrder();
+        this.nodes.forEach(node => this.updateInlineVisibility(node));
+        this._applyPostProcessPreviewFromGraph();
+    }
+
+    _getViewContextSnapshot() {
+        const state = this._getCurrentStateRecord();
+        const group = this._getCurrentGroupRecord();
+        return {
+            mode: this.viewContext.mode,
+            stateId: this.activeStateId,
+            stateName: state ? state.name : 'Main',
+            groupId: group ? group.id : null,
+            groupName: group ? group.name : '',
+            canGoBack: this.viewContext.mode === 'group'
+        };
+    }
+
+    _notifyViewContextChange() {
+        if (typeof this.onViewContextChange !== 'function') return;
+        this.onViewContextChange(this._getViewContextSnapshot());
+    }
+
+    getViewContext() {
+        return this._getViewContextSnapshot();
+    }
+    async enterGroupEditor(nodeOrGroupId) {
+        const sourceNode = (nodeOrGroupId && typeof nodeOrGroupId === 'object') ? nodeOrGroupId : null;
+
+        let groupId = null;
+        if (sourceNode) {
+            groupId = this._getGroupIdFromNode(sourceNode);
+        } else if (typeof nodeOrGroupId === 'string') {
+            groupId = String(nodeOrGroupId);
+            if (groupId.startsWith('EDGE-group-')) {
+                groupId = groupId.slice('EDGE-group-'.length);
+            }
+        }
+
+        if (!groupId) {
+            if (window.showToast) window.showToast('Select a custom node first', 'warning');
+            return false;
+        }
+
+        if (this.viewContext.mode === 'group') {
+            if (this.viewContext.groupId === groupId) return true;
+            if (window.showToast) window.showToast('Nested group editing is not available yet', 'warning');
+            return false;
+        }
+
+        const group = this._getGroupById(groupId);
+        if (!group) {
+            if (window.showToast) window.showToast('Group definition not found', 'warning');
+            return false;
+        }
+
+        this._ensureGroupEditorStructure(group);
+        this._persistActiveGraph();
+        this.viewContext = {
+            mode: 'group',
+            stateId: this.activeStateId,
+            groupId,
+            groupNodeId: sourceNode ? sourceNode.id : null
+        };
+
+        this._renderGraph(group.nodes, group.links, false);
+        this._notifyViewContextChange();
+        requestAnimationFrame(() => this.focusAll());
+        return true;
+    }
+
+    async exitGroupEditor(showToast = false) {
+        if (this.viewContext.mode !== 'group') return false;
+
+        this._persistActiveGraph();
+        await this.saveGroupLibrary();
+
+        const returnStateId = this.viewContext.stateId || this.activeStateId;
+        const state = this.states.find(s => s.id === returnStateId) || this.states[0] || null;
+        if (state) {
+            this.activeStateId = state.id;
+            this.viewContext = { mode: 'state', stateId: state.id, groupId: null, groupNodeId: null };
+            this._renderGraph(state.nodes, state.links, true);
+        } else {
+            this.viewContext = { mode: 'state', stateId: null, groupId: null, groupNodeId: null };
+            this._renderGraph([], [], true);
+        }
+
+        this._notifyViewContextChange();
+        if (window.refreshLogicStates) window.refreshLogicStates();
+        if (showToast && window.showToast) window.showToast('Returned to main graph', 'info');
+        return true;
+    }
+    setupEvents() {
+        this.svg.addEventListener('mousedown', (e) => {
+            const currentPos = this.getRelativePos(e.clientX, e.clientY);
+            this.svgRect = this.svg.getBoundingClientRect();
+
+            // 1. Panning (PRIORITY)
+            if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+                this.isPanning = true;
+                this._setGlobalTextSelectionDisabled(true);
+                this.lastMousePos = { x: e.clientX, y: e.clientY };
+                this.svg.style.cursor = 'grabbing';
+                e.stopPropagation();
+                return;
+            }
+
+            const target = e.target;
+
+            // 2.5. Frame resize handle
+            const frameResizeHandle = target.closest('.logic-frame-resize-handle');
+            if (frameResizeHandle) {
+                const nodeId = frameResizeHandle.getAttribute('data-node-id');
+                const frameNode = this.nodes.find((n) => n.id === nodeId && this._isFrameNode(n));
+                if (frameNode) {
+                    if (!e.ctrlKey && !this.selectedNodes.includes(frameNode)) this.clearSelection();
+                    this.selectNode(frameNode, true);
+                    this.isResizingFrame = true;
+                    this._setGlobalTextSelectionDisabled(true);
+                    this.resizingFrame = frameNode;
+                    this.resizeStart = {
+                        x: currentPos.x,
+                        y: currentPos.y,
+                        width: this._getFrameWidth(frameNode),
+                        height: this._getFrameHeight(frameNode)
+                    };
+                    this.frameResizeHistorySnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+                    e.stopPropagation();
+                    return;
+                }
+            }
+
+            // 2.6. Reroute drag handle (larger center area to move without starting links)
+            const rerouteDragHandle = target.closest('.logic-reroute-drag-handle');
+            if (rerouteDragHandle) {
+                const nodeId = rerouteDragHandle.getAttribute('data-node-id');
+                const node = this.nodes.find((n) => n.id === nodeId && this._isRerouteNode(n));
+                if (node) {
+                    this._beginNodeDrag(node, currentPos, !!e.ctrlKey);
+                    e.stopPropagation();
+                    return;
+                }
+            }
+
+            // 2. Check Port
+            const portEl = target.closest('.logic-port');
+            if (portEl) {
+                const nodeId = portEl.getAttribute('data-node-id');
+                const portId = portEl.getAttribute('data-port-id');
+                if (e.altKey) {
+                    this.removeLinksForPort(nodeId, portId);
+                    e.stopPropagation();
+                    return;
+                }
+
+                this.isConnecting = true;
+                this._setGlobalTextSelectionDisabled(true);
+                this.startPort = { nodeId, portId, pos: currentPos };
+                this.tempLink = this.createPath();
+
+                this.nodes.forEach(n => {
+                    const ports = n.elements.group.querySelectorAll('.logic-port');
+                    ports.forEach(pEl => {
+                        const pid = pEl.getAttribute('data-port-id');
+                        const isValid = this.isValidConnection(nodeId, portId, n.id, pid);
+                        pEl.setAttribute('opacity', isValid ? '1' : '0.3');
+                    });
+                });
+
+                e.stopPropagation();
+                return;
+            }
+
+            // 3. Check Node
+            const nodeGroup = target.closest('.logic-node');
+            if (nodeGroup) {
+                const nodeId = nodeGroup.getAttribute('data-id');
+                const node = this.nodes.find(n => n.id === nodeId);
+                if (node) {
+                    this._beginNodeDrag(node, currentPos, !!e.ctrlKey);
+                    e.stopPropagation();
+                    return;
+                }
+            }
+
+            // 4. Background Action (Selection Box)
+            if (e.button === 0) {
+                this.clearSelection();
+                this.isSelectionBox = true;
+                this._setGlobalTextSelectionDisabled(true);
+                this.selectionStart = currentPos;
+                this.createSelectionRect();
+            }
+        });
+        this.svg.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            const nodeEl = e.target.closest('.logic-node');
+            const pos = this.getRelativePos(e.clientX, e.clientY);
+
+            if (nodeEl) {
+                const nodeId = nodeEl.getAttribute('data-id');
+                const node = this.nodes.find(n => n.id === nodeId);
+                if (node) {
+                    if (!this.selectedNodes.includes(node)) {
+                        this.clearSelection();
+                        this.selectNode(node, true);
+                    }
+                    this.showNodeContextMenu(e.clientX, e.clientY);
+                }
+            } else {
+                this.showCanvasContextMenu(e.clientX, e.clientY, pos.x, pos.y);
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            this.mouseState.clientX = e.clientX;
+            this.mouseState.clientY = e.clientY;
+            this.mouseState.ctrlKey = e.ctrlKey;
+            this.mouseState.needsUpdate = true;
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (this.isConnecting) {
+                const worldPos = this.getRelativePos(e.clientX, e.clientY);
+                const targetPort = this.findNearestPort(worldPos.x, worldPos.y, 20);
+
+                if (targetPort) {
+                    this.addLink(this.startPort.nodeId, this.startPort.portId, targetPort.nodeId, targetPort.portId);
+                }
+
+                this.nodes.forEach(n => {
+                    const ports = n.elements.group.querySelectorAll('.logic-port');
+                    ports.forEach(p => p.setAttribute('opacity', '1'));
+                });
+
+                if (this.tempLink) this.tempLink.remove();
+                this.tempLink = null;
+                this.startPort = null;
+            }
+            if (this.isDragging && Array.isArray(this.draggedNodes) && this.draggedNodes.length > 0) {
+                const moved = this.draggedNodes.some((node) => {
+                    const dx = Math.abs((Number(node.x) || 0) - (Number(node.startX) || 0));
+                    const dy = Math.abs((Number(node.y) || 0) - (Number(node.startY) || 0));
+                    return dx > 0.0001 || dy > 0.0001;
+                });
+                if (moved) this._updateDraggedNodeFrameMembership();
+                if (moved && this.dragHistorySnapshot) {
+                    this._pushHistorySnapshot('Logic: Move Nodes', this.dragHistorySnapshot);
+                }
+            }
+
+            if (this.isResizingFrame && this.resizingFrame) {
+                const frameNode = this.resizingFrame;
+                const resizeChanged = this.resizeStart
+                    ? (
+                        Math.abs((Number(frameNode.data && frameNode.data.frameWidth) || 0) - (Number(this.resizeStart.width) || 0)) > 0.0001
+                        || Math.abs((Number(frameNode.data && frameNode.data.frameHeight) || 0) - (Number(this.resizeStart.height) || 0)) > 0.0001
+                    )
+                    : false;
+                if (resizeChanged && this.frameResizeHistorySnapshot) {
+                    this._pushHistorySnapshot('Logic: Resize Frame', this.frameResizeHistorySnapshot);
+                }
+            }
+
+            this.dragHistorySnapshot = null;
+            this.frameResizeHistorySnapshot = null;
+            this.isPanning = false;
+            this.isDragging = false;
+            this.isSelectionBox = false;
+            this.isConnecting = false;
+            this.isResizingFrame = false;
+            this.draggedNodes = [];
+            this._manualDraggedNodeIds = new Set();
+            this.resizingFrame = null;
+            this.resizeStart = null;
+            if (this.selectionRect) { this.selectionRect.remove(); this.selectionRect = null; }
+            if (this.svg) this.svg.style.cursor = 'crosshair';
+            this._clearGlobalTextSelectionLock();
+        });
+
+        window.addEventListener('blur', () => {
+            this.dragHistorySnapshot = null;
+            this.frameResizeHistorySnapshot = null;
+            this.isResizingFrame = false;
+            this.resizingFrame = null;
+            this.resizeStart = null;
+            this._manualDraggedNodeIds = new Set();
+            this._clearGlobalTextSelectionLock();
+        });
+
+        this.svg.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const factor = Math.pow(1.1, -e.deltaY / 100);
+            const nextZoom = Math.max(0.1, Math.min(3, this.transform.zoom * factor));
+
+            const rect = this.svg.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            const worldX = (mouseX - this.transform.x) / this.transform.zoom;
+            const worldY = (mouseY - this.transform.y) / this.transform.zoom;
+
+            this.transform.zoom = nextZoom;
+            this.transform.x = mouseX - worldX * nextZoom;
+            this.transform.y = mouseY - worldY * nextZoom;
+            this.updateTransform();
+        });
+        window.addEventListener('keydown', (e) => {
+            const activeEl = document.activeElement;
+            const isTypingTarget = !!activeEl && (
+                activeEl.tagName === 'INPUT' ||
+                activeEl.tagName === 'TEXTAREA' ||
+                activeEl.tagName === 'SELECT' ||
+                activeEl.isContentEditable
+            );
+            if (isTypingTarget) return;
+
+            const hoveredPanel = window.layoutMgr && window.layoutMgr.hoveredPanel;
+            const isInThisPanel = !!(hoveredPanel && hoveredPanel.element && hoveredPanel.element.contains(this.container));
+            if (!isInThisPanel) return;
+
+            const key = String(e.key || '').toLowerCase();
+
+            if (e.key === 'Tab') {
+                if (this.viewContext.mode === 'group') {
+                    this.exitGroupEditor(false);
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+
+                const selectedGroupNode = (this.selectedNodes.length === 1 && this._isGroupNodeType(this.selectedNodes[0].type))
+                    ? this.selectedNodes[0]
+                    : null;
+                if (selectedGroupNode) {
+                    this.enterGroupEditor(selectedGroupNode);
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+            }
+
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (this.selectedNodes.length > 0) {
+                    this.deleteNodes([...this.selectedNodes]);
+                    e.stopPropagation();
+                }
+                return;
+            }
+
+            if (key === 'f') {
+                this.focusAll();
+                e.stopPropagation();
+                return;
+            }
+
+            if (key === 'g' && e.altKey) {
+                const selectedGroupNode = (this.selectedNodes.length === 1 && this._isGroupNodeType(this.selectedNodes[0].type))
+                    ? this.selectedNodes[0]
+                    : null;
+                if (selectedGroupNode) {
+                    this.enterGroupEditor(selectedGroupNode);
+                } else if (window.showToast) {
+                    window.showToast('Select a group node first', 'warning');
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
+            if (key === 'h') {
+                if (this.selectedNodes.length > 0) {
+                    const togglable = this.selectedNodes.filter((node) => !this._isCoreProtectedNodeType(node.type) && !this._isGroupIONodeType(node.type));
+                    if (togglable.length > 0) {
+                        const shouldCollapse = togglable.some((node) => !node.collapsed);
+                        const beforeSnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+                        let changed = false;
+                        togglable.forEach((node) => {
+                            if (this.toggleNodeCollapse(node.id, shouldCollapse, { recordHistory: false })) {
+                                changed = true;
+                            }
+                        });
+                        if (changed && beforeSnapshot) {
+                            this._pushHistorySnapshot('Logic: Toggle Node Collapse', beforeSnapshot);
+                        }
+                    }
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
+            if (key === 'c' && (e.ctrlKey || e.metaKey)) {
+                if (this.selectedNodes.length > 0) {
+                    this.copySelectedNodes();
+                }
+                return;
+            }
+
+            if (key === 'v' && (e.ctrlKey || e.metaKey)) {
+                this.pasteNodes();
+                return;
+            }
+
+            if (key === 'd' && e.shiftKey) {
+                if (this.selectedNodes.length > 0) {
+                    this.duplicateSelectedNodes();
+                    e.preventDefault();
+                }
+            }
+        });
+    }
+
+    findNearestPort(x, y, radius) {
+        let nearest = null;
+        let minDist = radius;
+
+        this.nodes.forEach(node => {
+            if (!node.portPositions) return;
+            for (const portId in node.portPositions) {
+                const pos = this.getPortPos(node, portId);
+                const dist = Math.sqrt((pos.x - x) ** 2 + (pos.y - y) ** 2);
+                if (dist < minDist) {
+                    minDist = dist;
+                    nearest = { nodeId: node.id, portId: portId };
+                }
+            }
+        });
+        return nearest;
+    }
+
+    focusAll() {
+        if (this.nodes.length === 0) return;
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        this.nodes.forEach(n => {
+            const bounds = this._getNodeBounds(n);
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+        });
+
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+
+        const rect = this.svg.getBoundingClientRect();
+        this.transform.x = rect.width / 2 - centerX * this.transform.zoom;
+        this.transform.y = rect.height / 2 - centerY * this.transform.zoom;
+        this.updateTransform();
+    }
+
+    focusSelection() {
+        if (this.selectedNodes.length === 0) {
+            this.focusAll();
+            return;
+        }
+
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        this.selectedNodes.forEach(n => {
+            const bounds = this._getNodeBounds(n);
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+        });
+
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+
+        const rect = this.svg.getBoundingClientRect();
+        this.transform.x = rect.width / 2 - centerX * this.transform.zoom;
+        this.transform.y = rect.height / 2 - centerY * this.transform.zoom;
+        this.updateTransform();
+    }
+
+    getRelativePos(cx, cy, rect = null) {
+        const r = rect || this.svg.getBoundingClientRect();
+        return {
+            x: (cx - r.left - this.transform.x) / this.transform.zoom,
+            y: (cy - r.top - this.transform.y) / this.transform.zoom
+        };
+    }
+
+    createPath() {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'logic-link-group');
+
+        const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hit.setAttribute('fill', 'none');
+        hit.setAttribute('stroke', 'transparent');
+        hit.setAttribute('stroke-width', '12');
+        hit.setAttribute('class', 'link-hit-area');
+        g.appendChild(hit);
+
+        const main = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        main.setAttribute('fill', 'none');
+        main.setAttribute('stroke', '#aaa');
+        main.setAttribute('stroke-width', '2');
+        main.setAttribute('stroke-linecap', 'round');
+        main.setAttribute('class', 'link-main-path');
+        g.appendChild(main);
+
+        const btn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        btn.setAttribute('class', 'link-delete-btn');
+        btn.style.opacity = '0';
+        btn.style.cursor = 'pointer';
+        btn.style.transition = 'opacity 0.2s, transform 0.1s';
+        btn.style.pointerEvents = 'none';
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('r', '8');
+        circle.setAttribute('fill', '#e74c3c');
+        btn.appendChild(circle);
+
+        const xText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        xText.setAttribute('text-anchor', 'middle');
+        xText.setAttribute('dy', '3');
+        xText.setAttribute('fill', 'white');
+        xText.setAttribute('font-size', '11px');
+        xText.setAttribute('font-weight', 'bold');
+        xText.textContent = 'x';
+        btn.appendChild(xText);
+
+        g.appendChild(btn);
+
+        g.addEventListener('mouseenter', () => {
+            if (this.links.some(l => l.el === g)) {
+                btn.style.opacity = '1';
+                btn.style.pointerEvents = 'auto';
+            }
+        });
+        g.addEventListener('mouseleave', () => {
+            btn.style.opacity = '0';
+            btn.style.pointerEvents = 'none';
+        });
+        btn.addEventListener('mousedown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.removeLinkByGroup(g);
+        });
+
+        g.linkElements = { hit, main, btn };
+
+        this.linksLayer.appendChild(g);
+        return g;
+    }
+
+    updatePath(group, p1, p2) {
+        const p1x = Number(p1 && p1.x);
+        const p1y = Number(p1 && p1.y);
+        const p2x = Number(p2 && p2.x);
+        const p2y = Number(p2 && p2.y);
+        if (!Number.isFinite(p1x) || !Number.isFinite(p1y) || !Number.isFinite(p2x) || !Number.isFinite(p2y)) return;
+
+        const dx = Math.abs(p1x - p2x) * 0.5;
+        const d = 'M ' + p1x + ' ' + p1y + ' C ' + (p1x + dx) + ' ' + p1y + ', ' + (p2x - dx) + ' ' + p2y + ', ' + p2x + ' ' + p2y;
+
+        const els = group.linkElements;
+        if (els) {
+            els.hit.setAttribute('d', d);
+            els.main.setAttribute('d', d);
+
+            const btn = els.btn;
+            if (btn) {
+                try {
+                    const totalLength = els.main.getTotalLength();
+                    if (totalLength > 0) {
+                        const mid = els.main.getPointAtLength(totalLength / 2);
+                        btn.setAttribute('transform', 'translate(' + mid.x + ', ' + mid.y + ')');
+                    }
+                } catch (_e) {
+                    const midX = (p1x + p2x) / 2;
+                    const midY = (p1y + p2y) / 2;
+                    btn.setAttribute('transform', 'translate(' + midX + ', ' + midY + ')');
+                }
+            }
+        } else {
+            const paths = group.querySelectorAll('path');
+            paths.forEach(p => p.setAttribute('d', d));
+        }
+    }
+
+    addLink(sNodeId, sPortId, tNodeId, tPortId, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        if (!this.isValidConnection(sNodeId, sPortId, tNodeId, tPortId)) return false;
+
+        let finalSNode = sNodeId;
+        let finalSPort = sPortId;
+        let finalTNode = tNodeId;
+        let finalTPort = tPortId;
+        let changed = false;
+        const affectedNodeIds = new Set([String(sNodeId), String(tNodeId)]);
+
+        const sNode = this.nodes.find(n => n.id === sNodeId);
+        if (!this.isPortOutput(sNode, sPortId)) {
+            finalSNode = tNodeId;
+            finalSPort = tPortId;
+            finalTNode = sNodeId;
+            finalTPort = sPortId;
+        }
+
+        if (this.links.find(l => l.sNode === finalSNode && l.sPort === finalSPort && l.tNode === finalTNode && l.tPort === finalTPort)) return false;
+
+        const sNodeObj = this.nodes.find(n => n.id === finalSNode);
+        const tNodeObj = this.nodes.find(n => n.id === finalTNode);
+        const tPortCfg = this.getPortConfig(tNodeObj, finalTPort);
+        if (tPortCfg && tPortCfg.type !== 'exec') {
+            const beforeCount = this.links.length;
+            this.links = this.links.filter((l) => {
+                const isSameInput = l.tNode === finalTNode && l.tPort === finalTPort;
+                if (isSameInput) {
+                    affectedNodeIds.add(String(l.sNode));
+                    affectedNodeIds.add(String(l.tNode));
+                    if (l.el) l.el.remove();
+                }
+                return !isSameInput;
+            });
+            if (this.links.length !== beforeCount) changed = true;
+        }
+
+        const isGroupInputRoute = this.viewContext.mode === 'group' && sNodeObj && this._isGroupInputNodeType(sNodeObj.type);
+        if (isGroupInputRoute) {
+            const beforeCount = this.links.length;
+            this.links = this.links.filter((l) => {
+                const sameRoute = l.sNode === finalSNode && l.sPort === finalSPort;
+                if (sameRoute) {
+                    affectedNodeIds.add(String(l.sNode));
+                    affectedNodeIds.add(String(l.tNode));
+                    if (l.el) l.el.remove();
+                }
+                return !sameRoute;
+            });
+            if (this.links.length !== beforeCount) changed = true;
+        }
+
+        const isGroupOutputRoute = this.viewContext.mode === 'group' && tNodeObj && this._isGroupOutputNodeType(tNodeObj.type);
+        if (isGroupOutputRoute) {
+            const beforeCount = this.links.length;
+            this.links = this.links.filter((l) => {
+                const sameRoute = l.tNode === finalTNode && l.tPort === finalTPort;
+                if (sameRoute) {
+                    affectedNodeIds.add(String(l.sNode));
+                    affectedNodeIds.add(String(l.tNode));
+                    if (l.el) l.el.remove();
+                }
+                return !sameRoute;
+            });
+            if (this.links.length !== beforeCount) changed = true;
+        }
+
+        const link = {
+            id: 'link_' + Math.random().toString(36).substr(2, 9),
+            sNode: finalSNode,
+            sPort: finalSPort,
+            tNode: finalTNode,
+            tPort: finalTPort,
+            el: this.createPath()
+        };
+
+        this.links.push(link);
+        changed = true;
+        affectedNodeIds.add(String(finalSNode));
+        affectedNodeIds.add(String(finalTNode));
+        const affectedIds = [...affectedNodeIds];
+        this._refreshRerouteModes(affectedIds);
+        this.updateLinkPos(link);
+        this._normalizeDynamicPortsForNodes(affectedIds);
+        affectedNodeIds.forEach((nodeId) => {
+            const node = this.nodes.find((entry) => String(entry.id) === nodeId);
+            if (node) this.updateInlineVisibility(node);
+        });
+
+        if (this.viewContext.mode === 'group') {
+            this._syncEditingGroupPortMappings();
+        }
+
+        if (changed && beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Add Link', beforeSnapshot);
+        }
+
+        return changed;
+    }
+
+    reRenderNode(node) {
+        if (node.elements && node.elements.group) node.elements.group.remove();
+        node.elements = {};
+        node.portPositions = {};
+        this.renderNode(node);
+        this.links
+            .filter(l => l.sNode === node.id || l.tNode === node.id)
+            .forEach(l => this.updateLinkPos(l));
+    }
+
+    isValidConnection(sNodeId, sPortId, tNodeId, tPortId) {
+        if (sNodeId === tNodeId) return false;
+
+        const sNode = this.nodes.find(n => n.id === sNodeId);
+        const tNode = this.nodes.find(n => n.id === tNodeId);
+        if (!sNode || !tNode) return false;
+
+        const sPort = this.getPortConfig(sNode, sPortId);
+        const tPort = this.getPortConfig(tNode, tPortId);
+        if (!sPort || !tPort) return false;
+
+        const sIsOut = this.isPortOutput(sNode, sPortId);
+        const tIsOut = this.isPortOutput(tNode, tPortId);
+        if (sIsOut === tIsOut) return false;
+
+        const sRerouteMode = this._isRerouteNode(sNode) ? (this._getRerouteStoredMode(sNode) || 'auto') : '';
+        const tRerouteMode = this._isRerouteNode(tNode) ? (this._getRerouteStoredMode(tNode) || 'auto') : '';
+
+        let sType = sPort.type;
+        let tType = tPort.type;
+        if (this._isRerouteNode(sNode)) sType = sRerouteMode === 'exec' ? 'exec' : 'any';
+        if (this._isRerouteNode(tNode)) tType = tRerouteMode === 'exec' ? 'exec' : 'any';
+
+        // Auto reroutes can switch to flow mode when an exec link is attempted.
+        if (sType === 'exec' && tType !== 'exec' && this._isRerouteNode(tNode) && tRerouteMode === 'auto') {
+            tType = 'exec';
+        } else if (tType === 'exec' && sType !== 'exec' && this._isRerouteNode(sNode) && sRerouteMode === 'auto') {
+            sType = 'exec';
+        }
+
+        if (sType === tType) return true;
+        if (sType === 'exec' || tType === 'exec') return false;
+        if (sType === 'any' || tType === 'any') return true;
+        if (sType === 'object' || tType === 'object') return true;
+
+        const numericTypes = ['float', 'int', 'number'];
+        if (numericTypes.includes(sType) && numericTypes.includes(tType)) return true;
+
+        const vectors = ['vec2', 'vec3'];
+        if (vectors.includes(sType) && vectors.includes(tType)) return true;
+
+        return false;
+    }
+
+    getPortConfig(node, portId) {
+        return this._getPortDefinitionFromNode(node, portId);
+    }
+
+    isPortOutput(node, portId) {
+        return this._isNodeOutputPort(node, portId);
+    }
+
+    updateLinkPos(link) {
+        const sNode = this.nodes.find(n => n.id === link.sNode);
+        const tNode = this.nodes.find(n => n.id === link.tNode);
+        if (!sNode || !tNode) return;
+
+        const sPortPos = this.getPortPos(sNode, link.sPort);
+        const tPortPos = this.getPortPos(tNode, link.tPort);
+        this.updatePath(link.el, sPortPos, tPortPos);
+
+        const sPortCfg = this.getPortConfig(sNode, link.sPort);
+        if (sPortCfg && link.el && link.el.linkElements) {
+            const color = this.typeColors[sPortCfg.type] || '#aaa';
+            link.el.linkElements.main.setAttribute('stroke', color);
+        }
+    }
+
+    getPortPos(node, portId) {
+        const nodeX = Number(node && node.x);
+        const nodeY = Number(node && node.y);
+        const safeNodeX = Number.isFinite(nodeX) ? nodeX : 0;
+        const safeNodeY = Number.isFinite(nodeY) ? nodeY : 0;
+        const nodeWidth = this._getNodeWidth(node);
+
+        if (node.collapsed) {
+            return { x: safeNodeX + nodeWidth * 0.5, y: safeNodeY + 13 };
+        }
+
+        const pyRaw = node.portPositions ? Number(node.portPositions[portId]) : 0;
+        const py = Number.isFinite(pyRaw) ? pyRaw : 13;
+        const isOutput = this.isPortOutput(node, portId);
+        return {
+            x: safeNodeX + (isOutput ? nodeWidth : 0),
+            y: safeNodeY + py
+        };
+    }
+
+    updateLinksForNode(nodeId) {
+        this.links.filter(l => l.sNode === nodeId || l.tNode === nodeId).forEach(l => this.updateLinkPos(l));
+    }
+
+    removeLinksForPort(nodeId, portId, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        const affectedNodeIds = new Set([String(nodeId)]);
+
+        const beforeCount = this.links.length;
+        this.links = this.links.filter((l) => {
+            const hit = (l.sNode === nodeId && l.sPort === portId) || (l.tNode === nodeId && l.tPort === portId);
+            if (hit) {
+                affectedNodeIds.add(String(l.sNode));
+                affectedNodeIds.add(String(l.tNode));
+                if (l.el) l.el.remove();
+            }
+            return !hit;
+        });
+
+        const changed = this.links.length !== beforeCount;
+        if (!changed) return false;
+
+        const affectedIds = [...affectedNodeIds];
+        this._refreshRerouteModes(affectedIds);
+        this._normalizeDynamicPortsForNodes(affectedIds);
+        affectedNodeIds.forEach((id) => {
+            const node = this.nodes.find((entry) => String(entry.id) === id);
+            if (node) this.updateInlineVisibility(node);
+        });
+
+        if (this.viewContext.mode === 'group') {
+            this._syncEditingGroupPortMappings();
+        }
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Disconnect Port', beforeSnapshot);
+        }
+
+        return true;
+    }
+
+    removeLinkByGroup(group, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const link = this.links.find(l => l.el === group);
+        if (!link) return false;
+        const affectedNodeIds = [String(link.sNode), String(link.tNode)];
+
+        link.el.remove();
+        this.links = this.links.filter(l => l !== link);
+        this._refreshRerouteModes(affectedNodeIds);
+        this._normalizeDynamicPortsForNodes(affectedNodeIds);
+        affectedNodeIds.forEach((nodeId) => {
+            const node = this.nodes.find((entry) => String(entry.id) === nodeId);
+            if (node) this.updateInlineVisibility(node);
+        });
+        if (this.viewContext.mode === 'group') {
+            this._syncEditingGroupPortMappings();
+        }
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Remove Link', beforeSnapshot);
+        }
+
+        return true;
+    }
+    toggleNodeCollapse(nodeId, force = null, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const node = this.nodes.find(n => n.id === nodeId);
+        if (!node) return false;
+        if (this._isFrameNode(node) || this._isRerouteNode(node)) return false;
+
+        const nextCollapsed = force !== null ? force : !node.collapsed;
+        if (!!node.collapsed === !!nextCollapsed) return false;
+        node.collapsed = !!nextCollapsed;
+
+        if (node.collapsed) {
+            node.elements.rect.setAttribute('height', 26);
+            node.elements.group.querySelectorAll('.logic-port, .logic-inline-field').forEach(el => el.style.display = 'none');
+            if (node.elements.collapseIcon) node.elements.collapseIcon.setAttribute('d', 'M -3 -4 L 4 0 L -3 4 Z');
+        } else {
+            node.elements.rect.setAttribute('height', node.height);
+            node.elements.group.querySelectorAll('.logic-port, .logic-inline-field').forEach(el => el.style.display = 'block');
+            if (node.elements.collapseIcon) node.elements.collapseIcon.setAttribute('d', 'M -4 -3 L 4 -3 L 0 4 Z');
+            this.updateInlineVisibility(node);
+        }
+
+        this.updateLinksForNode(nodeId);
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Toggle Node Collapse', beforeSnapshot);
+        }
+        return true;
+    }
+
+    toggleCollapseAllNodes() {
+        const beforeSnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        this.allCollapsed = !this.allCollapsed;
+
+        let changed = false;
+        this.nodes.forEach((node) => {
+            if (this.toggleNodeCollapse(node.id, this.allCollapsed, { recordHistory: false })) {
+                changed = true;
+            }
+        });
+
+        if (changed && beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Toggle Collapse All', beforeSnapshot);
+        }
+
+        return changed;
+    }
+
+    createSelectionRect() {
+        this.selectionRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        this.selectionRect.setAttribute('fill', 'rgba(52, 152, 219, 0.2)');
+        this.selectionRect.setAttribute('stroke', '#3498db');
+        this.graphLayer.appendChild(this.selectionRect);
+    }
+
+    selectNode(node, add = false) {
+        if (!add) this.clearSelection();
+        if (!this.selectedNodes.includes(node)) {
+            this.selectedNodes.push(node);
+            node.elements.rect.setAttribute('stroke', '#3498db');
+            node.elements.rect.setAttribute('stroke-width', '2');
+            if (this.onSelectionChange) this.onSelectionChange(this.selectedNodes.length);
+        }
+    }
+
+    deselectNode(node) {
+        const index = this.selectedNodes.indexOf(node);
+        if (index > -1) {
+            this.selectedNodes.splice(index, 1);
+            node.elements.rect.setAttribute('stroke', '#444');
+            node.elements.rect.setAttribute('stroke-width', '1');
+            if (this.onSelectionChange) this.onSelectionChange(this.selectedNodes.length);
+        }
+    }
+
+    clearSelection() {
+        if (this.selectedNodes.length === 0) return;
+        this.selectedNodes.forEach(n => {
+            n.elements.rect.setAttribute('stroke', '#444');
+            n.elements.rect.setAttribute('stroke-width', '1');
+        });
+        this.selectedNodes = [];
+        if (this.onSelectionChange) this.onSelectionChange(0);
+    }
+
+    updateTransform() {
+        if (this.graphLayer) {
+            this.graphLayer.setAttribute('transform', 'translate(' + this.transform.x + ', ' + this.transform.y + ') scale(' + this.transform.zoom + ')');
+        }
+    }
+
+    addNode(type, x, y, initialData = {}, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const config = this.registry.getConfig(type);
+        if (!config) {
+            if (window.showToast) window.showToast('Unknown node type: ' + type, 'error');
+            return null;
+        }
+
+        const data = { ...initialData };
+        const allPorts = [...(config.inputs || []), ...(config.outputs || [])];
+        allPorts.forEach(port => {
+            if (port.defaultValue !== undefined && data[port.id] === undefined) {
+                data[port.id] = (typeof port.defaultValue === 'object' && port.defaultValue !== null)
+                    ? JSON.parse(JSON.stringify(port.defaultValue))
+                    : port.defaultValue;
+            }
+        });
+
+        if (config.dynamic && data._dynamicPortCount === undefined) {
+            data._dynamicPortCount = this._getDynamicMinPortCount(config);
+        }
+
+        const node = { id: 'node_' + Math.random().toString(36).substr(2, 9), type, x, y, data, elements: {} };
+        this.nodes.push(node);
+        this.renderNode(node);
+        this._handleInlineNodeDataChange(node);
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Add Node', beforeSnapshot);
+        }
+
+        return node;
+    }
+
+    addNodeAtCenter(type) {
+        if (!this.currentPath) return null;
+        const rect = this.svg.getBoundingClientRect();
+        const centerX = (rect.width / 2 - this.transform.x) / this.transform.zoom;
+        const centerY = (rect.height / 2 - this.transform.y) / this.transform.zoom;
+        const isFrame = this._isFrameNodeType(type);
+        const isReroute = this._isRerouteNodeType(type);
+        const width = isFrame ? 320 : (isReroute ? 32 : 180);
+        const height = isFrame ? 220 : (isReroute ? 32 : 100);
+        const node = this.addNode(type, centerX - width * 0.5, centerY - height * 0.5);
+        this.selectNode(node, false);
+    }
+
+    renderNode(node) {
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        if (this._isFrameNode(node)) {
+            this._renderFrameNode(node, config);
+            return;
+        }
+        if (this._isRerouteNode(node)) {
+            this._renderRerouteNode(node, config);
+            return;
+        }
+        const nodeWidth = 180;
+        const headerHeight = 26;
+        const padding = 6;
+
+        const { inputs, outputs } = this._getNodeRenderablePorts(node, config);
+
+        const maxRows = Math.max(inputs.length, outputs.length, 1);
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'logic-node');
+        g.setAttribute('data-id', node.id);
+        g.setAttribute('transform', 'translate(' + node.x + ', ' + node.y + ')');
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('width', String(nodeWidth));
+        rect.setAttribute('height', '100');
+        rect.setAttribute('rx', '6');
+        rect.setAttribute('fill', '#1e1e1e');
+        rect.setAttribute('stroke', '#444');
+        rect.setAttribute('stroke-width', '1');
+        g.appendChild(rect);
+
+        const header = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        header.setAttribute('width', String(nodeWidth));
+        header.setAttribute('height', String(headerHeight));
+        header.setAttribute('rx', '6');
+        const headerColor = this._resolveNodeHeaderColor(node, config);
+        header.setAttribute('fill', headerColor);
+        g.appendChild(header);
+
+        const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        title.setAttribute('x', '8');
+        title.setAttribute('y', '17');
+        title.setAttribute('fill', '#fff');
+        title.setAttribute('font-size', '11');
+        title.setAttribute('font-weight', 'bold');
+        title.setAttribute('pointer-events', 'none');
+        title.textContent = config.title || node.type;
+        g.appendChild(title);
+
+        const collapseBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        collapseBtn.setAttribute('transform', 'translate(' + (nodeWidth - 14) + ', 13)');
+        collapseBtn.style.cursor = 'pointer';
+
+        const collapseHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        collapseHit.setAttribute('x', '-10');
+        collapseHit.setAttribute('y', '-10');
+        collapseHit.setAttribute('width', '20');
+        collapseHit.setAttribute('height', '20');
+        collapseHit.setAttribute('rx', '4');
+        collapseHit.setAttribute('fill', 'rgba(255,255,255,0.001)');
+        collapseBtn.appendChild(collapseHit);
+
+        const collapseIcon = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        collapseIcon.setAttribute('d', node.collapsed ? 'M -3 -4 L 4 0 L -3 4 Z' : 'M -4 -3 L 4 -3 L 0 4 Z');
+        collapseIcon.setAttribute('fill', '#ffffff');
+        collapseIcon.setAttribute('stroke', 'none');
+        collapseIcon.setAttribute('pointer-events', 'none');
+        collapseBtn.appendChild(collapseIcon);
+
+        collapseBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+        collapseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.toggleNodeCollapse(node.id);
+        });
+        g.appendChild(collapseBtn);
+
+        node.elements.group = g;
+        node.elements.inlineFields = {};
+        node.elements.rect = rect;
+        node.elements.header = header;
+        node.elements.collapseIcon = collapseIcon;
+        node.portPositions = {};
+
+        let currentY = headerHeight + padding;
+
+        if (config.notice && config.notice.text) {
+            currentY = this.renderNotice(node, config.notice, currentY);
+        }
+
+        for (let i = 0; i < maxRows; i++) {
+            currentY = this.renderRow(node, inputs[i], outputs[i], currentY);
+        }
+
+        const nodeHeight = currentY + 5;
+        node.height = nodeHeight;
+        rect.setAttribute('height', String(nodeHeight));
+
+        this.nodesLayer.appendChild(g);
+        this._reapplyNodeLayerOrder();
+        if (node.collapsed) this.toggleNodeCollapse(node.id, true, { recordHistory: false });
+    }
+
+    _renderFrameNode(node, config) {
+        const width = this._getFrameWidth(node);
+        const height = this._getFrameHeight(node);
+        const headerHeight = 24;
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'logic-node logic-frame-node');
+        g.setAttribute('data-id', node.id);
+        g.setAttribute('transform', 'translate(' + node.x + ', ' + node.y + ')');
+
+        const body = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        body.setAttribute('x', '0');
+        body.setAttribute('y', '0');
+        body.setAttribute('width', String(width));
+        body.setAttribute('height', String(height));
+        body.setAttribute('rx', '8');
+        body.setAttribute('fill', 'rgba(60, 60, 60, 0.18)');
+        body.setAttribute('stroke', '#5a5a5a');
+        body.setAttribute('stroke-width', '1');
+        body.setAttribute('pointer-events', 'none');
+        g.appendChild(body);
+
+        const header = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        header.setAttribute('x', '0');
+        header.setAttribute('y', '0');
+        header.setAttribute('width', String(width));
+        header.setAttribute('height', String(headerHeight));
+        header.setAttribute('rx', '8');
+        header.setAttribute('fill', this._resolveNodeHeaderColor(node, config));
+        header.setAttribute('fill-opacity', '0.85');
+        g.appendChild(header);
+
+        const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        title.setAttribute('x', '8');
+        title.setAttribute('y', '16');
+        title.setAttribute('fill', '#fff');
+        title.setAttribute('font-size', '11');
+        title.setAttribute('font-weight', 'bold');
+        title.setAttribute('pointer-events', 'none');
+        title.textContent = this._getFrameTitle(node);
+        g.appendChild(title);
+
+        const resizeHandle = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        resizeHandle.setAttribute('class', 'logic-frame-resize-handle');
+        resizeHandle.setAttribute('data-node-id', node.id);
+        resizeHandle.style.cursor = 'nwse-resize';
+        resizeHandle.setAttribute('transform', `translate(${width - 11}, ${height - 11})`);
+
+        const handleHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        handleHit.setAttribute('x', '-9');
+        handleHit.setAttribute('y', '-9');
+        handleHit.setAttribute('width', '18');
+        handleHit.setAttribute('height', '18');
+        handleHit.setAttribute('fill', 'rgba(255,255,255,0.001)');
+        resizeHandle.appendChild(handleHit);
+
+        const handleIcon = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        handleIcon.setAttribute('d', 'M -4 4 L 4 -4 M -1 4 L 4 -1 M 2 4 L 4 2');
+        handleIcon.setAttribute('stroke', '#c8c8c8');
+        handleIcon.setAttribute('stroke-width', '1.2');
+        handleIcon.setAttribute('fill', 'none');
+        handleIcon.setAttribute('pointer-events', 'none');
+        resizeHandle.appendChild(handleIcon);
+        g.appendChild(resizeHandle);
+
+        const requestRenameFrame = async () => {
+            const currentTitle = this._getFrameTitle(node);
+            const nextTitle = await this._promptFrameTitle(currentTitle);
+            if (nextTitle === null) return;
+            this._renameFrameNode(node, nextTitle);
+        };
+        header.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            void requestRenameFrame();
+        });
+
+        node.elements.group = g;
+        node.elements.inlineFields = {};
+        node.elements.rect = body;
+        node.elements.header = header;
+        node.elements.frameTitle = title;
+        node.elements.frameBody = body;
+        node.elements.frameHeader = header;
+        node.elements.frameResizeHandle = resizeHandle;
+        node.portPositions = {};
+        node.height = height;
+
+        this.nodesLayer.appendChild(g);
+        this._reapplyNodeLayerOrder();
+    }
+
+    _updateFrameNodeGeometry(node) {
+        if (!this._isFrameNode(node) || !node.elements) return;
+        const width = this._getFrameWidth(node);
+        const height = this._getFrameHeight(node);
+        node.height = height;
+
+        if (node.elements.frameBody) {
+            node.elements.frameBody.setAttribute('width', String(width));
+            node.elements.frameBody.setAttribute('height', String(height));
+        }
+        if (node.elements.frameHeader) {
+            node.elements.frameHeader.setAttribute('width', String(width));
+        }
+        if (node.elements.frameResizeHandle) {
+            node.elements.frameResizeHandle.setAttribute('transform', `translate(${width - 11}, ${height - 11})`);
+        }
+    }
+
+    _renderRerouteNode(node, _config) {
+        const size = this._getNodeWidth(node);
+        const center = size * 0.5;
+        const mode = this._getRerouteStoredMode(node) || 'auto';
+        const portType = mode === 'exec' ? 'exec' : 'any';
+        const color = this.typeColors[portType] || this.typeColors.any || '#f1c40f';
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'logic-node logic-reroute-node');
+        g.setAttribute('data-id', node.id);
+        g.setAttribute('data-reroute-mode', mode);
+        g.setAttribute('transform', 'translate(' + node.x + ', ' + node.y + ')');
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', String(center));
+        circle.setAttribute('cy', String(center));
+        circle.setAttribute('r', String(center - 1.5));
+        circle.setAttribute('fill', '#1f1f1f');
+        circle.setAttribute('stroke', '#555');
+        circle.setAttribute('stroke-width', '1');
+        g.appendChild(circle);
+
+        const core = portType === 'exec'
+            ? document.createElementNS('http://www.w3.org/2000/svg', 'path')
+            : document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        if (portType === 'exec') {
+            core.setAttribute('d', 'M -3 -3 L 3 0 L -3 3 Z');
+            core.setAttribute('transform', `translate(${center}, ${center})`);
+            core.setAttribute('fill', 'none');
+            core.setAttribute('stroke', color);
+            core.setAttribute('stroke-width', '1.2');
+        } else {
+            core.setAttribute('cx', String(center));
+            core.setAttribute('cy', String(center));
+            core.setAttribute('r', '2.5');
+            core.setAttribute('fill', color);
+            core.setAttribute('stroke', 'none');
+        }
+        core.setAttribute('pointer-events', 'none');
+        g.appendChild(core);
+
+        const dragHandle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dragHandle.setAttribute('class', 'logic-reroute-drag-handle');
+        dragHandle.setAttribute('data-node-id', node.id);
+        dragHandle.setAttribute('cx', String(center));
+        dragHandle.setAttribute('cy', String(center));
+        dragHandle.setAttribute('r', String(Math.max(8, center - 4)));
+        dragHandle.setAttribute('fill', 'transparent');
+        g.appendChild(dragHandle);
+
+        node.elements.group = g;
+        node.elements.inlineFields = {};
+        node.elements.rect = circle;
+        node.elements.header = null;
+        node.elements.rerouteDragHandle = dragHandle;
+        node.portPositions = {};
+        node.height = size;
+
+        this._renderReroutePort(node, 'in', false, center, color, portType, 5.5);
+        this._renderReroutePort(node, 'out', true, center, color, portType, 5.5);
+
+        this.nodesLayer.appendChild(g);
+        this._reapplyNodeLayerOrder();
+    }
+
+    _renderReroutePort(node, portId, isOutput, py, color, portType = 'any', hitRadius = 6) {
+        const nodeWidth = this._getNodeWidth(node);
+        const px = isOutput ? nodeWidth : 0;
+        const isExec = String(portType) === 'exec';
+
+        const portGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        portGroup.setAttribute('class', 'logic-port');
+        portGroup.setAttribute('data-port-id', portId);
+        portGroup.setAttribute('data-node-id', node.id);
+        portGroup.setAttribute('data-port-type', isExec ? 'exec' : 'any');
+
+        const hitArea = isExec
+            ? document.createElementNS('http://www.w3.org/2000/svg', 'path')
+            : document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        if (isExec) {
+            const r = Math.max(6, Number(hitRadius) || 6);
+            hitArea.setAttribute('d', `M ${-r} ${-r} L ${r} ${-r} L ${r} ${r} L ${-r} ${r} Z`);
+        } else {
+            hitArea.setAttribute('r', String(Math.max(4, Number(hitRadius) || 6)));
+        }
+        hitArea.setAttribute('fill', 'transparent');
+        hitArea.setAttribute('transform', `translate(${px}, ${py})`);
+        portGroup.appendChild(hitArea);
+
+        const icon = isExec
+            ? document.createElementNS('http://www.w3.org/2000/svg', 'path')
+            : document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        if (isExec) {
+            icon.setAttribute('d', 'M -5 -5 L 5 0 L -5 5 Z');
+            icon.setAttribute('fill', 'none');
+        } else {
+            icon.setAttribute('r', '4');
+            icon.setAttribute('fill', '#1f1f1f');
+        }
+        icon.setAttribute('stroke', color || '#f1c40f');
+        icon.setAttribute('stroke-width', isExec ? '1.8' : '1.5');
+        icon.setAttribute('transform', `translate(${px}, ${py})`);
+        icon.setAttribute('pointer-events', 'none');
+        portGroup.appendChild(icon);
+
+        node.portPositions[portId] = py;
+        node.elements.group.appendChild(portGroup);
+    }
+
+    renderNotice(node, notice, py) {
+        const nodeWidth = 180;
+        const boxHeight = 48;
+        const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+        fieldG.setAttribute("x", "12");
+        fieldG.setAttribute("y", py);
+        fieldG.setAttribute("width", nodeWidth - 24);
+        fieldG.setAttribute("height", boxHeight);
+        fieldG.setAttribute("class", "logic-inline-field logic-node-notice");
+
+        const container = document.createElement("div");
+        const isWarning = notice.type === 'warning';
+        Object.assign(container.style, {
+            height: '100%',
+            boxSizing: 'border-box',
+            padding: '6px 8px',
+            borderRadius: '4px',
+            border: isWarning ? '1px solid rgba(230, 126, 34, 0.6)' : '1px solid rgba(52, 152, 219, 0.6)',
+            background: isWarning ? 'rgba(230, 126, 34, 0.12)' : 'rgba(52, 152, 219, 0.12)',
+            color: isWarning ? '#f5c28b' : '#9ed8ff',
+            fontFamily: 'monospace',
+            fontSize: '10px',
+            lineHeight: '1.3',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            gap: '2px'
+        });
+
+        const title = document.createElement('div');
+        title.textContent = notice.title || 'Tip';
+        title.style.fontWeight = 'bold';
+        title.style.fontSize = '10px';
+        title.style.textTransform = 'uppercase';
+        title.style.letterSpacing = '0.04em';
+        container.appendChild(title);
+
+        const body = document.createElement('div');
+        body.textContent = notice.text;
+        container.appendChild(body);
+
+        fieldG.appendChild(container);
+        node.elements.group.appendChild(fieldG);
+        return py + boxHeight + 4;
+    }
+
+    renderRow(node, inPort, outPort, py) {
+        const baseHeight = 32; // Increased from 24 for better hit spacing
+        const execGap = 10;
+
+        let rowHeight = baseHeight;
+
+        const hasExec =
+            (inPort && inPort.type === 'exec') ||
+            (outPort && outPort.type === 'exec');
+
+        if (hasExec) {
+            rowHeight += execGap;
+        }
+
+        // desenha 鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽcones
+        if (inPort) this.renderIcon(node, inPort, py, false);
+        if (outPort) this.renderIcon(node, outPort, py, true);
+
+        // conte鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽdo
+        // Render output labels first when there is an inline input on the same row.
+        // This keeps inline controls (checkboxes/inputs) above any overlapping right-side labels.
+        const renderOutputFirst = !!(inPort && inPort.inline && outPort);
+
+        const outputHasInlineOpposite = !!(outPort && inPort && inPort.inline);
+        const inputHasInlineOpposite = !!(inPort && outPort && outPort.inline);
+
+        if (renderOutputFirst && outPort) {
+            const h = LogicUI.renderComponent(this, node, outPort, py, true, {
+                allowLabelHover: !outputHasInlineOpposite
+            });
+            rowHeight = Math.max(rowHeight, h);
+        }
+        if (inPort) {
+            const h = LogicUI.renderComponent(this, node, inPort, py, false, {
+                allowLabelHover: !inputHasInlineOpposite
+            });
+            rowHeight = Math.max(rowHeight, h);
+        }
+        if (!renderOutputFirst && outPort) {
+            const h = LogicUI.renderComponent(this, node, outPort, py, true, {
+                allowLabelHover: !outputHasInlineOpposite
+            });
+            rowHeight = Math.max(rowHeight, h);
+        }
+
+        // Keep Separate XYZ row cadence aligned with Combine XYZ.
+        if (node.type === 'EDGE-separate-xyz') {
+            rowHeight = Math.max(rowHeight, 52);
+        }
+
+        return py + rowHeight;
+    }
+
+    renderIcon(node, port, py, isOutput) {
+        const nodeWidth = 180;
+        const px = isOutput ? nodeWidth : 0;
+        const portGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        portGroup.setAttribute("class", "logic-port");
+        portGroup.setAttribute("data-port-id", port.id);
+        portGroup.setAttribute("data-node-id", node.id);
+
+        // Larger hit area for easier clicking
+        const hitArea = port.type === 'exec'
+            ? document.createElementNS("http://www.w3.org/2000/svg", "path")
+            : document.createElementNS("http://www.w3.org/2000/svg", "circle");
+
+        if (port.type === 'exec') {
+            hitArea.setAttribute("d", "M -10 -10 L 10 -10 L 10 10 L -10 10 Z"); // 20x20 square
+        } else {
+            hitArea.setAttribute("r", "12"); // Radius 12
+        }
+        hitArea.setAttribute("fill", "transparent");
+        hitArea.setAttribute("transform", `translate(${px}, ${py})`);
+        portGroup.appendChild(hitArea);
+
+        let icon = port.type === 'exec'
+            ? document.createElementNS("http://www.w3.org/2000/svg", "path")
+            : document.createElementNS("http://www.w3.org/2000/svg", "circle");
+
+        if (port.type === 'exec') icon.setAttribute("d", "M -6 -6 L 6 0 L -6 6 Z");
+        else icon.setAttribute("r", "5");
+
+        const color = this.typeColors[port.type] || "#aaa";
+        icon.setAttribute("fill", port.type === 'exec' ? "none" : color);
+        icon.setAttribute("stroke", color);
+        icon.setAttribute("stroke-width", "2");
+        icon.setAttribute("transform", `translate(${px}, ${py})`);
+        icon.setAttribute("pointer-events", "none"); // Let hitArea handle clicks
+
+        node.portPositions[port.id] = py;
+        portGroup.appendChild(icon);
+        node.elements.group.appendChild(portGroup);
+    }
+
+    // Simplified renderInlineField is now part of the modular LogicUI path
+
+    updateInlineVisibility(node) {
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        const renderable = this._getNodeRenderablePorts(node, config);
+        (renderable.inputs || []).forEach(port => {
+            const field = node.elements.inlineFields[port.id];
+            if (field) {
+                const isConnected = this.links.some(l => l.tNode === node.id && l.tPort === port.id);
+                const inputElement = field.querySelector('.logic-inline-input');
+                if (inputElement) {
+                    inputElement.style.display = isConnected ? 'none' : 'flex';
+                }
+            }
+        });
+    }
+    _closeNodeContextMenu() {
+        if (this._nodeContextCloseHandler) {
+            window.removeEventListener('mousedown', this._nodeContextCloseHandler);
+            this._nodeContextCloseHandler = null;
+        }
+        if (this._nodeContextMenuEl && this._nodeContextMenuEl.parentNode) {
+            this._nodeContextMenuEl.remove();
+        }
+        this._nodeContextMenuEl = null;
+    }
+
+    showNodeContextMenu(clientX, clientY) {
+        if (this._nodeContextMenuEl && this._nodeContextMenuEl.isConnected) {
+            this._closeNodeContextMenu();
+            return;
+        }
+        this._closeNodeContextMenu();
+
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed', left: clientX + 'px', top: clientY + 'px',
+            background: '#252526', border: '1px solid #454545', zIndex: '10000',
+            padding: '5px 0', borderRadius: '3px', boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
+            minWidth: '150px'
+        });
+
+        const selectedGroupNode = (this.selectedNodes.length === 1 && this._isGroupNodeType(this.selectedNodes[0].type))
+            ? this.selectedNodes[0]
+            : null;
+        const selectedFrameNode = (this.selectedNodes.length === 1 && this._isFrameNode(this.selectedNodes[0]))
+            ? this.selectedNodes[0]
+            : null;
+
+        if (selectedGroupNode) {
+            const editGroupItem = this.createMenuItem('Edit Group');
+            editGroupItem.onclick = async () => {
+                await this.enterGroupEditor(selectedGroupNode);
+                this._closeNodeContextMenu();
+            };
+            menu.appendChild(editGroupItem);
+
+            const exportGroupItem = this.createMenuItem('Export Custom Node');
+            exportGroupItem.onclick = async () => {
+                const groupId = this._groupIdFromType(selectedGroupNode.type);
+                if (groupId) await this.exportCustomGroupNode(groupId);
+                this._closeNodeContextMenu();
+            };
+            menu.appendChild(exportGroupItem);
+        }
+
+        if (this.viewContext.mode === 'group') {
+            const backItem = this.createMenuItem('Back To Main Graph');
+            backItem.onclick = async () => {
+                await this.exitGroupEditor(true);
+                this._closeNodeContextMenu();
+            };
+            menu.appendChild(backItem);
+        }
+
+        if (selectedGroupNode || this.viewContext.mode === 'group') {
+            const topHr = document.createElement('div');
+            topHr.style.height = '1px';
+            topHr.style.background = '#454545';
+            topHr.style.margin = '5px 0';
+            menu.appendChild(topHr);
+        }
+
+        if (selectedFrameNode) {
+            const renameFrameItem = this.createMenuItem('Rename Frame');
+            renameFrameItem.onclick = async () => {
+                const currentTitle = this._getFrameTitle(selectedFrameNode);
+                const nextTitle = await this._promptFrameTitle(currentTitle);
+                if (nextTitle !== null) this._renameFrameNode(selectedFrameNode, nextTitle);
+                this._closeNodeContextMenu();
+            };
+            menu.appendChild(renameFrameItem);
+            menu.appendChild(this._createMenuSeparator());
+        }
+
+        const copyItem = this.createMenuItem(`Copy (${this.selectedNodes.length}) Nodes`);
+        copyItem.onclick = () => {
+            this.copySelectedNodes();
+            this._closeNodeContextMenu();
+        };
+        menu.appendChild(copyItem);
+
+        const dupItem = this.createMenuItem(`Duplicate (${this.selectedNodes.length}) Nodes`);
+        dupItem.onclick = () => {
+            this.duplicateSelectedNodes();
+            this._closeNodeContextMenu();
+        };
+        menu.appendChild(dupItem);
+
+        const createGroupItem = this.createMenuItem(`Create Custom Node (${this.selectedNodes.length})`);
+        createGroupItem.onclick = async () => {
+            await this.createGroupFromSelection();
+            this._closeNodeContextMenu();
+        };
+        menu.appendChild(createGroupItem);
+
+        const colorableNodes = this.selectedNodes.filter((node) => this._canCustomizeNodeHeaderColor(node));
+        if (colorableNodes.length > 0) {
+            const colorItem = this.createMenuItem('Change Color');
+            const firstColor = this._resolveNodeHeaderColor(colorableNodes[0], this.registry.getConfig(colorableNodes[0].type));
+
+            colorItem.onclick = (e) => {
+                e.stopPropagation();
+
+                const colorInput = document.createElement('input');
+                colorInput.type = 'color';
+                colorInput.value = this._normalizeColorHex(firstColor) || '#444444';
+                const pickerX = (e && Number.isFinite(e.clientX)) ? e.clientX : clientX;
+                const pickerY = (e && Number.isFinite(e.clientY)) ? e.clientY : clientY;
+                Object.assign(colorInput.style, {
+                    position: 'fixed',
+                    left: Math.max(8, Math.round(pickerX - 12)) + 'px',
+                    top: Math.max(8, Math.round(pickerY - 12)) + 'px',
+                    width: '24px',
+                    height: '24px',
+                    margin: '0',
+                    padding: '0',
+                    opacity: '0',
+                    pointerEvents: 'auto',
+                    zIndex: '2147483647'
+                });
+
+                const colorHistorySnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+                let colorChanged = false;
+                let historyCommitted = false;
+
+                const cleanup = () => {
+                    colorInput.removeEventListener('input', onInput);
+                    colorInput.removeEventListener('change', onChange);
+                    colorInput.removeEventListener('blur', onBlur);
+                    if (colorInput.parentNode) colorInput.parentNode.removeChild(colorInput);
+                };
+
+                const commitHistory = () => {
+                    if (historyCommitted) return;
+                    historyCommitted = true;
+                    if (colorChanged && colorHistorySnapshot) {
+                        this._pushHistorySnapshot('Logic: Change Node Color', colorHistorySnapshot);
+                    }
+                };
+
+                const onInput = (ev) => {
+                    if (this.setSelectedNodesHeaderColor(ev.target.value, { recordHistory: false })) {
+                        colorChanged = true;
+                    }
+                };
+                const onChange = (ev) => {
+                    if (this.setSelectedNodesHeaderColor(ev.target.value, { recordHistory: false })) {
+                        colorChanged = true;
+                    }
+                    commitHistory();
+                    cleanup();
+                };
+                const onBlur = () => {
+                    setTimeout(() => {
+                        commitHistory();
+                        cleanup();
+                    }, 50);
+                };
+
+                colorInput.addEventListener('input', onInput);
+                colorInput.addEventListener('change', onChange);
+                colorInput.addEventListener('blur', onBlur);
+                document.body.appendChild(colorInput);
+                const openPicker = () => {
+                    try {
+                        if (typeof colorInput.showPicker === 'function') colorInput.showPicker();
+                        else colorInput.click();
+                    } catch (_err) {
+                        colorInput.click();
+                    }
+                };
+                requestAnimationFrame(openPicker);
+            };
+
+            menu.appendChild(colorItem);
+        }
+
+        const hr = document.createElement('div');
+        hr.style.height = '1px'; hr.style.background = '#454545'; hr.style.margin = '5px 0';
+        menu.appendChild(hr);
+
+        const delItem = this.createMenuItem(`Delete (${this.selectedNodes.length}) Nodes`, '#ff4444');
+        delItem.style.fontWeight = 'bold';
+        delItem.onclick = () => {
+            this.deleteNodes([...this.selectedNodes]);
+            this._closeNodeContextMenu();
+        };
+        menu.appendChild(delItem);
+
+        document.body.appendChild(menu);
+        this._nodeContextMenuEl = menu;
+
+        const close = (e) => {
+            if (e && e.button === 2) return;
+            if (!menu.contains(e.target)) {
+                this._closeNodeContextMenu();
+            }
+        };
+        this._nodeContextCloseHandler = close;
+        setTimeout(() => window.addEventListener('mousedown', close), 10);
+    }
+
+    _createMenuSeparator() {
+        const hr = document.createElement('div');
+        hr.style.height = '1px';
+        hr.style.background = '#454545';
+        hr.style.margin = '4px 0';
+        return hr;
+    }
+
+    _createFloatingSubMenuElement() {
+        const subMenu = document.createElement('div');
+        Object.assign(subMenu.style, {
+            position: 'fixed',
+            left: '0',
+            top: '0',
+            background: '#252526',
+            border: '1px solid #454545',
+            padding: '4px 0',
+            borderRadius: '3px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            display: 'none',
+            minWidth: '160px',
+            maxHeight: '360px',
+            overflowY: 'auto',
+            zIndex: '10001'
+        });
+        return subMenu;
+    }
+
+    _positionFloatingMenuWithinViewport(menu, anchorX, anchorY, options = {}) {
+        if (!menu) return;
+
+        const margin = Number(options.margin) || 8;
+        const preferredMaxHeight = Number(options.preferredMaxHeight) || 340;
+        const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+
+        menu.style.display = 'block';
+        menu.style.visibility = 'hidden';
+        menu.style.maxHeight = Math.max(140, viewportHeight - margin * 2) + 'px';
+
+        let rect = menu.getBoundingClientRect();
+        let left = anchorX;
+        let top = anchorY;
+
+        if (left + rect.width > viewportWidth - margin) {
+            left = Math.max(margin, viewportWidth - rect.width - margin);
+        }
+        if (left < margin) left = margin;
+
+        if (top + rect.height > viewportHeight - margin) {
+            top = Math.max(margin, viewportHeight - rect.height - margin);
+        }
+
+        const availableHeight = Math.max(140, viewportHeight - margin - top);
+        menu.style.maxHeight = Math.floor(Math.min(preferredMaxHeight, availableHeight)) + 'px';
+        rect = menu.getBoundingClientRect();
+
+        if (top + rect.height > viewportHeight - margin) {
+            top = Math.max(margin, viewportHeight - rect.height - margin);
+        }
+
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+        menu.style.visibility = 'visible';
+    }
+
+    _wireFloatingSubMenu(triggerEl, subMenu) {
+        const updateSubMenuPos = () => {
+            const margin = 8;
+            const gap = -1;
+            const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
+            const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+            const rect = triggerEl.getBoundingClientRect();
+
+            subMenu.style.display = 'block';
+            subMenu.style.visibility = 'hidden';
+            subMenu.style.maxHeight = Math.max(140, viewportHeight - margin * 2) + 'px';
+
+            let panelRect = subMenu.getBoundingClientRect();
+            let left = rect.right + gap;
+            if (left + panelRect.width > viewportWidth - margin) {
+                const flippedLeft = rect.left - panelRect.width - gap;
+                left = flippedLeft >= margin ? flippedLeft : Math.max(margin, viewportWidth - panelRect.width - margin);
+            }
+
+            let top = rect.top;
+            if (top + panelRect.height > viewportHeight - margin) {
+                top = Math.max(margin, viewportHeight - panelRect.height - margin);
+            }
+
+            const availableHeight = Math.max(140, viewportHeight - margin - top);
+            subMenu.style.maxHeight = Math.floor(Math.min(360, availableHeight)) + 'px';
+            panelRect = subMenu.getBoundingClientRect();
+            if (top + panelRect.height > viewportHeight - margin) {
+                top = Math.max(margin, viewportHeight - panelRect.height - margin);
+            }
+
+            subMenu.style.left = Math.round(left) + 'px';
+            subMenu.style.top = Math.round(top) + 'px';
+            subMenu.style.visibility = 'visible';
+        };
+
+        triggerEl.onmouseenter = () => updateSubMenuPos();
+        triggerEl.onmouseleave = (e) => {
+            if (!subMenu.contains(e.relatedTarget)) subMenu.style.display = 'none';
+        };
+        subMenu.onmouseleave = (e) => {
+            if (!triggerEl.contains(e.relatedTarget)) subMenu.style.display = 'none';
+        };
+    }
+
+    _createCustomGroupMenuRow(config, addNodeHandler, closeMenu) {
+        const row = document.createElement('div');
+        Object.assign(row.style, {
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px 8px',
+            cursor: 'pointer',
+            color: '#ccc',
+            fontSize: '11px',
+            whiteSpace: 'nowrap'
+        });
+        row.onmouseover = () => { row.style.background = '#094771'; };
+        row.onmouseout = () => { row.style.background = 'transparent'; };
+
+        const label = document.createElement('div');
+        label.innerText = config.title;
+        label.style.flex = '1';
+        row.appendChild(label);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.innerText = 'x';
+        Object.assign(deleteBtn.style, {
+            width: '16px',
+            height: '16px',
+            border: '1px solid #666',
+            borderRadius: '3px',
+            background: '#2b2b2b',
+            color: '#ddd',
+            fontSize: '10px',
+            lineHeight: '12px',
+            padding: '0',
+            cursor: 'pointer',
+            flex: '0 0 auto',
+            marginLeft: 'auto'
+        });
+        deleteBtn.onclick = async (e) => {
+            e.stopPropagation();
+            const groupId = String(config.type || '').slice('EDGE-group-'.length);
+            const removed = await this.deleteCustomGroupNode(groupId, true);
+            if (removed && typeof closeMenu === 'function') closeMenu();
+        };
+        row.appendChild(deleteBtn);
+
+        row.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof addNodeHandler === 'function') addNodeHandler(config.type);
+            if (typeof closeMenu === 'function') closeMenu();
+        };
+
+        return row;
+    }
+
+    async showCustomNodeManager() {
+        await this.ensureGroupLibraryLoaded();
+        const UNCATEGORIZED_KEY = '__uncategorized__';
+        let selectedCategoryKey = null;
+
+        const existing = document.getElementById('logic-custom-node-manager');
+        if (existing) existing.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'logic-custom-node-manager';
+        Object.assign(overlay.style, {
+            position: 'fixed',
+            inset: '0',
+            background: 'rgba(0,0,0,0.55)',
+            zIndex: '12000',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px'
+        });
+
+        const panel = document.createElement('div');
+        Object.assign(panel.style, {
+            width: '700px',
+            maxWidth: 'calc(100vw - 48px)',
+            maxHeight: 'calc(100vh - 48px)',
+            background: 'var(--editor-bg-elevated)',
+            border: '1px solid var(--editor-border)',
+            borderRadius: '8px',
+            boxShadow: 'var(--editor-panel-shadow)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
+        });
+        overlay.appendChild(panel);
+
+        const closeManager = () => overlay.remove();
+
+        const header = document.createElement('div');
+        Object.assign(header.style, {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '10px 12px',
+            borderBottom: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-3)'
+        });
+        const title = document.createElement('div');
+        title.innerText = 'Manage Custom Nodes';
+        title.style.fontSize = '12px';
+        title.style.fontWeight = 'bold';
+        title.style.color = 'var(--editor-text)';
+        header.appendChild(title);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.innerText = 'x';
+        Object.assign(closeBtn.style, {
+            width: '24px',
+            height: '24px',
+            border: '1px solid var(--editor-border)',
+            borderRadius: '4px',
+            background: 'var(--editor-button-bg)',
+            color: 'var(--editor-button-text)',
+            cursor: 'pointer'
+        });
+        closeBtn.onclick = closeManager;
+        header.appendChild(closeBtn);
+        panel.appendChild(header);
+
+        const body = document.createElement('div');
+        Object.assign(body.style, {
+            display: 'grid',
+            gridTemplateColumns: '220px 1fr',
+            gap: '0',
+            minHeight: '0',
+            flex: '1'
+        });
+        panel.appendChild(body);
+
+        const categoriesPane = document.createElement('div');
+        Object.assign(categoriesPane.style, {
+            borderRight: '1px solid var(--editor-border)',
+            padding: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            minHeight: '0'
+        });
+        body.appendChild(categoriesPane);
+
+        const nodesPane = document.createElement('div');
+        Object.assign(nodesPane.style, {
+            padding: '10px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            minHeight: '0'
+        });
+        body.appendChild(nodesPane);
+
+        const categoriesTitle = document.createElement('div');
+        categoriesTitle.innerText = 'Custom Categories';
+        Object.assign(categoriesTitle.style, { color: 'var(--editor-text)', fontSize: '12px', fontWeight: 'bold' });
+        categoriesPane.appendChild(categoriesTitle);
+
+        const createRow = document.createElement('div');
+        Object.assign(createRow.style, { display: 'flex', gap: '6px' });
+        categoriesPane.appendChild(createRow);
+
+        const createInput = document.createElement('input');
+        createInput.type = 'text';
+        createInput.placeholder = 'New category...';
+        Object.assign(createInput.style, {
+            flex: '1',
+            background: 'var(--editor-surface-1)',
+            border: '1px solid var(--editor-border)',
+            color: 'var(--editor-text)',
+            borderRadius: '4px',
+            fontSize: '11px',
+            padding: '5px 7px',
+            outline: 'none'
+        });
+        createRow.appendChild(createInput);
+
+        const createBtn = document.createElement('button');
+        createBtn.type = 'button';
+        createBtn.innerText = 'Create';
+        Object.assign(createBtn.style, {
+            border: '1px solid var(--editor-accent-strong)',
+            background: 'var(--editor-gradient-button)',
+            color: 'var(--editor-button-active-text)',
+            borderRadius: '4px',
+            padding: '5px 9px',
+            fontSize: '11px',
+            cursor: 'pointer'
+        });
+        createRow.appendChild(createBtn);
+
+        const categoriesList = document.createElement('div');
+        Object.assign(categoriesList.style, {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            overflowY: 'auto',
+            minHeight: '0'
+        });
+        categoriesPane.appendChild(categoriesList);
+
+        const nodesTitle = document.createElement('div');
+        nodesTitle.innerText = 'Custom Nodes';
+        Object.assign(nodesTitle.style, { color: 'var(--editor-text)', fontSize: '12px', fontWeight: 'bold' });
+        nodesPane.appendChild(nodesTitle);
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search nodes...';
+        Object.assign(searchInput.style, {
+            width: '170px',
+            maxWidth: '100%',
+            background: 'var(--editor-surface-1)',
+            border: '1px solid var(--editor-border)',
+            color: 'var(--editor-text)',
+            borderRadius: '4px',
+            fontSize: '11px',
+            padding: '5px 7px',
+            outline: 'none'
+        });
+        nodesPane.appendChild(searchInput);
+
+        const nodesList = document.createElement('div');
+        Object.assign(nodesList.style, {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            overflowY: 'auto',
+            minHeight: '0',
+            alignItems: 'flex-start'
+        });
+        nodesPane.appendChild(nodesList);
+
+        const renderManager = () => {
+            const categories = this._getCustomGroupCategories();
+            const groups = Array.isArray(this.groupLibrary && this.groupLibrary.groups) ? this.groupLibrary.groups.slice() : [];
+            groups.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+            const buckets = this._splitEntriesByCustomCategory(groups, (group) => group && group.customCategory);
+            const visibleCategories = categories.map((categoryName) => ({
+                key: categoryName,
+                label: categoryName,
+                count: (buckets.categorized.get(categoryName) || []).length,
+                isVirtual: false
+            }));
+            if (buckets.uncategorized.length > 0) {
+                visibleCategories.unshift({
+                    key: UNCATEGORIZED_KEY,
+                    label: 'Uncategorized',
+                    count: buckets.uncategorized.length,
+                    isVirtual: true
+                });
+            }
+
+            if (!visibleCategories.some((entry) => entry.key === selectedCategoryKey)) {
+                selectedCategoryKey = visibleCategories.length > 0 ? visibleCategories[0].key : null;
+            }
+
+            const activeCategoryEntry = visibleCategories.find((entry) => entry.key === selectedCategoryKey) || null;
+            nodesTitle.innerText = activeCategoryEntry ? `Custom Nodes: ${activeCategoryEntry.label}` : 'Custom Nodes';
+            const nodeSearch = String(searchInput.value || '').trim().toLowerCase();
+            const categoryGroups = selectedCategoryKey === UNCATEGORIZED_KEY
+                ? buckets.uncategorized.slice()
+                : (selectedCategoryKey ? (buckets.categorized.get(selectedCategoryKey) || []).slice() : []);
+            const filteredGroups = nodeSearch
+                ? categoryGroups.filter((group) => String(group && group.name || '').toLowerCase().includes(nodeSearch))
+                : categoryGroups;
+
+            categoriesList.innerHTML = '';
+            if (visibleCategories.length === 0) {
+                const empty = document.createElement('div');
+                empty.innerText = groups.length > 0 ? 'No categories available.' : 'No custom categories yet.';
+                Object.assign(empty.style, { color: 'var(--editor-text-soft)', fontSize: '11px', padding: '6px 0' });
+                categoriesList.appendChild(empty);
+            } else {
+                const penIcon = 'url("engine/editor/ui/icons/pen.svg")';
+                visibleCategories.forEach((categoryEntry) => {
+                    const categoryName = categoryEntry.label;
+                    const row = document.createElement('div');
+                    Object.assign(row.style, {
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 8px',
+                        border: categoryEntry.key === selectedCategoryKey ? '1px solid var(--editor-accent-strong)' : '1px solid var(--editor-border)',
+                        borderRadius: '4px',
+                        background: categoryEntry.key === selectedCategoryKey ? 'var(--editor-accent-bg)' : 'var(--editor-surface-1)',
+                        cursor: 'pointer'
+                    });
+                    row.onclick = () => {
+                        selectedCategoryKey = categoryEntry.key;
+                        renderManager();
+                    };
+
+                    const label = document.createElement('div');
+                    label.innerText = categoryName;
+                    Object.assign(label.style, { flex: '1', color: 'var(--editor-text)', fontSize: '11px' });
+                    row.appendChild(label);
+
+                    const count = document.createElement('div');
+                    const usedCount = Number(categoryEntry.count) || 0;
+                    count.innerText = `${usedCount} node${usedCount === 1 ? '' : 's'}`;
+                    Object.assign(count.style, { color: 'var(--editor-text-soft)', fontSize: '10px' });
+                    row.appendChild(count);
+
+                    if (!categoryEntry.isVirtual) {
+                        const renameBtn = document.createElement('button');
+                        renameBtn.type = 'button';
+                        renameBtn.title = 'Rename category';
+                        Object.assign(renameBtn.style, {
+                            width: '24px',
+                            height: '24px',
+                            border: '1px solid var(--editor-border)',
+                            borderRadius: '4px',
+                            background: 'var(--editor-button-bg)',
+                            padding: '0',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                        });
+                        const renameIcon = document.createElement('span');
+                        Object.assign(renameIcon.style, {
+                            width: '12px',
+                            height: '12px',
+                            display: 'block',
+                            background: 'var(--editor-text)',
+                            maskImage: penIcon,
+                            WebkitMaskImage: penIcon,
+                            maskRepeat: 'no-repeat',
+                            WebkitMaskRepeat: 'no-repeat',
+                            maskPosition: 'center',
+                            WebkitMaskPosition: 'center',
+                            maskSize: 'contain',
+                            WebkitMaskSize: 'contain'
+                        });
+                        renameBtn.appendChild(renameIcon);
+                        renameBtn.onclick = async (event) => {
+                            event.stopPropagation();
+                            let typedName = null;
+                            if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+                                try {
+                                    typedName = await window.EditorModal.prompt('Rename Category', categoryName);
+                                } catch (_error) {
+                                    typedName = null;
+                                }
+                            } else if (typeof window.prompt === 'function') {
+                                typedName = window.prompt('Rename Category', categoryName);
+                            }
+                            if (typedName === null || typedName === undefined) return;
+                            const renamed = await this.renameCustomGroupCategory(categoryName, typedName);
+                            if (!renamed) {
+                                if (window.showToast) window.showToast('Invalid or duplicate custom category.', 'warning');
+                                return;
+                            }
+                            selectedCategoryKey = this._normalizeCustomGroupCategoryName(typedName) || categoryEntry.key;
+                            renderManager();
+                        };
+                        row.appendChild(renameBtn);
+
+                        const removeBtn = document.createElement('button');
+                        removeBtn.type = 'button';
+                        removeBtn.innerText = 'x';
+                        removeBtn.title = 'Delete category';
+                        Object.assign(removeBtn.style, {
+                            width: '24px',
+                            height: '24px',
+                            border: '1px solid var(--editor-danger-strong)',
+                            background: 'var(--editor-danger)',
+                            color: '#fff',
+                            borderRadius: '4px',
+                            padding: '0',
+                            fontSize: '11px',
+                            lineHeight: '1',
+                            cursor: 'pointer'
+                        });
+                        removeBtn.onclick = async (event) => {
+                            event.stopPropagation();
+                            let confirmed = true;
+                            const message = `Delete category "${categoryName}"? Nodes inside it will move back to Custom.`;
+                            if (window.EditorModal && typeof window.EditorModal.confirm === 'function') {
+                                confirmed = !!(await window.EditorModal.confirm('Delete Custom Category', message, true));
+                            } else if (typeof window.confirm === 'function') {
+                                confirmed = !!window.confirm(message);
+                            }
+                            if (!confirmed) return;
+                            if (selectedCategoryKey === categoryEntry.key) selectedCategoryKey = null;
+                            await this.deleteCustomGroupCategory(categoryName);
+                            renderManager();
+                        };
+                        row.appendChild(removeBtn);
+                    }
+
+                    categoriesList.appendChild(row);
+                });
+            }
+
+            nodesList.innerHTML = '';
+            if (groups.length === 0) {
+                const empty = document.createElement('div');
+                empty.innerText = 'No custom nodes created yet.';
+                Object.assign(empty.style, { color: 'var(--editor-text-soft)', fontSize: '11px', padding: '6px 0' });
+                nodesList.appendChild(empty);
+                return;
+            }
+
+            if (filteredGroups.length === 0) {
+                const empty = document.createElement('div');
+                empty.innerText = nodeSearch ? 'No custom nodes match the search.' : 'No custom nodes in this category.';
+                Object.assign(empty.style, { color: 'var(--editor-text-soft)', fontSize: '11px', padding: '6px 0' });
+                nodesList.appendChild(empty);
+                return;
+            }
+
+            filteredGroups.forEach((group) => {
+                const row = document.createElement('div');
+                Object.assign(row.style, {
+                    display: 'grid',
+                    gridTemplateColumns: 'minmax(140px, 240px) 150px 24px',
+                    gap: '6px',
+                    alignItems: 'center',
+                    padding: '5px 8px',
+                    border: '1px solid var(--editor-border)',
+                    borderRadius: '4px',
+                    background: 'var(--editor-surface-1)',
+                    width: 'fit-content',
+                    maxWidth: '100%'
+                });
+
+                const label = document.createElement('div');
+                label.innerText = group.name || 'Unnamed Group';
+                Object.assign(label.style, { color: 'var(--editor-text)', fontSize: '11px', lineHeight: '1.2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+                row.appendChild(label);
+
+                const select = document.createElement('select');
+                Object.assign(select.style, {
+                    background: 'var(--editor-surface-1)',
+                    border: '1px solid var(--editor-border)',
+                    color: 'var(--editor-text)',
+                    borderRadius: '4px',
+                    padding: '4px 6px',
+                    fontSize: '11px',
+                    width: '100%'
+                });
+
+                const emptyOption = document.createElement('option');
+                emptyOption.value = '';
+                emptyOption.textContent = 'Uncategorized';
+                select.appendChild(emptyOption);
+
+                categories.forEach((categoryName) => {
+                    const option = document.createElement('option');
+                    option.value = categoryName;
+                    option.textContent = categoryName;
+                    select.appendChild(option);
+                });
+
+                select.value = this._normalizeCustomGroupCategoryName(group.customCategory);
+                select.onchange = async () => {
+                    await this.assignCustomGroupCategory(group.id, select.value);
+                    renderManager();
+                };
+                row.appendChild(select);
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.innerText = 'x';
+                deleteBtn.title = 'Delete custom node';
+                Object.assign(deleteBtn.style, {
+                    width: '24px',
+                    height: '24px',
+                    border: '1px solid var(--editor-danger-strong)',
+                    background: 'var(--editor-danger)',
+                    color: '#fff',
+                    borderRadius: '4px',
+                    fontSize: '11px',
+                    lineHeight: '1',
+                    padding: '0',
+                    cursor: 'pointer'
+                });
+                deleteBtn.onclick = async () => {
+                    const deleted = await this.deleteCustomGroupNode(group.id, true);
+                    if (!deleted) return;
+                    renderManager();
+                };
+                row.appendChild(deleteBtn);
+
+                nodesList.appendChild(row);
+            });
+        };
+
+        const createCategory = async () => {
+            const created = await this.createCustomGroupCategory(createInput.value);
+            if (!created) {
+                if (window.showToast) window.showToast('Invalid or duplicate custom category.', 'warning');
+                return;
+            }
+            selectedCategoryKey = this._normalizeCustomGroupCategoryName(createInput.value);
+            createInput.value = '';
+            renderManager();
+        };
+
+        createBtn.onclick = createCategory;
+        createInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                createCategory();
+            }
+        });
+        searchInput.addEventListener('input', () => renderManager());
+
+        overlay.addEventListener('mousedown', (event) => {
+            if (event.target === overlay) closeManager();
+        });
+
+        document.body.appendChild(overlay);
+        renderManager();
+        setTimeout(() => createInput.focus(), 10);
+    }
+
+    _populateCustomNodeSubMenu(container, hostMenu, configs, addNodeHandler, closeMenu) {
+        const customConfigs = (Array.isArray(configs) ? configs : [])
+            .filter((config) => this._isGroupNodeType(config.type));
+
+        const manageItem = this.createMenuItem('Manage Nodes', '#9cdcfe');
+        manageItem.style.fontWeight = 'bold';
+        manageItem.onclick = async (e) => {
+            e.stopPropagation();
+            if (typeof closeMenu === 'function') closeMenu();
+            await this.showCustomNodeManager();
+        };
+        container.appendChild(manageItem);
+        container.appendChild(this._createMenuSeparator());
+
+        if (customConfigs.length === 0) {
+            const empty = document.createElement('div');
+            empty.innerText = 'No custom nodes';
+            Object.assign(empty.style, {
+                padding: '6px 10px',
+                color: '#888',
+                fontSize: '11px'
+            });
+            container.appendChild(empty);
+            return;
+        }
+
+        const buckets = this._splitEntriesByCustomCategory(customConfigs, (config) => config && config.customCategory);
+        const menuCategories = [];
+        if (buckets.uncategorized.length > 0) {
+            menuCategories.push({
+                name: 'Uncategorized',
+                entries: buckets.uncategorized.slice()
+            });
+        }
+        Array.from(buckets.categorized.keys()).sort((a, b) => a.localeCompare(b)).forEach((categoryName) => {
+            menuCategories.push({
+                name: categoryName,
+                entries: (buckets.categorized.get(categoryName) || []).slice()
+            });
+        });
+
+        let hasNodeEntries = false;
+        menuCategories.forEach(({ name, entries }) => {
+            if (hasNodeEntries) container.appendChild(this._createMenuSeparator());
+
+            const catItem = this.createMenuItem(name + '  \u25B8');
+            catItem.style.position = 'relative';
+            container.appendChild(catItem);
+
+            const subMenu = this._createFloatingSubMenuElement();
+            entries
+                .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+                .forEach((config) => {
+                    subMenu.appendChild(this._createCustomGroupMenuRow(config, addNodeHandler, closeMenu));
+                });
+
+            hostMenu.appendChild(subMenu);
+            this._wireFloatingSubMenu(catItem, subMenu);
+            hasNodeEntries = true;
+        });
+    }
+
+    showCanvasContextMenu(clientX, clientY, x, y) {
+        this._closeNodeContextMenu();
+        if (!this.currentPath) {
+            if (window.showToast) window.showToast("Please open or create a .logic file first", "warning");
+            return;
+        }
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed', left: clientX + 'px', top: clientY + 'px',
+            background: '#252526', border: '1px solid #454545', zIndex: '10000',
+            padding: '4px 0', borderRadius: '4px', boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            minWidth: '180px', maxHeight: '340px', display: 'flex', flexDirection: 'column',
+            overflow: 'hidden'
+        });
+
+        const searchContainer = document.createElement('div');
+        searchContainer.style.padding = '4px 8px';
+        const searchInput = document.createElement('input');
+        Object.assign(searchInput.style, {
+            width: '100%', background: '#3c3c3c', border: 'none', borderRadius: '3px',
+            color: '#fff', fontSize: '10px', outline: 'none', padding: '3px 6px',
+            boxSizing: 'border-box'
+        });
+        searchInput.placeholder = 'Search nodes...';
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        listContainer.style.maxHeight = '300px';
+        listContainer.style.overflowY = 'scroll';
+        listContainer.style.overflowX = 'hidden';
+        listContainer.style.scrollbarWidth = 'thin';
+        listContainer.style.scrollbarColor = '#5b5b5b #252526';
+        listContainer.style.scrollbarGutter = 'stable';
+        listContainer.style.paddingRight = '2px';
+        menu.appendChild(listContainer);
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+
+            // Add Paste if clipboard is active
+            if (this.clipboard && !filter) {
+                const pasteItem = this.createMenuItem(`Paste Nodes (${this.clipboard.nodes.length})`, '#3498db');
+                pasteItem.style.fontWeight = 'bold';
+                pasteItem.onclick = () => {
+                    this.pasteNodes(this.clipboard, { x: 0, y: 0 }, { x, y });
+                    menu.remove();
+                };
+                listContainer.appendChild(pasteItem);
+                const hr = document.createElement('div');
+                hr.style.height = '1px'; hr.style.background = '#454545'; hr.style.margin = '3px 0';
+                listContainer.appendChild(hr);
+            }
+
+            const configs = this.registry.getAllConfigs().filter(c => !this._isCoreProtectedNodeType(c.type) && !this._isGroupIONodeType(c.type) && !c.hiddenFromMenu);
+
+            if (filter) {
+                // Filtered flat list
+                const query = filter.trim().toLowerCase();
+                const getSearchLabel = (config) => `${config.category || 'General'} / ${config.title || config.type}`;
+                const matches = configs.filter((config) => {
+                    const title = String(config.title || '').toLowerCase();
+                    const category = String(config.category || 'General').toLowerCase();
+                    const fullLabel = getSearchLabel(config).toLowerCase();
+                    return title.includes(query) || category.includes(query) || fullLabel.includes(query);
+                });
+                if (matches.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.innerText = 'No matches';
+                    empty.style.padding = '8px'; empty.style.color = '#888'; empty.style.fontSize = '11px';
+                    listContainer.appendChild(empty);
+                }
+                matches.forEach(config => {
+                    const label = getSearchLabel(config);
+                    const item = this.createMenuItem(label);
+                    item.title = label;
+                    item.onclick = () => { this.addNode(config.type, x, y); menu.remove(); };
+                    listContainer.appendChild(item);
+                });
+            } else {
+                // Hierarchical view
+                const categories = {};
+                configs.forEach(c => {
+                    const cat = c.category || 'General';
+                    if (!categories[cat]) categories[cat] = [];
+                    categories[cat].push(c);
+                });
+
+                const sortedCategoryNames = Object.keys(categories).sort((a, b) => {
+                    if (a === 'Custom' && b !== 'Custom') return 1;
+                    if (b === 'Custom' && a !== 'Custom') return -1;
+                    return a.localeCompare(b);
+                });
+
+                sortedCategoryNames.forEach(catName => {
+                    const catItem = this.createMenuItem(catName + "  \u25B8");
+                    catItem.style.position = 'relative';
+
+                    const subMenu = this._createFloatingSubMenuElement();
+                    if (catName === 'Custom') {
+                        this._populateCustomNodeSubMenu(
+                            subMenu,
+                            menu,
+                            categories[catName],
+                            (type) => this.addNode(type, x, y),
+                            () => menu.remove()
+                        );
+                    } else {
+                        categories[catName].forEach((config) => {
+                            const item = this.createMenuItem(config.title);
+                            item.onclick = (e) => {
+                                e.stopPropagation();
+                                this.addNode(config.type, x, y);
+                                menu.remove();
+                            };
+                            subMenu.appendChild(item);
+                        });
+                    }
+
+                    menu.appendChild(subMenu);
+                    this._wireFloatingSubMenu(catItem, subMenu);
+                    listContainer.appendChild(catItem);
+                });
+            }
+        };
+
+        searchInput.oninput = (e) => renderList(e.target.value);
+        renderList();
+
+        document.body.appendChild(menu);
+        this._positionFloatingMenuWithinViewport(menu, clientX, clientY, { preferredMaxHeight: 340 });
+        setTimeout(() => searchInput.focus(), 10);
+
+        const close = (e) => {
+            if (!menu.contains(e.target)) {
+                menu.remove();
+                window.removeEventListener('mousedown', close);
+            }
+        };
+        setTimeout(() => window.addEventListener('mousedown', close), 10);
+    }
+
+    showAddNodeMenu(clientX, clientY) {
+        this._closeNodeContextMenu();
+        if (!this.currentPath) {
+            if (window.showToast) window.showToast("Please open or create a .logic file first", "warning");
+            return;
+        }
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed', left: clientX + 'px', top: clientY + 'px',
+            background: '#252526', border: '1px solid #454545', zIndex: '10000',
+            padding: '5px 0', borderRadius: '3px', boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
+            minWidth: '150px', maxHeight: '300px', overflowY: 'scroll', overflowX: 'hidden',
+            scrollbarWidth: 'thin', scrollbarColor: '#5b5b5b #252526', scrollbarGutter: 'stable',
+            paddingRight: '2px'
+        });
+
+        const configs = this.registry.getAllConfigs().filter(c => !this._isCoreProtectedNodeType(c.type) && !this._isGroupIONodeType(c.type) && !c.hiddenFromMenu);
+        const categories = {};
+        configs.forEach(c => {
+            const cat = c.category || 'General';
+            if (!categories[cat]) categories[cat] = [];
+            categories[cat].push(c);
+        });
+
+        const sortedCategoryNames = Object.keys(categories).sort((a, b) => {
+            if (a === 'Custom' && b !== 'Custom') return 1;
+            if (b === 'Custom' && a !== 'Custom') return -1;
+            return a.localeCompare(b);
+        });
+
+        sortedCategoryNames.forEach(catName => {
+            const catItem = this.createMenuItem(catName + "  \u25B8");
+            catItem.style.position = 'relative';
+
+            const subMenu = this._createFloatingSubMenuElement();
+            if (catName === 'Custom') {
+                this._populateCustomNodeSubMenu(
+                    subMenu,
+                    menu,
+                    categories[catName],
+                    (type) => this.addNodeAtCenter(type),
+                    () => menu.remove()
+                );
+            } else {
+                categories[catName].forEach((config) => {
+                    const item = this.createMenuItem(config.title);
+                    item.onclick = (e) => {
+                        e.stopPropagation();
+                        this.addNodeAtCenter(config.type);
+                        menu.remove();
+                    };
+                    subMenu.appendChild(item);
+                });
+            }
+
+            menu.appendChild(subMenu);
+            this._wireFloatingSubMenu(catItem, subMenu);
+            menu.appendChild(catItem);
+        });
+
+        document.body.appendChild(menu);
+        this._positionFloatingMenuWithinViewport(menu, clientX, clientY, { preferredMaxHeight: 300 });
+        const close = (e) => { if (!menu.contains(e.target)) { menu.remove(); window.removeEventListener('mousedown', close); } };
+        setTimeout(() => window.addEventListener('mousedown', close), 10);
+    }
+
+    createMenuItem(text, color = '#ccc') {
+        const item = document.createElement('div');
+        item.innerText = text;
+        Object.assign(item.style, {
+            padding: '4px 12px', cursor: 'pointer', color: color, fontSize: '11px',
+            whiteSpace: 'nowrap'
+        });
+        item.onmouseover = () => item.style.background = '#094771';
+        item.onmouseout = () => item.style.background = 'transparent';
+        return item;
+    }
+    deleteNodes(nodes, options = {}) {
+        const recordHistory = options.recordHistory !== false;
+
+        // Core Protection: Filter out Start/Update nodes
+        const nodesToDelete = nodes.filter(n => !this._isProtectedNode(n));
+        if (nodesToDelete.length === 0) return false;
+
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        let changed = false;
+        const affectedNodeIds = new Set();
+        const deletedIds = new Set(nodesToDelete.map((entry) => String(entry.id)));
+
+        nodesToDelete.forEach(node => {
+            // Remove SVG
+            if (node.elements && node.elements.group) {
+                node.elements.group.remove();
+            }
+            // Remove Links
+            this.links = this.links.filter(l => {
+                const hit = l.sNode === node.id || l.tNode === node.id;
+                if (hit) {
+                    affectedNodeIds.add(String(l.sNode));
+                    affectedNodeIds.add(String(l.tNode));
+                    if (l.el) l.el.remove();
+                }
+                return !hit;
+            });
+            // Remove from array
+            const index = this.nodes.indexOf(node);
+            if (index > -1) {
+                this.nodes.splice(index, 1);
+                changed = true;
+            }
+        });
+
+        this.nodes.forEach((node) => {
+            const parentId = this._getFrameParentId(node);
+            if (!parentId || !deletedIds.has(parentId)) return;
+            this._setFrameParentId(node, null);
+            changed = true;
+        });
+
+        this.selectedNodes = this.selectedNodes.filter(n => !nodesToDelete.includes(n));
+        if (this.onSelectionChange) this.onSelectionChange(this.selectedNodes.length);
+        const affectedIds = [...affectedNodeIds];
+        this._refreshRerouteModes(affectedIds);
+        this._normalizeDynamicPortsForNodes(affectedIds);
+        affectedNodeIds.forEach((id) => {
+            const node = this.nodes.find((entry) => String(entry.id) === id);
+            if (node) this.updateInlineVisibility(node);
+        });
+        this._reapplyNodeLayerOrder();
+        if (this.viewContext.mode === 'group') {
+            this._syncEditingGroupPortMappings();
+        }
+
+        if (changed && beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Delete Nodes', beforeSnapshot);
+        }
+
+        if (changed) {
+            this._applyPostProcessPreviewFromGraph();
+        }
+
+        return changed;
+    }
+
+    copySelectedNodes() {
+        const validSelected = this.selectedNodes.filter(n => !this._isProtectedNode(n));
+        if (validSelected.length === 0) return;
+
+        const nodeIds = new Set(validSelected.map(n => n.id));
+        const linksToCopy = this.links.filter(l => nodeIds.has(l.sNode) && nodeIds.has(l.tNode));
+
+        this.clipboard = {
+            nodes: validSelected.map(n => ({
+                type: n.type,
+                x: n.x,
+                y: n.y,
+                data: JSON.parse(JSON.stringify(n.data)), // Deep clone data
+                originalId: n.id
+            })),
+            links: linksToCopy.map(l => ({
+                sNode: l.sNode,
+                sPort: l.sPort,
+                tNode: l.tNode,
+                tPort: l.tPort
+            }))
+        };
+
+        if (window.showToast) window.showToast(`Copied ${validSelected.length} nodes`, "info");
+    }
+
+    pasteNodes(data = this.clipboard, offset = { x: 40, y: 40 }, targetPos = null, options = {}) {
+        if (!data || !data.nodes || data.nodes.length === 0) return;
+
+        const recordHistory = options.recordHistory !== false;
+        const historyLabel = options.historyLabel || 'Logic: Paste Nodes';
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const newNodes = this._runWithoutHistory(() => {
+            this.clearSelection();
+
+            const idMap = {}; // Maps originalId to new Id
+            const createdNodes = [];
+
+            // Calculate current group center for targetPos alignment
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            if (targetPos) {
+                data.nodes.forEach(n => {
+                    minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+                    maxX = Math.max(maxX, n.x); maxY = Math.max(maxY, n.y);
+                });
+                const centerX = (minX + maxX) / 2;
+                const centerY = (minY + maxY) / 2;
+                offset = { x: targetPos.x - centerX, y: targetPos.y - centerY };
+            }
+
+            // 1. Create Nodes
+            data.nodes.forEach(n => {
+                const newNodeData = JSON.parse(JSON.stringify(n.data));
+                const newNode = this.addNode(n.type, n.x + offset.x, n.y + offset.y, newNodeData, { recordHistory: false });
+                if (newNode) {
+                    idMap[n.originalId] = newNode.id;
+                    this.selectNode(newNode, true);
+                    createdNodes.push(newNode);
+                    this.updateInlineVisibility(newNode);
+                }
+            });
+
+            createdNodes.forEach((newNode) => {
+                const oldParentId = this._getFrameParentId(newNode);
+                if (!oldParentId) return;
+                const remappedParentId = idMap[oldParentId];
+                if (remappedParentId) this._setFrameParentId(newNode, remappedParentId);
+                else this._setFrameParentId(newNode, null);
+            });
+
+            // 2. Create Links
+            data.links.forEach(l => {
+                const sNew = idMap[l.sNode];
+                const tNew = idMap[l.tNode];
+                if (sNew && tNew) {
+                    this.addLink(sNew, l.sPort, tNew, l.tPort, { recordHistory: false });
+                }
+            });
+
+            return createdNodes;
+        });
+
+        // Update clipboard to allow sequential pastes with increasing offset (only if using default offset)
+        if (data === this.clipboard && !targetPos) {
+            this.clipboard.nodes.forEach(n => {
+                n.x += offset.x;
+                n.y += offset.y;
+            });
+        }
+
+        if (beforeSnapshot && Array.isArray(newNodes) && newNodes.length > 0) {
+            this._pushHistorySnapshot(historyLabel, beforeSnapshot);
+        }
+
+        return newNodes;
+    }
+
+    duplicateSelectedNodes() {
+        const validSelected = this.selectedNodes.filter(n => !this._isProtectedNode(n));
+        if (validSelected.length === 0) return;
+
+        // Temporary copy to avoid clearing selection mid-process
+        const originalSelection = [...validSelected];
+        const nodeIds = new Set(originalSelection.map(n => n.id));
+        const linksToCopy = this.links.filter(l => nodeIds.has(l.sNode) && nodeIds.has(l.tNode));
+
+        const data = {
+            nodes: originalSelection.map(n => ({
+                type: n.type,
+                x: n.x,
+                y: n.y,
+                data: JSON.parse(JSON.stringify(n.data)),
+                originalId: n.id
+            })),
+            links: linksToCopy.map(l => ({
+                sNode: l.sNode,
+                sPort: l.sPort,
+                tNode: l.tNode,
+                tPort: l.tPort
+            }))
+        };
+
+        this.pasteNodes(data, { x: 30, y: 30 }, null, { historyLabel: 'Logic: Duplicate Nodes' });
+    }
+
+    async load(path) {
+        this.currentPath = path;
+        this.viewContext = { mode: 'state', stateId: null, groupId: null, groupNodeId: null };
+        await this.ensureGroupLibraryLoaded();
+
+        try {
+            const res = await fetch('/fs/read?path=' + encodeURIComponent(path));
+            const content = await res.json();
+
+            this.states = [];
+            this.activeStateId = null;
+            this.startupStateId = null;
+
+            if (content.states) {
+                this.states = content.states;
+                this.activeStateId = content.activeStateId || (this.states[0] ? this.states[0].id : null);
+                this.startupStateId = content.startupStateId || null;
+            } else if (content.nodes) {
+                // Legacy migration
+                const defaultState = {
+                    id: 'state_' + Date.now(),
+                    name: 'Main',
+                    color: '#3498db',
+                    nodes: content.nodes,
+                    links: content.links || []
+                };
+                this.states.push(defaultState);
+                this.activeStateId = defaultState.id;
+            } else {
+                // Empty logic
+                this.addState('Main', { recordHistory: false });
+            }
+
+            if (content.transform) {
+                this.transform = content.transform;
+                this.updateTransform();
+            }
+
+            if (this.activeStateId) {
+                this.switchState(this.activeStateId, false);
+            } else {
+                this._renderGraph([], [], true);
+                this._notifyViewContextChange();
+            }
+        } catch (e) {
+            console.error('Load failed:', e);
+            // Fallback for new files or errors
+            this.states = [];
+            this.addState('Main', { recordHistory: false });
+        }
+    }
+
+    switchState(stateId, saveCurrent = true) {
+        if (this.viewContext.mode === 'group') {
+            this._persistActiveGraph();
+            this.saveGroupLibrary().catch(() => { });
+            this.viewContext = { mode: 'state', stateId: this.activeStateId, groupId: null, groupNodeId: null };
+            saveCurrent = false;
+        } else if (saveCurrent && this.activeStateId) {
+            this._persistActiveGraph();
+        }
+
+        const newState = this.states.find(s => s.id === stateId);
+        if (!newState) return;
+
+        this.activeStateId = stateId;
+        this.viewContext = { mode: 'state', stateId, groupId: null, groupNodeId: null };
+        this._renderGraph(newState.nodes, newState.links, true);
+        this._notifyViewContextChange();
+        if (window.refreshLogicStates) window.refreshLogicStates();
+    }
+
+    getUniqueStateName(baseName, ignoreId = null) {
+        let name = baseName;
+        let counter = 2;
+
+        const exists = (n) => this.states.some(s => s.name === n && s.id !== ignoreId);
+
+        while (exists(name)) {
+            const suffix = counter.toString().padStart(3, '0');
+            name = `${baseName}_${suffix}`;
+            counter++;
+        }
+
+        return name;
+    }
+
+    addState(name = 'New State', options = {}) {
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Exit group editor to manage states', 'warning');
+            return null;
+        }
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const id = 'state_' + Math.random().toString(36).substr(2, 9);
+        const uniqueName = this.getUniqueStateName(name);
+
+        // Auto-spawn Core Nodes
+        const startNode = { id: 'node_' + Math.random().toString(36).substr(2, 9), type: 'EDGE-start', x: 50, y: 50, data: {} };
+        const updateNode = { id: 'node_' + Math.random().toString(36).substr(2, 9), type: 'EDGE-update', x: 50, y: 150, data: {} };
+
+        const newState = {
+            id: id,
+            name: uniqueName,
+            color: '#3498db',
+            nodes: [startNode, updateNode],
+            links: [],
+            comment: ''
+        };
+        this.states.push(newState);
+        this.switchState(id);
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Add State', beforeSnapshot);
+        }
+
+        return newState;
+    }
+
+    deleteState(stateId, options = {}) {
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Exit group editor to manage states', 'warning');
+            return false;
+        }
+
+        if (this.states.length <= 1) {
+            if (window.showToast) window.showToast('Cannot delete the only state', 'warning');
+            return false;
+        }
+        const index = this.states.findIndex(s => s.id === stateId);
+        if (index === -1) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        this.states.splice(index, 1);
+        if (this.activeStateId === stateId) {
+            this.switchState(this.states[0].id, false);
+        }
+        if (window.refreshLogicStates) window.refreshLogicStates();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Delete State', beforeSnapshot);
+        }
+
+        return true;
+    }
+
+    reorderState(stateId, delta, options = {}) {
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Exit group editor to manage states', 'warning');
+            return false;
+        }
+
+        const index = this.states.findIndex(s => s.id === stateId);
+        if (index === -1) return false;
+        const newIndex = index + delta;
+        if (newIndex < 0 || newIndex >= this.states.length) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const temp = this.states[index];
+        this.states.splice(index, 1);
+        this.states.splice(newIndex, 0, temp);
+
+        if (window.refreshLogicStates) window.refreshLogicStates();
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Reorder State', beforeSnapshot);
+        }
+
+        return true;
+    }
+
+    setStartupState(stateId, options = {}) {
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Exit group editor to manage states', 'warning');
+            return false;
+        }
+
+        const nextStartupStateId = (this.startupStateId === stateId) ? null : stateId;
+        if (this.startupStateId === nextStartupStateId) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        this.startupStateId = nextStartupStateId;
+        if (window.refreshLogicStates) window.refreshLogicStates();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Set Startup State', beforeSnapshot);
+        }
+
+        return true;
+    }
+
+    setStateComment(stateId, comment, options = {}) {
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Exit group editor to manage states', 'warning');
+            return false;
+        }
+
+        const state = this.states.find(s => s.id === stateId);
+        if (!state) return false;
+
+        const safeComment = comment == null ? '' : String(comment);
+        if (String(state.comment || '') === safeComment) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        state.comment = safeComment;
+        if (window.refreshLogicStates) window.refreshLogicStates();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Update State Comment', beforeSnapshot);
+        }
+
+        return true;
+    }
+    _normalizeProjectRoot() {
+        const raw = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
+        if (!raw) return '';
+        if (typeof window !== 'undefined' && typeof window.normalizePath === 'function') {
+            return String(window.normalizePath(raw)).replace(/\/$/, '');
+        }
+        return raw.replace(/\\/g, '/').replace(/\/$/, '');
+    }
+
+    _getGroupLibraryPath() {
+        const root = this._normalizeProjectRoot();
+        return root ? `${root}/.logicgroups.json` : null;
+    }
+
+    _createDefaultGroupLibrary() {
+        return { version: 1, categories: [], groups: [] };
+    }
+
+    _normalizeCustomGroupCategoryName(value) {
+        return String(value == null ? '' : value)
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    _normalizeCustomGroupCategories(categories) {
+        const result = [];
+        const seen = new Set();
+        (Array.isArray(categories) ? categories : []).forEach((category) => {
+            const safeCategory = this._normalizeCustomGroupCategoryName(category);
+            const key = safeCategory.toLowerCase();
+            if (!safeCategory || seen.has(key)) return;
+            seen.add(key);
+            result.push(safeCategory);
+        });
+        return result.sort((a, b) => a.localeCompare(b));
+    }
+
+    _splitEntriesByCustomCategory(entries, categorySelector = null) {
+        const categorized = new Map();
+        const uncategorized = [];
+        const readCategory = typeof categorySelector === 'function'
+            ? categorySelector
+            : (entry) => entry && entry.customCategory;
+
+        (Array.isArray(entries) ? entries : []).forEach((entry) => {
+            const categoryName = this._normalizeCustomGroupCategoryName(readCategory(entry));
+            if (!categoryName) {
+                uncategorized.push(entry);
+                return;
+            }
+            if (!categorized.has(categoryName)) categorized.set(categoryName, []);
+            categorized.get(categoryName).push(entry);
+        });
+
+        return { categorized, uncategorized };
+    }
+
+    _normalizeGroupLibrary(raw) {
+        const normalized = this._createDefaultGroupLibrary();
+        if (!raw || typeof raw !== 'object') return normalized;
+
+        const sourceGroups = Array.isArray(raw.groups) ? raw.groups : [];
+        normalized.version = Number.isFinite(Number(raw.version)) ? Number(raw.version) : 1;
+        normalized.categories = this._normalizeCustomGroupCategories(raw.categories);
+        normalized.groups = sourceGroups.map((group, index) => {
+            const groupId = (group && group.id) ? String(group.id) : `grp_${Date.now()}_${index}`;
+            const normalizePorts = (ports, kind) => (Array.isArray(ports) ? ports : []).map((port, pIndex) => ({
+                id: (port && port.id) ? String(port.id) : `${kind}_${pIndex}`,
+                name: (port && port.name) ? String(port.name) : `${kind}_${pIndex}`,
+                type: (port && port.type) ? String(port.type) : 'any',
+                targetNodeId: port && port.targetNodeId ? String(port.targetNodeId) : undefined,
+                targetPortId: port && port.targetPortId ? String(port.targetPortId) : undefined,
+                sourceNodeId: port && port.sourceNodeId ? String(port.sourceNodeId) : undefined,
+                sourcePortId: port && port.sourcePortId ? String(port.sourcePortId) : undefined
+            }));
+
+            const normalizedGroup = {
+                id: groupId,
+                name: (group && group.name) ? String(group.name) : `Group ${index + 1}`,
+                color: (group && group.color) ? String(group.color) : '#8e44ad',
+                customCategory: this._normalizeCustomGroupCategoryName(group && group.customCategory),
+                inputs: normalizePorts(group && group.inputs, 'in'),
+                outputs: normalizePorts(group && group.outputs, 'out'),
+                nodes: Array.isArray(group && group.nodes) ? group.nodes : [],
+                links: Array.isArray(group && group.links) ? group.links : [],
+                meta: {
+                    createdAt: Number(group && group.meta && group.meta.createdAt) || Date.now(),
+                    updatedAt: Number(group && group.meta && group.meta.updatedAt) || Date.now()
+                }
+            };
+            this._ensureGroupEditorStructure(normalizedGroup);
+            return normalizedGroup;
+        });
+        const referencedCategories = normalized.groups
+            .map((group) => this._normalizeCustomGroupCategoryName(group.customCategory))
+            .filter(Boolean);
+        normalized.categories = this._normalizeCustomGroupCategories([
+            ...normalized.categories,
+            ...referencedCategories
+        ]);
+        return normalized;
+    }
+
+    _groupTypeFromId(groupId) {
+        return `EDGE-group-${groupId}`;
+    }
+
+    _getGroupById(groupId) {
+        return (this.groupLibrary.groups || []).find(g => g.id === groupId) || null;
+    }
+
+    _pruneGroupInstancesFromGraph(nodes = [], links = [], groupId) {
+        const targetId = String(groupId || '');
+        const targetType = this._groupTypeFromId(targetId);
+        const removedIds = new Set();
+
+        const keptNodes = (Array.isArray(nodes) ? nodes : []).filter((node) => {
+            if (!node || !node.id) return false;
+            const type = String(node.type || '');
+            const idFromType = this._isGroupNodeType(type) ? type.slice('EDGE-group-'.length) : null;
+            const idFromData = node.data && node.data._groupId ? String(node.data._groupId) : null;
+            const shouldRemove = (type === targetType) || (idFromType === targetId) || (idFromData === targetId);
+            if (shouldRemove) removedIds.add(String(node.id));
+            return !shouldRemove;
+        });
+
+        const keptLinks = (Array.isArray(links) ? links : []).filter((link) => {
+            if (!link) return false;
+            return !removedIds.has(String(link.sNode)) && !removedIds.has(String(link.tNode));
+        });
+
+        return { nodes: keptNodes, links: keptLinks, removedCount: removedIds.size };
+    }
+
+    async _confirmDeleteCustomGroupNode(groupName) {
+        const safeName = String(groupName || '');
+        const message = 'Do you want to delete node "' + safeName + '"?';
+        if (window.EditorModal && typeof window.EditorModal.confirm === 'function') {
+            return !!(await window.EditorModal.confirm('Delete Node', message, true));
+        }
+        if (typeof window.confirm === 'function') {
+            return !!window.confirm(message);
+        }
+        return false;
+    }
+
+    async deleteCustomGroupNode(groupId, askConfirm = true) {
+        await this.ensureGroupLibraryLoaded();
+        const targetId = String(groupId || '').trim();
+        if (!targetId) return false;
+
+        const groups = Array.isArray(this.groupLibrary.groups) ? this.groupLibrary.groups : [];
+        const index = groups.findIndex((group) => String(group.id || '') === targetId);
+        if (index < 0) return false;
+
+        const groupToDelete = groups[index];
+        if (askConfirm) {
+            const confirmed = await this._confirmDeleteCustomGroupNode(groupToDelete.name || '');
+            if (!confirmed) return false;
+        }
+
+        if (this.viewContext.mode === 'group' && String(this.viewContext.groupId || '') === targetId) {
+            await this.exitGroupEditor(false);
+        } else {
+            this._persistActiveGraph();
+        }
+
+        groups.splice(index, 1);
+
+        this.states.forEach((state) => {
+            const pruned = this._pruneGroupInstancesFromGraph(state.nodes, state.links, targetId);
+            state.nodes = pruned.nodes;
+            state.links = pruned.links;
+        });
+
+        groups.forEach((group) => {
+            const pruned = this._pruneGroupInstancesFromGraph(group.nodes, group.links, targetId);
+            group.nodes = pruned.nodes;
+            group.links = pruned.links;
+            this._syncGroupPortMappingsFromIONodes(group, group.links);
+            group.meta = group.meta || {};
+            group.meta.updatedAt = Date.now();
+        });
+
+        this.groupLibrary.version = Number(this.groupLibrary.version || 1) + 1;
+        this._refreshGroupRegistry();
+
+        if (this.viewContext.mode === 'state') {
+            const state = this._getCurrentStateRecord();
+            if (state) {
+                this._renderGraph(state.nodes, state.links, true);
+            } else {
+                this._renderGraph([], [], true);
+            }
+        } else if (this.viewContext.mode === 'group') {
+            const currentGroup = this._getCurrentGroupRecord();
+            if (currentGroup) {
+                this._renderGraph(currentGroup.nodes, currentGroup.links, false);
+            }
+        }
+
+        await this.saveGroupLibrary();
+        if (this.currentPath) {
+            await this.save();
+        }
+        return true;
+    }
+
+    _getFallbackNodeConfig(type) {
+        return {
+            type,
+            title: 'MISSING NODE',
+            category: 'Broken',
+            color: '#7f1d1d',
+            inputs: [],
+            outputs: [],
+            notice: {
+                type: 'warning',
+                title: 'Missing Definition',
+                text: `Type not found: ${type}`
+            }
+        };
+    }
+
+    _buildGroupNodeConfig(group) {
+        if (!group || !group.id) return null;
+        const inputs = (Array.isArray(group.inputs) ? group.inputs : []).map((port, index) => ({
+            id: port.id || `in_${index}`,
+            label: port.name || port.id || `In ${index + 1}`,
+            type: port.type || 'any'
+        }));
+        const outputs = (Array.isArray(group.outputs) ? group.outputs : []).map((port, index) => ({
+            id: port.id || `out_${index}`,
+            label: port.name || port.id || `Out ${index + 1}`,
+            type: port.type || 'any'
+        }));
+
+        return {
+            type: this._groupTypeFromId(group.id),
+            title: String(group.name || 'GROUP').toUpperCase(),
+            category: 'Custom',
+            customCategory: this._normalizeCustomGroupCategoryName(group.customCategory),
+            color: group.color || '#8e44ad',
+            inputs,
+            outputs,
+            notice: {
+                type: 'info',
+                title: 'Group Instance',
+                text: 'Shared definition. Press Tab or Alt+G to edit.'
+            }
+        };
+    }
+
+    _refreshGroupRegistry() {
+        const customConfigs = {};
+        const groups = Array.isArray(this.groupLibrary && this.groupLibrary.groups) ? this.groupLibrary.groups : [];
+        groups.forEach((group) => {
+            const config = this._buildGroupNodeConfig(group);
+            if (!config) return;
+            customConfigs[config.type] = config;
+        });
+        if (this.registry && typeof this.registry.setCustomConfigs === 'function') {
+            this.registry.setCustomConfigs(customConfigs);
+        }
+    }
+
+    _getCustomGroupCategories() {
+        const categories = this.groupLibrary && Array.isArray(this.groupLibrary.categories)
+            ? this.groupLibrary.categories
+            : [];
+        return this._normalizeCustomGroupCategories(categories);
+    }
+
+    async createCustomGroupCategory(name) {
+        await this.ensureGroupLibraryLoaded();
+        const safeName = this._normalizeCustomGroupCategoryName(name);
+        if (!safeName) return false;
+
+        const existing = new Set(this._getCustomGroupCategories().map((entry) => entry.toLowerCase()));
+        if (existing.has(safeName.toLowerCase())) return false;
+
+        this.groupLibrary.categories = this._normalizeCustomGroupCategories([
+            ...this._getCustomGroupCategories(),
+            safeName
+        ]);
+        await this.saveGroupLibrary();
+        this._refreshGroupRegistry();
+        return true;
+    }
+
+    async renameCustomGroupCategory(oldName, nextName) {
+        await this.ensureGroupLibraryLoaded();
+        const safeOldName = this._normalizeCustomGroupCategoryName(oldName);
+        const safeNextName = this._normalizeCustomGroupCategoryName(nextName);
+        if (!safeOldName || !safeNextName) return false;
+
+        const oldLower = safeOldName.toLowerCase();
+        const nextLower = safeNextName.toLowerCase();
+        const categories = this._getCustomGroupCategories();
+        const index = categories.findIndex((entry) => entry.toLowerCase() === oldLower);
+        if (index < 0) return false;
+
+        if (oldLower !== nextLower && categories.some((entry) => entry.toLowerCase() === nextLower)) {
+            return false;
+        }
+
+        categories[index] = safeNextName;
+        this.groupLibrary.categories = this._normalizeCustomGroupCategories(categories);
+        (Array.isArray(this.groupLibrary.groups) ? this.groupLibrary.groups : []).forEach((group) => {
+            if (this._normalizeCustomGroupCategoryName(group.customCategory).toLowerCase() === oldLower) {
+                group.customCategory = safeNextName;
+                group.meta = group.meta || {};
+                group.meta.updatedAt = Date.now();
+            }
+        });
+
+        await this.saveGroupLibrary();
+        this._refreshGroupRegistry();
+        return true;
+    }
+
+    async deleteCustomGroupCategory(categoryName) {
+        await this.ensureGroupLibraryLoaded();
+        const safeName = this._normalizeCustomGroupCategoryName(categoryName);
+        if (!safeName) return false;
+
+        const categories = this._getCustomGroupCategories();
+        const lowerName = safeName.toLowerCase();
+        if (!categories.some((entry) => entry.toLowerCase() === lowerName)) return false;
+
+        this.groupLibrary.categories = categories.filter((entry) => entry.toLowerCase() !== lowerName);
+        (Array.isArray(this.groupLibrary.groups) ? this.groupLibrary.groups : []).forEach((group) => {
+            if (this._normalizeCustomGroupCategoryName(group.customCategory).toLowerCase() === lowerName) {
+                group.customCategory = '';
+                group.meta = group.meta || {};
+                group.meta.updatedAt = Date.now();
+            }
+        });
+
+        await this.saveGroupLibrary();
+        this._refreshGroupRegistry();
+        return true;
+    }
+
+    async assignCustomGroupCategory(groupId, categoryName) {
+        await this.ensureGroupLibraryLoaded();
+        const group = this._getGroupById(groupId);
+        if (!group) return false;
+
+        const safeCategory = this._normalizeCustomGroupCategoryName(categoryName);
+        if (safeCategory) {
+            const categories = this._getCustomGroupCategories();
+            if (!categories.some((entry) => entry.toLowerCase() === safeCategory.toLowerCase())) {
+                this.groupLibrary.categories = this._normalizeCustomGroupCategories([...categories, safeCategory]);
+            }
+        }
+
+        group.customCategory = safeCategory;
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+
+        await this.saveGroupLibrary();
+        this._refreshGroupRegistry();
+        return true;
+    }
+
+    async ensureGroupLibraryLoaded(force = false) {
+        const path = this._getGroupLibraryPath();
+        if (!path) {
+            this.groupLibraryPath = null;
+            this.groupLibrary = this._createDefaultGroupLibrary();
+            this._groupLibraryLoaded = true;
+            this._refreshGroupRegistry();
+            return;
+        }
+
+        if (!force && this._groupLibraryLoaded && this.groupLibraryPath === path) {
+            this._refreshGroupRegistry();
+            return;
+        }
+
+        this.groupLibraryPath = path;
+        this._groupLibraryLoaded = true;
+
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(path) + '&t=' + Date.now());
+            if (!response.ok) throw new Error('Group library not found');
+            const content = await response.json();
+            this.groupLibrary = this._normalizeGroupLibrary(content);
+        } catch (_error) {
+            this.groupLibrary = this._createDefaultGroupLibrary();
+        }
+
+        this._refreshGroupRegistry();
+    }
+
+    async saveGroupLibrary() {
+        if (!this.groupLibraryPath) return false;
+        try {
+            const payload = this._normalizeGroupLibrary(this.groupLibrary);
+            await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: this.groupLibraryPath, content: JSON.stringify(payload, null, 4) })
+            });
+            return true;
+        } catch (error) {
+            console.error('Failed to save group library:', error);
+            return false;
+        }
+    }
+
+    _groupIdFromType(type) {
+        const raw = String(type || '');
+        return raw.startsWith('EDGE-group-') ? raw.slice('EDGE-group-'.length) : '';
+    }
+
+    _buildCustomGroupExportPayload(group) {
+        if (!group || !group.id) return null;
+        return {
+            format: 'EDGE-custom-node',
+            version: 1,
+            exportedAt: Date.now(),
+            group: this._deepClone(group)
+        };
+    }
+
+    _sanitizeCustomGroupExportFileName(name) {
+        const base = String(name || 'CustomNode')
+            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/[. ]+$/, '');
+        return (base || 'CustomNode') + '.lnode';
+    }
+
+    _normalizeExternalPath(path) {
+        const raw = String(path || '');
+        if (!raw) return '';
+        if (typeof window !== 'undefined' && typeof window.normalizePath === 'function') {
+            return String(window.normalizePath(raw));
+        }
+        return raw.replace(/\\/g, '/');
+    }
+
+    _getParentExternalPath(path) {
+        const normalized = this._normalizeExternalPath(path).replace(/\/+$/, '');
+        if (!normalized) return '';
+        const slashIndex = normalized.lastIndexOf('/');
+        if (slashIndex <= 0) return normalized;
+        return normalized.slice(0, slashIndex);
+    }
+
+    async _pickPathWithEditor(title, startPath, allowedExtensions = null, pickerOptions = null) {
+        if (typeof window.showPicker !== 'function') return '';
+        return new Promise((resolve) => {
+            window.showPicker(title, startPath, (pickedPath) => {
+                if (pickerOptions && pickerOptions.rawResult) {
+                    resolve(pickedPath || null);
+                    return;
+                }
+                resolve(String(pickedPath || '').trim());
+            }, allowedExtensions, pickerOptions);
+        });
+    }
+
+    async _resolveExportDirectoryFromPickerPath(pickedPath) {
+        const normalized = this._normalizeExternalPath(pickedPath);
+        if (!normalized) return '';
+
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(normalized) + '&t=' + Date.now());
+            if (response.ok) {
+                return this._getParentExternalPath(normalized);
+            }
+        } catch (_error) {
+            // ignore and treat as directory
+        }
+
+        return normalized;
+    }
+
+    async exportCustomGroupNode(groupId) {
+        await this.ensureGroupLibraryLoaded();
+        const group = this._getGroupById(groupId);
+        if (!group) {
+            if (window.showToast) window.showToast('Custom node not found.', 'warning');
+            return false;
+        }
+
+        const payload = this._buildCustomGroupExportPayload(group);
+        if (!payload) return false;
+
+        if (typeof window.showPicker !== 'function') {
+            if (window.showToast) window.showToast('File picker is not available.', 'warning');
+            return false;
+        }
+
+        const projectRoot = this._normalizeProjectRoot() || 'C:/';
+        const defaultFileName = this._sanitizeCustomGroupExportFileName(group.name);
+        const exportTarget = await this._pickPathWithEditor(
+            'Export Custom Node',
+            projectRoot,
+            null,
+            {
+                confirmLabel: 'Export',
+                rawResult: true,
+                fileName: {
+                    label: 'File Name',
+                    placeholder: 'CustomNode.lnode',
+                    value: defaultFileName
+                }
+            }
+        );
+        if (!exportTarget || typeof exportTarget !== 'object') return false;
+
+        const exportDir = await this._resolveExportDirectoryFromPickerPath(exportTarget.path);
+        if (!exportDir) return false;
+
+        let fileName = this._sanitizeCustomGroupExportFileName(exportTarget.fileName);
+        if (!String(fileName || '').toLowerCase().endsWith('.lnode')) fileName += '.lnode';
+        const filePath = `${exportDir.replace(/\/+$/, '')}/${fileName}`;
+
+        try {
+            await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: filePath, content: JSON.stringify(payload, null, 4) })
+            });
+            if (window.showToast) window.showToast(`Custom node exported: ${group.name}`, 'success');
+            return true;
+        } catch (error) {
+            console.error('Failed to export custom node:', error);
+            if (window.showToast) window.showToast('Failed to export custom node.', 'error');
+            return false;
+        }
+    }
+
+    async importCustomGroupNode() {
+        await this.ensureGroupLibraryLoaded();
+        if (!this.groupLibraryPath) {
+            if (window.showToast) window.showToast('Open a project before importing custom nodes.', 'warning');
+            return false;
+        }
+
+        if (typeof window.showPicker !== 'function') {
+            if (window.showToast) window.showToast('File picker is not available.', 'warning');
+            return false;
+        }
+
+        const projectRoot = this._normalizeProjectRoot() || 'C:/';
+        const filePath = await this._pickPathWithEditor('Import Custom Node (.lnode)', projectRoot, ['.lnode']);
+
+        if (!filePath) return false;
+
+        let payload = null;
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(filePath) + '&t=' + Date.now());
+            if (!response.ok) throw new Error('Import file not found');
+            payload = await response.json();
+        } catch (error) {
+            console.error('Failed to read custom node import file:', error);
+            if (window.showToast) window.showToast('Failed to read custom node file.', 'error');
+            return false;
+        }
+
+        const sourceGroup = payload && typeof payload === 'object' && payload.group ? payload.group : payload;
+        const normalizedImport = this._normalizeGroupLibrary({ groups: [sourceGroup] });
+        const importedGroup = Array.isArray(normalizedImport.groups) ? normalizedImport.groups[0] : null;
+        if (!importedGroup) {
+            if (window.showToast) window.showToast('Invalid custom node file.', 'error');
+            return false;
+        }
+
+        importedGroup.id = this._createGroupId();
+        importedGroup.name = this._getUniqueGroupName(importedGroup.name || 'Imported Custom Node');
+        importedGroup.meta = importedGroup.meta || {};
+        importedGroup.meta.createdAt = Date.now();
+        importedGroup.meta.updatedAt = Date.now();
+
+        this.groupLibrary.groups.push(importedGroup);
+        this.groupLibrary.version = Number(this.groupLibrary.version || 1) + 1;
+        this.groupLibrary = this._normalizeGroupLibrary(this.groupLibrary);
+        this._refreshGroupRegistry();
+        await this.saveGroupLibrary();
+
+        if (window.showToast) window.showToast(`Custom node imported: ${importedGroup.name}`, 'success');
+        return true;
+    }
+
+    _getUniqueGroupName(baseName = 'New Group', ignoreGroupId = null) {
+        const safe = (String(baseName || 'New Group').trim()) || 'New Group';
+        const existing = new Set(
+            (this.groupLibrary.groups || [])
+                .filter(g => !ignoreGroupId || g.id !== ignoreGroupId)
+                .map(g => String(g.name || '').toLowerCase())
+        );
+
+        if (!existing.has(safe.toLowerCase())) return safe;
+        let i = 2;
+        while (existing.has((safe + ' ' + i).toLowerCase())) i++;
+        return safe + ' ' + i;
+    }
+
+    _getSelectedGroupIOSide() {
+        if (this.viewContext.mode !== 'group') return null;
+        if (!Array.isArray(this.selectedNodes) || this.selectedNodes.length !== 1) return null;
+        const node = this.selectedNodes[0];
+        if (!node) return null;
+        if (this._isGroupInputNodeType(node.type)) return 'input';
+        if (this._isGroupOutputNodeType(node.type)) return 'output';
+        return null;
+    }
+
+    _generateGroupPortId(ports, prefix) {
+        const used = new Set((Array.isArray(ports) ? ports : []).map((port) => String(port.id || '')));
+        let index = 0;
+        let candidate = `${prefix}_${index}`;
+        while (used.has(candidate)) {
+            index += 1;
+            candidate = `${prefix}_${index}`;
+        }
+        return candidate;
+    }
+
+    _reRenderGroupIONodes() {
+        if (this.viewContext.mode !== 'group') return;
+        const inputNode = this._getGroupIONode('input');
+        if (inputNode) this.reRenderNode(inputNode);
+        const outputNode = this._getGroupIONode('output');
+        if (outputNode) this.reRenderNode(outputNode);
+    }
+
+    getEditingGroupDetails() {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return null;
+
+        const mapPorts = (ports = []) => ports.map((port) => ({
+            id: String(port.id || ''),
+            name: String(port.name || port.id || ''),
+            type: String(port.type || 'any')
+        }));
+
+        return {
+            id: group.id,
+            name: String(group.name || ''),
+            inputs: mapPorts(group.inputs),
+            outputs: mapPorts(group.outputs),
+            selectedSide: this._getSelectedGroupIOSide()
+        };
+    }
+
+    async renameEditingGroup(nextName, options = {}) {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return null;
+
+        const safeName = this._getUniqueGroupName(nextName, group.id);
+        if (group.name === safeName) return safeName;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        group.name = safeName;
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._refreshGroupRegistry();
+        this._notifyViewContextChange();
+        await this.saveGroupLibrary();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Rename Group', beforeSnapshot);
+        }
+
+        return safeName;
+    }
+
+    async updateEditingGroupPort(portSide, portId, patch = {}, options = {}) {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return false;
+
+        const key = portSide === 'output' ? 'outputs' : 'inputs';
+        const ports = Array.isArray(group[key]) ? group[key] : [];
+        const port = ports.find(p => String(p.id) === String(portId));
+        if (!port) return false;
+
+        const nextName = Object.prototype.hasOwnProperty.call(patch, 'name')
+            ? (String(patch.name || '').trim() || String(port.id || 'port'))
+            : String(port.name || port.id || '');
+        const nextType = Object.prototype.hasOwnProperty.call(patch, 'type')
+            ? (String(patch.type || '').trim() || 'any')
+            : String(port.type || 'any');
+
+        const unchanged = String(port.name || '') === nextName && String(port.type || 'any') === nextType;
+        if (unchanged) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        port.name = nextName;
+        port.type = nextType;
+
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._reRenderGroupIONodes();
+        this._syncEditingGroupPortMappings();
+        await this.saveGroupLibrary();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Update Group Port', beforeSnapshot);
+        }
+
+        return true;
+    }
+
+    async addEditingGroupPort(portSide, options = {}) {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return null;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const key = portSide === 'output' ? 'outputs' : 'inputs';
+        const ports = Array.isArray(group[key]) ? group[key] : [];
+        const id = this._generateGroupPortId(ports, portSide === 'output' ? 'out' : 'in');
+        const index = ports.length + 1;
+
+        ports.push({
+            id,
+            name: portSide === 'output' ? ('Output ' + index) : ('Input ' + index),
+            type: 'any'
+        });
+        group[key] = ports;
+
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._reRenderGroupIONodes();
+        this._syncEditingGroupPortMappings();
+        await this.saveGroupLibrary();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Add Group Port', beforeSnapshot);
+        }
+
+        return id;
+    }
+
+    async moveEditingGroupPort(portSide, portId, direction = -1, options = {}) {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return false;
+
+        const key = portSide === 'output' ? 'outputs' : 'inputs';
+        const ports = Array.isArray(group[key]) ? group[key] : [];
+        const index = ports.findIndex((port) => String(port.id) === String(portId));
+        if (index < 0) return false;
+
+        const step = Number(direction) < 0 ? -1 : 1;
+        const targetIndex = index + step;
+        if (targetIndex < 0 || targetIndex >= ports.length) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const temp = ports[targetIndex];
+        ports[targetIndex] = ports[index];
+        ports[index] = temp;
+        group[key] = ports;
+
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._reRenderGroupIONodes();
+        this._syncEditingGroupPortMappings();
+        await this.saveGroupLibrary();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Move Group Port', beforeSnapshot);
+        }
+
+        return true;
+    }
+    async removeEditingGroupPort(portSide, portId, options = {}) {
+        const group = this._getCurrentGroupRecord();
+        if (!group) return false;
+
+        const key = portSide === 'output' ? 'outputs' : 'inputs';
+        const ports = Array.isArray(group[key]) ? group[key] : [];
+        const index = ports.findIndex((port) => String(port.id) === String(portId));
+        if (index < 0) return false;
+
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        ports.splice(index, 1);
+        group[key] = ports;
+
+        if (this.viewContext.mode === 'group') {
+            this.links = this.links.filter((link) => {
+                const removeForInput = (
+                    portSide !== 'output' &&
+                    String(link.sNode) === GROUP_INPUT_NODE_ID &&
+                    String(link.sPort) === String(portId)
+                );
+                const removeForOutput = (
+                    portSide === 'output' &&
+                    String(link.tNode) === GROUP_OUTPUT_NODE_ID &&
+                    String(link.tPort) === String(portId)
+                );
+                const remove = removeForInput || removeForOutput;
+                if (remove && link.el) link.el.remove();
+                return !remove;
+            });
+        }
+
+        group.meta = group.meta || {};
+        group.meta.updatedAt = Date.now();
+        this._reRenderGroupIONodes();
+        this._syncEditingGroupPortMappings();
+        await this.saveGroupLibrary();
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Remove Group Port', beforeSnapshot);
+        }
+
+        return true;
+    }
+    _createGroupId() {
+        return `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    _getNodeById(nodeId) {
+        return this.nodes.find(n => n.id === nodeId) || null;
+    }
+
+    _getPortDefinition(node, portId, side = 'input') {
+        if (!node) return null;
+        const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        if (!config) return null;
+
+        const renderable = this._getNodeRenderablePorts(node, config);
+        const ports = side === 'output' ? (renderable.outputs || []) : (renderable.inputs || []);
+        const direct = ports.find((p) => String(p.id) === String(portId));
+        return direct || null;
+    }
+
+    _resolvePortMeta(nodeId, portId, side, fallbackLabel) {
+        const node = this._getNodeById(nodeId);
+        const def = this._getPortDefinition(node, portId, side);
+        const type = def && def.type ? def.type : 'any';
+        const labelRaw = def && def.label !== undefined ? String(def.label) : '';
+        let label = labelRaw.trim();
+        if (!label) {
+            if (type === 'exec') label = side === 'input' ? 'In' : 'Out';
+            else label = fallbackLabel;
+        }
+        return { type, label };
+    }
+
+    _deepClone(value) {
+        return JSON.parse(JSON.stringify(value));
+    }
+
+    async createGroupFromSelection() {
+        if (!this.currentPath) {
+            if (window.showToast) window.showToast('Please open a .logic file first', 'warning');
+            return null;
+        }
+
+        if (this.viewContext.mode === 'group') {
+            if (window.showToast) window.showToast('Nested group creation is not available yet', 'warning');
+            return null;
+        }
+
+        const selected = this.selectedNodes.filter(n => !this._isProtectedNode(n));
+        if (selected.length === 0) {
+            if (window.showToast) window.showToast('Select at least one non-core node to create a group', 'warning');
+            return null;
+        }
+
+        if (selected.some(n => this._isGroupNodeType(n.type))) {
+            if (window.showToast) window.showToast('Grouping group instances is not supported yet', 'warning');
+            return null;
+        }
+
+        await this.ensureGroupLibraryLoaded();
+
+        const defaultName = this._getUniqueGroupName('New Group');
+        let groupName = defaultName;
+        if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+            try {
+                const typedName = await window.EditorModal.prompt('Create Node Group', defaultName);
+                if (typedName !== null && typedName !== undefined && String(typedName).trim()) {
+                    groupName = String(typedName).trim();
+                }
+            } catch (_error) {
+                // ignore modal failures and keep default
+            }
+        }
+        groupName = this._getUniqueGroupName(groupName);
+
+        const beforeSnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const selectedIds = new Set(selected.map(n => n.id));
+        const internalLinks = [];
+        const inboundLinks = [];
+        const outboundLinks = [];
+
+        this.links.forEach((link) => {
+            const sourceInside = selectedIds.has(link.sNode);
+            const targetInside = selectedIds.has(link.tNode);
+            if (sourceInside && targetInside) internalLinks.push(link);
+            else if (!sourceInside && targetInside) inboundLinks.push(link);
+            else if (sourceInside && !targetInside) outboundLinks.push(link);
+        });
+
+        let minX = Infinity;
+        let minY = Infinity;
+        let sumX = 0;
+        let sumY = 0;
+        selected.forEach((node) => {
+            minX = Math.min(minX, Number(node.x) || 0);
+            minY = Math.min(minY, Number(node.y) || 0);
+            sumX += Number(node.x) || 0;
+            sumY += Number(node.y) || 0;
+        });
+        const centerX = selected.length ? (sumX / selected.length) : 0;
+        const centerY = selected.length ? (sumY / selected.length) : 0;
+
+        const groupNodes = selected.map((node) => ({
+            id: node.id,
+            type: node.type,
+            x: (Number(node.x) || 0) - minX,
+            y: (Number(node.y) || 0) - minY,
+            data: this._deepClone(node.data || {})
+        }));
+
+        let groupMinX = 0;
+        let groupMaxX = 280;
+        let groupMinY = 0;
+        if (groupNodes.length > 0) {
+            groupMinX = Math.min(...groupNodes.map((node) => Number(node.x) || 0));
+            groupMaxX = Math.max(...groupNodes.map((node) => Number(node.x) || 0));
+            groupMinY = Math.min(...groupNodes.map((node) => Number(node.y) || 0));
+        }
+
+        groupNodes.push({
+            id: GROUP_INPUT_NODE_ID,
+            type: GROUP_INPUT_NODE_TYPE,
+            x: groupMinX - 260,
+            y: groupMinY,
+            data: {}
+        });
+        groupNodes.push({
+            id: GROUP_OUTPUT_NODE_ID,
+            type: GROUP_OUTPUT_NODE_TYPE,
+            x: groupMaxX + 260,
+            y: groupMinY,
+            data: {}
+        });
+
+        const groupLinks = internalLinks.map((link) => ({
+            id: `link_${Math.random().toString(36).substr(2, 9)}`,
+            sNode: link.sNode,
+            sPort: link.sPort,
+            tNode: link.tNode,
+            tPort: link.tPort
+        }));
+
+        const inputs = [];
+        const outputs = [];
+        const rewireInbound = [];
+        const rewireOutbound = [];
+
+        inboundLinks.forEach((link, index) => {
+            const inputId = `in_${index}`;
+            const meta = this._resolvePortMeta(link.tNode, link.tPort, 'input', `Input ${index + 1}`);
+            inputs.push({
+                id: inputId,
+                name: meta.label,
+                type: meta.type,
+                targetNodeId: link.tNode,
+                targetPortId: link.tPort
+            });
+            rewireInbound.push({
+                sNode: link.sNode,
+                sPort: link.sPort,
+                inputId
+            });
+            groupLinks.push(this._createGroupIOLink(
+                GROUP_INPUT_NODE_ID,
+                inputId,
+                link.tNode,
+                link.tPort
+            ));
+        });
+
+        const outputKeyToId = new Map();
+        outboundLinks.forEach((link) => {
+            const key = `${link.sNode}:${link.sPort}`;
+            let outputId = outputKeyToId.get(key);
+            if (!outputId) {
+                outputId = `out_${outputs.length}`;
+                outputKeyToId.set(key, outputId);
+                const meta = this._resolvePortMeta(link.sNode, link.sPort, 'output', `Output ${outputs.length + 1}`);
+                outputs.push({
+                    id: outputId,
+                    name: meta.label,
+                    type: meta.type,
+                    sourceNodeId: link.sNode,
+                    sourcePortId: link.sPort
+                });
+                groupLinks.push(this._createGroupIOLink(
+                    link.sNode,
+                    link.sPort,
+                    GROUP_OUTPUT_NODE_ID,
+                    outputId
+                ));
+            }
+            rewireOutbound.push({
+                outputId,
+                tNode: link.tNode,
+                tPort: link.tPort
+            });
+        });
+
+        const now = Date.now();
+        const group = {
+            id: this._createGroupId(),
+            name: groupName,
+            color: '#8e44ad',
+            customCategory: '',
+            inputs,
+            outputs,
+            nodes: groupNodes,
+            links: groupLinks,
+            meta: {
+                createdAt: now,
+                updatedAt: now
+            }
+        };
+
+        this._ensureGroupEditorStructure(group);
+        this.groupLibrary.groups.push(group);
+        this.groupLibrary.version = Number(this.groupLibrary.version || 1);
+        this._refreshGroupRegistry();
+        await this.saveGroupLibrary();
+
+        const toDelete = [...selected];
+        this.deleteNodes(toDelete, { recordHistory: false });
+
+        const groupType = this._groupTypeFromId(group.id);
+        const instance = this.addNode(groupType, centerX, centerY, {
+            _groupId: group.id,
+            _groupVersion: this.groupLibrary.version
+        }, { recordHistory: false });
+
+        if (!instance) {
+            if (window.showToast) window.showToast('Failed to create group instance node', 'error');
+            if (beforeSnapshot) {
+                this._pushHistorySnapshot('Logic: Create Group Node', beforeSnapshot);
+            }
+            return null;
+        }
+
+        rewireInbound.forEach((item) => {
+            this.addLink(item.sNode, item.sPort, instance.id, item.inputId, { recordHistory: false });
+        });
+
+        rewireOutbound.forEach((item) => {
+            this.addLink(instance.id, item.outputId, item.tNode, item.tPort, { recordHistory: false });
+        });
+
+        this.clearSelection();
+        this.selectNode(instance, false);
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Create Group Node', beforeSnapshot);
+        }
+
+        if (window.showToast) window.showToast(`Group created: ${group.name}`, 'success');
+        return group;
+    }
+
+    async save(options = {}) {
+        const silentToast = !!(options && options.silentToast === true);
+        if (!this.currentPath) return;
+
+        this._persistActiveGraph();
+
+        const data = {
+            states: this.states.map(s => ({
+                id: s.id,
+                name: s.name,
+                color: s.color,
+                nodes: s.nodes,
+                links: s.links,
+                comment: s.comment || ''
+            })),
+            activeStateId: this.activeStateId,
+            startupStateId: this.startupStateId,
+            transform: this.transform
+        };
+
+        try {
+            if (this.viewContext.mode === 'group') {
+                await this.saveGroupLibrary();
+            }
+
+            await fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: this.currentPath, content: JSON.stringify(data, null, 4) })
+            });
+            if (!silentToast && window.showToast) window.showToast('Logic saved!', 'success');
+        } catch (e) {
+            console.error('Save failed:', e);
+        }
+    }
+}
+
+const LogicUI = {
+    notifyNodeDataChanged(node) {
+        if (typeof window === 'undefined') return;
+        const system = window.logicSystemInstance;
+        if (!system || typeof system._handleInlineNodeDataChange !== 'function') return;
+        system._handleInlineNodeDataChange(node);
+    },
+
+    renderComponent(system, node, port, py, isOutput, options = {}) {
+        const nodeWidth = 180;
+        const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+        const isSeparateVectorInput =
+            node.type === 'EDGE-separate-xyz' &&
+            !isOutput &&
+            port.inline &&
+            port.type === 'vec3' &&
+            port.id === 'vector';
+
+        // Strategy: 
+        // 1. Toggles align horizontally (py-12)
+        // 2. Others sit below icon (py-4)
+        const labelLift = 8;   // aumenta pra subir mais (10, 12...)
+        const inlineLift = 0;  // deixa 0 pra n鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽo mexer nos campos inline
+
+        const isBooleanInline = port.type === 'toggle' || port.type === 'boolean';
+
+        const isForEachUseRangeToggle =
+            !isOutput &&
+            port.inline &&
+            isBooleanInline &&
+            node &&
+            node.type === 'EDGE-for-each' &&
+            port.id === 'useRange';
+        const forEachToggleYAdjust = 0;
+
+        let oy;
+        if (!port.inline) {
+            // execIn / execOut / Target (labels simples)
+            oy = py - 4 - labelLift;
+        } else {
+            // campos inline (vec3, string, toggle) ficam como estavam
+            oy = isBooleanInline ? (py - 12 - inlineLift + forEachToggleYAdjust) : (py - 4 - inlineLift);
+        }
+        let oh = ((port.type === 'vec3' || port.type === 'vec2') && port.inline) ? 44 : ((port.inline && !isBooleanInline) ? 52 : 32);
+        if (isSeparateVectorInput) oh = 156; // 3 rows * 52px
+
+        const usesCompactInlineWidth =
+            !isOutput &&
+            port.inline &&
+            !isBooleanInline &&
+            !isSeparateVectorInput &&
+            port.type !== 'vec3' &&
+            port.type !== 'vec2';
+
+        const inlineInputWidth = isForEachUseRangeToggle
+            ? 136
+            : (usesCompactInlineWidth ? (Math.floor(nodeWidth * 0.5) - 12) : (nodeWidth - 24));
+
+        const outputLabelExtraWidth = (!port.inline && isOutput) ? 18 : 0;
+        fieldG.setAttribute("x", isOutput ? Math.max(12, (nodeWidth / 2) - outputLabelExtraWidth) : "12");
+        fieldG.setAttribute("y", oy);
+        fieldG.setAttribute("width", (isOutput || !port.inline) ? (nodeWidth / 2 - 12 + outputLabelExtraWidth) : inlineInputWidth);
+        fieldG.setAttribute("height", oh);
+        fieldG.setAttribute("class", "logic-inline-field");
+        fieldG.setAttribute("data-port-id", port.id);
+        const allowLabelHover = !!options.allowLabelHover;
+
+        if (!port.inline && !allowLabelHover) {
+            // Text-only label rows must not block interaction with inline controls from the opposite side.
+            fieldG.style.pointerEvents = "none";
+            fieldG.setAttribute("pointer-events", "none");
+        }
+
+        let container;
+        if (port.inline) {
+            if (isSeparateVectorInput) container = this.createSeparateVectorField(node, port);
+            else if (port.type === 'vec3') container = this.createVector3Field(node, port);
+            else if (port.type === 'vec2') container = this.createVector2Field(node, port);
+            else if (port.type === 'toggle' || port.type === 'boolean') container = this.createToggleField(node, port);
+            else if (port.type === 'select') container = this.createDropdownField(node, port);
+            else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
+            else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
+            else if (this._isSceneObjectPickerPort(node, port)) container = this.createSceneObjectField(node, port);
+            else if (port.type === 'sound') container = this.createSoundField(node, port);
+            else if (port.type === 'scene') container = this.createSceneField(node, port);
+            else if (port.type === 'material') container = this.createMaterialField(node, port);
+            else if (port.type === 'model') container = this.createModelField(node, port);
+            else if (port.type === 'prefab') container = this.createPrefabField(node, port);
+            else container = this.createStringField(node, port);
+        } else {
+            container = this.createBaseContainer();
+            const fallbackLabel = port.label || port.id;
+            const normalizedId = String(port.id || '').toLowerCase();
+            const displayLabel =
+                (port.type === 'exec' && (!port.label || String(port.label).trim() === ''))
+                    ? (normalizedId === 'execin' ? 'In' : (normalizedId === 'execout' ? 'Out' : fallbackLabel))
+                    : fallbackLabel;
+            const label = this.createLabel(displayLabel, port.description);
+            if (isOutput) {
+                container.style.justifyContent = "flex-end";
+                container.style.paddingRight = "4px";
+            }
+            container.appendChild(label);
+        }
+
+        fieldG.appendChild(container);
+        node.elements.group.appendChild(fieldG);
+
+        if (port.inline) {
+            node.elements.inlineFields[port.id] = fieldG;
+            system.updateInlineVisibility(node);
+        }
+
+        return isSeparateVectorInput ? 52 : oh; // Separate XYZ vector spans 3 rows but consumes 1 row.
+    },
+
+    createBaseContainer() {
+        const container = document.createElement("div");
+        container.style.display = "flex";
+        container.style.gap = "4px";
+        container.style.alignItems = "center";
+        container.style.height = "100%";
+        container.style.fontFamily = "monospace";
+        return container;
+    },
+
+    createInput() {
+        const input = document.createElement("input");
+        input.style.background = "#181818";
+        input.style.color = "#eee";
+        input.style.border = "1px solid #333";
+        input.style.fontSize = "11px";
+        input.style.padding = "4px 6px";
+        input.style.borderRadius = "3px";
+        input.style.outline = "none";
+        input.style.transition = "border-color 0.2s";
+        input.onfocus = () => input.style.borderColor = "#3498db";
+        input.onblur = () => input.style.borderColor = "#333";
+        input.addEventListener('mousedown', (e) => e.stopPropagation());
+        input.style.userSelect = "text"; // Keep text selection only when actively interacting with the input
+        input.style.webkitUserSelect = "text";
+        return input;
+    },
+
+    _isTransientNumericValue(rawValue) {
+        const text = String(rawValue ?? '').trim();
+        return text === '' || text === '-' || text === '+' || text === '.' || text === '-.' || text === '+.';
+    },
+
+    _parseNumericValue(rawValue, port) {
+        const text = String(rawValue ?? '').trim();
+        if (this._isTransientNumericValue(text)) {
+            return { transient: true, valid: false, value: 0 };
+        }
+
+        const parsed = port && port.type === 'int'
+            ? parseInt(text, 10)
+            : parseFloat(text);
+
+        if (!Number.isFinite(parsed)) {
+            return { transient: false, valid: false, value: 0 };
+        }
+
+        let value = parsed;
+        if (port && port.min !== undefined) value = Math.max(Number(port.min), value);
+        if (port && port.max !== undefined) value = Math.min(Number(port.max), value);
+        if (port && port.type === 'int') value = Math.trunc(value);
+
+        return { transient: false, valid: true, value };
+    },
+
+    createLabel(text, desc) {
+        const span = document.createElement("span");
+        span.textContent = text;
+        if (desc) span.title = desc;
+        span.style.color = "#aaa";
+        span.style.fontSize = "12px";
+        span.style.fontWeight = "bold";
+        span.style.userSelect = "none";
+        span.style.whiteSpace = "nowrap";
+        return span;
+    },
+
+    createVector3Field(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+
+        const label = this.createLabel(port.label || port.id, port.description);
+        label.style.lineHeight = "1.2";
+        label.style.marginBottom = "0px";
+        root.appendChild(label);
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        container.style.marginTop = "1px";
+        ['x', 'y', 'z'].forEach(axis => {
+            const l = this.createLabel(axis.toUpperCase() + ":");
+            l.style.minWidth = "12px";
+            container.appendChild(l);
+            const input = this.createInput();
+            input.type = "text";
+            input.style.width = "100%";
+            input.style.marginRight = "4px";
+            const val = (node.data[port.id] && node.data[port.id][axis] !== undefined) ? node.data[port.id][axis] : 0;
+            input.value = val;
+            input.addEventListener('input', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0, z: 0 };
+                const rawValue = e.target.value;
+                const parsed = this._parseNumericValue(rawValue, { type: 'float' });
+                node.data[port.id][axis] = parsed.valid ? parsed.value : rawValue;
+                this.notifyNodeDataChanged(node);
+            });
+            input.addEventListener('blur', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0, z: 0 };
+                const parsed = this._parseNumericValue(e.target.value, { type: 'float' });
+                const nextValue = parsed.valid ? parsed.value : 0;
+                node.data[port.id][axis] = nextValue;
+                e.target.value = String(nextValue);
+                this.notifyNodeDataChanged(node);
+            });
+            container.appendChild(input);
+        });
+        root.appendChild(container);
+        return root;
+    },
+
+    createVector2Field(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+
+        const label = this.createLabel(port.label || port.id, port.description);
+        label.style.lineHeight = "1.2";
+        label.style.marginBottom = "0px";
+        root.appendChild(label);
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        container.style.marginTop = "1px";
+        const axisLabels = (port.axisLabels && typeof port.axisLabels === 'object') ? port.axisLabels : {};
+
+        ['x', 'y'].forEach(axis => {
+            const axisLabel = axisLabels[axis] || axis.toUpperCase();
+            const l = this.createLabel(axisLabel + ":");
+            l.style.minWidth = "12px";
+            container.appendChild(l);
+
+            const input = this.createInput();
+            input.type = "text";
+            input.style.width = "100%";
+            input.style.marginRight = "4px";
+            const val = (node.data[port.id] && node.data[port.id][axis] !== undefined) ? node.data[port.id][axis] : 0;
+            input.value = val;
+            input.addEventListener('input', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0 };
+                const rawValue = e.target.value;
+                const parsed = this._parseNumericValue(rawValue, { type: 'float' });
+                node.data[port.id][axis] = parsed.valid ? parsed.value : rawValue;
+                this.notifyNodeDataChanged(node);
+            });
+            input.addEventListener('blur', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0 };
+                const parsed = this._parseNumericValue(e.target.value, { type: 'float' });
+                const nextValue = parsed.valid ? parsed.value : 0;
+                node.data[port.id][axis] = nextValue;
+                e.target.value = String(nextValue);
+                this.notifyNodeDataChanged(node);
+            });
+            container.appendChild(input);
+        });
+
+        root.appendChild(container);
+        return root;
+    },
+    createSeparateVectorField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.height = "100%";
+
+        const container = document.createElement("div");
+        container.classList.add('logic-inline-input');
+        container.style.display = "flex";
+        container.style.flexDirection = "column";
+        container.style.height = "100%";
+
+        ['x', 'y', 'z'].forEach(axis => {
+            const row = document.createElement("div");
+            row.style.display = "flex";
+            row.style.flexDirection = "column";
+            row.style.gap = "2px";
+            row.style.minHeight = "52px";
+            row.style.justifyContent = "center";
+
+            const label = this.createLabel(axis.toUpperCase());
+            row.appendChild(label);
+
+            const input = this.createInput();
+            input.type = "number";
+            input.step = "0.1";
+            input.style.width = "100%";
+            const val = (node.data[port.id] && node.data[port.id][axis] !== undefined) ? node.data[port.id][axis] : 0;
+            input.value = val;
+            input.addEventListener('input', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0, z: 0 };
+                const rawValue = e.target.value;
+                const parsed = this._parseNumericValue(rawValue, { type: 'float' });
+                node.data[port.id][axis] = parsed.valid ? parsed.value : rawValue;
+                this.notifyNodeDataChanged(node);
+            });
+            input.addEventListener('blur', (e) => {
+                if (!node.data[port.id]) node.data[port.id] = { x: 0, y: 0, z: 0 };
+                const parsed = this._parseNumericValue(e.target.value, { type: 'float' });
+                const nextValue = parsed.valid ? parsed.value : 0;
+                node.data[port.id][axis] = nextValue;
+                e.target.value = String(nextValue);
+                this.notifyNodeDataChanged(node);
+            });
+
+            row.appendChild(input);
+            container.appendChild(row);
+        });
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createToggleField(node, port) {
+        const isForEachUseRangeToggle =
+            !!node &&
+            node.type === 'EDGE-for-each' &&
+            port &&
+            port.id === 'useRange';
+
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.justifyContent = "flex-start";
+        root.style.alignItems = "center";
+        root.style.gap = isForEachUseRangeToggle ? "6px" : "8px";
+        root.style.height = "100%";
+        root.style.boxSizing = "border-box";
+        if (isForEachUseRangeToggle) {
+            root.style.paddingRight = "2px";
+        }
+
+        const label = this.createLabel(port.label || port.id, port.description);
+        label.style.flex = "0 0 auto";
+        root.appendChild(label);
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        container.style.height = "auto";
+        container.style.flex = "0 0 auto";
+        container.style.gap = "0";
+
+        const clickTarget = document.createElement("div");
+        clickTarget.style.display = "inline-flex";
+        clickTarget.style.alignItems = "center";
+        clickTarget.style.justifyContent = "center";
+        clickTarget.style.width = isForEachUseRangeToggle ? "20px" : "20px";
+        clickTarget.style.height = "20px";
+        if (isForEachUseRangeToggle) {
+            clickTarget.style.boxSizing = "border-box";
+            clickTarget.style.pointerEvents = "auto";
+        }
+        clickTarget.style.cursor = "pointer";
+        clickTarget.style.userSelect = "none";
+        clickTarget.style.webkitUserSelect = "none";
+        clickTarget.addEventListener('mousedown', (e) => e.stopPropagation());
+
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = node.data[port.id] === true;
+        input.style.cursor = "pointer";
+        input.style.margin = "0";
+        input.style.width = "16px";
+        input.style.height = "16px";
+        input.style.display = "block";
+        input.style.pointerEvents = "none";
+        input.tabIndex = -1;
+
+        clickTarget.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            input.checked = !input.checked;
+            node.data[port.id] = input.checked;
+            this.notifyNodeDataChanged(node);
+        });
+
+        clickTarget.appendChild(input);
+        container.appendChild(clickTarget);
+        root.appendChild(container);
+
+        return root;
+    },
+
+    createStringField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        const input = this.createInput();
+
+        const isNumeric = port.type === 'float' || port.type === 'int';
+        if (isNumeric) {
+            input.type = "number";
+            if (port.min !== undefined) input.min = port.min;
+            if (port.max !== undefined) input.max = port.max;
+            if (port.type === 'float') input.step = "0.1";
+        } else {
+            input.type = "text";
+        }
+
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        if (port.placeholder) input.placeholder = port.placeholder;
+
+        input.addEventListener('input', (e) => {
+            const rawValue = e.target.value;
+            let val = rawValue;
+            if (isNumeric) {
+                const parsed = this._parseNumericValue(rawValue, port);
+                if (parsed.valid) {
+                    val = parsed.value;
+                }
+            }
+            node.data[port.id] = val;
+            this.notifyNodeDataChanged(node);
+        });
+        if (isNumeric) {
+            input.addEventListener('blur', (e) => {
+                const parsed = this._parseNumericValue(e.target.value, port);
+                const fallbackValue = port.defaultValue !== undefined ? Number(port.defaultValue) : 0;
+                const nextValue = parsed.valid ? parsed.value : fallbackValue;
+                node.data[port.id] = nextValue;
+                e.target.value = String(nextValue);
+                this.notifyNodeDataChanged(node);
+            });
+        }
+        container.appendChild(input);
+        root.appendChild(container);
+        return root;
+    },
+
+
+    createSoundField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'sounds/hit.wav';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const rootPath = window.projectRoot ? (window.normalizePath ? window.normalizePath(window.projectRoot) : String(window.projectRoot).replace(/\\/g, '/')) : 'C:/';
+            const startPath = rootPath.replace(/\/$/, '') + '/sounds';
+            const allowedExtensions = ['.wav', '.mp3', '.ogg', '.m4a', '.flac', '.aac', '.opus'];
+            window.showPicker('Select Sound', startPath, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = window.normalizePath ? window.normalizePath(pickedPath) : String(pickedPath).replace(/\\/g, '/');
+                const lower = String(normalizedPickedPath).toLowerCase();
+                const isAllowed = allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast('Select an audio file (.wav, .mp3, .ogg, .m4a, .flac, .aac, .opus)', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, allowedExtensions);
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isActionPickerPort(node, port) {
+        return !!(
+            node &&
+            port &&
+            String(node.type || '') === 'EDGE-play-action' &&
+            String(port.id || '') === 'actionName'
+        );
+    },
+
+    _getProjectActionsRootPath() {
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return projectRoot + '/actions';
+    },
+
+    _normalizeActionReference(value, actionsRoot = null) {
+        let normalized = this._normalizeProjectPath(value).trim();
+        if (!normalized) return '';
+
+        const normalizedActionsRoot = this._normalizeProjectPath(actionsRoot || this._getProjectActionsRootPath()).replace(/\/$/, '');
+        const normalizedProjectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : '';
+
+        if (normalizedActionsRoot && this._isPathInsideRoot(normalized, normalizedActionsRoot)) {
+            normalized = normalized.slice(normalizedActionsRoot.length);
+        } else if (normalizedProjectRoot && this._isPathInsideRoot(normalized, normalizedProjectRoot)) {
+            normalized = normalized.slice(normalizedProjectRoot.length);
+        }
+
+        normalized = normalized
+            .replace(/^\/+/, '')
+            .replace(/^\.\//, '')
+            .replace(/^actions\//i, '')
+            .replace(/\.action$/i, '')
+            .trim();
+
+        return normalized;
+    },
+
+    createActionField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'player/run';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = this._normalizeActionReference(e.target.value, this._getProjectActionsRootPath());
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const actionsRoot = this._getProjectActionsRootPath();
+            window.showPicker('Select Action (.action)', actionsRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, actionsRoot)) {
+                    if (window.showToast) window.showToast('Only actions inside the actions folder can be selected.', 'warning');
+                    return;
+                }
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.action')) {
+                    if (window.showToast) window.showToast('Select a .action file', 'warning');
+                    return;
+                }
+
+                const finalValue = this._normalizeActionReference(normalizedPickedPath, actionsRoot);
+                if (!finalValue) {
+                    if (window.showToast) window.showToast('Invalid action path selected.', 'warning');
+                    return;
+                }
+                node.data[port.id] = finalValue;
+                input.value = finalValue;
+                this.notifyNodeDataChanged(node);
+            }, ['.action'], { rootPath: actionsRoot });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isTagPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (String(port.id || '') !== 'tag') return false;
+        const nodeType = String(node.type || '');
+        return (
+            nodeType === 'EDGE-check-tag' ||
+            nodeType === 'EDGE-get-object-by-tag' ||
+            nodeType === 'EDGE-get-objects-by-tag'
+        );
+    },
+
+    _getProjectTagSuggestions() {
+        const raw = (typeof window.getProjectTags === 'function')
+            ? window.getProjectTags()
+            : window.projectTags;
+        if (!Array.isArray(raw)) return [];
+        return raw
+            .map((entry) => String(entry == null ? '' : entry).trim())
+            .filter((entry) => !!entry);
+    },
+
+    _getSceneTagSuggestions() {
+        const engine = window.engineRef;
+        const objects = Array.isArray(engine && engine.gameObjects) ? engine.gameObjects : [];
+        const tags = [];
+        objects.forEach((go) => {
+            if (!go || !Array.isArray(go.tags)) return;
+            go.tags.forEach((entry) => {
+                const safe = String(entry == null ? '' : entry).trim();
+                if (safe) tags.push(safe);
+            });
+        });
+        return tags;
+    },
+
+    _getAvailableTagSuggestions() {
+        const combined = [
+            ...this._getProjectTagSuggestions(),
+            ...this._getSceneTagSuggestions()
+        ];
+        const deduped = [];
+        const seen = new Set();
+        combined.forEach((entry) => {
+            const safe = String(entry || '').trim();
+            if (!safe) return;
+            const key = safe.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push(safe);
+        });
+        deduped.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        return deduped;
+    },
+
+    _ensureProjectTagExists(tag) {
+        const safe = String(tag == null ? '' : tag).trim();
+        if (!safe) return false;
+        if (typeof window.addProjectTag === 'function') {
+            return window.addProjectTag(safe) === true;
+        }
+        if (!Array.isArray(window.projectTags)) {
+            window.projectTags = [];
+        }
+        const exists = window.projectTags.some((entry) => String(entry == null ? '' : entry).trim().toLowerCase() === safe.toLowerCase());
+        if (exists) return false;
+        window.projectTags.push(safe);
+        if (typeof window.persistProjectTags === 'function') {
+            window.persistProjectTags();
+        }
+        return true;
+    },
+
+    _closeLogicTagPickerMenu() {
+        const existingMenu = document.getElementById('logic-tag-picker-menu');
+        if (existingMenu) existingMenu.remove();
+        if (window.__logicTagPickerCloseHandler) {
+            window.removeEventListener('mousedown', window.__logicTagPickerCloseHandler);
+            window.__logicTagPickerCloseHandler = null;
+        }
+    },
+
+    _showLogicTagPicker(anchorElement, options = {}) {
+        this._closeLogicTagPickerMenu();
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+
+        const menu = document.createElement('div');
+        menu.id = 'logic-tag-picker-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '300px',
+            overflowY: 'auto',
+            minWidth: '220px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search or create tag...';
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicTagPickerMenu();
+        const commitTag = (tagValue) => {
+            const safe = String(tagValue == null ? '' : tagValue).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            const safeFilter = String(filter == null ? '' : filter).trim();
+            const lowerFilter = safeFilter.toLowerCase();
+            const availableTags = this._getAvailableTagSuggestions();
+            const filtered = availableTags.filter((tag) => tag.toLowerCase().includes(lowerFilter));
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = safeFilter ? 'No matching tags' : 'No tags found';
+                listContainer.appendChild(emptyDiv);
+            }
+
+            filtered.forEach((tag) => {
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: tag.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent'
+                });
+                itemDiv.innerText = tag;
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = tag.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitTag(tag);
+                };
+                listContainer.appendChild(itemDiv);
+            });
+
+            if (safeFilter) {
+                const alreadyExists = availableTags.some((tag) => tag.toLowerCase() === lowerFilter);
+                if (!alreadyExists) {
+                    const createDiv = document.createElement('div');
+                    Object.assign(createDiv.style, {
+                        padding: '6px 12px',
+                        cursor: 'pointer',
+                        color: 'var(--editor-accent, #4fc1ff)',
+                        borderTop: '1px solid #3a3a3a'
+                    });
+                    createDiv.innerText = `+ Create "${safeFilter}"`;
+                    createDiv.onmouseover = () => { createDiv.style.background = '#3e3e42'; };
+                    createDiv.onmouseout = () => { createDiv.style.background = 'transparent'; };
+                    createDiv.onclick = (event) => {
+                        event.stopPropagation();
+                        this._ensureProjectTagExists(safeFilter);
+                        commitTag(safeFilter);
+                    };
+                    listContainer.appendChild(createDiv);
+                }
+            }
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const text = String(searchInput.value || '').trim();
+                if (text) {
+                    this._ensureProjectTagExists(text);
+                    commitTag(text);
+                }
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 300 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('');
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window.__logicTagPickerCloseHandler = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+            searchInput.select();
+        }, 10);
+    },
+
+    createTagField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'Enemy';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicTagPicker(button, {
+                currentValue: input.value,
+                onPick: (tagValue) => {
+                    node.data[port.id] = tagValue;
+                    input.value = tagValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isSceneObjectPickerPort(node, port) {
+        return !!(
+            node &&
+            port &&
+            String(node.type || '') === 'EDGE-get-object' &&
+            String(port.id || '') === 'objName'
+        );
+    },
+
+    _getSceneObjectSuggestions() {
+        const engine = window.engineRef;
+        const objects = Array.isArray(engine && engine.gameObjects) ? engine.gameObjects : [];
+        const entries = objects
+            .filter((go) => !!go)
+            .map((go) => {
+                const name = String(go.name == null ? '' : go.name).trim();
+                return {
+                    name: name || '(Unnamed)',
+                    value: name || ''
+                };
+            })
+            .filter((entry) => !!entry.value);
+
+        entries.sort((a, b) => {
+            return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        });
+        return entries;
+    },
+
+    _closeLogicObjectPickerMenu() {
+        const existingMenu = document.getElementById('logic-object-picker-menu');
+        if (existingMenu) existingMenu.remove();
+        if (window.__logicObjectPickerCloseHandler) {
+            window.removeEventListener('mousedown', window.__logicObjectPickerCloseHandler);
+            window.__logicObjectPickerCloseHandler = null;
+        }
+    },
+
+    _showLogicObjectPicker(anchorElement, options = {}) {
+        this._closeLogicObjectPickerMenu();
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+
+        const menu = document.createElement('div');
+        menu.id = 'logic-object-picker-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '320px',
+            overflowY: 'auto',
+            minWidth: '260px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search object...';
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicObjectPickerMenu();
+        const commitValue = (pickedValue) => {
+            const safe = String(pickedValue == null ? '' : pickedValue).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            const safeFilter = String(filter == null ? '' : filter).trim().toLowerCase();
+            const entries = this._getSceneObjectSuggestions();
+            const filtered = entries.filter((entry) => {
+                if (!safeFilter) return true;
+                return (
+                    entry.name.toLowerCase().includes(safeFilter) ||
+                    entry.value.toLowerCase().includes(safeFilter)
+                );
+            });
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = 'No objects found in current scene.';
+                listContainer.appendChild(emptyDiv);
+                return;
+            }
+
+            filtered.forEach((entry) => {
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 10px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: entry.value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent',
+                    borderBottom: '1px solid rgba(255,255,255,0.04)'
+                });
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = entry.value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitValue(entry.value);
+                };
+
+                const nameLine = document.createElement('div');
+                nameLine.textContent = entry.name;
+                nameLine.style.fontSize = '12px';
+                nameLine.style.lineHeight = '1.2';
+                nameLine.style.wordBreak = 'break-all';
+
+                itemDiv.appendChild(nameLine);
+                listContainer.appendChild(itemDiv);
+            });
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const typed = String(searchInput.value || '').trim();
+                if (typed) {
+                    commitValue(typed);
+                }
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 320 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('');
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window.__logicObjectPickerCloseHandler = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+        }, 10);
+    },
+
+    createSceneObjectField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'Player';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicObjectPicker(button, {
+                currentValue: input.value,
+                onPick: (pickedValue) => {
+                    node.data[port.id] = pickedValue;
+                    input.value = pickedValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _normalizeProjectPath(value) {
+        if (window.normalizePath) return window.normalizePath(value);
+        return String(value || '').replace(/\\/g, '/');
+    },
+
+    _isPathInsideRoot(path, root) {
+        const normalizedPath = this._normalizeProjectPath(path).replace(/\/$/, '');
+        const normalizedRoot = this._normalizeProjectPath(root).replace(/\/$/, '');
+        if (!normalizedPath || !normalizedRoot) return false;
+        const lowerPath = normalizedPath.toLowerCase();
+        const lowerRoot = normalizedRoot.toLowerCase();
+        return lowerPath === lowerRoot || lowerPath.startsWith(lowerRoot + '/');
+    },
+
+    _getProjectScenesFolderName() {
+        const initialScene = this._normalizeProjectPath(window.gcData && window.gcData.initialScene ? window.gcData.initialScene : '').replace(/^\/+/, '');
+        const parts = initialScene.split('/').filter(Boolean);
+        if (parts.length > 1 && !parts[0].toLowerCase().endsWith('.scene')) {
+            return parts[0];
+        }
+        return 'scenes';
+    },
+
+    _getProjectScenesRootPath() {
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return projectRoot + '/' + this._getProjectScenesFolderName();
+    },
+
+    createSceneField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || (this._getProjectScenesFolderName() + '/mainScene.scene');
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const scenesRoot = this._getProjectScenesRootPath();
+            window.showPicker('Select Scene (.scene)', scenesRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, scenesRoot)) {
+                    if (window.showToast) window.showToast('Only scenes inside the scenes folder can be selected.', 'warning');
+                    return;
+                }
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.scene')) {
+                    if (window.showToast) window.showToast('Select a .scene file', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, ['.scene'], { rootPath: scenesRoot });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createMaterialField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'materials/MyMaterial.mat';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const rootPath = window.projectRoot ? (window.normalizePath ? window.normalizePath(window.projectRoot) : String(window.projectRoot).replace(/\\/g, '/')) : 'C:/';
+            const startPath = rootPath.replace(/\/$/, '') + '/materials';
+            window.showPicker('Select Material (.mat)', startPath, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = window.normalizePath ? window.normalizePath(pickedPath) : String(pickedPath).replace(/\\/g, '/');
+                const materialsRoot = startPath.replace(/\\/g, '/').replace(/\/$/, '');
+                const normalizedLower = String(normalizedPickedPath).toLowerCase();
+                const materialsRootLower = materialsRoot.toLowerCase();
+                if (!(normalizedLower === materialsRootLower || normalizedLower.startsWith(materialsRootLower + '/'))) {
+                    if (window.showToast) window.showToast('Only materials inside the materials folder can be selected.', 'warning');
+                    return;
+                }
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.mat')) {
+                    if (window.showToast) window.showToast('Select a .mat file', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, ['.mat'], { rootPath: startPath });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createModelField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'Select .model...';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const rootPath = window.projectRoot ? (window.normalizePath ? window.normalizePath(window.projectRoot) : String(window.projectRoot).replace(/\\/g, '/')) : 'C:/';
+            const startPath = rootPath.replace(/\/$/, '') + '/models';
+            window.showPicker('Select Model (.model)', startPath, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = window.normalizePath ? window.normalizePath(pickedPath) : String(pickedPath).replace(/\\/g, '/');
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.model')) {
+                    if (window.showToast) window.showToast('Select a .model file', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, ['.model']);
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createPrefabField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'Select .prefab...';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const rootPath = window.projectRoot ? (window.normalizePath ? window.normalizePath(window.projectRoot) : String(window.projectRoot).replace(/\\/g, '/')) : 'C:/';
+            const startPath = rootPath.replace(/\/$/, '') + '/prefabs';
+            window.showPicker('Select Prefab (.prefab)', startPath, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = window.normalizePath ? window.normalizePath(pickedPath) : String(pickedPath).replace(/\\/g, '/');
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.prefab')) {
+                    if (window.showToast) window.showToast('Select a .prefab file', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, ['.prefab']);
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createDropdownField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        const select = document.createElement("select");
+        Object.assign(select.style, {
+            background: "#181818",
+            color: "#eee",
+            border: "1px solid #333",
+            fontSize: "11px",
+            padding: "4px 6px",
+            borderRadius: "3px",
+            outline: "none",
+            width: "100%",
+            cursor: "pointer"
+        });
+
+        const options = port.options || [];
+        options.forEach(opt => {
+            const el = document.createElement("option");
+            el.value = opt;
+            el.text = opt;
+            const description = port.optionDescriptions && port.optionDescriptions[opt]
+                ? String(port.optionDescriptions[opt])
+                : '';
+            if (description) el.title = description;
+            select.appendChild(el);
+        });
+
+        select.value = (node.data[port.id] !== undefined) ? node.data[port.id] : (options[0] || '');
+        if (node.data[port.id] === undefined && options[0]) node.data[port.id] = options[0];
+        const updateSelectTitle = () => {
+            const description = port.optionDescriptions && port.optionDescriptions[select.value]
+                ? String(port.optionDescriptions[select.value])
+                : '';
+            if (description) select.title = description;
+            else select.removeAttribute('title');
+        };
+        updateSelectTitle();
+
+        select.addEventListener('change', (e) => {
+            node.data[port.id] = e.target.value;
+            updateSelectTitle();
+            this.notifyNodeDataChanged(node);
+            if (port.rerenderOnChange === true && window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                window.logicSystemInstance.reRenderNode(node);
+            }
+        });
+        select.addEventListener('mousedown', (e) => e.stopPropagation());
+
+        container.appendChild(select);
+        root.appendChild(container);
+        return root;
+    }
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

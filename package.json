@@ -1,0 +1,18 @@
+{
+  "name": "gameengine",
+  "version": "1.0.0",
+  "description": "A powerful agentic AI game engine.",
+  "main": "electron/main.js",
+  "scripts": {
+    "electron": "electron .",
+    "start": "electron .",
+    "test": "node tests/run-tests.cjs",
+    "test:watch": "node --watch tests/run-tests.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "latest"
+  }
+}

@@ -1,0 +1,1457 @@
+import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+
+export function createProjectWorkflowBootstrapController(options = {}) {
+    const windowRef = options.windowRef || globalThis.window;
+    const documentRef = options.documentRef || globalThis.document;
+
+    if (!windowRef || !documentRef) return null;
+    if (windowRef.__projectWorkflowBootstrapController) return windowRef.__projectWorkflowBootstrapController;
+
+    const createProjectSceneControllerRef = options.createProjectSceneController || null;
+    const createProjectAssetCreationControllerRef = options.createProjectAssetCreationController || null;
+    const createProjectImportControllerRef = options.createProjectImportController || null;
+    const createGameControllerUIControllerRef = options.createGameControllerUIController || null;
+    const createGameControllerDataControllerRef = options.createGameControllerDataController || null;
+    const createProjectManagerControllerRef = options.createProjectManagerController || null;
+    const createProjectLifecycleControllerRef = options.createProjectLifecycleController || null;
+    const createProjectSaveControllerRef = options.createProjectSaveController || null;
+    const createProjectPlayControllerRef = options.createProjectPlayController || null;
+
+    if (!createProjectSceneControllerRef
+        || !createProjectAssetCreationControllerRef
+        || !createProjectImportControllerRef
+        || !createGameControllerUIControllerRef
+        || !createGameControllerDataControllerRef
+        || !createProjectManagerControllerRef
+        || !createProjectLifecycleControllerRef
+        || !createProjectSaveControllerRef
+        || !createProjectPlayControllerRef) {
+        return null;
+    }
+
+    const THREE = options.THREE || globalThis.THREE;
+    const FBXLoader = options.FBXLoader || globalThis.FBXLoader;
+    const GLTFLoader = options.GLTFLoader || globalThis.GLTFLoader;
+
+    const normalizePath = (...args) => (typeof options.normalizePath === 'function' ? options.normalizePath(...args) : args[0]);
+    const setCurrentSceneName = (...args) => (typeof options.setCurrentSceneName === 'function' ? options.setCurrentSceneName(...args) : undefined);
+    const getCurrentSceneName = (...args) => (typeof options.getCurrentSceneName === 'function' ? options.getCurrentSceneName(...args) : 'Untitled');
+    const markSceneClean = () => (typeof options.markSceneClean === 'function' ? options.markSceneClean() : undefined);
+    const markSceneDirty = () => (typeof options.markSceneDirty === 'function' ? options.markSceneDirty() : undefined);
+    const updateTitle = () => (typeof options.updateTitle === 'function' ? options.updateTitle() : undefined);
+    const refreshOutliner = () => (typeof options.refreshOutliner === 'function' ? options.refreshOutliner() : undefined);
+    const refreshInspector = () => (typeof options.refreshInspector === 'function' ? options.refreshInspector() : undefined);
+    const loadDirectory = (...args) => (typeof options.loadDirectory === 'function' ? options.loadDirectory(...args) : undefined);
+    const showToast = (...args) => (typeof options.showToast === 'function' ? options.showToast(...args) : undefined);
+    const showPicker = (...args) => {
+        if (typeof options.showPicker === 'function') return options.showPicker(...args);
+        if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
+        return undefined;
+    };
+
+    const projectSceneController = createProjectSceneControllerRef({
+        windowRef: windowRef,
+        getEngine: () => windowRef.engineRef,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        normalizePath: (...args) => normalizePath(...args),
+        getGameControllerData: () => windowRef.gcData || {},
+        setCurrentSceneName: (...args) => setCurrentSceneName(...args),
+        getCurrentSceneName: (...args) => getCurrentSceneName(...args),
+        markSceneClean: () => markSceneClean(),
+        markSceneDirty: () => markSceneDirty(),
+        updateTitle: () => updateTitle(),
+        refreshOutliner: () => refreshOutliner(),
+        refreshInspector: () => refreshInspector(),
+        loadDirectory: (...args) => loadDirectory(...args),
+        getEditorModal: () => windowRef.EditorModal,
+        showToast: (...args) => showToast(...args)
+    });
+
+    const projectAssetCreationController = createProjectAssetCreationControllerRef({
+        windowRef: windowRef,
+        THREE,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        getEditorModal: () => windowRef.EditorModal,
+        loadDirectory: (...args) => loadDirectory(...args),
+        showToast: (...args) => showToast(...args)
+    });
+
+    const projectImportController = createProjectImportControllerRef({
+        windowRef: windowRef,
+        FBXLoader,
+        GLTFLoader,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        showPicker: (...args) => showPicker(...args),
+        loadDirectory: (...args) => windowRef.loadDirectory && windowRef.loadDirectory(...args),
+        normalizePath: (...args) => normalizePath(...args),
+        showToast: (...args) => showToast(...args),
+        fetchFn: (...args) => windowRef.fetch(...args)
+    });
+
+    const gameControllerUIController = createGameControllerUIControllerRef({
+        windowRef: windowRef,
+        documentRef: documentRef,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        getEngine: () => windowRef.engineRef,
+        relativizePath: (...args) => windowRef.relativizePath(...args),
+        fetchFn: (...args) => windowRef.fetch(...args)
+    });
+
+    const gameControllerDataController = createGameControllerDataControllerRef({
+        windowRef: windowRef,
+        documentRef: documentRef,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        getEngine: () => windowRef.engineRef,
+        getGCDataFromUI: () => gameControllerUIController.getGCDataFromUI(),
+        setGCDataToUI: (data) => gameControllerUIController.setGCDataToUI(data),
+        populateSceneDropdown: () => gameControllerUIController.populateSceneDropdown(),
+        uiRefreshProjectGUIViewport: (force) => windowRef.uiRefreshProjectGUIViewport && windowRef.uiRefreshProjectGUIViewport(force),
+        syncInputConfigs: () => windowRef.syncInputConfigs && windowRef.syncInputConfigs(),
+        showToast: (...args) => showToast(...args)
+    });
+
+    const projectManagerController = createProjectManagerControllerRef({
+        windowRef: windowRef,
+        documentRef: documentRef,
+        storage: windowRef.localStorage,
+        uiNewProject: (...args) => windowRef.uiNewProject && windowRef.uiNewProject(...args),
+        uiOpenProject: (...args) => windowRef.uiOpenProject && windowRef.uiOpenProject(...args),
+        openProjectInternal: (...args) => windowRef.openProjectInternal && windowRef.openProjectInternal(...args)
+    });
+
+    const projectLifecycleController = createProjectLifecycleControllerRef({
+        windowRef: windowRef,
+        setProjectName: (...args) => (typeof options.setProjectName === 'function' ? options.setProjectName(...args) : undefined),
+        addRecentProject: (...args) => projectManagerController.addRecentProject(...args),
+        loadDirectory: (...args) => loadDirectory(...args),
+        loadScene: (...args) => windowRef.loadScene(...args),
+        loadGameControllerData: (...args) => windowRef.loadGameControllerData(...args),
+        ensureProjectGUIAsset: (...args) => windowRef.uiEnsureProjectGUIAsset(...args),
+        reloadProjectGUIEditors: (...args) => windowRef.uiReloadProjectGUIEditors(...args),
+        updateModelList: (...args) => windowRef.updateModelList(...args),
+        hideProjectManager: () => projectManagerController.hideProjectManager(),
+        showProjectManager: () => projectManagerController.showProjectManager(),
+        getEngine: () => windowRef.engineRef,
+        showPicker: (...args) => showPicker(...args),
+        getEditorModal: () => windowRef.EditorModal,
+        getGameControllerData: () => windowRef.gcData || {},
+        setGameControllerData: (data) => { windowRef.gcData = data; }
+    });
+
+    const projectSaveController = createProjectSaveControllerRef({
+        windowRef: windowRef,
+        getEngine: () => windowRef.engineRef,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        getCurrentSceneName: () => getCurrentSceneName(),
+        getCurrentScenePath: () => windowRef.currentScenePath || '',
+        getCurrentSceneInitialCamera: () => windowRef.currentSceneInitialCamera || '',
+        getPrefabEditState: () => ({
+            isPrefabEditMode: !!windowRef.isPrefabEditMode,
+            editingPrefabPath: windowRef.editingPrefabPath || null
+        }),
+        showToast: (...args) => showToast(...args),
+        markSceneClean: () => markSceneClean(),
+        saveMaterial: (...args) => windowRef.saveMaterial(...args),
+        saveGameControllerData: (...args) => windowRef.saveGameControllerData(...args),
+        saveProjectGUI: (...args) => windowRef.uiSaveProjectGUI(...args)
+    });
+
+    const projectPlayController = createProjectPlayControllerRef({
+        windowRef: windowRef,
+        getProjectRoot: () => windowRef.projectRoot || '',
+        saveProject: (...args) => projectSaveController.saveProject(...args),
+        getEngine: () => windowRef.engineRef,
+        getGameControllerData: () => windowRef.gcData || {},
+        showToast: (...args) => showToast(...args)
+    });
+
+    function normalizeFsPath(value) {
+        let normalized = String(value || '').trim().replace(/\\/g, '/');
+        if (!normalized) return '';
+        if (/^[a-zA-Z]:$/.test(normalized)) normalized += '/';
+        normalized = normalized.replace(/^([a-zA-Z]):\/+$/, (_match, driveLetter) => `${driveLetter.toUpperCase()}:/`);
+        normalized = normalized.replace(/\/{2,}/g, '/');
+        return normalized;
+    }
+
+    function joinPath(base, segment) {
+        const normalizedBase = normalizeFsPath(base);
+        const normalizedSegment = String(segment || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!normalizedBase) return normalizedSegment;
+        if (!normalizedSegment) return normalizedBase;
+        return normalizedBase.endsWith('/')
+            ? normalizedBase + normalizedSegment
+            : normalizedBase + '/' + normalizedSegment;
+    }
+
+    function getParentPath(path) {
+        const normalized = normalizeFsPath(path).replace(/\/+$/g, '');
+        if (!normalized) return '';
+        const index = normalized.lastIndexOf('/');
+        if (index <= 0) return normalized;
+        return normalized.slice(0, index);
+    }
+
+    function isSameOrDescendantPath(targetPath, parentPath) {
+        const target = normalizeFsPath(targetPath).replace(/\/+$/g, '');
+        const parent = normalizeFsPath(parentPath).replace(/\/+$/g, '');
+        if (!target || !parent) return false;
+        const targetLower = target.toLowerCase();
+        const parentLower = parent.toLowerCase();
+        return targetLower === parentLower || targetLower.startsWith(parentLower + '/');
+    }
+
+    function sanitizeText(value, fallback = '') {
+        const text = String(value == null ? '' : value).trim();
+        return text || fallback;
+    }
+
+    function sanitizeFolderName(value, fallback = 'web-build') {
+        const cleaned = String(value || '')
+            .trim()
+            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '-')
+            .replace(/\s+/g, '-')
+            .replace(/-+/g, '-')
+            .replace(/^\.+/, '')
+            .replace(/^-+|-+$/g, '');
+        return cleaned || fallback;
+    }
+
+    function escapeHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function serializeJsonForScript(value) {
+        return JSON.stringify(value).replace(/</g, '\\u003c');
+    }
+
+    function resolveErrorMessage(error) {
+        if (!error) return 'Unknown error';
+        if (typeof error === 'string') return error;
+        if (typeof error.message === 'string') return error.message;
+        return String(error);
+    }
+
+    function notifyUser(message, type = 'info') {
+        if (typeof showToast === 'function') {
+            showToast(message, type);
+            return;
+        }
+        if (typeof windowRef.showToast === 'function') {
+            windowRef.showToast(message, type);
+            return;
+        }
+        if (typeof windowRef.alert === 'function') windowRef.alert(message);
+    }
+
+    async function apiPostJson(url, payload) {
+        const response = await windowRef.fetch(url, {
+            method: 'POST',
+            body: JSON.stringify(payload || {})
+        });
+
+        if (!response.ok) {
+            let details = '';
+            try {
+                details = await response.text();
+            } catch (_error) {
+                details = '';
+            }
+            throw new Error(details ? `${url} failed: ${details}` : `${url} failed with status ${response.status}`);
+        }
+
+        return response;
+    }
+
+    async function listDirectory(path) {
+        try {
+            const response = await windowRef.fetch('/fs/list?path=' + encodeURIComponent(path));
+            if (!response.ok) return [];
+            const data = await response.json();
+            return Array.isArray(data.items) ? data.items : [];
+        } catch (_error) {
+            return [];
+        }
+    }
+
+    const webBuildDirectoryDetectionCache = new Map();
+
+    async function isGeneratedWebBuildDirectory(path) {
+        const normalizedPath = normalizeFsPath(path);
+        if (!normalizedPath) return false;
+        if (webBuildDirectoryDetectionCache.has(normalizedPath)) {
+            return webBuildDirectoryDetectionCache.get(normalizedPath);
+        }
+
+        const items = await listDirectory(normalizedPath);
+        const fileNames = new Set();
+        const dirNames = new Set();
+        items.forEach((item) => {
+            const name = String(item && item.name || '').toLowerCase();
+            if (!name) return;
+            if (item && item.isDir) dirNames.add(name);
+            else fileNames.add(name);
+        });
+
+        const isBuildDir = dirNames.has('project')
+            && dirNames.has('engine')
+            && fileNames.has('build-config.json')
+            && fileNames.has('index.html');
+
+        webBuildDirectoryDetectionCache.set(normalizedPath, isBuildDir);
+        return isBuildDir;
+    }
+
+    async function copyProjectContentsForWebBuild(sourceDir, destinationDir) {
+        const normalizedSourceDir = normalizeFsPath(sourceDir);
+        const normalizedDestinationDir = normalizeFsPath(destinationDir);
+        if (!normalizedSourceDir || !normalizedDestinationDir) return { fileCount: 0, directoryCount: 0, skippedBuildDirs: 0 };
+
+        let fileCount = 0;
+        let directoryCount = 0;
+        let skippedBuildDirs = 0;
+
+        await apiPostJson('/api/create_folder', { path: normalizedDestinationDir });
+
+        async function copyDirectoryRecursive(currentSourceDir, currentDestinationDir) {
+            const items = await listDirectory(currentSourceDir);
+            for (const item of items) {
+                if (!item || !item.path || !item.name) continue;
+
+                const sourcePath = normalizeFsPath(item.path);
+                const destinationPath = joinPath(currentDestinationDir, item.name);
+
+                if (item.isDir) {
+                    if (await isGeneratedWebBuildDirectory(sourcePath)) {
+                        skippedBuildDirs++;
+                        continue;
+                    }
+
+                    await apiPostJson('/api/create_folder', { path: destinationPath });
+                    directoryCount++;
+                    await copyDirectoryRecursive(sourcePath, destinationPath);
+                    continue;
+                }
+
+                await apiPostJson('/api/copy', {
+                    sourcePath,
+                    destinationPath
+                });
+                fileCount++;
+            }
+        }
+
+        await copyDirectoryRecursive(normalizedSourceDir, normalizedDestinationDir);
+        return { fileCount, directoryCount, skippedBuildDirs };
+    }
+
+    async function findAvailableBuildRoot(basePath) {
+        const normalizedBase = normalizeFsPath(basePath);
+        if (!normalizedBase) throw new Error('Invalid build path.');
+
+        for (let attempt = 0; attempt < 50; attempt++) {
+            const candidate = attempt === 0 ? normalizedBase : `${normalizedBase}-${attempt + 1}`;
+            const items = await listDirectory(candidate);
+            if (items.length === 0) return candidate;
+        }
+
+        throw new Error('Could not find an available output folder name.');
+    }
+
+    async function readJsonFile(path, fallbackValue = {}) {
+        try {
+            const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(path));
+            if (!response.ok) return fallbackValue;
+            const text = await response.text();
+            if (!text) return fallbackValue;
+            return JSON.parse(text);
+        } catch (_error) {
+            return fallbackValue;
+        }
+    }
+
+    async function writeTextFile(path, content) {
+        await apiPostJson('/api/save', { path, content });
+    }
+
+    function normalizeRelativePath(value) {
+        const raw = String(value || '').replace(/\\/g, '/').split('?')[0].split('#')[0];
+        if (!raw) return '';
+        const parts = raw.split('/');
+        const normalizedParts = [];
+        for (const part of parts) {
+            if (!part || part === '.') continue;
+            if (part === '..') {
+                if (normalizedParts.length > 0) normalizedParts.pop();
+                continue;
+            }
+            normalizedParts.push(part);
+        }
+        return normalizedParts.join('/');
+    }
+
+    function getPathDirname(path) {
+        const normalized = normalizeRelativePath(path);
+        if (!normalized) return '';
+        const index = normalized.lastIndexOf('/');
+        if (index < 0) return '';
+        return normalized.slice(0, index);
+    }
+
+    function extractJavaScriptModuleSpecifiers(sourceCode) {
+        const code = String(sourceCode || '');
+        const specifiers = new Set();
+        const staticImportRegex = /(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g;
+        const dynamicImportRegex = /import\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+        let match;
+        while ((match = staticImportRegex.exec(code)) !== null) {
+            if (match[1]) specifiers.add(match[1]);
+        }
+        while ((match = dynamicImportRegex.exec(code)) !== null) {
+            if (match[1]) specifiers.add(match[1]);
+        }
+
+        return Array.from(specifiers);
+    }
+
+    function resolveEngineImportPath(fromFilePath, importSpecifier) {
+        const specifier = String(importSpecifier || '').trim();
+        if (!specifier) return null;
+        if (/^(three(?:\/|$)|https?:|data:|blob:|javascript:|#)/i.test(specifier)) return null;
+
+        if (specifier.startsWith('/')) {
+            const absoluteLike = normalizeRelativePath(specifier.slice(1));
+            return absoluteLike.startsWith('engine/') ? absoluteLike : null;
+        }
+
+        if (specifier.startsWith('./') || specifier.startsWith('../')) {
+            const baseDir = getPathDirname(fromFilePath);
+            const joined = normalizeRelativePath(baseDir ? `${baseDir}/${specifier}` : specifier);
+            return joined.startsWith('engine/') ? joined : null;
+        }
+
+        const bare = normalizeRelativePath(specifier);
+        return bare.startsWith('engine/') ? bare : null;
+    }
+
+    async function readTextFile(path) {
+        try {
+            const response = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(path));
+            if (!response.ok) return null;
+            return await response.text();
+        } catch (_error) {
+            return null;
+        }
+    }
+
+    async function collectRuntimeEngineDependencyFiles(entryFiles = []) {
+        const queue = entryFiles.map((item) => normalizeRelativePath(item)).filter((item) => !!item);
+        const discovered = new Set();
+
+        while (queue.length > 0) {
+            const current = queue.pop();
+            if (!current || discovered.has(current)) continue;
+            if (!current.startsWith('engine/')) continue;
+
+            discovered.add(current);
+
+            const lower = current.toLowerCase();
+            const isJavaScriptModule = lower.endsWith('.js') || lower.endsWith('.mjs');
+            if (!isJavaScriptModule) continue;
+
+            const source = await readTextFile(current);
+            if (source == null) continue;
+
+            const imports = extractJavaScriptModuleSpecifiers(source);
+            for (const importSpecifier of imports) {
+                const resolved = resolveEngineImportPath(current, importSpecifier);
+                if (resolved && !discovered.has(resolved)) queue.push(resolved);
+            }
+        }
+
+        return discovered;
+    }
+
+    async function copyRuntimeEngineSubset(buildRoot) {
+        const runtimeEntryFiles = [
+            'engine/Runtime.js',
+            'engine/core/Engine.js',
+            'engine/libs/rapier.js'
+        ];
+        const dependencyFiles = await collectRuntimeEngineDependencyFiles(runtimeEntryFiles);
+
+        // Primitive meshes are referenced directly by scene/prefab meshPath values.
+        const extraDirectoryPaths = [
+            'engine/editor/basicGeometry'
+        ];
+
+        const createdDirs = new Set();
+        async function ensureDestinationDir(dirPath) {
+            const normalized = normalizeFsPath(dirPath);
+            if (!normalized || createdDirs.has(normalized)) return;
+            await apiPostJson('/api/create_folder', { path: normalized });
+            createdDirs.add(normalized);
+        }
+
+        const sortedFiles = Array.from(dependencyFiles)
+            .map((filePath) => normalizeRelativePath(filePath))
+            .filter((filePath) => !!filePath)
+            .sort();
+
+        for (const sourcePath of sortedFiles) {
+            const destinationPath = joinPath(buildRoot, sourcePath);
+            const destinationDir = getPathDirname(destinationPath);
+            if (destinationDir) await ensureDestinationDir(destinationDir);
+            await apiPostJson('/api/copy', {
+                sourcePath,
+                destinationPath
+            });
+        }
+
+        for (const sourceDirectoryPath of extraDirectoryPaths) {
+            const normalizedSourceDir = normalizeRelativePath(sourceDirectoryPath);
+            const destinationDirPath = joinPath(buildRoot, normalizedSourceDir);
+            const destinationParentDir = getPathDirname(destinationDirPath);
+            if (destinationParentDir) await ensureDestinationDir(destinationParentDir);
+            await apiPostJson('/api/copy', {
+                sourcePath: normalizedSourceDir,
+                destinationPath: destinationDirPath
+            });
+        }
+
+        return {
+            fileCount: sortedFiles.length,
+            extraDirectoryCount: extraDirectoryPaths.length
+        };
+    }
+
+    function ensureWebBuildDialogStyles() {
+        const styleId = 'web-build-dialog-style';
+        if (documentRef.getElementById(styleId)) return;
+
+        const style = documentRef.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            #web-build-overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.68);
+                z-index: 14500;
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                backdrop-filter: blur(2px);
+            }
+            #web-build-box {
+                width: min(760px, 92vw);
+                max-height: 88vh;
+                background: var(--editor-surface-1, #252526);
+                color: var(--editor-text, #ddd);
+                border: 1px solid var(--editor-border-strong, #444);
+                border-radius: 10px;
+                box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            #web-build-header {
+                padding: 14px 16px;
+                border-bottom: 1px solid var(--editor-border, #333);
+                background: var(--editor-surface-2, #2d2d2d);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 10px;
+            }
+            #web-build-title {
+                font-size: 15px;
+                font-weight: 700;
+            }
+            #web-build-close {
+                background: transparent;
+                color: var(--editor-text-soft, #999);
+                border: 1px solid var(--editor-border, #444);
+                border-radius: 6px;
+                width: 28px;
+                height: 28px;
+                cursor: pointer;
+                font-size: 14px;
+                line-height: 1;
+            }
+            #web-build-close:hover {
+                color: var(--editor-text, #ddd);
+                border-color: var(--editor-border-strong, #666);
+            }
+            #web-build-body {
+                padding: 16px;
+                overflow: auto;
+                display: flex;
+                flex-direction: column;
+                gap: 14px;
+            }
+            .web-build-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 12px;
+            }
+            .web-build-field {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                min-width: 0;
+            }
+            .web-build-field span {
+                font-size: 11px;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.05em;
+                color: var(--editor-text-muted, #b8b8b8);
+            }
+            .web-build-span-2 {
+                grid-column: span 2;
+            }
+            .web-build-input,
+            .web-build-textarea {
+                width: 100%;
+                box-sizing: border-box;
+                background: var(--editor-surface-2, #1f1f1f);
+                color: var(--editor-text, #ddd);
+                border: 1px solid var(--editor-border-strong, #444);
+                border-radius: 6px;
+                outline: none;
+                font-size: 12px;
+                padding: 8px 10px;
+            }
+            .web-build-input:focus,
+            .web-build-textarea:focus {
+                border-color: var(--editor-accent, #2f7fff);
+                box-shadow: 0 0 0 1px var(--editor-accent, #2f7fff);
+            }
+            .web-build-textarea {
+                min-height: 70px;
+                resize: vertical;
+            }
+            .web-build-folder-row {
+                display: flex;
+                gap: 8px;
+            }
+            .web-build-folder-row .web-build-input {
+                flex: 1;
+            }
+            .web-build-btn {
+                border: 1px solid var(--editor-border-strong, #555);
+                border-radius: 6px;
+                background: var(--editor-surface-2, #2d2d2d);
+                color: var(--editor-text, #ddd);
+                padding: 0 12px;
+                font-size: 12px;
+                cursor: pointer;
+                height: 34px;
+                white-space: nowrap;
+            }
+            .web-build-btn:hover {
+                border-color: var(--editor-accent, #2f7fff);
+            }
+            .web-build-btn:disabled {
+                opacity: 0.55;
+                cursor: not-allowed;
+            }
+            .web-build-check {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 12px;
+                color: var(--editor-text-muted, #b8b8b8);
+            }
+            .web-build-check input {
+                cursor: pointer;
+            }
+            #web-build-runtime-box {
+                border: 1px solid var(--editor-border, #333);
+                background: var(--editor-surface-2, #202020);
+                border-radius: 8px;
+                padding: 10px 12px;
+                display: flex;
+                flex-direction: column;
+                gap: 5px;
+                font-size: 12px;
+            }
+            #web-build-runtime-title {
+                font-size: 11px;
+                font-weight: 700;
+                color: var(--editor-text-muted, #b8b8b8);
+                text-transform: uppercase;
+                letter-spacing: 0.05em;
+                margin-bottom: 3px;
+            }
+            .web-build-runtime-line {
+                display: flex;
+                justify-content: space-between;
+                gap: 8px;
+                color: var(--editor-text-soft, #bfbfbf);
+            }
+            .web-build-runtime-line b {
+                color: var(--editor-text, #f0f0f0);
+                font-weight: 600;
+                text-align: right;
+            }
+            #web-build-error {
+                display: none;
+                background: rgba(220, 68, 68, 0.14);
+                border: 1px solid rgba(220, 68, 68, 0.45);
+                color: #ff9090;
+                border-radius: 6px;
+                padding: 8px 10px;
+                font-size: 12px;
+            }
+            #web-build-footer {
+                border-top: 1px solid var(--editor-border, #333);
+                background: var(--editor-surface-2, #2d2d2d);
+                padding: 12px 16px;
+                display: flex;
+                justify-content: flex-end;
+                gap: 10px;
+            }
+            #web-build-cancel {
+                background: var(--editor-surface-1, #2b2b2b);
+            }
+            #web-build-submit {
+                background: var(--editor-accent, #2f7fff);
+                border-color: var(--editor-accent, #2f7fff);
+                color: #fff;
+                font-weight: 600;
+            }
+            #web-build-submit:hover {
+                filter: brightness(1.08);
+            }
+            @media (max-width: 680px) {
+                .web-build-grid {
+                    grid-template-columns: minmax(0, 1fr);
+                }
+                .web-build-span-2 {
+                    grid-column: span 1;
+                }
+                .web-build-runtime-line {
+                    flex-direction: column;
+                }
+                .web-build-runtime-line b {
+                    text-align: left;
+                }
+            }
+        `;
+
+        documentRef.head.appendChild(style);
+    }
+
+    function openWebBuildDialog(initialData = {}) {
+        ensureWebBuildDialogStyles();
+
+        const previous = documentRef.getElementById('web-build-overlay');
+        if (previous) previous.remove();
+
+        return new Promise((resolve) => {
+            const defaultGameName = sanitizeText(initialData.gameName, 'EDGEGame');
+            const defaultBuildFolder = sanitizeFolderName(initialData.buildFolderName || defaultGameName, 'web-build');
+            const defaultOutputFolder = normalizeFsPath(initialData.outputFolder || '');
+            const canUsePicker = typeof showPicker === 'function';
+
+            const overlay = documentRef.createElement('div');
+            overlay.id = 'web-build-overlay';
+            overlay.innerHTML = `
+                <div id="web-build-box" role="dialog" aria-modal="true" aria-label="Build For Web">
+                    <div id="web-build-header">
+                        <div id="web-build-title">Build > For Web</div>
+                        <button id="web-build-close" type="button" title="Close">x</button>
+                    </div>
+                    <div id="web-build-body">
+                        <div class="web-build-grid">
+                            <label class="web-build-field">
+                                <span>Game Name</span>
+                                <input id="web-build-game-name" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Version</span>
+                                <input id="web-build-version" class="web-build-input" type="text" maxlength="40">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Author / Studio</span>
+                                <input id="web-build-author" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Build Folder Name</span>
+                                <input id="web-build-folder" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Description</span>
+                                <textarea id="web-build-description" class="web-build-textarea" maxlength="300"></textarea>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Output Folder</span>
+                                <div class="web-build-folder-row">
+                                    <input id="web-build-output-folder" class="web-build-input" type="text" placeholder="C:/...">
+                                    <button id="web-build-browse" class="web-build-btn" type="button">Choose...</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Extras</span>
+                                <label class="web-build-check">
+                                    <input id="web-build-open-folder" type="checkbox" checked>
+                                    Open generated folder in Explorer when finished
+                                </label>
+                            </label>
+                        </div>
+                        <div id="web-build-runtime-box">
+                            <div id="web-build-runtime-title">Useful Runtime Info (Game Controller)</div>
+                            <div class="web-build-runtime-line"><span>Initial Scene</span><b id="web-build-info-scene"></b></div>
+                            <div class="web-build-runtime-line"><span>Window Size</span><b id="web-build-info-resolution"></b></div>
+                            <div class="web-build-runtime-line"><span>Render Options</span><b id="web-build-info-render"></b></div>
+                        </div>
+                        <div id="web-build-error"></div>
+                    </div>
+                    <div id="web-build-footer">
+                        <button id="web-build-cancel" class="web-build-btn" type="button">Cancel</button>
+                        <button id="web-build-submit" class="web-build-btn" type="button">Generate Web Build</button>
+                    </div>
+                </div>
+            `;
+
+            documentRef.body.appendChild(overlay);
+
+            const gameNameInput = overlay.querySelector('#web-build-game-name');
+            const versionInput = overlay.querySelector('#web-build-version');
+            const authorInput = overlay.querySelector('#web-build-author');
+            const folderInput = overlay.querySelector('#web-build-folder');
+            const descriptionInput = overlay.querySelector('#web-build-description');
+            const outputFolderInput = overlay.querySelector('#web-build-output-folder');
+            const browseBtn = overlay.querySelector('#web-build-browse');
+            const openFolderCheckbox = overlay.querySelector('#web-build-open-folder');
+            const cancelBtn = overlay.querySelector('#web-build-cancel');
+            const submitBtn = overlay.querySelector('#web-build-submit');
+            const closeBtn = overlay.querySelector('#web-build-close');
+            const errorBox = overlay.querySelector('#web-build-error');
+
+            overlay.querySelector('#web-build-info-scene').textContent = sanitizeText(initialData.initialScene, 'scenes/mainScene.scene');
+            overlay.querySelector('#web-build-info-resolution').textContent = `${initialData.windowWidth || 1280} x ${initialData.windowHeight || 720}`;
+            overlay.querySelector('#web-build-info-render').textContent = `FPS: ${initialData.fpsLimit || 0} | AA: ${initialData.antialias ? 'ON' : 'OFF'} | Mipmaps: ${initialData.useMipmaps ? 'ON' : 'OFF'} | UI Mipmaps: ${initialData.useInterfaceMipmaps ? 'ON' : 'OFF'}`;
+
+            gameNameInput.value = defaultGameName;
+            versionInput.value = sanitizeText(initialData.version, '1.0.0');
+            authorInput.value = sanitizeText(initialData.author, '');
+            folderInput.value = defaultBuildFolder;
+            descriptionInput.value = sanitizeText(initialData.description, '');
+            outputFolderInput.value = defaultOutputFolder;
+
+            if (!canUsePicker) {
+                browseBtn.disabled = true;
+                browseBtn.title = 'Picker unavailable';
+            }
+
+            let folderManuallyEdited = false;
+
+            function showDialogError(message) {
+                if (!message) {
+                    errorBox.textContent = '';
+                    errorBox.style.display = 'none';
+                    return;
+                }
+                errorBox.textContent = message;
+                errorBox.style.display = 'block';
+            }
+
+            function cleanup(result) {
+                windowRef.removeEventListener('keydown', onKeyDown, true);
+                overlay.remove();
+                resolve(result);
+            }
+
+            function submit() {
+                const gameName = sanitizeText(gameNameInput.value, defaultGameName);
+                const version = sanitizeText(versionInput.value, '1.0.0');
+                const author = sanitizeText(authorInput.value, '');
+                const description = sanitizeText(descriptionInput.value, '');
+                const outputFolder = normalizeFsPath(outputFolderInput.value);
+                const buildFolderName = sanitizeFolderName(folderInput.value, sanitizeFolderName(gameName, 'web-build'));
+
+                if (!gameName) {
+                    showDialogError('Game name is required.');
+                    gameNameInput.focus();
+                    return;
+                }
+                if (!outputFolder) {
+                    showDialogError('Please select an output folder.');
+                    outputFolderInput.focus();
+                    return;
+                }
+
+                const projectRoot = normalizeFsPath(initialData.projectRoot || '');
+                const requestedBuildRoot = joinPath(outputFolder, buildFolderName);
+                if (projectRoot && isSameOrDescendantPath(requestedBuildRoot, projectRoot)) {
+                    showDialogError('Choose an output folder outside the project folder to avoid recursive export.');
+                    outputFolderInput.focus();
+                    return;
+                }
+
+                showDialogError('');
+                cleanup({
+                    gameName,
+                    version,
+                    author,
+                    description,
+                    outputFolder,
+                    requestedFolderName: buildFolderName,
+                    openFolderOnFinish: !!openFolderCheckbox.checked
+                });
+            }
+
+            function onKeyDown(event) {
+                if (documentRef.getElementById('modal-overlay')?.style.display === 'flex') return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cleanup(null);
+                    return;
+                }
+                if (event.key === 'Enter' && event.target && event.target.tagName !== 'TEXTAREA') {
+                    event.preventDefault();
+                    submit();
+                }
+            }
+
+            gameNameInput.addEventListener('input', () => {
+                if (folderManuallyEdited) return;
+                folderInput.value = sanitizeFolderName(gameNameInput.value, 'web-build');
+            });
+            folderInput.addEventListener('input', () => {
+                folderManuallyEdited = true;
+            });
+
+            browseBtn.onclick = () => {
+                if (!canUsePicker) return;
+                const startPath = normalizeFsPath(outputFolderInput.value || defaultOutputFolder || initialData.projectRoot || 'C:/');
+                showPicker('Select Build Output Folder', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    outputFolderInput.value = normalizeFsPath(pickedPath);
+                    showDialogError('');
+                });
+            };
+
+            cancelBtn.onclick = () => cleanup(null);
+            closeBtn.onclick = () => cleanup(null);
+            submitBtn.onclick = () => submit();
+
+            overlay.addEventListener('mousedown', (event) => {
+                if (event.target === overlay) cleanup(null);
+            });
+
+            windowRef.addEventListener('keydown', onKeyDown, true);
+            windowRef.setTimeout(() => gameNameInput.focus(), 20);
+        });
+    }
+
+    function buildWebReadme(buildConfig) {
+        const lines = [
+            `${buildConfig.gameName} - Web Build`,
+            '',
+            'This folder was generated by EDGE Editor.',
+            '',
+            'Contents:',
+            '- index.html: entry point to run the game in browser',
+            '- project/: exported game project assets',
+            '- engine/: runtime engine files',
+            '- build-config.json: build metadata and runtime settings',
+            '- Run-Web-Build.bat: starts a local test server on port 8081',
+            '',
+            'Run locally with a static server:',
+            '1. Double-click Run-Web-Build.bat',
+            '2. Or run manually: python -m http.server 8081',
+            '3. Open: http://localhost:8081',
+            '',
+            'Metadata:',
+            `- Name: ${buildConfig.gameName}`,
+            `- Version: ${buildConfig.version}`,
+            `- Author: ${buildConfig.author || 'N/A'}`,
+            `- Generated At: ${buildConfig.generatedAt}`
+        ];
+        return lines.join('\n');
+    }
+
+    function buildWebLauncherBat(buildConfig) {
+        const gameName = sanitizeText(buildConfig && buildConfig.gameName, 'EDGE Web Game');
+        return [
+            '@echo off',
+            'setlocal',
+            'cd /d "%~dp0"',
+            `echo Starting ${gameName} on http://localhost:8081`,
+            'start "" "http://localhost:8081"',
+            'python -m http.server 8081',
+            'if errorlevel 1 (',
+            '    echo.',
+            '    echo Python was not found. Install Python or run another static server on port 8081.',
+            '    pause',
+            ')',
+            'endlocal'
+        ].join('\r\n');
+    }
+
+    function buildWebIndexHtml(buildConfig) {
+        const serializedConfig = serializeJsonForScript(buildConfig);
+        const gameName = escapeHtml(buildConfig.gameName || 'EDGE Web Game');
+        const gameDescription = escapeHtml(buildConfig.description || '');
+        const importCacheKey = encodeURIComponent(String(buildConfig.assetCacheKey || buildConfig.generatedAt || Date.now()));
+
+        return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="${gameDescription}">
+    <title>${gameName}</title>
+    <style>
+        :root { color-scheme: dark; }
+        html, body {
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            font-family: "Segoe UI", sans-serif;
+        }
+        #game-canvas {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #f2f2f2;
+            background: radial-gradient(circle at 20% 20%, #272727 0%, #101010 45%, #000 100%);
+            letter-spacing: 0.06em;
+            z-index: 9999;
+        }
+        #fps-counter {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            background: rgba(30, 30, 30, 0.85);
+            color: #ddd;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: "Consolas", monospace;
+            font-size: 11px;
+            z-index: 10001;
+            pointer-events: none;
+            display: none;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(8px);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            min-width: 160px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">Loading ${gameName}...</div>
+    <div id="fps-counter">0 FPS</div>
+    <canvas id="game-canvas"></canvas>
+
+    <script id="EDGE-build-config" type="application/json">${serializedConfig}</script>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./engine/Runtime.js?v=${importCacheKey}",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/",
+                "three/nodes": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/nodes/Nodes.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+        const buildConfig = JSON.parse(document.getElementById('EDGE-build-config').textContent || '{}');
+        document.title = buildConfig.gameName || 'EDGE Web Game';
+
+        window.THREE = THREE;
+        window.FBXLoader = FBXLoader;
+
+        const projectRoot = String(buildConfig.projectRoot || 'project').replace(/\\\\/g, '/').replace(/^\\/+/g, '').replace(/\\/+$/g, '');
+        const initialScene = String(buildConfig.initialScene || 'scenes/mainScene.scene').replace(/\\\\/g, '/').replace(/^\\/+/g, '');
+        const buildAssetCacheKey = encodeURIComponent(String(buildConfig.assetCacheKey || buildConfig.generatedAt || Date.now()));
+        window.projectRoot = projectRoot;
+        window.__EDGEBuildConfig = buildConfig;
+        window.__EDGEBuildAssetCacheKey = buildAssetCacheKey;
+
+        installStaticFsBridge(buildConfig);
+
+        const { Engine } = await import('./engine/core/Engine.js?v=' + buildAssetCacheKey);
+
+        import('./engine/libs/rapier.js?v=' + buildAssetCacheKey).then(RAPIER => {
+            window.RAPIER = RAPIER;
+            return RAPIER.init();
+        }).then(async () => {
+            const canvas = document.getElementById('game-canvas');
+            const renderSettings = buildConfig.render || {};
+            const useAA = renderSettings.antialias !== false;
+            const useMip = renderSettings.useMipmaps !== false;
+            const useInterfaceMip = renderSettings.useInterfaceMipmaps !== false;
+            const useVsync = renderSettings.vsync !== false;
+
+            const engine = new Engine(canvas, false, {
+                antialias: useAA,
+                useMipmaps: useMip,
+                useInterfaceMipmaps: useInterfaceMip
+            });
+            window.engineRef = engine;
+            if (engine.loop) engine.loop.vsync = useVsync;
+
+            if (renderSettings.showFPS === true) {
+                engine.showFPS = true;
+                const fpsEl = document.getElementById('fps-counter');
+                if (fpsEl) fpsEl.style.display = 'block';
+            }
+
+            const resScale = Number.isFinite(Number(renderSettings.internalRes))
+                ? Number(renderSettings.internalRes)
+                : 1.0;
+            if (engine.renderer) {
+                engine.renderer.setPixelRatio(window.devicePixelRatio * resScale);
+                if (!useAA) {
+                    canvas.style.imageRendering = 'pixelated';
+                    canvas.style.imageRendering = 'crisp-edges';
+                }
+            }
+
+            const fpsLimit = Number.isFinite(Number(renderSettings.fpsLimit))
+                ? Number(renderSettings.fpsLimit)
+                : 0;
+            if (engine.loop) engine.loop.targetFPS = fpsLimit;
+
+            engine.initPhysics();
+            await loadGameScene(engine);
+        }).catch((error) => {
+            console.error('Initialization error:', error);
+            const loadingEl = document.getElementById('loading');
+            if (loadingEl) loadingEl.textContent = 'Error: ' + (error && error.message ? error.message : String(error));
+        });
+
+        async function loadGameScene(engine) {
+            try {
+                const gcPath = projectRoot + '/gameController.json';
+                const gcResponse = await fetch('/fs/read?path=' + encodeURIComponent(gcPath));
+                const fallbackGCData = {
+                    initialScene: initialScene,
+                    globalLogicPath: String(buildConfig.globalLogicPath || '').replace(/\\\\/g, '/').replace(/^\\/+/g, '')
+                };
+                if (gcResponse.ok) {
+                    const gcData = await gcResponse.json();
+                    window.gcData = {
+                        ...fallbackGCData,
+                        ...(gcData || {})
+                    };
+                } else {
+                    window.gcData = fallbackGCData;
+                }
+
+                if (engine.applyInterfaceMipmapSetting) {
+                    engine.applyInterfaceMipmapSetting(window.gcData?.useInterfaceMipmaps !== false);
+                }
+
+                const scenePath = projectRoot + '/' + initialScene;
+                const response = await fetch('/fs/read?path=' + encodeURIComponent(scenePath));
+                if (!response.ok) {
+                    throw new Error('Scene file not found: ' + scenePath);
+                }
+
+                const sceneText = await response.text();
+                const sceneData = JSON.parse(sceneText);
+                await engine.fromJSON(sceneData);
+
+                if (sceneData.initialCamera) {
+                    const initialCam = engine.gameObjects.find((go) => go.type === 'Camera' && go.name === sceneData.initialCamera);
+                    if (initialCam && initialCam.cameraComponent) {
+                        if (typeof engine.setActiveCamera === 'function') engine.setActiveCamera(initialCam);
+                        else engine.camera = initialCam.cameraComponent;
+                    }
+                }
+
+                await engine.start();
+                if (engine.guiManager) await engine.guiManager.loadProjectGUI(projectRoot);
+
+                const loadingEl = document.getElementById('loading');
+                if (loadingEl) loadingEl.style.display = 'none';
+            } catch (error) {
+                console.error('Error loading game scene:', error);
+                const loadingEl = document.getElementById('loading');
+                if (loadingEl) loadingEl.textContent = 'Error loading scene: ' + (error && error.message ? error.message : String(error));
+            }
+        }
+
+        function installStaticFsBridge(config) {
+            if (window.__EDGEStaticFsBridgeInstalled) return;
+            window.__EDGEStaticFsBridgeInstalled = true;
+
+            const root = normalizePath(config && config.projectRoot ? config.projectRoot : 'project').replace(/^\\/+/g, '').replace(/\\/+$/g, '');
+            const rootLower = root.toLowerCase();
+            const absoluteProjectRoot = normalizePath(config && config.projectAbsoluteRoot ? config.projectAbsoluteRoot : '').replace(/\\/+$/g, '');
+            const absoluteRootLower = absoluteProjectRoot.toLowerCase();
+
+            function normalizePath(value) {
+                let normalized = String(value || '').trim().replace(/\\\\/g, '/');
+                if (!normalized) return '';
+                if (/^[a-zA-Z]:$/.test(normalized)) normalized += '/';
+                normalized = normalized.replace(/^([a-zA-Z]):\\/+/, (_match, letter) => letter.toUpperCase() + ':/');
+                return normalized;
+            }
+
+            function encodePath(path) {
+                return path
+                    .split('/')
+                    .filter(Boolean)
+                    .map((segment) => encodeURIComponent(segment))
+                    .join('/');
+            }
+
+            function toBuildAssetPath(inputPath) {
+                let normalized = normalizePath(inputPath || '');
+                if (!normalized) return normalized;
+
+                const lower = normalized.toLowerCase();
+                if (absoluteRootLower && lower.startsWith(absoluteRootLower)) {
+                    normalized = normalized.substring(absoluteProjectRoot.length);
+                    if (!normalized.startsWith('/')) normalized = '/' + normalized;
+                    normalized = root + normalized;
+                }
+
+                const engineMarker = '/engine/';
+                const lowered = normalized.toLowerCase();
+                const engineMarkerIndex = lowered.indexOf(engineMarker);
+                if (engineMarkerIndex >= 0) {
+                    normalized = 'engine/' + normalized.substring(engineMarkerIndex + engineMarker.length);
+                } else if (lowered.startsWith('/engine/')) {
+                    normalized = normalized.substring(1);
+                } else if (lowered.startsWith('engine/')) {
+                    // Keep engine-relative path as-is.
+                } else if (lowered.startsWith('/' + rootLower + '/')) {
+                    normalized = normalized.substring(1);
+                } else if (rootLower && !lowered.startsWith(rootLower + '/')) {
+                    if (normalized.startsWith('/')) normalized = root + normalized;
+                    else normalized = root + '/' + normalized;
+                }
+
+                normalized = normalized.replace(/^\\/+/g, '');
+                if (!normalized) return '';
+                return './' + encodePath(normalized);
+            }
+
+            function appendCacheKey(url) {
+                const cacheKey = String(config && (config.assetCacheKey || config.generatedAt) || '').trim();
+                if (!cacheKey) return url;
+                return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(cacheKey);
+            }
+
+            function rewriteAssetUrl(rawUrl) {
+                if (typeof rawUrl !== 'string') return rawUrl;
+                if (/^(data:|blob:|about:|javascript:)/i.test(rawUrl)) return rawUrl;
+
+                let parsed;
+                try {
+                    parsed = new URL(rawUrl, window.location.href);
+                } catch (_error) {
+                    return rawUrl;
+                }
+
+                const pathName = normalizePath(parsed.pathname).toLowerCase();
+                const isFsRead = pathName === '/fs/read' || pathName.endsWith('/fs/read');
+                const isFsImport = pathName === '/fs/import' || pathName.endsWith('/fs/import');
+                if (!isFsRead && !isFsImport) return rawUrl;
+
+                const mapped = toBuildAssetPath(parsed.searchParams.get('path') || '');
+                return mapped ? appendCacheKey(mapped) : rawUrl;
+            }
+
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = (input, init) => {
+                if (typeof input === 'string') {
+                    return originalFetch(rewriteAssetUrl(input), init);
+                }
+                if (typeof URL !== 'undefined' && input instanceof URL) {
+                    return originalFetch(rewriteAssetUrl(input.toString()), init);
+                }
+                if (typeof Request !== 'undefined' && input instanceof Request) {
+                    const rewritten = rewriteAssetUrl(input.url);
+                    if (rewritten !== input.url) {
+                        return originalFetch(new Request(rewritten, input), init);
+                    }
+                }
+                return originalFetch(input, init);
+            };
+
+            function patchElementSrc(ElementCtor) {
+                if (!ElementCtor || !ElementCtor.prototype) return;
+                const descriptor = Object.getOwnPropertyDescriptor(ElementCtor.prototype, 'src');
+                if (!descriptor || typeof descriptor.get !== 'function' || typeof descriptor.set !== 'function') return;
+
+                Object.defineProperty(ElementCtor.prototype, 'src', {
+                    configurable: true,
+                    enumerable: descriptor.enumerable,
+                    get() {
+                        return descriptor.get.call(this);
+                    },
+                    set(value) {
+                        const rewritten = rewriteAssetUrl(String(value || ''));
+                        descriptor.set.call(this, rewritten);
+                    }
+                });
+            }
+
+            patchElementSrc(window.HTMLImageElement);
+            patchElementSrc(window.HTMLAudioElement);
+        }
+    </script>
+</body>
+</html>`;
+    }
+
+    async function uiBuildForWeb() {
+        const projectRoot = normalizeFsPath(windowRef.projectRoot || '');
+        if (!projectRoot) {
+            notifyUser('No project open!', 'error');
+            return;
+        }
+
+        try {
+            await projectSaveController.saveProject();
+        } catch (error) {
+            console.warn('Auto-save failed before web build:', error);
+        }
+
+        const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
+        const fallbackName = sanitizeText(projectData.name || projectRoot.split('/').filter(Boolean).pop(), 'EDGEGame');
+        const fallbackVersion = sanitizeText(projectData.version, '1.0.0');
+        const fallbackAuthor = sanitizeText(projectData.author, '');
+        const fallbackDescription = sanitizeText(projectData.description, '');
+
+        const gcData = windowRef.gcData || {};
+        const initialScene = sanitizeText(gcData.initialScene, 'scenes/mainScene.scene').replace(/^\/+/, '');
+        const globalLogicPath = sanitizeText(gcData.globalLogicPath, '').replace(/^\/+/, '');
+        const renderInfo = {
+            windowWidth: Number.isFinite(Number(gcData.windowWidth)) ? Number(gcData.windowWidth) : 1280,
+            windowHeight: Number.isFinite(Number(gcData.windowHeight)) ? Number(gcData.windowHeight) : 720,
+            internalRes: Number.isFinite(Number(gcData.internalRes)) ? Number(gcData.internalRes) : 1,
+            fpsLimit: Number.isFinite(Number(gcData.fpsLimit)) ? Number(gcData.fpsLimit) : 0,
+            antialias: gcData.antialias !== undefined ? !!gcData.antialias : true,
+            useMipmaps: gcData.useMipmaps !== undefined ? !!gcData.useMipmaps : true,
+            useInterfaceMipmaps: gcData.useInterfaceMipmaps !== undefined ? !!gcData.useInterfaceMipmaps : true,
+            vsync: gcData.vsync !== undefined ? !!gcData.vsync : true,
+            showFPS: !!(windowRef.engineRef && windowRef.engineRef.showFPS)
+        };
+
+        const dialogData = await openWebBuildDialog({
+            projectRoot,
+            gameName: fallbackName,
+            version: fallbackVersion,
+            author: fallbackAuthor,
+            description: fallbackDescription,
+            outputFolder: getParentPath(projectRoot) || projectRoot,
+            buildFolderName: sanitizeFolderName(fallbackName, 'web-build'),
+            initialScene,
+            ...renderInfo
+        });
+
+        if (!dialogData) return;
+
+        try {
+            notifyUser('Generating Web build...');
+
+            const requestedBuildRoot = joinPath(dialogData.outputFolder, dialogData.requestedFolderName);
+            const finalBuildRoot = await findAvailableBuildRoot(requestedBuildRoot);
+
+            if (isSameOrDescendantPath(finalBuildRoot, projectRoot)) {
+                throw new Error('Web build output must stay outside the project folder to avoid recursive copying.');
+            }
+
+            await apiPostJson('/api/create_folder', { path: finalBuildRoot });
+            notifyUser('Copying project files...');
+            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'));
+            notifyUser('Packaging runtime files...');
+            const runtimeCopyStats = await copyRuntimeEngineSubset(finalBuildRoot);
+
+            const buildConfig = {
+                gameName: dialogData.gameName,
+                version: dialogData.version,
+                author: dialogData.author,
+                description: dialogData.description,
+                generatedAt: new Date().toISOString(),
+                assetCacheKey: Date.now().toString(36),
+                projectRoot: 'project',
+                projectAbsoluteRoot: projectRoot,
+                initialScene,
+                globalLogicPath,
+                render: renderInfo
+            };
+
+            await writeTextFile(joinPath(finalBuildRoot, 'build-config.json'), JSON.stringify(buildConfig, null, 2));
+            await writeTextFile(joinPath(finalBuildRoot, 'index.html'), buildWebIndexHtml(buildConfig));
+            await writeTextFile(joinPath(finalBuildRoot, 'README.txt'), buildWebReadme(buildConfig));
+            await writeTextFile(joinPath(finalBuildRoot, 'Run-Web-Build.bat'), buildWebLauncherBat(buildConfig));
+
+            if (finalBuildRoot !== requestedBuildRoot) {
+                notifyUser('Target folder was in use. Build created at: ' + finalBuildRoot);
+            }
+            if (projectCopyStats.skippedBuildDirs > 0) {
+                notifyUser(`Ignored ${projectCopyStats.skippedBuildDirs} old web build folder(s) inside the project.`);
+            }
+            notifyUser(`Runtime packaged: ${runtimeCopyStats.fileCount} files + ${runtimeCopyStats.extraDirectoryCount} asset folders.`);
+            notifyUser('Web build complete: ' + finalBuildRoot);
+
+            if (dialogData.openFolderOnFinish) {
+                windowRef.fetch('/api/show_in_explorer', {
+                    method: 'POST',
+                    body: JSON.stringify({ path: joinPath(finalBuildRoot, 'index.html') })
+                }).catch(() => undefined);
+            }
+        } catch (error) {
+            console.error('Web build failed:', error);
+            notifyUser('Web build failed: ' + resolveErrorMessage(error), 'error');
+        }
+    }
+
+    windowRef.uiBuildForWeb = uiBuildForWeb;
+
+    const controller = {
+        projectSceneController,
+        projectAssetCreationController,
+        projectImportController,
+        gameControllerUIController,
+        gameControllerDataController,
+        projectManagerController,
+        projectLifecycleController,
+        projectSaveController,
+        projectPlayController,
+        uiBuildForWeb
+    };
+
+    windowRef.__projectWorkflowBootstrapController = controller;
+    setEditorContextValue('projectWorkflowBootstrapController', controller);
+    return controller;
+}
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,37 @@
+﻿import { createEditorStartupBootstrapController } from './EditorStartupBootstrapController.js?v=1';
+import { createEditorRuntimeHooksController } from '../ui/EditorRuntimeHooksController.js?v=1';
+import { createPrefabEditModeController } from '../prefabs/PrefabEditModeController.js?v=1';
+import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
+import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=26';
+import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=12';
+import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=2';
+import { createPilotCameraController } from '../camera/PilotCameraController.js?v=2';
+import { createRaycastController } from '../selection/RaycastController.js?v=1';
+import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=4';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=3';
+import {
+    DeleteObjectCommand,
+    CompositeCommand,
+    DuplicateObjectCommand,
+    SetTransformCommand
+} from '../history/Commands.js?v=13';
+
+export function getEditorStartupInteractionBootstrapDependencies() {
+    return {
+        createEditorStartupBootstrapController,
+        createEditorRuntimeHooksController,
+        createPrefabEditModeController,
+        createAssetPanelsBootstrapController,
+        createAssetDirectoryController,
+        createAssetSidebarController,
+        createEditorInteractionBootstrapController,
+        createPilotCameraController,
+        createRaycastController,
+        createEditorHotkeysController,
+        createViewportInteractionController,
+        DeleteObjectCommand,
+        CompositeCommand,
+        DuplicateObjectCommand,
+        SetTransformCommand
+    };
+}

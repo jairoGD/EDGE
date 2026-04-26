@@ -1,0 +1,105 @@
+{
+  "initialScene": "scenes/mainScene.scene",
+  "globalLogicPath": "logics/global.logic",
+  "useInterfaceMipmaps": true,
+  "globalVars": [],
+  "actions": [
+    {
+      "name": "up",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "w"
+        }
+      ]
+    },
+    {
+      "name": "down",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "s"
+        }
+      ]
+    },
+    {
+      "name": "right",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "d"
+        }
+      ]
+    },
+    {
+      "name": "left",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "a"
+        }
+      ]
+    },
+    {
+      "name": "attack",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "0"
+        }
+      ]
+    }
+  ],
+  "axes": [
+    {
+      "name": "mouseX",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaX",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    },
+    {
+      "name": "mouseY",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaY",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    },
+    {
+      "name": "Horizontal",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "d",
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "name": "Vertical",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "w",
+          "scale": 1
+        }
+      ]
+    }
+  ],
+  "axis2": [],
+  "windowWidth": 1280,
+  "windowHeight": 720,
+  "internalRes": 1,
+  "fpsLimit": 0,
+  "antialias": false,
+  "useMipmaps": false,
+  "vsync": true
+}
