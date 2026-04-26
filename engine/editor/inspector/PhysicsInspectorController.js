@@ -52,6 +52,11 @@ export function createPhysicsInspectorController(options = {}) {
                     ${ui.input('inspector-collider-scale-z', (obj.colliderScale?.z !== undefined ? obj.colliderScale.z : 1).toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
                 </div>
 
+                <div id="physics-static-props" style="display: ${obj.physicsType === 'STATIC' ? 'block' : 'none'}">
+                    ${ui.header('Static Props')}
+                    ${ui.row('Friction', ui.input('inspector-friction', obj.friction || 0.5, 'number', 'step="0.1" min="0"'))}
+                </div>
+
                 <div id="physics-dynamic-props" style="display: ${(obj.physicsType === 'DYNAMIC' || obj.physicsType === 'CHARACTER') ? 'block' : 'none'}">
                     ${ui.header(obj.physicsType === 'CHARACTER' ? 'Props' : 'Rigid Body Props')}
                     ${ui.row('Mass', ui.input('inspector-mass', obj.mass, 'number', 'step="0.1"'))}
