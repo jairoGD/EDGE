@@ -16,6 +16,35 @@ export class ObjectStateNodeExecutionService {
         });
     }
 
+    _normalizeVariableType(typeName, runtime) {
+        if (runtime && typeof runtime.normalizeLogicVariableTypeName === 'function') {
+            return runtime.normalizeLogicVariableTypeName(typeName);
+        }
+        const token = String(typeName || '').trim().toLowerCase();
+        if (token === 'int' || token === 'integer') return 'Int';
+        if (token === 'string' || token === 'str' || token === 'text') return 'String';
+        if (token === 'boolean' || token === 'bool') return 'Boolean';
+        if (token === 'array' || token === 'list') return 'Array';
+        if (token === 'object') return 'Object';
+        if (token === 'vector2' || token === 'vec2') return 'Vector2';
+        if (token === 'vector3' || token === 'vec3') return 'Vector3';
+        if (token === 'prefab') return 'Prefab';
+        return 'Float';
+    }
+
+    _buildVariableDescriptor(name, typeName, value, saveEnabled, runtime) {
+        const normalizedType = this._normalizeVariableType(typeName, runtime);
+        const coercedValue = runtime && typeof runtime.coerceLogicVariableValue === 'function'
+            ? runtime.coerceLogicVariableValue(normalizedType, value)
+            : value;
+        return {
+            name: String(name || ''),
+            type: normalizedType,
+            value: coercedValue,
+            saveEnabled: !!saveEnabled
+        };
+    }
+
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
         runtime.node = node;
@@ -29,6 +58,64 @@ export class ObjectStateNodeExecutionService {
                 const variable = target.vars.find((entry) => entry && entry.name === varName);
                 if (variable) variable.value = runtime.coerceLogicVariableValue(variable.type, value);
             }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-new-var') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const varNameRaw = runtime.resolveData(node, 'varName');
+            const varTypeRaw = runtime.resolveData(node, 'varType');
+            const initialValue = runtime.resolveData(node, 'value');
+            const saveEnabled = !!runtime.resolveData(node, 'saveEnabled');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const varName = String(varNameRaw || '').trim();
+            const data = this._ensureNodeData(node);
+
+            data.created = false;
+            data.value = 0;
+            data.output = 0;
+
+            if (!target) {
+                runtime.emitLogicDiagnostic('warn', 'logic.target.unresolved', {
+                    nodeLabel: runtime.describeNode(node),
+                    targetHint: String(targetInput || '').trim() || '[Self]'
+                }, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+                runtime.followExec('execOut');
+                return { handled: true, stop: true };
+            }
+
+            if (!varName) {
+                runtime.followExec('execOut');
+                return { handled: true, stop: true };
+            }
+
+            if (!Array.isArray(target.vars)) target.vars = [];
+            let variable = target.vars.find((entry) => entry && String(entry.name || '').trim() === varName);
+
+            if (!variable) {
+                variable = this._buildVariableDescriptor(varName, varTypeRaw, initialValue, saveEnabled, runtime);
+                target.vars.push(variable);
+                data.created = true;
+            } else {
+                const targetKey = String(target.uuid || target.name || 'target');
+                const warningKey = `${targetKey}::${varName}`;
+                if (data._lastExistsWarningKey !== warningKey) {
+                    data._lastExistsWarningKey = warningKey;
+                    runtime.emitLogicDiagnostic('warn', 'logic.variable.alreadyExists', {
+                        varName,
+                        objectName: String(target.name || 'Object')
+                    }, {
+                        nodeLabel: runtime.describeNode(node)
+                    });
+                }
+            }
+
+            const outputValue = variable ? variable.value : 0;
+            data.value = outputValue;
+            data.output = outputValue;
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }

@@ -24,7 +24,7 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=187';
+import { LogicRunner } from './LogicRunner.js?v=190';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -11678,11 +11678,12 @@ export class Engine {
         return this._normalizeLogicVariableDescriptor({ name: '', type, value }).value;
     }
 
-    _applySavedVariablesToTarget(targetVariables, savedVariables) {
+    _applySavedVariablesToTarget(targetVariables, savedVariables, options = {}) {
         if (!Array.isArray(targetVariables) || !Array.isArray(savedVariables) || savedVariables.length === 0) {
             return 0;
         }
 
+        const createMissing = !!(options && options.createMissing);
         const savedMap = new Map();
         savedVariables.forEach((entry) => {
             if (!entry || typeof entry !== 'object') return;
@@ -11692,15 +11693,38 @@ export class Engine {
         });
 
         let appliedCount = 0;
+        const targetMap = new Map();
         targetVariables.forEach((variable) => {
             const normalized = this._normalizeLogicVariableDescriptor(variable);
             const name = String(normalized.name || '').trim();
-            if (!name || !normalized.saveEnabled) return;
+            if (!name) return;
+            targetMap.set(name, variable);
+            if (!normalized.saveEnabled) return;
             const savedEntry = savedMap.get(name);
             if (!savedEntry) return;
             variable.value = this._coerceLoadedVariableValue(normalized.type, savedEntry.value);
             appliedCount += 1;
         });
+
+        if (createMissing) {
+            savedMap.forEach((savedEntry, name) => {
+                if (targetMap.has(name)) return;
+                const normalizedSaved = this._normalizeLogicVariableDescriptor({
+                    name,
+                    type: savedEntry.type,
+                    value: savedEntry.value,
+                    saveEnabled: true
+                });
+                targetVariables.push({
+                    name,
+                    type: normalizedSaved.type,
+                    value: normalizedSaved.value,
+                    saveEnabled: true
+                });
+                appliedCount += 1;
+            });
+        }
+
         return appliedCount;
     }
 
@@ -11814,11 +11838,11 @@ export class Engine {
         if (typeof window !== 'undefined') {
             if (!window.gcData || typeof window.gcData !== 'object') window.gcData = {};
             if (!Array.isArray(window.gcData.globalVars)) window.gcData.globalVars = [];
-            appliedGlobals += this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals);
+            appliedGlobals += this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
         }
 
         if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars)) {
-            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals);
+            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals, { createMissing: true });
         }
 
         for (const savedObject of savedObjects) {
@@ -11826,7 +11850,11 @@ export class Engine {
             const target = (savedObject.uuid ? this.getGameObjectByUUID(savedObject.uuid) : null)
                 || (savedObject.name ? this.getGameObjectByName(savedObject.name) : null);
             if (!target || !Array.isArray(target.vars)) continue;
-            appliedObjects += this._applySavedVariablesToTarget(target.vars, Array.isArray(savedObject.vars) ? savedObject.vars : []);
+            appliedObjects += this._applySavedVariablesToTarget(
+                target.vars,
+                Array.isArray(savedObject.vars) ? savedObject.vars : [],
+                { createMissing: true }
+            );
         }
 
         const prefabPreloadEntries = [...savedGlobals];

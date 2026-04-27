@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=91';
+import { LogicSystem } from '../logic/LogicSystem.js?v=96';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -1044,6 +1044,8 @@ export function createPanelContent(type, panel) {
         window.uiLogicEditorLoad = async function (path) {
             const normalizedPath = normalizeLogicPath(path);
             await logicSystem.load(normalizedPath);
+            window.__logicEditorCurrentPath = normalizedPath;
+            window.__logicEditorLastLoadedPath = normalizedPath;
             logicFileSearchInput.value = '';
             await refreshLogicFileDropdown(normalizedPath);
             if (window.refreshLogicStates) window.refreshLogicStates();
@@ -1068,6 +1070,7 @@ export function createPanelContent(type, panel) {
             const shouldOpenPreferred = options.openPreferred === true;
 
             logicSystem.currentPath = '';
+            window.__logicEditorCurrentPath = '';
             logicSystem.states = [];
             logicSystem.activeStateId = null;
             logicSystem.startupStateId = null;
