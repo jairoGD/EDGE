@@ -154,6 +154,17 @@ export class DataNodeExecutionService {
         return this._handleToString(node, runtime);
     }
 
+    _handleConstBoolean(node, runtime) {
+        const raw = runtime.resolveData(node, 'value');
+        const data = this._ensureNodeData(node);
+        if (typeof runtime.coerceLogicVariableValue === 'function') {
+            data.output = runtime.coerceLogicVariableValue('Boolean', raw);
+        } else {
+            data.output = !!raw;
+        }
+        return { handled: true, stop: false };
+    }
+
     _handleConstVector3(node, runtime) {
         const data = this._ensureNodeData(node);
         data.output = {
@@ -454,6 +465,7 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-const-float') return this._handleConstFloat(node, runtime);
         if (node.type === 'EDGE-const-int') return this._handleConstInt(node, runtime);
         if (node.type === 'EDGE-const-string') return this._handleConstString(node, runtime);
+        if (node.type === 'EDGE-const-boolean') return this._handleConstBoolean(node, runtime);
         if (node.type === 'EDGE-const-vector3') return this._handleConstVector3(node, runtime);
         if (node.type === 'EDGE-const-vector2') return this._handleConstVector2(node, runtime);
         if (node.type === 'EDGE-reroute') return this._handleReroute(node, runtime);

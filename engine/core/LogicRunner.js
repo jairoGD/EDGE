@@ -310,6 +310,24 @@ export class LogicRunner {
         return 'Float';
     }
 
+    _coerceLogicBooleanValue(value) {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return false;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     _coerceLogicVariableValue(type, value) {
         const normalizedType = String(type == null ? '' : type).trim().toLowerCase();
 
@@ -357,7 +375,7 @@ export class LogicRunner {
             }
         }
 
-        if (normalizedType === 'boolean' || normalizedType === 'bool') return !!value;
+        if (normalizedType === 'boolean' || normalizedType === 'bool') return this._coerceLogicBooleanValue(value);
 
         if (normalizedType === 'float' || normalizedType === 'number') {
             const numberValue = Number(value);
@@ -1977,6 +1995,17 @@ export class LogicRunner {
 }\n`;
             }
 
+            if (node.type === 'EDGE-const-boolean') {
+                const value = getVal('value');
+                const nid = node.id.replace(/-/g, '_');
+                str += `{
+    const boolValue_${nid} = ${value};
+    node_${nid}_data["output"] = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function")
+        ? engine.logicRunner._coerceLogicVariableValue("Boolean", boolValue_${nid})
+        : !!boolValue_${nid};
+}\n`;
+            }
+
             if (node.type === 'EDGE-const-vector3') {
                 const x = getVal('value', 'x');
                 const y = getVal('value', 'y');
@@ -3004,6 +3033,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             toComparableNumber: (value) => this._toComparableNumber(value),
             toComparableString: (value) => this._toComparableString(value),
             getLogicValueType: (value) => this._getLogicValueType(value),
+            coerceLogicVariableValue: (type, value) => this._coerceLogicVariableValue(type, value),
             getTargetMap: (sourceNode) => (index && index.linksByTarget ? index.linksByTarget.get(sourceNode.id) : null)
         });
     }
@@ -3341,7 +3371,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-add', 'EDGE-sub', 'EDGE-mul', 'EDGE-div', 'EDGE-mod', 'EDGE-pow',
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
-                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-vector3', 'EDGE-const-vector2',
+                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
                         'EDGE-key', 'EDGE-mouse', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',

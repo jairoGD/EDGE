@@ -598,7 +598,11 @@ export function createFileInspectorController(options = {}) {
                         Load Scene
                     </button>
                 ` : ''}
-                ${isCurrentlyLoaded && buildSceneInspectorContent ? buildSceneInspectorContent() : ''}
+                ${isCurrentlyLoaded && buildSceneInspectorContent ? `
+                    <div class="inspector-tab-content">
+                        ${buildSceneInspectorContent()}
+                    </div>
+                ` : ''}
             </div>
         `;
 

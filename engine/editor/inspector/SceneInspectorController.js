@@ -254,10 +254,6 @@ export function createSceneInspectorController(options = {}) {
                         <div style="font-size: 10px; color: #666;">Mist color follows Ambient Color.</div>
                     </div>
                 </div>
-                <button class="gc-btn-small" style="padding: 6px 8px; width: 100%; font-size: 11px; margin-top: 10px; background: var(--editor-success); color: var(--editor-surface-1);"
-                        onclick="window.saveProject()">
-                    Save Scene Assets
-                </button>
             </div>
         `;
         const backgroundContent = `

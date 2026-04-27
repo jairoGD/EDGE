@@ -28,18 +28,12 @@ export function createGameControllerUIController(options = {}) {
         if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
         return undefined;
     };
-    const GLOBAL_VAR_TYPE_COLOR = {
-        Float: '#4fc1ff',
-        Int: '#9cdcfe',
-        String: '#ce9178',
-        Boolean: 'var(--editor-success)',
-        Array: '#dcdcaa',
-        Object: '#c586c0',
-        Vector2: '#56b6c2',
-        Vector3: '#61afef',
-        Prefab: '#d19a66'
-    };
     const GLOBAL_VAR_TYPES = ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'];
+
+    function getGlobalVarTypeClass(type) {
+        const normalized = String(type || 'String').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        return `gc-global-var-row-type-${normalized || 'string'}`;
+    }
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -143,10 +137,10 @@ export function createGameControllerUIController(options = {}) {
     function buildGlobalVarRow(variable) {
         const normalized = normalizeGlobalVariable(variable);
         const type = normalized.type;
-        const color = GLOBAL_VAR_TYPE_COLOR[type] || 'var(--editor-text-muted)';
+        const typeClass = getGlobalVarTypeClass(type);
         const saveEnabled = !!normalized.saveEnabled;
         return `
-            <div class="gc-list-item gc-global-var-row" data-type="${escapeHtml(type)}" data-save-enabled="${saveEnabled ? 'true' : 'false'}" style="--gc-var-color:${color};">
+            <div class="gc-list-item gc-global-var-row ${typeClass}" data-type="${escapeHtml(type)}" data-save-enabled="${saveEnabled ? 'true' : 'false'}">
                 <span class="go-var-indicator gc-global-var-indicator"></span>
                 <label class="gc-global-var-save-toggle" title="Include this variable in Save Game / Load Game">
                     <input type="checkbox" class="gc-global-var-save-enabled" ${saveEnabled ? 'checked' : ''}>

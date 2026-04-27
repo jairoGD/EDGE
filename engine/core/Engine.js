@@ -11537,6 +11537,24 @@ export class Engine {
         return String(source.globalLogicPath || '').trim().replace(/\\/g, '/');
     }
 
+    _coerceLogicVariableBooleanValue(value) {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return false;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     _normalizeLogicVariableDescriptor(variable) {
         if (!variable || typeof variable !== 'object') {
             return { name: '', type: 'String', value: '', saveEnabled: false };
@@ -11556,7 +11574,7 @@ export class Engine {
             } else if (type === 'Array') {
                 value = Array.isArray(value) ? [...value] : [];
             } else if (type === 'Boolean') {
-                value = !!value;
+                value = this._coerceLogicVariableBooleanValue(value);
             } else if (type === 'Object') {
                 value = value && typeof value === 'object'
                     ? { uuid: value.uuid || '', name: value.name || '' }
@@ -11610,7 +11628,7 @@ export class Engine {
                 return [];
             }
         }
-        if (type === 'Boolean') return !!value;
+        if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);
         if (type === 'Object') {
             return value && typeof value === 'object'
                 ? { uuid: String(value.uuid || ''), name: String(value.name || '') }

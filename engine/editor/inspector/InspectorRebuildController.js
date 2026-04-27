@@ -319,7 +319,7 @@ export function createInspectorRebuildController(options = {}) {
                     }
 
                     let html = window.buildMatInspectorHTML(material, absolutePath, 'mat-');
-                    contentDiv.innerHTML = html;
+                    contentDiv.innerHTML = `<div class="inspector-tab-content">${html}</div>`;
                     window.bindMatInspectorEvents(material, absolutePath, 'mat-', rebuildInspector);
                     return;
                 }

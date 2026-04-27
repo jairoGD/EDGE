@@ -1263,6 +1263,18 @@ export class NodeRegistry {
                     { id: 'output', label: 'Value', type: 'string' }
                 ]
             },
+            'EDGE-const-boolean': {
+                type: 'EDGE-const-boolean',
+                title: 'BOOLEAN',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'boolean', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'boolean' }
+                ]
+            },
             'EDGE-const-vector3': {
                 type: 'EDGE-const-vector3',
                 title: 'VECTOR3',
