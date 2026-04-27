@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=67';
+import { NodeRegistry } from './NodeRegistry.js?v=72';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';

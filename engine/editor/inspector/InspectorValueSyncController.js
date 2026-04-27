@@ -103,6 +103,10 @@ export function createInspectorValueSyncController(options = {}) {
             if (dynamicProps) {
                 dynamicProps.style.display = (go.physicsType === 'DYNAMIC' || go.physicsType === 'CHARACTER') ? 'block' : 'none';
             }
+            const staticProps = document.getElementById('physics-static-props');
+            if (staticProps) {
+                staticProps.style.display = go.physicsType === 'STATIC' ? 'block' : 'none';
+            }
 
             const updateCheckbox = (id, checked) => {
                 const checkbox = document.getElementById(id);

@@ -107,37 +107,37 @@ export function createGameControllerUIController(options = {}) {
             const uuid = variable.value && typeof variable.value === 'object' ? String(variable.value.uuid || '') : '';
             const name = variable.value && typeof variable.value === 'object' ? String(variable.value.name || '') : '';
             return `
-                <input type="text" class="gc-global-var-value gc-global-var-object-display" value="${escapeHtml(display)}" placeholder="Drag object here..." readonly style="cursor:pointer; flex:1;">
+                <input type="text" class="gc-global-var-value gc-global-var-object-display gc-flex-fill" value="${escapeHtml(display)}" placeholder="Drag object here..." readonly>
                 <button type="button" class="gc-btn-small gc-global-var-object-pick" title="Select object">Pick</button>
                 <input type="hidden" class="gc-global-var-object-uuid" value="${escapeHtml(uuid)}">
                 <input type="hidden" class="gc-global-var-object-name" value="${escapeHtml(name)}">`;
         }
         if (type === 'Prefab') {
             return `
-                <input type="text" class="gc-input gc-global-var-value gc-global-var-prefab-path" value="${escapeHtml(String(variable.value || ''))}" placeholder="prefabs/MyPrefab.prefab" style="flex:1; min-width:0;">
+                <input type="text" class="gc-input gc-global-var-value gc-global-var-prefab-path gc-flex-fill" value="${escapeHtml(String(variable.value || ''))}" placeholder="prefabs/MyPrefab.prefab">
                 <button type="button" class="gc-btn-small gc-global-var-prefab-browse" title="Browse prefab">...</button>`;
         }
         if (type === 'Vector2') {
             const value = variable.value && typeof variable.value === 'object' ? variable.value : { x: 0, y: 0 };
             return `
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X" style="width:50%;">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y" style="width:50%;">`;
+                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-half" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X">
+                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-half" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">`;
         }
         if (type === 'Vector3') {
             const value = variable.value && typeof variable.value === 'object' ? variable.value : { x: 0, y: 0, z: 0 };
             return `
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X" style="width:33.33%;">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y" style="width:33.33%;">
-                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec" data-axis="z" value="${Number(value.z) || 0}" step="0.01" placeholder="Z" style="width:33.33%;">`;
+                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="x" value="${Number(value.x) || 0}" step="0.01" placeholder="X">
+                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">
+                <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="z" value="${Number(value.z) || 0}" step="0.01" placeholder="Z">`;
         }
         if (type === 'Array') {
             const display = Array.isArray(variable.value) ? `[${variable.value.length} items]` : '[]';
-            return `<input type="text" class="gc-input gc-global-var-value" value="${escapeHtml(display)}" readonly placeholder="[ ]" style="flex:1;">`;
+            return `<input type="text" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(display)}" readonly placeholder="[ ]">`;
         }
         const inputType = type === 'Float' || type === 'Int' ? 'number' : 'text';
         const step = type === 'Float' ? '0.01' : (type === 'Int' ? '1' : null);
         const stepAttr = step ? ` step="${step}"` : '';
-        return `<input type="${inputType}" class="gc-input gc-global-var-value" value="${escapeHtml(variable.value)}"${stepAttr} style="flex:1;">`;
+        return `<input type="${inputType}" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(variable.value)}"${stepAttr}>`;
     }
 
     function buildGlobalVarRow(variable) {
@@ -146,17 +146,17 @@ export function createGameControllerUIController(options = {}) {
         const color = GLOBAL_VAR_TYPE_COLOR[type] || 'var(--editor-text-muted)';
         const saveEnabled = !!normalized.saveEnabled;
         return `
-            <div class="gc-list-item gc-global-var-row" data-type="${escapeHtml(type)}" style="display:flex; align-items:center; gap:6px;">
-                <span class="go-var-indicator" style="background:${color};"></span>
-                <label class="gc-global-var-save-toggle" title="Include this variable in Save Game / Load Game" style="display:flex; align-items:center; justify-content:center; width:22px; height:22px; cursor:pointer; flex:none; border:1px solid ${saveEnabled ? 'var(--editor-accent)' : 'var(--editor-border)'}; border-radius:4px; background:${saveEnabled ? 'rgba(59,130,246,0.18)' : 'var(--editor-bg-elevated)'};">
-                    <input type="checkbox" class="gc-global-var-save-enabled" ${saveEnabled ? 'checked' : ''} style="display:none;">
-                    <span aria-hidden="true" style="width:14px; height:14px; pointer-events:none; background:${saveEnabled ? 'var(--editor-success)' : 'var(--editor-accent-strong)'}; -webkit-mask-image:url('engine/editor/ui/icons/save.svg'); -webkit-mask-repeat:no-repeat; -webkit-mask-position:center; -webkit-mask-size:contain; mask-image:url('engine/editor/ui/icons/save.svg'); mask-repeat:no-repeat; mask-position:center; mask-size:contain;"></span>
+            <div class="gc-list-item gc-global-var-row" data-type="${escapeHtml(type)}" data-save-enabled="${saveEnabled ? 'true' : 'false'}" style="--gc-var-color:${color};">
+                <span class="go-var-indicator gc-global-var-indicator"></span>
+                <label class="gc-global-var-save-toggle" title="Include this variable in Save Game / Load Game">
+                    <input type="checkbox" class="gc-global-var-save-enabled" ${saveEnabled ? 'checked' : ''}>
+                    <span aria-hidden="true" class="gc-global-var-save-icon"></span>
                 </label>
-                <input type="text" class="gc-input gc-global-var-name" placeholder="Name" value="${escapeHtml(normalized.name)}" style="flex:1; min-width:0;">
-                <select class="gc-input gc-global-var-type" style="width:110px; color:${color};">
+                <input type="text" class="gc-input gc-global-var-name gc-flex-fill" placeholder="Name" value="${escapeHtml(normalized.name)}">
+                <select class="gc-input gc-global-var-type">
                     ${GLOBAL_VAR_TYPES.map((entry) => `<option value="${entry}" ${entry === type ? 'selected' : ''}>${entry}</option>`).join('')}
                 </select>
-                <div class="gc-global-var-value-wrap" style="display:flex; align-items:center; gap:4px; flex:1; min-width:0;">
+                <div class="gc-global-var-value-wrap gc-flex-fill">
                     ${getGlobalVarRowWidget(normalized)}
                 </div>
                 <button type="button" class="gc-btn-small gc-global-var-del" title="Remove">&times;</button>
@@ -204,26 +204,15 @@ export function createGameControllerUIController(options = {}) {
         windowRef.uiShowAssetPicker = async function (callback, typeFilter = null) {
             const modal = documentRef.createElement('div');
             modal.id = 'asset-picker-modal';
-            Object.assign(modal.style, {
-                position: 'fixed',
-                top: '0',
-                left: '0',
-                width: '100%',
-                height: '100%',
-                background: 'rgba(0,0,0,0.8)',
-                zIndex: '10000',
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center'
-            });
+            modal.className = 'gc-asset-picker-overlay';
             modal.innerHTML = `
-                <div style="background: var(--editor-surface-3); padding: 20px; border-radius: 5px; width: 400px; max-height: 80vh; display: flex; flex-direction: column;">
-                    <h3 style="color: #dcb67a; margin-top: 0;">Select Object</h3>
-                    <input type="text" id="asset-picker-search" placeholder="Search objects..." style="width: 100%; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 8px; margin-bottom: 15px; box-sizing: border-box;">
-                    <div id="asset-picker-list" style="flex: 1; overflow-y: auto; background: var(--editor-surface-1); border: 1px solid var(--editor-border-strong); padding: 5px;">
+                <div class="gc-asset-picker-dialog">
+                    <h3 class="gc-asset-picker-title">Select Object</h3>
+                    <input type="text" id="asset-picker-search" class="gc-asset-picker-search" placeholder="Search objects...">
+                    <div id="asset-picker-list" class="gc-asset-picker-list">
                         Loading...
                     </div>
-                    <button onclick="document.getElementById('asset-picker-modal').remove()" style="margin-top: 15px; padding: 8px; background: var(--editor-border-strong); color: white; border: none; cursor: pointer;">Cancel</button>
+                    <button onclick="document.getElementById('asset-picker-modal').remove()" class="gc-asset-picker-cancel">Cancel</button>
                 </div>
             `;
             documentRef.body.appendChild(modal);
@@ -241,19 +230,14 @@ export function createGameControllerUIController(options = {}) {
                 }) : [];
 
                 if (objects.length === 0) {
-                    listDiv.innerHTML = '<div style="color: #666; padding: 10px; font-style: italic;">No objects found</div>';
+                    listDiv.innerHTML = '<div class="gc-asset-picker-empty">No objects found</div>';
                     return;
                 }
 
                 objects.forEach((gameObject) => {
                     const row = documentRef.createElement('div');
-                    row.style.padding = '8px 12px';
-                    row.style.cursor = 'pointer';
-                    row.style.color = 'var(--editor-text)';
-                    row.style.borderBottom = '1px solid var(--editor-input-bg)';
+                    row.className = 'gc-asset-picker-row';
                     row.innerText = `${gameObject.name} (${gameObject.type})`;
-                    row.onmouseover = () => { row.style.background = 'var(--editor-border)'; };
-                    row.onmouseout = () => { row.style.background = 'transparent'; };
                     row.onclick = () => {
                         callback(gameObject);
                         modal.remove();
@@ -269,6 +253,61 @@ export function createGameControllerUIController(options = {}) {
 
     function getGameControllerPanel() {
         return documentRef.getElementById('panel-gamecontroller-container');
+    }
+
+    function setActiveGameControllerTab(tabId, panelOverride = null) {
+        const panel = panelOverride || getGameControllerPanel();
+        if (!panel) return false;
+        const normalizedTabId = String(tabId || '').trim();
+        if (!normalizedTabId) return false;
+
+        const navItems = Array.from(panel.querySelectorAll('.gc-nav-item[data-gc-tab]'));
+        const tabPanels = Array.from(panel.querySelectorAll('.gc-tab-panel[data-gc-panel]'));
+        if (navItems.length === 0 || tabPanels.length === 0) return false;
+
+        let found = false;
+        navItems.forEach((item) => {
+            const itemTab = String(item.getAttribute('data-gc-tab') || '').trim();
+            const isActive = itemTab === normalizedTabId;
+            if (isActive) found = true;
+            item.classList.toggle('is-active', isActive);
+            item.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            item.setAttribute('tabindex', isActive ? '0' : '-1');
+        });
+        if (!found) return false;
+
+        tabPanels.forEach((section) => {
+            const sectionTab = String(section.getAttribute('data-gc-panel') || '').trim();
+            const isActive = sectionTab === normalizedTabId;
+            section.classList.toggle('is-active', isActive);
+            section.hidden = !isActive;
+        });
+        panel.setAttribute('data-gc-active-tab', normalizedTabId);
+        return true;
+    }
+
+    function initializeGameControllerTabs(panelOverride = null) {
+        const panel = panelOverride || getGameControllerPanel();
+        if (!panel) return false;
+        const navItems = Array.from(panel.querySelectorAll('.gc-nav-item[data-gc-tab]'));
+        if (navItems.length === 0) return false;
+
+        const requestedTab = String(panel.getAttribute('data-gc-active-tab') || '').trim();
+        const defaultTab = String(navItems[0].getAttribute('data-gc-tab') || '').trim();
+        const targetTab = requestedTab || defaultTab;
+        if (!targetTab) return false;
+        if (setActiveGameControllerTab(targetTab, panel)) return true;
+        return setActiveGameControllerTab(defaultTab, panel);
+    }
+
+    function handleGameControllerTabClick(event) {
+        const panel = getGameControllerPanel();
+        if (!panel || !panel.contains(event.target)) return;
+        const tabButton = event.target.closest('.gc-nav-item[data-gc-tab]');
+        if (!tabButton) return;
+        event.preventDefault();
+        const tabId = tabButton.getAttribute('data-gc-tab');
+        if (tabId) setActiveGameControllerTab(tabId, panel);
     }
 
     function getGlobalLogicInput() {
@@ -480,27 +519,22 @@ export function createGameControllerUIController(options = {}) {
         else delete div.dataset.deadzone;
         if (binding.threshold !== undefined) div.dataset.threshold = String(binding.threshold);
         else delete div.dataset.threshold;
-        div.style.fontSize = '11px';
-        div.style.background = 'var(--editor-border)';
-        div.style.padding = '2px 5px';
-        div.style.borderRadius = '3px';
-        div.style.marginBottom = '2px';
 
         const displayValue = getBindingDisplayValue(binding);
         let extraHTML = '';
         if (mode === 'axis') {
             const scaleValue = parseBindingNumber(binding?.scale, 1);
             extraHTML = `
-                <span style="color:var(--editor-text-soft); margin-left:5px;">Scale:</span>
-                <input type="number" class="gc-binding-scale" value="${scaleValue}" step="0.1" style="width:40px; background:none; border:none; color:white; font-size:10px;">
+                <span class="gc-binding-scale-label">Scale:</span>
+                <input type="number" class="gc-binding-scale gc-binding-scale-input" value="${scaleValue}" step="0.1">
             `;
         }
 
         div.innerHTML = `
-            <span style="flex:1">${displayValue}</span>
+            <span class="gc-binding-value">${displayValue}</span>
             ${extraHTML}
-            <button class="gc-btn-small" style="padding:0 6px;" title="Edit Binding" onclick="window.uiGCEditBinding(this.parentElement)">Edit</button>
-            <button class="gc-btn-small" style="padding:0 6px;" title="Remove Binding" onclick="this.parentElement.remove()">&times;</button>
+            <button class="gc-btn-small gc-binding-btn" title="Edit Binding" onclick="window.uiGCEditBinding(this.parentElement)">Edit</button>
+            <button class="gc-btn-small gc-binding-btn" title="Remove Binding" onclick="this.parentElement.remove()">&times;</button>
         `;
         if (!existingItem) contentDiv.appendChild(div);
     }
@@ -519,17 +553,14 @@ export function createGameControllerUIController(options = {}) {
         if (!list) return;
 
         const div = documentRef.createElement('div');
-        div.className = 'gc-section';
-        div.style.background = 'rgba(255,255,255,0.02)';
-        div.style.padding = '8px';
-        div.style.marginBottom = '8px';
+        div.className = 'gc-section gc-mapping-card';
         div.innerHTML = `
             <div class="gc-row">
-                <input type="text" class="gc-input gc-action-name" placeholder="Action Name" value="${action?.name || ''}" style="flex:1">
+                <input type="text" class="gc-input gc-action-name gc-flex-fill" placeholder="Action Name" value="${action?.name || ''}">
                 <button class="gc-btn-small" title="Remove Action" onclick="this.parentElement.parentElement.remove()">&times;</button>
             </div>
-            <div class="gc-binding-list" style="margin-left: 15px; margin-top: 5px;"></div>
-            <button class="gc-btn-small" style="width:100%; margin-top:5px; font-size:10px;" onclick="window.uiGCCaptureBinding(this.previousElementSibling, 'action')">+ Add Binding (Capture)</button>
+            <div class="gc-binding-list"></div>
+            <button class="gc-btn-small gc-binding-add-btn" onclick="window.uiGCCaptureBinding(this.previousElementSibling, 'action')">+ Add Binding (Capture)</button>
         `;
         list.appendChild(div);
 
@@ -543,17 +574,14 @@ export function createGameControllerUIController(options = {}) {
         if (!list) return;
 
         const div = documentRef.createElement('div');
-        div.className = 'gc-section';
-        div.style.background = 'rgba(255,255,255,0.02)';
-        div.style.padding = '8px';
-        div.style.marginBottom = '8px';
+        div.className = 'gc-section gc-mapping-card';
         div.innerHTML = `
             <div class="gc-row">
-                <input type="text" class="gc-input gc-axis-name" placeholder="Axis Name" value="${axis?.name || ''}" style="flex:1">
+                <input type="text" class="gc-input gc-axis-name gc-flex-fill" placeholder="Axis Name" value="${axis?.name || ''}">
                 <button class="gc-btn-small" title="Remove Axis" onclick="this.parentElement.parentElement.remove()">&times;</button>
             </div>
-            <div class="gc-binding-list" style="margin-left: 15px; margin-top: 5px;"></div>
-            <button class="gc-btn-small" style="width:100%; margin-top:5px; font-size:10px;" onclick="window.uiGCCaptureBinding(this.previousElementSibling, 'axis')">+ Add Binding (Capture)</button>
+            <div class="gc-binding-list"></div>
+            <button class="gc-btn-small gc-binding-add-btn" onclick="window.uiGCCaptureBinding(this.previousElementSibling, 'axis')">+ Add Binding (Capture)</button>
         `;
         list.appendChild(div);
 
@@ -567,22 +595,19 @@ export function createGameControllerUIController(options = {}) {
         if (!list) return;
 
         const div = documentRef.createElement('div');
-        div.className = 'gc-section';
-        div.style.background = 'rgba(255,255,255,0.02)';
-        div.style.padding = '8px';
-        div.style.marginBottom = '8px';
+        div.className = 'gc-section gc-mapping-card';
         div.innerHTML = `
             <div class="gc-row">
-                <input type="text" class="gc-input gc-axis2-name" placeholder="Axis2 Name" value="${axis2?.name || ''}" style="flex:1">
+                <input type="text" class="gc-input gc-axis2-name gc-flex-fill" placeholder="Axis2 Name" value="${axis2?.name || ''}">
                 <button class="gc-btn-small" title="Remove Axis2" onclick="this.parentElement.parentElement.remove()">&times;</button>
             </div>
-            <div class="gc-row" style="margin-top:5px; font-size:11px;">
-                <span style="width:50px;">X Axis:</span>
-                <input type="text" class="gc-input gc-axis2-x" placeholder="e.g. Horizontal" value="${axis2?.xAxis || ''}" style="flex:1">
+            <div class="gc-row gc-axis2-row">
+                <span class="gc-axis2-label">X Axis:</span>
+                <input type="text" class="gc-input gc-axis2-x gc-flex-fill" placeholder="e.g. Horizontal" value="${axis2?.xAxis || ''}">
             </div>
-            <div class="gc-row" style="margin-top:2px; font-size:11px;">
-                <span style="width:50px;">Y Axis:</span>
-                <input type="text" class="gc-input gc-axis2-y" placeholder="e.g. Vertical" value="${axis2?.yAxis || ''}" style="flex:1">
+            <div class="gc-row gc-axis2-row gc-axis2-row-tight">
+                <span class="gc-axis2-label">Y Axis:</span>
+                <input type="text" class="gc-input gc-axis2-y gc-flex-fill" placeholder="e.g. Vertical" value="${axis2?.yAxis || ''}">
             </div>
         `;
         list.appendChild(div);
@@ -590,22 +615,12 @@ export function createGameControllerUIController(options = {}) {
 
     function uiGCCaptureBinding(contentDiv, mode, existingBindingItem = null) {
         const overlay = documentRef.createElement('div');
-        overlay.style.position = 'fixed';
-        overlay.style.top = '0';
-        overlay.style.left = '0';
-        overlay.style.width = '100%';
-        overlay.style.height = '100%';
-        overlay.style.background = 'rgba(0,0,0,0.8)';
-        overlay.style.zIndex = '20000';
-        overlay.style.display = 'flex';
-        overlay.style.flexDirection = 'column';
-        overlay.style.alignItems = 'center';
-        overlay.style.justifyContent = 'center';
+        overlay.className = 'gc-capture-overlay';
         overlay.innerHTML = `
-            <div style="font-size:24px; color:white; margin-bottom:10px;">Capturing Input...</div>
-            <div style="color:var(--editor-text-muted);">Press any Key, Mouse Button, or Gamepad Button</div>
-            <div class="gc-capture-hint" style="color:var(--editor-text-soft); font-size:12px; margin-top:20px;">Move mouse or joystick axis for Axis mapping</div>
-            <button class="pm-btn gc-capture-cancel" style="margin-top:30px; background:var(--editor-border-strong);">Cancel</button>
+            <div class="gc-capture-title">Capturing Input...</div>
+            <div class="gc-capture-subtitle">Press any Key, Mouse Button, or Gamepad Button</div>
+            <div class="gc-capture-hint">Move mouse or joystick axis for Axis mapping</div>
+            <button class="pm-btn gc-capture-cancel">Cancel</button>
         `;
         documentRef.body.appendChild(overlay);
 
@@ -740,12 +755,10 @@ export function createGameControllerUIController(options = {}) {
         pollGamepadCapture();
 
         const deltaZone = documentRef.createElement('div');
-        deltaZone.style.marginTop = '20px';
-        deltaZone.style.display = 'flex';
-        deltaZone.style.gap = '10px';
+        deltaZone.className = 'gc-capture-mouse-axis';
         deltaZone.innerHTML = `
-            <button class="gc-btn-small" style="padding:10px;">Mouse X Axis</button>
-            <button class="gc-btn-small" style="padding:10px;">Mouse Y Axis</button>
+            <button class="gc-btn-small gc-capture-axis-btn">Mouse X Axis</button>
+            <button class="gc-btn-small gc-capture-axis-btn">Mouse Y Axis</button>
         `;
         overlay.appendChild(deltaZone);
 
@@ -847,6 +860,7 @@ export function createGameControllerUIController(options = {}) {
 
         const panel = getGameControllerPanel();
         if (!panel) return;
+        initializeGameControllerTabs(panel);
 
         const applyDataToPanel = () => {
             const initSceneInput = panel.querySelector('#gc-initial-scene');
@@ -1071,6 +1085,8 @@ export function createGameControllerUIController(options = {}) {
         windowRef.uiGCOpenGlobalLogic = uiGCOpenGlobalLogic;
         windowRef.uiGCBrowseGlobalLogic = uiGCBrowseGlobalLogic;
         windowRef.uiGCCreateGlobalLogic = uiGCCreateGlobalLogic;
+        windowRef.uiGCSetActiveTab = setActiveGameControllerTab;
+        windowRef.initializeGameControllerTabs = initializeGameControllerTabs;
         windowRef.getGCDataFromUI = getGCDataFromUI;
         windowRef.setGCDataToUI = setGCDataToUI;
         windowRef.populateSceneDropdown = populateSceneDropdown;
@@ -1079,6 +1095,7 @@ export function createGameControllerUIController(options = {}) {
     function installListeners() {
         if (windowRef.__gameControllerUIChangeListenerInstalled) return;
         documentRef.addEventListener('change', handleRenderingSettingChange);
+        documentRef.addEventListener('click', handleGameControllerTabClick);
         documentRef.addEventListener('click', handleGlobalVarPanelClick);
         documentRef.addEventListener('change', handleGlobalVarPanelChange);
         windowRef.__gameControllerUIChangeListenerInstalled = true;
@@ -1094,6 +1111,8 @@ export function createGameControllerUIController(options = {}) {
         uiGCOpenGlobalLogic,
         uiGCBrowseGlobalLogic,
         uiGCCreateGlobalLogic,
+        uiGCSetActiveTab: setActiveGameControllerTab,
+        initializeGameControllerTabs,
         getGCDataFromUI,
         setGCDataToUI,
         populateSceneDropdown,
@@ -1103,6 +1122,7 @@ export function createGameControllerUIController(options = {}) {
 
     installGlobals();
     installListeners();
+    initializeGameControllerTabs();
 
     windowRef.__gameControllerUIController = controller;
     setEditorContextValue('gameControllerUIController', controller);
