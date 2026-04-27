@@ -212,22 +212,31 @@ export class DeleteObjectCommand {
                 obj = this.engine.createGameObject(this.serializedObject.name, this.serializedObject.uuid);
             }
 
-            // Restore Transform
-            if (obj && this.serializedObject.transform) {
-                const t = this.serializedObject.transform;
-                obj.setPosition(t.position.x, t.position.y, t.position.z);
-                obj.setRotation(t.rotation.x, t.rotation.y, t.rotation.z);
-                obj.setScale(t.scale.x, t.scale.y, t.scale.z);
+            if (obj && typeof obj.fromJSON === 'function') {
+                obj.fromJSON(this.serializedObject);
             }
-            // Restore properties
-            if (obj && this.serializedObject.focalLength) {
-                obj.focalLength = this.serializedObject.focalLength;
+
+            // Restore parent hierarchy (including bone parenting metadata loaded by fromJSON).
+            if (obj) {
+                const parentUUID = this.serializedObject.parentUUID || null;
+                const parent = parentUUID
+                    ? this.engine.gameObjects.find((g) => g.uuid === parentUUID)
+                    : null;
+                obj.setParent(parent || null);
             }
+
+            // Rebuild visual mesh/material state exactly as serialized.
             if (obj && this.serializedObject.meshPath) {
-                obj.meshPath = this.serializedObject.meshPath;
                 if (window.engineRef && window.engineRef.loadMeshForObject) {
                     window.engineRef.loadMeshForObject(obj);
                 }
+            } else if (obj && window.engineRef && typeof window.engineRef.applyMaterialsToMesh === 'function') {
+                window.engineRef.applyMaterialsToMesh(obj).catch(() => { /* ignore restore-time material errors */ });
+            }
+
+            // Recreate physics body if needed.
+            if (obj && obj.physicsType && obj.physicsType !== 'NONE' && typeof obj.initPhysicsBody === 'function') {
+                obj.initPhysicsBody(this.engine);
             }
 
             // Move to correct index if possible (push adds to end, so we might need to splice)
@@ -236,6 +245,7 @@ export class DeleteObjectCommand {
             // If strict order matters, we'd handle it. For now, end is fine.
 
             if (window.refreshOutliner) window.refreshOutliner();
+            if (window.refreshInspector) window.refreshInspector();
         }
     }
 }
