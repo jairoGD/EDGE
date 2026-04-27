@@ -18,6 +18,7 @@ import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
+import { ParticleEmitter } from './ParticleEmitter.js?v=13';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
@@ -426,6 +427,12 @@ export class Engine {
                     go.body.wakeUp();
                 }
             });
+
+            this.gameObjects.forEach((go) => {
+                if (go && typeof go.resetParticleEmitterRuntime === 'function') {
+                    go.resetParticleEmitterRuntime(true);
+                }
+            });
         }
         this.time.reset();
         this._animationIntentFrame = 0;
@@ -653,6 +660,11 @@ export class Engine {
 
     stop() {
         this.isPlaying = false;
+        this.gameObjects.forEach((go) => {
+            if (go && typeof go.resetParticleEmitterRuntime === 'function') {
+                go.resetParticleEmitterRuntime(true);
+            }
+        });
         this.updateLighting(); // Restore editor visuals
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
@@ -1392,6 +1404,30 @@ export class Engine {
             this.stats.scripts = sTime;
         }
 
+        // Editor-Mode Physics Sync (pre-particle):
+        // keep collider transforms aligned with edited mesh transforms before particle raycasts.
+        if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
+            for (let i = 0; i < this.gameObjects.length; i++) {
+                const go = this.gameObjects[i];
+                if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
+                    go.syncPhysicsToMesh();
+                }
+            }
+        }
+
+        // Particle emitters are also previewed in editor mode (not only during Play).
+        if (this.isPlaying || this.isEditorMode) {
+            const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
+                ? this.time.deltaTime
+                : (1 / 60);
+            this.gameObjects.forEach((go) => {
+                if (!go || go.enabled === false) return;
+                if (typeof go.updateParticleEmitter === 'function') {
+                    go.updateParticleEmitter(dt, this);
+                }
+            });
+        }
+
         this.gameObjects.forEach(go => {
             if (typeof go.updateAudioPlayback === 'function') {
                 go.updateAudioPlayback(this);
@@ -1400,18 +1436,6 @@ export class Engine {
 
         // Update physics debug visualization
         if (this.debugDrawer) {
-            // Editor-Mode Foolproof Physics Sync:
-            // Ensure physics bodies match the visual mesh perfectly at all times when not playing.
-            // This handles Inspector live-drags, Keyboard shortcuts, and undo/redo automatically.
-            if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
-                for (let i = 0; i < this.gameObjects.length; i++) {
-                    const go = this.gameObjects[i];
-                    if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
-                        go.syncPhysicsToMesh();
-                    }
-                }
-            }
-
             this.debugDrawer.update();
         }
 
@@ -4866,6 +4890,8 @@ export class Engine {
             go = new Empty(name);
         } else if (prefabData.type === 'Speaker') {
             go = new Speaker(name);
+        } else if (prefabData.type === 'ParticleEmitter') {
+            go = new ParticleEmitter(name);
         } else {
             go = new GameObject(name);
         }
@@ -5263,6 +5289,12 @@ export class Engine {
         const uniqueName = this.getUniqueName(name, parent);
         const light = new SpotLight(uniqueName, uuid);
         return this._initGameObject(light, parent);
+    }
+
+    createParticleEmitter(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        const emitter = new ParticleEmitter(uniqueName, uuid);
+        return this._initGameObject(emitter, parent);
     }
 
     clearScene() {
@@ -5675,6 +5707,20 @@ export class Engine {
                         light.target.position.set(0, -1, 0);
                         light.add(light.target);
                         group.add(light);
+                    } else if (data.type === 'ParticleEmitter') {
+                        const geometry = new THREE.BufferGeometry();
+                        geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+                        const material = new THREE.PointsMaterial({
+                            color: data?.particle?.startColor !== undefined ? data.particle.startColor : 0xffffff,
+                            size: 0.25,
+                            sizeAttenuation: true,
+                            transparent: true,
+                            opacity: 0.85,
+                            depthWrite: false
+                        });
+                        const points = new THREE.Points(geometry, material);
+                        points.name = `${data.name || 'ParticleEmitter'}_Preview`;
+                        group.add(points);
                     }
 
                     if (data.children) {
@@ -6092,6 +6138,8 @@ export class Engine {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
                     go = new Speaker(data.name, data.uuid);
+                } else if (data.type === 'ParticleEmitter') {
+                    go = new ParticleEmitter(data.name, data.uuid);
                 } else if (data.type === 'Empty') {
                     go = new Empty(data.name, data.uuid);
                 } else {

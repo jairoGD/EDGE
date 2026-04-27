@@ -39,6 +39,8 @@ export class CreateObjectCommand {
             obj = this.engine.createPointLight(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'SpotLight') {
             obj = this.engine.createSpotLight(this.objectName, this.createdObjectUUID, parent);
+        } else if (this.type === 'ParticleEmitter') {
+            obj = this.engine.createParticleEmitter(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'PrefabActor') {
             obj = this.engine.createPrefabActor(this.objectName, this.prefabPath, this.createdObjectUUID, parent);
         } else if (this.type === 'Empty') {
@@ -196,6 +198,12 @@ export class DeleteObjectCommand {
                 obj = this.engine.createSpeaker(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'GlobalLight' || this.serializedObject.type === 'DirectionalLight') {
                 obj = this.engine.createDirectionalLight(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'PointLight') {
+                obj = this.engine.createPointLight(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'SpotLight') {
+                obj = this.engine.createSpotLight(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'ParticleEmitter') {
+                obj = this.engine.createParticleEmitter(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'PrefabActor') {
                 obj = this.engine.createPrefabActor(this.serializedObject.name, this.serializedObject.prefabPath, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'Empty') {

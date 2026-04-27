@@ -13,6 +13,7 @@ export function createInspectorBootstrapController(options = {}) {
     const createDataInspectorBindingControllerRef = options.createDataInspectorBindingController || null;
     const createCameraRenderInspectorControllerRef = options.createCameraRenderInspectorController || null;
     const createLightRenderInspectorControllerRef = options.createLightRenderInspectorController || null;
+    const createParticleEmitterRenderInspectorControllerRef = options.createParticleEmitterRenderInspectorController || null;
     const createSpeakerAudioInspectorControllerRef = options.createSpeakerAudioInspectorController || null;
     const createRenderInspectorBindingControllerRef = options.createRenderInspectorBindingController || null;
     const createSpeakerAudioInspectorBindingControllerRef = options.createSpeakerAudioInspectorBindingController || null;
@@ -41,6 +42,7 @@ export function createInspectorBootstrapController(options = {}) {
         || !createDataInspectorBindingControllerRef
         || !createCameraRenderInspectorControllerRef
         || !createLightRenderInspectorControllerRef
+        || !createParticleEmitterRenderInspectorControllerRef
         || !createSpeakerAudioInspectorControllerRef
         || !createRenderInspectorBindingControllerRef
         || !createSpeakerAudioInspectorBindingControllerRef
@@ -191,6 +193,14 @@ export function createInspectorBootstrapController(options = {}) {
 
     const buildLightRenderInspectorContent = (...args) => lightRenderInspectorController.buildLightRenderInspectorContent(...args);
 
+    const particleEmitterRenderInspectorController = createParticleEmitterRenderInspectorControllerRef({
+        windowRef: windowRef,
+        createInspectorSection: (...args) => createInspectorSection(...args),
+        getEditorUI: () => windowRef.editorUI
+    });
+
+    const buildParticleEmitterRenderInspectorContent = (...args) => particleEmitterRenderInspectorController.buildParticleEmitterRenderInspectorContent(...args);
+
     const speakerAudioInspectorController = createSpeakerAudioInspectorControllerRef({
         windowRef: windowRef,
         createInspectorSection: (...args) => createInspectorSection(...args),
@@ -203,8 +213,13 @@ export function createInspectorBootstrapController(options = {}) {
         THREE,
         windowRef: windowRef,
         PropertyChangeCommand,
+        getEngine: () => getEngine(),
+        getProjectRoot: () => getProjectRoot(),
+        relativizePath: (...args) => relativizePath(...args),
+        showPicker: (...args) => showPicker(...args),
         getHistory: () => getHistory(),
         markSceneDirty: (...args) => markSceneDirty(...args),
+        refreshInspector: (...args) => controller.refreshInspector(...args),
         updateCameraPreview: () => windowRef.updateCameraPreview && windowRef.updateCameraPreview(),
         setLockedInspectorUUID: (value) => {
             windowRef.lockedInspectorUUID = value || null;
@@ -325,6 +340,7 @@ export function createInspectorBootstrapController(options = {}) {
         createInspectorSection: (...args) => createInspectorSection(...args),
         buildCameraRenderInspectorContent: (...args) => buildCameraRenderInspectorContent(...args),
         buildLightRenderInspectorContent: (...args) => buildLightRenderInspectorContent(...args),
+        buildParticleEmitterRenderInspectorContent: (...args) => buildParticleEmitterRenderInspectorContent(...args),
         buildSpeakerAudioInspectorContent: (...args) => buildSpeakerAudioInspectorContent(...args),
         buildPhysicsInspectorContent: (...args) => buildPhysicsInspectorContent(...args),
         buildLogicInspectorContent: (...args) => buildLogicInspectorContent(...args),

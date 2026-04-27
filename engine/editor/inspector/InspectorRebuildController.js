@@ -24,6 +24,7 @@ export function createInspectorRebuildController(options = {}) {
     const createInspectorSection = (...args) => (typeof options.createInspectorSection === 'function' ? options.createInspectorSection(...args) : '');
     const buildCameraRenderInspectorContent = (...args) => (typeof options.buildCameraRenderInspectorContent === 'function' ? options.buildCameraRenderInspectorContent(...args) : '');
     const buildLightRenderInspectorContent = (...args) => (typeof options.buildLightRenderInspectorContent === 'function' ? options.buildLightRenderInspectorContent(...args) : '');
+    const buildParticleEmitterRenderInspectorContent = (...args) => (typeof options.buildParticleEmitterRenderInspectorContent === 'function' ? options.buildParticleEmitterRenderInspectorContent(...args) : '');
     const buildSpeakerAudioInspectorContent = (...args) => (typeof options.buildSpeakerAudioInspectorContent === 'function' ? options.buildSpeakerAudioInspectorContent(...args) : '');
     const buildPhysicsInspectorContent = (...args) => (typeof options.buildPhysicsInspectorContent === 'function' ? options.buildPhysicsInspectorContent(...args) : '');
     const buildLogicInspectorContent = (...args) => (typeof options.buildLogicInspectorContent === 'function' ? options.buildLogicInspectorContent(...args) : '');
@@ -265,7 +266,12 @@ export function createInspectorRebuildController(options = {}) {
                         // 6. LIGHT SECTION
                         if (obj.type === 'DirectionalLight' || obj.type === 'PointLight' || obj.type === 'SpotLight') {
                             html += buildLightRenderInspectorContent(obj);
-                        }                    }
+                        }
+                        // 7. PARTICLE EMITTER
+                        if (obj.type === 'ParticleEmitter') {
+                            html += buildParticleEmitterRenderInspectorContent(obj);
+                        }
+                    }
 
                     if (window.inspectorTab === 'physics') {
                         html += buildPhysicsInspectorContent(obj);
