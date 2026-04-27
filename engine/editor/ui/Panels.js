@@ -201,53 +201,31 @@ function createConsolePanel(panel) {
     ensureEditorConsoleBridge();
     const container = document.createElement('div');
     container.id = 'panel-console-container';
-    container.style.background = 'var(--editor-surface-1)';
-    container.style.display = 'flex';
-    container.style.flexDirection = 'column';
-    container.style.height = '100%';
+    container.className = 'editor-panel-root editor-panel-surface editor-panel-col';
 
     const toolbar = document.createElement('div');
-    Object.assign(toolbar.style, {
-        padding: '6px 10px',
-        background: 'var(--editor-surface-3)',
-        borderBottom: '1px solid var(--editor-border)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '8px'
-    });
+    toolbar.className = 'editor-console-toolbar';
 
     const summary = document.createElement('div');
-    summary.style.display = 'flex';
-    summary.style.flexDirection = 'column';
-    summary.style.minWidth = '0';
+    summary.className = 'editor-console-summary';
 
     const title = document.createElement('div');
     title.textContent = 'Runtime Console';
-    title.style.color = 'var(--editor-text)';
-    title.style.fontSize = '11px';
-    title.style.fontWeight = '700';
+    title.className = 'editor-console-title';
     summary.appendChild(title);
 
     const subtitle = document.createElement('div');
     subtitle.textContent = '';
-    subtitle.style.color = 'var(--editor-text-soft)';
-    subtitle.style.fontSize = '10px';
-    subtitle.style.whiteSpace = 'nowrap';
-    subtitle.style.overflow = 'hidden';
-    subtitle.style.textOverflow = 'ellipsis';
+    subtitle.className = 'editor-console-subtitle';
     summary.appendChild(subtitle);
 
     toolbar.appendChild(summary);
 
     const toolbarActions = document.createElement('div');
-    toolbarActions.style.display = 'flex';
-    toolbarActions.style.alignItems = 'center';
-    toolbarActions.style.gap = '8px';
+    toolbarActions.className = 'editor-console-toolbar-actions';
 
     const count = document.createElement('span');
-    count.style.color = 'var(--editor-text-soft)';
-    count.style.fontSize = '10px';
+    count.className = 'editor-console-count';
     toolbarActions.appendChild(count);
 
     const clearBtn = document.createElement('button');
@@ -260,15 +238,7 @@ function createConsolePanel(panel) {
     container.appendChild(toolbar);
 
     const list = document.createElement('div');
-    Object.assign(list.style, {
-        flex: '1',
-        overflowY: 'auto',
-        padding: '8px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px',
-        fontFamily: 'Consolas, Monaco, monospace'
-    });
+    list.className = 'editor-console-list';
     container.appendChild(list);
 
     const renderEntries = () => {
@@ -281,69 +251,43 @@ function createConsolePanel(panel) {
         if (!entries.length) {
             const empty = document.createElement('div');
             empty.textContent = 'No runtime warnings or errors yet.';
-            empty.style.color = 'var(--editor-text-soft)';
-            empty.style.fontSize = '11px';
-            empty.style.padding = '8px';
-            empty.style.textAlign = 'center';
-            empty.style.border = '1px dashed var(--editor-border)';
-            empty.style.borderRadius = '6px';
+            empty.className = 'editor-console-empty';
             list.appendChild(empty);
             return;
         }
 
         entries.slice().reverse().forEach((entry) => {
             const row = document.createElement('div');
-            Object.assign(row.style, {
-                border: `1px solid ${entry.level === 'error' ? 'rgba(231, 76, 60, 0.4)' : 'rgba(241, 196, 15, 0.35)'}`,
-                background: entry.level === 'error' ? 'rgba(231, 76, 60, 0.08)' : 'rgba(241, 196, 15, 0.08)',
-                borderRadius: '6px',
-                padding: '8px'
-            });
+            row.className = `editor-console-row ${entry.level === 'error' ? 'is-error' : 'is-warn'}`;
 
             const meta = document.createElement('div');
-            meta.style.display = 'flex';
-            meta.style.alignItems = 'center';
-            meta.style.gap = '8px';
-            meta.style.marginBottom = '6px';
-            meta.style.flexWrap = 'wrap';
+            meta.className = 'editor-console-meta';
 
             const badge = document.createElement('span');
             badge.textContent = entry.level === 'error' ? 'ERROR' : 'WARN';
-            Object.assign(badge.style, {
-                fontSize: '9px',
-                fontWeight: '700',
-                letterSpacing: '0.04em',
-                color: entry.level === 'error' ? '#ffb3ab' : '#f6d365'
-            });
+            badge.className = `editor-console-badge ${entry.level === 'error' ? 'is-error' : 'is-warn'}`;
             meta.appendChild(badge);
 
             const source = document.createElement('span');
             source.textContent = entry.source || 'Runtime';
-            source.style.fontSize = '10px';
-            source.style.color = 'var(--editor-text)';
+            source.className = 'editor-console-source';
             meta.appendChild(source);
 
             const time = document.createElement('span');
             time.textContent = new Date(entry.time).toLocaleTimeString();
-            time.style.fontSize = '10px';
-            time.style.color = 'var(--editor-text-soft)';
+            time.className = 'editor-console-time';
             meta.appendChild(time);
 
             const countBadge = document.createElement('span');
             countBadge.textContent = `x${Number(entry.count) || 1}`;
-            countBadge.style.fontSize = '10px';
-            countBadge.style.color = 'var(--editor-text-soft)';
-            countBadge.style.fontWeight = '700';
+            countBadge.className = 'editor-console-count-badge';
             meta.appendChild(countBadge);
 
             row.appendChild(meta);
 
             const message = document.createElement('div');
             message.textContent = entry.message || '';
-            message.style.color = 'var(--editor-text)';
-            message.style.fontSize = '11px';
-            message.style.whiteSpace = 'pre-wrap';
-            message.style.wordBreak = 'break-word';
+            message.className = 'editor-console-message';
             row.appendChild(message);
 
             const details = [
@@ -355,21 +299,14 @@ function createConsolePanel(panel) {
             if (details.length) {
                 const detailLine = document.createElement('div');
                 detailLine.textContent = details.join('  |  ');
-                detailLine.style.marginTop = '6px';
-                detailLine.style.color = 'var(--editor-text-soft)';
-                detailLine.style.fontSize = '10px';
-                detailLine.style.whiteSpace = 'pre-wrap';
+                detailLine.className = 'editor-console-detail';
                 row.appendChild(detailLine);
             }
 
             if (entry.details) {
                 const extra = document.createElement('div');
                 extra.textContent = entry.details;
-                extra.style.marginTop = '6px';
-                extra.style.color = 'var(--editor-text-soft)';
-                extra.style.fontSize = '10px';
-                extra.style.whiteSpace = 'pre-wrap';
-                extra.style.wordBreak = 'break-word';
+                extra.className = 'editor-console-extra';
                 row.appendChild(extra);
             }
 
@@ -482,13 +419,14 @@ function initializePreferenceSections(container) {
         titleEl.replaceWith(toggle);
         section.appendChild(body);
 
-        collapseState[sectionKey] = true;
+        if (typeof collapseState[sectionKey] !== 'boolean') {
+            collapseState[sectionKey] = true;
+        }
 
         const applyState = () => {
             const collapsed = collapseState[sectionKey] === true;
             arrow.textContent = collapsed ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN;
-            body.style.display = collapsed ? 'none' : 'block';
-            section.style.marginBottom = collapsed ? '12px' : '20px';
+            section.classList.toggle('pref-section-collapsed', collapsed);
         };
 
         toggle.onclick = () => {
@@ -628,6 +566,7 @@ export function createPanelContent(type, panel) {
     } else if (type === 'files') {
         container.id = 'panel-files-container';
         container.classList.add('editor-panel-row');
+        container.style.flexDirection = 'row';
 
         const sidebar = document.createElement('div');
         sidebar.id = 'browser-sidebar';
@@ -1533,8 +1472,8 @@ export function createPanelContent(type, panel) {
 
             const inGroup = !!context.canGoBack;
             backToStateBtn.hidden = !inGroup;
-            stateSidebar.style.display = inGroup ? 'none' : 'flex';
-            groupSidebar.style.display = inGroup ? 'flex' : 'none';
+            stateSidebar.classList.toggle('is-hidden', inGroup);
+            groupSidebar.classList.toggle('is-visible', inGroup);
 
             if (inGroup) renderGroupEditor();
         };
