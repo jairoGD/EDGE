@@ -53,6 +53,13 @@ export function createFileInspectorController(options = {}) {
         return `${scaled.toFixed(precision)} ${units[unitIndex]}`;
     }
 
+    function formatMegabytes(sizeInBytes) {
+        const value = Number(sizeInBytes);
+        if (!Number.isFinite(value) || value < 0) return '-';
+        const mb = value / (1024 * 1024);
+        return `${mb.toFixed(2)} MB`;
+    }
+
     function formatInteger(value) {
         const safe = Number(value);
         if (!Number.isFinite(safe)) return '0';
@@ -326,6 +333,112 @@ export function createFileInspectorController(options = {}) {
             });
     }
 
+    function summarizeActionClipData(actionData) {
+        const tracks = Array.isArray(actionData && actionData.tracks) ? actionData.tracks : [];
+        const duration = Number(actionData && actionData.duration);
+        const clipName = String((actionData && actionData.name) || '').trim();
+
+        let totalKeyframes = 0;
+        let maxTrackFrames = 0;
+        let minPositiveStep = Infinity;
+        const uniqueTargets = new Set();
+        const channelCounts = new Map();
+
+        const parseTrackName = (name) => {
+            const safe = String(name || '');
+            const lastDot = safe.lastIndexOf('.');
+            if (lastDot <= 0) return { target: safe || '(root)', channel: 'value' };
+            return {
+                target: safe.slice(0, lastDot) || '(root)',
+                channel: safe.slice(lastDot + 1) || 'value'
+            };
+        };
+
+        tracks.forEach((track) => {
+            const times = Array.isArray(track && track.times) ? track.times : [];
+            const frameCount = times.length;
+            totalKeyframes += frameCount;
+            if (frameCount > maxTrackFrames) maxTrackFrames = frameCount;
+
+            for (let i = 1; i < times.length; i++) {
+                const previous = Number(times[i - 1]);
+                const current = Number(times[i]);
+                if (!Number.isFinite(previous) || !Number.isFinite(current)) continue;
+                const step = current - previous;
+                if (step > 1e-5 && step < minPositiveStep) minPositiveStep = step;
+            }
+
+            const parsed = parseTrackName(track && track.name);
+            uniqueTargets.add(parsed.target);
+            channelCounts.set(parsed.channel, (channelCounts.get(parsed.channel) || 0) + 1);
+        });
+
+        const estimatedFps = Number.isFinite(minPositiveStep) && minPositiveStep > 0
+            ? Math.min(240, Math.max(1, Math.round(1 / minPositiveStep)))
+            : 30;
+        const estimatedFrames = (Number.isFinite(duration) && duration > 0 && estimatedFps > 0)
+            ? Math.max(1, Math.round(duration * estimatedFps))
+            : Math.max(1, maxTrackFrames);
+        const displayFrameCount = estimatedFrames;
+        const averageKeysPerTrack = tracks.length > 0 ? (totalKeyframes / tracks.length) : 0;
+        const channels = Array.from(channelCounts.entries())
+            .sort((a, b) => b[1] - a[1])
+            .map(([channel, count]) => ({ channel, count }));
+
+        return {
+            clipName: clipName || '-',
+            duration,
+            trackCount: tracks.length,
+            targetCount: uniqueTargets.size,
+            totalKeyframes,
+            maxTrackFrames,
+            estimatedFps,
+            estimatedFrames,
+            displayFrameCount,
+            averageKeysPerTrack,
+            channels
+        };
+    }
+
+    function renderActionFileInspector(contentDiv, selectedFilePath, filename) {
+        const normalizedPath = normalizeInspectablePath(selectedFilePath);
+        const relativePath = toRelativePath(selectedFilePath);
+        contentDiv.innerHTML = '<div style="padding:10px; color:var(--editor-text-muted); font-style: italic;">Loading action metadata...</div>';
+
+        windowRef.fetch('/fs/read?path=' + encodeURIComponent(selectedFilePath), { cache: 'no-store' })
+            .then((res) => res.text())
+            .then((rawText) => {
+                let data = {};
+                try {
+                    data = JSON.parse(rawText);
+                } catch (_error) {
+                    data = {};
+                }
+
+                const utf8Size = (typeof TextEncoder !== 'undefined')
+                    ? new TextEncoder().encode(rawText || '').length
+                    : String(rawText || '').length;
+                const stats = summarizeActionClipData(data);
+                if (!isActiveInspection(contentDiv, normalizedPath)) return;
+
+                contentDiv.innerHTML = `
+                    <div style="padding: 10px;">
+                        <div style="font-weight: bold; margin-bottom: 10px; color: #dcb67a;">Action Inspector</div>
+                        <div style="font-size: 13px; margin-bottom: 8px;"><strong>${filename}</strong></div>
+                        <div style="font-size: 11px; margin-bottom: 10px; color: var(--editor-text-muted); word-break: break-all;">${relativePath}</div>
+                        <div style="background:#161616; border:1px solid var(--editor-border); border-radius:6px; padding:10px; margin-top:10px; margin-bottom:8px;">
+                            <div style="font-size:11px; color:var(--editor-text); margin-bottom:4px;"><span style="color:var(--editor-text-muted);">Frames:</span> <strong>${formatInteger(stats.displayFrameCount)}</strong></div>
+                            <div style="font-size:11px; color:var(--editor-text);"><span style="color:var(--editor-text-muted);">File Size:</span> <strong>${formatMegabytes(utf8Size)}</strong></div>
+                        </div>
+                    </div>
+                `;
+            })
+            .catch((error) => {
+                console.error('[ActionInspector] Error:', error);
+                contentDiv.innerHTML = '<div style="padding:10px; color:#f44;">Error reading action metadata.</div>';
+            });
+    }
+
     function renderTextureFileInspector(contentDiv, selectedFilePath, filename) {
         const previewUrl = getFilePreviewUrl(selectedFilePath);
         const relativePath = toRelativePath(selectedFilePath);
@@ -514,6 +627,11 @@ export function createFileInspectorController(options = {}) {
 
         if (filename.endsWith('.model')) {
             renderModelFileInspector(contentDiv, selectedFilePath, filename);
+            return true;
+        }
+
+        if (filename.endsWith('.action')) {
+            renderActionFileInspector(contentDiv, selectedFilePath, filename);
             return true;
         }
 

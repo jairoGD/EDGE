@@ -268,7 +268,7 @@ export function createAssetSidebarController(options = {}) {
             if (pathLabel) {
                 pathLabel.textContent = `Search: ${term}`;
                 pathLabel.removeAttribute('onclick');
-                pathLabel.style.cursor = 'default';
+                pathLabel.classList.remove('is-clickable');
             }
         }
 
@@ -290,7 +290,7 @@ export function createAssetSidebarController(options = {}) {
 
             contentDiv.innerHTML = '';
             if (!data.items || data.items.length === 0) {
-                contentDiv.innerHTML = '<div style="padding: 10px; color: var(--editor-text-soft);">No files found.</div>';
+                contentDiv.innerHTML = '<div class="editor-panel-empty">No files found.</div>';
             } else {
                 data.items.forEach((file) => contentDiv.renderFileItem(file));
             }
@@ -302,12 +302,12 @@ export function createAssetSidebarController(options = {}) {
                         ? `Search in category: ${term}`
                         : `Search in project: ${term}`;
                     pathLabel.removeAttribute('onclick');
-                    pathLabel.style.cursor = 'default';
+                    pathLabel.classList.remove('is-clickable');
                 }
             }
         } catch (error) {
             console.error('Search error:', error);
-            contentDiv.innerHTML = '<div style="padding: 10px; color: #f44;">Search failed.</div>';
+            contentDiv.innerHTML = '<div class="editor-panel-empty is-error">Search failed.</div>';
         }
     }
 
@@ -330,5 +330,3 @@ export function createAssetSidebarController(options = {}) {
     setEditorContextValue('assetSidebarController', controller);
     return controller;
 }
-
-

@@ -68,8 +68,10 @@ export class GameObject {
         this._loadingActions = new Set();
         this._activeAction = null;
         this._activeActionName = null;
-        this._actionStopTimers = new Map();
-        this._actionInfluenceTimers = new Map();
+        this._actionRuntime = new Map();
+        this._actionRequestFrameSerial = 0;
+        this._actionRequestCount = 0;
+        this._manualActionFrameSerial = 0;
         this._actionFinishedVersion = 0;
         this._lastFinishedActionName = '';
         this._lastFinishedActionTime = 0;
@@ -155,6 +157,106 @@ export class GameObject {
         return Object.keys(this.actions);
     }
 
+    _resolveAnimationFrameSerial() {
+        const edge = (typeof window !== 'undefined' && window.EDGE) ? window.EDGE : null;
+        const engine = edge && edge.engine ? edge.engine : null;
+        const serial = Number(engine && engine._animationIntentFrame);
+        if (Number.isFinite(serial) && serial > 0) return Math.floor(serial);
+        this._manualActionFrameSerial = (Number(this._manualActionFrameSerial) || 0) + 1;
+        return this._manualActionFrameSerial;
+    }
+
+    _ensureActionFrameContext(frameSerial = null) {
+        const rawSerial = Number(frameSerial);
+        const resolvedSerial = (Number.isFinite(rawSerial) && rawSerial > 0)
+            ? Math.floor(rawSerial)
+            : this._resolveAnimationFrameSerial();
+        if (this._actionRequestFrameSerial !== resolvedSerial) {
+            this._actionRequestFrameSerial = resolvedSerial;
+            this._actionRequestCount = 0;
+        }
+        return resolvedSerial;
+    }
+
+    beginActionPlaybackFrame(frameSerial = null) {
+        this._ensureActionFrameContext(frameSerial);
+    }
+
+    _readActionEffectiveWeight(action) {
+        if (!action) return 0;
+        if (typeof action.getEffectiveWeight === 'function') {
+            const effectiveWeight = Number(action.getEffectiveWeight());
+            if (Number.isFinite(effectiveWeight)) return Math.max(0, effectiveWeight);
+        }
+        const fallbackWeight = Number(action.weight);
+        return Number.isFinite(fallbackWeight) ? Math.max(0, fallbackWeight) : 0;
+    }
+
+    _getOrCreateActionRuntime(name) {
+        const key = String(name || '').trim();
+        if (!key) return null;
+        if (!this._actionRuntime.has(key)) {
+            this._actionRuntime.set(key, {
+                lastRequestedFrame: 0,
+                exiting: false,
+                blendOut: 0.2,
+                blendIn: 0.2,
+                influence: 1.0,
+                mode: 'replace',
+                interruptMode: 'smooth',
+                requestOrder: 0
+            });
+        }
+        return this._actionRuntime.get(key);
+    }
+
+    _normalizePlaybackMode(modeValue) {
+        return String(modeValue || 'Replace').trim().toLowerCase() === 'overlay'
+            ? 'overlay'
+            : 'replace';
+    }
+
+    _normalizeInterruptMode(modeValue) {
+        const normalized = String(modeValue || 'Smooth').trim().toLowerCase();
+        if (normalized === 'instant') return 'instant';
+        if (normalized === 'responsive') return 'responsive';
+        return 'smooth';
+    }
+
+    _refreshActiveAction() {
+        let bestReplaceName = '';
+        let bestReplaceAction = null;
+        let bestReplaceWeight = -1;
+        let bestOverlayName = '';
+        let bestOverlayAction = null;
+        let bestOverlayWeight = -1;
+
+        Object.keys(this.actions || {}).forEach((actionName) => {
+            const action = this.actions[actionName];
+            if (!action) return;
+            const runtime = this._getOrCreateActionRuntime(actionName);
+            if (runtime && runtime.exiting) return;
+            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            if (!running) return;
+            const weight = this._readActionEffectiveWeight(action);
+            const isOverlay = runtime && runtime.mode === 'overlay';
+            if (isOverlay) {
+                if (weight > bestOverlayWeight) {
+                    bestOverlayWeight = weight;
+                    bestOverlayName = actionName;
+                    bestOverlayAction = action;
+                }
+            } else if (weight > bestReplaceWeight) {
+                bestReplaceWeight = weight;
+                bestReplaceName = actionName;
+                bestReplaceAction = action;
+            }
+        });
+
+        this._activeActionName = bestReplaceName || bestOverlayName || null;
+        this._activeAction = bestReplaceAction || bestOverlayAction || null;
+    }
+
     _ensureMixerEventHooks() {
         if (!this.mixer) return;
         if (!this._mixerFinishedHandler) {
@@ -165,10 +267,9 @@ export class GameObject {
                 this._lastFinishedActionName = finishedName;
                 this._lastFinishedActionTime = performance.now();
                 this._actionFinishedVersion += 1;
-                if (this._activeAction === finishedAction || (finishedName && this._activeActionName === finishedName)) {
-                    this._activeAction = null;
-                    this._activeActionName = null;
-                }
+                const runtime = this._getOrCreateActionRuntime(finishedName);
+                if (runtime) runtime.exiting = false;
+                this._refreshActiveAction();
             };
             this.mixer.addEventListener('finished', this._mixerFinishedHandler);
         }
@@ -187,13 +288,19 @@ export class GameObject {
     }
 
     getCurrentActionName() {
+        if (!this._activeAction || (typeof this._activeAction.isRunning === 'function' && !this._activeAction.isRunning())) {
+            this._refreshActiveAction();
+        }
         if (typeof this._activeActionName === 'string' && this._activeActionName.trim()) {
             return this._activeActionName.trim();
         }
         return '';
     }
 
-    async playAction(name, loop = true, blendSpeed = 1.0, blendIn = 0.2, blendOut = 0.2, blendMode = 'Normal', influence = 1.0) {
+    async playAction(name, loop = true, blendSpeed = 1.0, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace', interruptMode = 'Smooth') {
+        const resolvedName = String(name || '').trim();
+        if (!resolvedName) return null;
+
         if (!this.mixer) {
             if (this.mesh) {
                 this.mixer = new THREE.AnimationMixer(this.mesh);
@@ -204,6 +311,8 @@ export class GameObject {
             } else return null;
         }
         this._ensureMixerEventHooks();
+        const frameSerial = this._ensureActionFrameContext();
+        this._actionRequestCount += 1;
 
         const speedValue = Number(blendSpeed);
         const finalSpeed = Number.isFinite(speedValue) ? speedValue : 1.0;
@@ -211,72 +320,67 @@ export class GameObject {
         const finalBlendOut = Math.max(0, Number(blendOut) || 0);
         const influenceValue = Number(influence);
         const finalInfluence = THREE.MathUtils.clamp(Number.isFinite(influenceValue) ? influenceValue : 1.0, 0, 1);
+        const modeToken = String(playbackMode || 'Replace').trim().toLowerCase();
+        const wantsAdditive = modeToken === 'additive';
+        const finalPlaybackMode = wantsAdditive
+            ? 'overlay'
+            : this._normalizePlaybackMode(playbackMode);
+        const finalInterruptMode = this._normalizeInterruptMode(interruptMode);
         const isLoop = !!loop;
         const wrapMode = isLoop ? THREE.LoopRepeat : THREE.LoopOnce;
-        const requestedBlendMode = String(blendMode || 'Normal').trim().toLowerCase() === 'additive'
+        const requestedBlendMode = wantsAdditive
             ? THREE.AdditiveAnimationBlendMode
             : THREE.NormalAnimationBlendMode;
 
-        // 1. IDEMPOTENCY GUARD
-        if (this._activeActionName === name) {
-            const action = this.actions[name];
-            if (action) {
-                // ROBUSTNESS FIX: If the mixer was replaced, we must refresh the action
-                if (action.getMixer() !== this.mixer || action.blendMode !== requestedBlendMode) {
-                    delete this.actions[name];
-                    this._activeActionName = null;
+        const existingAction = this.actions[resolvedName];
+        if (existingAction) {
+            const mixerChanged = existingAction.getMixer && existingAction.getMixer() !== this.mixer;
+            const blendModeChanged = existingAction.blendMode !== requestedBlendMode;
+            if (mixerChanged || blendModeChanged) {
+                try { existingAction.stop(); } catch (_error) { /* ignored */ }
+                delete this.actions[resolvedName];
+                this._actionRuntime.delete(resolvedName);
+                if (this._activeAction === existingAction || this._activeActionName === resolvedName) {
                     this._activeAction = null;
-                    // FALL THROUGH to Trigger New Intent below
-                } else {
-                    // Update live parameters
-                    action.setLoop(wrapMode);
-                    action.setEffectiveTimeScale(finalSpeed);
-                    action.setEffectiveWeight(finalInfluence);
-
-                    if (!action.isRunning()) {
-                        action.reset();
-                        action.play();
-                        if (finalBlendIn > 0) action.fadeIn(finalBlendIn);
-                    }
-                    return action;
+                    this._activeActionName = null;
                 }
-            } else if (this._loadingActions.has(name)) {
-                // Still loading from a previous frame's call
-                return null;
             }
         }
 
-        // 2. TRIGGER NEW INTENT
-        // We set the name early to guard subsequent frames while we await loading
-        this._activeActionName = name;
+        if (!this.actions[resolvedName]) {
+            if (this._loadingActions.has(resolvedName)) return null;
+            this._loadingActions.add(resolvedName);
 
-        if (!this.actions[name]) {
-            if (this._loadingActions.has(name)) return null;
-            this._loadingActions.add(name);
-
-            if (window.projectRoot) {
-                const actionPath = window.projectRoot + '/actions/' + name + '.action';
+            const engine = window.EDGE ? window.EDGE.engine : null;
+            const engineRoot = engine && engine.projectRoot ? String(engine.projectRoot) : '';
+            const windowRoot = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
+            const projectRoot = (windowRoot || engineRoot).replace(/\\/g, '/').replace(/\/+$/, '');
+            if (projectRoot) {
+                const actionPath = projectRoot + '/actions/' + resolvedName + '.action';
 
                 // --- ASSET PRELOADER (SYNC FAST PATH) ---
-                const engine = window.EDGE ? window.EDGE.engine : null;
-                  if (engine && engine.preloader) {
-                      const cachedClip = engine.preloader.getAsset(actionPath);
-                      if (cachedClip) {
-                          if (this.mixer) {
-                              this.actions[name] = this.mixer.clipAction(cachedClip, undefined, requestedBlendMode);
-                          }
-                          this._loadingActions.delete(name);
-
-                        if (this._activeActionName !== name) return null;
-                        if (!this.actions[name]) {
-                            this._activeActionName = null;
-                            return null;
+                if (engine && engine.preloader) {
+                    const cachedClip = engine.preloader.getAsset(actionPath);
+                    if (cachedClip) {
+                        if (this.mixer) {
+                            this.actions[resolvedName] = this.mixer.clipAction(cachedClip, undefined, requestedBlendMode);
                         }
-
-                        // Proceed immediately via FAST PATH
-                          return this._applyActionTransition(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence);
-                      }
-                  }
+                        this._loadingActions.delete(resolvedName);
+                        if (!this.actions[resolvedName]) return null;
+                        return this._applyActionIntent(
+                            resolvedName,
+                            wrapMode,
+                            finalSpeed,
+                            finalBlendIn,
+                            finalBlendOut,
+                            finalInfluence,
+                            finalPlaybackMode,
+                            finalInterruptMode,
+                            requestedBlendMode,
+                            frameSerial
+                        );
+                    }
+                }
 
                 // --- ASYNC SLOW PATH (Fallback) ---
                 try {
@@ -284,126 +388,186 @@ export class GameObject {
                     if (actRes.ok) {
                         const json = await actRes.json();
                         const clip = THREE.AnimationClip.parse(json);
-                          clip.name = name;
+                        clip.name = resolvedName;
 
-                          // Re-check mixer right before binding (in case it swapped during await)
-                          if (this.mixer) {
-                              this.actions[name] = this.mixer.clipAction(clip, undefined, requestedBlendMode);
-                          }
-                      }
-                } catch (e) {
-                    console.error(`[Animation] Failed to load ${name}:`, e);
-                } finally {
-                    this._loadingActions.delete(name);
-                    // If the intent changed while we were loading, don't proceed to play this one.
-                    if (this._activeActionName !== name) return null;
-                    if (!this.actions[name]) {
-                        this._activeActionName = null;
-                        return null;
+                        // Re-check mixer right before binding (in case it swapped during await)
+                        if (this.mixer) {
+                            this.actions[resolvedName] = this.mixer.clipAction(clip, undefined, requestedBlendMode);
+                        }
                     }
+                } catch (e) {
+                    console.error(`[Animation] Failed to load ${resolvedName}:`, e);
+                } finally {
+                    this._loadingActions.delete(resolvedName);
+                    if (!this.actions[resolvedName]) return null;
                 }
             } else {
-                this._loadingActions.delete(name);
-                this._activeActionName = null;
+                this._loadingActions.delete(resolvedName);
                 return null;
             }
         }
 
-        return this._applyActionTransition(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence);
+        return this._applyActionIntent(
+            resolvedName,
+            wrapMode,
+            finalSpeed,
+            finalBlendIn,
+            finalBlendOut,
+            finalInfluence,
+            finalPlaybackMode,
+            finalInterruptMode,
+            requestedBlendMode,
+            frameSerial
+        );
     }
 
-    _applyActionTransition(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence) {
-        const newAction = this.actions[name];
-        const oldAction = this._activeAction;
-        this._activeAction = newAction;
+    _applyActionIntent(name, wrapMode, finalSpeed, finalBlendIn, finalBlendOut, finalInfluence, finalPlaybackMode, finalInterruptMode, blendMode, frameSerial = null) {
+        const resolvedFrame = this._ensureActionFrameContext(frameSerial);
+        const action = this.actions[name];
+        if (!action) return null;
 
-        // 2. PREPARE NEW ACTION
-        newAction.reset();
-        newAction.setLoop(wrapMode);
-        newAction.setEffectiveTimeScale(finalSpeed);
-        newAction.setEffectiveWeight(finalBlendIn > 0 ? 0 : finalInfluence);
-
-        const pendingStopTimer = this._actionStopTimers.get(name);
-        if (pendingStopTimer) {
-            clearTimeout(pendingStopTimer);
-            this._actionStopTimers.delete(name);
-        }
-        const pendingInfluenceTimer = this._actionInfluenceTimers.get(name);
-        if (pendingInfluenceTimer) {
-            clearTimeout(pendingInfluenceTimer);
-            this._actionInfluenceTimers.delete(name);
+        if (typeof blendMode === 'number' && action.blendMode !== blendMode) {
+            try { action.stop(); } catch (_error) { /* ignored */ }
+            delete this.actions[name];
+            this._actionRuntime.delete(name);
+            return null;
         }
 
-        // 3. APPLY BLEND
-        if (oldAction && oldAction !== newAction) {
-            for (const [actionName, timer] of this._actionStopTimers.entries()) {
-                if (!timer) continue;
-                clearTimeout(timer);
-                this._actionStopTimers.delete(actionName);
+        const runtime = this._getOrCreateActionRuntime(name);
+        const wasExiting = !!runtime.exiting;
+        const wasRunning = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+        const isWeightFading = action._weightInterpolant !== null;
+
+        runtime.lastRequestedFrame = resolvedFrame;
+        runtime.exiting = false;
+        runtime.blendOut = finalBlendOut;
+        runtime.blendIn = finalBlendIn;
+        runtime.influence = finalInfluence;
+        runtime.mode = finalPlaybackMode;
+        runtime.interruptMode = finalInterruptMode;
+        runtime.requestOrder = this._actionRequestCount;
+
+        action.setLoop(wrapMode);
+        action.setEffectiveTimeScale(finalSpeed);
+
+        if (wasExiting && typeof action.stopFading === 'function') {
+            action.stopFading();
+        }
+
+        if (!wasRunning) {
+            action.reset();
+            action.setEffectiveWeight(finalInfluence);
+            action.play();
+            if (finalBlendIn > 0 && typeof action.fadeIn === 'function') {
+                action.fadeIn(finalBlendIn);
             }
-        }
-
-        if (oldAction && oldAction.isRunning() && oldAction !== newAction) {
-            newAction.play();
-
-            if (finalBlendIn > 0 && typeof newAction.fadeIn === 'function') {
-                newAction.fadeIn(finalBlendIn);
-            } else {
-                newAction.setEffectiveWeight(finalInfluence);
+        } else if (wasExiting) {
+            action.setEffectiveWeight(finalInfluence);
+            if (finalBlendIn > 0 && typeof action.fadeIn === 'function') {
+                action.fadeIn(finalBlendIn);
             }
-
-            if (finalBlendOut > 0 && typeof oldAction.fadeOut === 'function') {
-                oldAction.fadeOut(finalBlendOut);
-                const oldName = Object.keys(this.actions || {}).find((key) => this.actions[key] === oldAction);
-                if (oldName) {
-                    const timer = setTimeout(() => {
-                        try { oldAction.stop(); } catch (_error) { /* ignored */ }
-                        this._actionStopTimers.delete(oldName);
-                    }, Math.max(1, Math.round(finalBlendOut * 1000)));
-                    this._actionStopTimers.set(oldName, timer);
+        } else {
+            if (!isWeightFading) {
+                const currentWeight = this._readActionEffectiveWeight(action);
+                if (Math.abs(currentWeight - finalInfluence) > 1e-3) {
+                    action.setEffectiveWeight(finalInfluence);
                 }
-            } else {
-                oldAction.stop();
             }
-        } else {
-            newAction.play();
-            if (finalBlendIn > 0) {
-                newAction.fadeIn(finalBlendIn);
-            } else {
-                newAction.setEffectiveWeight(finalInfluence);
-            }
-            if (oldAction && oldAction !== newAction) oldAction.stop();
-        }
-        if (finalBlendIn > 0) {
-            if (finalInfluence < 0.999) {
-                const timer = setTimeout(() => {
-                    try { newAction.setEffectiveWeight(finalInfluence); } catch (_error) { /* ignored */ }
-                    this._actionInfluenceTimers.delete(name);
-                }, Math.max(1, Math.round(finalBlendIn * 1000)));
-                this._actionInfluenceTimers.set(name, timer);
-            }
-        } else {
-            newAction.setEffectiveWeight(finalInfluence);
+            if (!action.isRunning()) action.play();
         }
 
-        // 4. CLEANUP
-        for (const key in this.actions) {
-            const act = this.actions[key];
-            if (act !== newAction && act !== oldAction && act.isRunning()) {
-                act.stop();
-            }
+        this._refreshActiveAction();
+        return action;
+    }
+
+    finalizeActionPlaybackFrame(frameSerial = null) {
+        const resolvedFrame = this._ensureActionFrameContext(frameSerial);
+        const hasFrameRequests = this._actionRequestFrameSerial === resolvedFrame && this._actionRequestCount > 0;
+        let keepReplaceActionName = '';
+        let keepReplaceRequestOrder = -1;
+
+        if (hasFrameRequests) {
+            Object.keys(this.actions || {}).forEach((actionName) => {
+                const runtime = this._getOrCreateActionRuntime(actionName);
+                if (!runtime || runtime.lastRequestedFrame !== resolvedFrame) return;
+                if (runtime.mode === 'overlay') return;
+                const order = Number(runtime.requestOrder) || 0;
+                if (order >= keepReplaceRequestOrder) {
+                    keepReplaceRequestOrder = order;
+                    keepReplaceActionName = actionName;
+                }
+            });
         }
 
-        return newAction;
+        const hasReplaceRequests = keepReplaceActionName !== '';
+        const keepRuntime = hasReplaceRequests ? this._getOrCreateActionRuntime(keepReplaceActionName) : null;
+        const incomingInterruptMode = this._normalizeInterruptMode(keepRuntime && keepRuntime.interruptMode);
+        const incomingBlendIn = Math.max(0, Number(keepRuntime && keepRuntime.blendIn) || 0);
+
+        Object.keys(this.actions || {}).forEach((actionName) => {
+            const action = this.actions[actionName];
+            if (!action) return;
+
+            const runtime = this._getOrCreateActionRuntime(actionName);
+            const requestedThisFrame = runtime && runtime.lastRequestedFrame === resolvedFrame;
+            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            const isOverlay = runtime && runtime.mode === 'overlay';
+            const keepThisReplaceAction = requestedThisFrame && actionName === keepReplaceActionName;
+
+            if (hasFrameRequests && hasReplaceRequests && !isOverlay && running && runtime && !runtime.exiting && !keepThisReplaceAction) {
+                let safeBlendOut = Math.max(0, Number(runtime.blendOut) || 0);
+                if (incomingInterruptMode === 'instant') {
+                    safeBlendOut = 0;
+                } else if (incomingInterruptMode === 'responsive') {
+                    safeBlendOut = incomingBlendIn;
+                }
+
+                if (safeBlendOut > 0 && typeof action.fadeOut === 'function') {
+                    if (typeof action.stopFading === 'function') action.stopFading();
+                    action.fadeOut(safeBlendOut);
+                    runtime.exiting = true;
+                } else {
+                    if (typeof action.stopFading === 'function') action.stopFading();
+                    try { action.stop(); } catch (_error) { /* ignored */ }
+                    runtime.exiting = false;
+                }
+            }
+
+            if (runtime && runtime.exiting) {
+                const stillRunning = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+                const weight = this._readActionEffectiveWeight(action);
+                if (!stillRunning || weight <= 1e-3) {
+                    try { action.stop(); } catch (_error) { /* ignored */ }
+                    runtime.exiting = false;
+                }
+            }
+        });
+
+        this._refreshActiveAction();
     }
 
     stopAllAnimations(fadeTime = 0.2) {
+        const safeFade = Math.max(0, Number(fadeTime) || 0);
         for (const key in this.actions) {
             const action = this.actions[key];
-            if (action.isRunning()) {
-                action.fadeOut(fadeTime);
+            if (!action) continue;
+            const runtime = this._getOrCreateActionRuntime(key);
+            if (runtime) {
+                runtime.lastRequestedFrame = -1;
+                runtime.blendOut = safeFade;
+            }
+            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            if (!running) continue;
+            if (safeFade > 0 && typeof action.fadeOut === 'function') {
+                if (typeof action.stopFading === 'function') action.stopFading();
+                action.fadeOut(safeFade);
+                if (runtime) runtime.exiting = true;
+            } else {
+                action.stop();
+                if (runtime) runtime.exiting = false;
             }
         }
+        this._refreshActiveAction();
     }
 
     stopAction(name = '', fadeTime = 0.0) {
@@ -423,34 +587,24 @@ export class GameObject {
 
         const safeFade = Math.max(0, Number(fadeTime) || 0);
         targets.forEach(([actionName, action]) => {
-            const previousTimer = this._actionStopTimers.get(actionName);
-            if (previousTimer) {
-                clearTimeout(previousTimer);
-                this._actionStopTimers.delete(actionName);
-            }
-            const previousInfluenceTimer = this._actionInfluenceTimers.get(actionName);
-            if (previousInfluenceTimer) {
-                clearTimeout(previousInfluenceTimer);
-                this._actionInfluenceTimers.delete(actionName);
+            const runtime = this._getOrCreateActionRuntime(actionName);
+            if (runtime) {
+                runtime.lastRequestedFrame = -1;
+                runtime.blendOut = safeFade;
             }
 
-            if (safeFade > 0 && typeof action.fadeOut === 'function' && action.isRunning && action.isRunning()) {
+            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            if (safeFade > 0 && typeof action.fadeOut === 'function' && running) {
+                if (typeof action.stopFading === 'function') action.stopFading();
                 action.fadeOut(safeFade);
-                const timer = setTimeout(() => {
-                    try { action.stop(); } catch (_error) { /* ignored */ }
-                    this._actionStopTimers.delete(actionName);
-                }, Math.max(1, Math.round(safeFade * 1000)));
-                this._actionStopTimers.set(actionName, timer);
+                if (runtime) runtime.exiting = true;
             } else if (typeof action.stop === 'function') {
                 action.stop();
-            }
-
-            if (this._activeAction === action || this._activeActionName === actionName) {
-                this._activeAction = null;
-                this._activeActionName = null;
+                if (runtime) runtime.exiting = false;
             }
         });
 
+        this._refreshActiveAction();
         return true;
     }
 
@@ -697,18 +851,24 @@ export class GameObject {
 
         // Apply Axis Locks (Rapier approach)
         if (this.physicsType === 'DYNAMIC') {
+            const txEnabled = Math.abs(Number(this.linearFactor?.x ?? 1)) > 0.000001;
+            const tyEnabled = Math.abs(Number(this.linearFactor?.y ?? 1)) > 0.000001;
+            const tzEnabled = Math.abs(Number(this.linearFactor?.z ?? 1)) > 0.000001;
             this.body.setEnabledRotations(
                 this.angularFactor.x > 0,
                 this.angularFactor.y > 0,
                 this.angularFactor.z > 0
             );
-            this.body.lockTranslations(
-                this.linearFactor.x === 0,
-                this.linearFactor.y === 0,
-                this.linearFactor.z === 0,
+            this.body.setEnabledTranslations(
+                txEnabled,
+                tyEnabled,
+                tzEnabled,
                 true
             );
         } else if (this.physicsType === 'CHARACTER') {
+            const txEnabled = Math.abs(Number(this.linearFactor?.x ?? 1)) > 0.000001;
+            const tyEnabled = Math.abs(Number(this.linearFactor?.y ?? 1)) > 0.000001;
+            const tzEnabled = Math.abs(Number(this.linearFactor?.z ?? 1)) > 0.000001;
             // CHARACTER: X and Z MUST always be locked to keep the character upright.
             // Y is always enabled at init; the anti-spin logic in Engine.js manages it per-frame.
             this.body.setEnabledRotations(
@@ -717,10 +877,10 @@ export class GameObject {
                 false,  // Z: always locked
                 true
             );
-            this.body.lockTranslations(
-                this.linearFactor.x === 0,
-                this.linearFactor.y === 0,
-                this.linearFactor.z === 0,
+            this.body.setEnabledTranslations(
+                txEnabled,
+                tyEnabled,
+                tzEnabled,
                 true
             );
             this.body.setGravityScale(0, true);

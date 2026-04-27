@@ -372,11 +372,33 @@
             gap: 10px;
         }
 
+        .browser-header-main {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .browser-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
         #browser-path-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-transform: capitalize;
+        }
+
+        #browser-path-label.is-clickable {
             cursor: pointer;
         }
 
-        #browser-path-label:hover {
+        #browser-path-label.is-clickable:hover {
             text-decoration: underline;
             color: #fff;
         }
@@ -400,6 +422,62 @@
 
         #browser-search-input:hover {
             border-color: #555;
+        }
+
+        #browser-search-scope-toggle-wrap {
+            width: 28px;
+            height: 28px;
+            margin: 0;
+            padding: 0;
+            border-radius: 4px;
+            border: 1px solid var(--editor-border-strong);
+            background: var(--editor-input-bg);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            position: relative;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        #browser-search-scope-toggle-wrap.is-current-category {
+            background: #1b1b1c;
+            border-color: #444;
+        }
+
+        #browser-search-scope-toggle {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            margin: 0;
+            cursor: pointer;
+        }
+
+        #browser-search-scope-icon {
+            width: 13px;
+            height: 13px;
+            display: inline-block;
+            background: var(--editor-text-soft);
+            opacity: 0.72;
+            -webkit-mask-image: url('engine/editor/ui/icons/filter.svg');
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-image: url('engine/editor/ui/icons/filter.svg');
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+            transition: opacity 0.15s ease, background 0.15s ease;
+        }
+
+        #browser-search-scope-icon.is-current-category {
+            background: var(--editor-text-muted);
+            opacity: 1;
+        }
+
+        .browser-create-btn {
+            white-space: nowrap;
         }
 
         .browser-view-cycle-btn {
@@ -743,80 +821,6 @@
             min-width: 0;
             max-width: 100%;
             font-size: 12px;
-        }
-
-        /* GAME CONTROLLER STYLES */
-        .gc-section {
-            padding: 15px;
-            border-bottom: 1px solid #333;
-        }
-
-        .gc-section-title {
-            font-size: 11px;
-            font-weight: bold;
-            color: #888;
-            text-transform: uppercase;
-            margin-bottom: 10px;
-            letter-spacing: 1px;
-        }
-
-        .gc-field {
-            margin-bottom: 12px;
-        }
-
-        .gc-label {
-            display: block;
-            font-size: 12px;
-            margin-bottom: 5px;
-            color: #ccc;
-        }
-
-        .gc-input {
-            width: 100%;
-            background: #111;
-            border: 1px solid #444;
-            color: #eee;
-            padding: 6px;
-            border-radius: 3px;
-            font-size: 13px;
-            box-sizing: border-box;
-        }
-
-        .gc-input:focus {
-            border-color: #007acc;
-            outline: none;
-        }
-
-        .gc-list-item {
-            display: flex;
-            gap: 5px;
-            margin-bottom: 5px;
-        }
-
-        .gc-btn-small {
-            background: #444;
-            color: #ccc;
-            border: none;
-            padding: 4px 8px;
-            border-radius: 3px;
-            cursor: pointer;
-            font-size: 11px;
-        }
-
-        .gc-btn-small:hover {
-            background: #555;
-            color: #fff;
-        }
-
-        .gc-btn-primary {
-            background: #007acc;
-            color: white;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 3px;
-            cursor: pointer;
-            font-size: 12px;
-            width: 100%;
         }
 
         /* INSPECTOR STANDARDIZED STYLES */
@@ -1165,6 +1169,125 @@
             border-radius: 3px;
             font-size: 12px;
             transition: opacity 0.2s;
+        }
+
+        #modal-box.modal-picker-box {
+            display: flex;
+            flex-direction: column;
+            height: 80vh;
+            width: 80vw;
+            max-width: 900px;
+            max-height: 80vh;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        #modal-header.modal-picker-header {
+            padding: 15px;
+            border-bottom: 1px solid var(--editor-border);
+            background: var(--editor-surface-2);
+            flex-shrink: 0;
+        }
+
+        .modal-picker-header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #modal-title.modal-picker-title {
+            font-size: 18px;
+            font-weight: bold;
+            color: var(--editor-text);
+        }
+
+        .modal-picker-close-btn {
+            background: none;
+            border: none;
+            color: var(--editor-text-soft);
+            cursor: pointer;
+            font-size: 18px;
+            line-height: 1;
+            padding: 0 2px;
+        }
+
+        .modal-picker-close-btn:hover {
+            color: var(--editor-text);
+        }
+
+        .modal-picker-search-row {
+            display: flex;
+            gap: 5px;
+            margin-top: 10px;
+            width: 100%;
+        }
+
+        #modal-path-input.modal-picker-input-path,
+        #modal-search-input.modal-picker-input-search {
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border-strong);
+            padding: 6px;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        #modal-path-input.modal-picker-input-path {
+            flex: 1;
+        }
+
+        #modal-search-input.modal-picker-input-search {
+            width: 220px;
+            max-width: 36%;
+        }
+
+        .modal-picker-main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        #modal-sidebar.modal-picker-sidebar {
+            width: 200px;
+            background: var(--editor-surface-2);
+            border-right: 1px solid var(--editor-border);
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            overflow-y: auto;
+        }
+
+        .modal-picker-quick-label {
+            color: var(--editor-text-soft);
+            font-size: 11px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        #modal-body.modal-picker-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+            background: var(--editor-surface-1);
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            auto-rows: 100px;
+            gap: 10px;
+        }
+
+        #modal-footer.modal-picker-footer {
+            padding: 15px;
+            border-top: 1px solid var(--editor-border);
+            background: var(--editor-surface-2);
+            flex-shrink: 0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        #dialog-input.dialog-input-hidden {
+            display: none;
         }
 
         /* CUSTOM DIALOG SYSTEM */
@@ -1652,6 +1775,19 @@
             border-radius: 4px;
         }
 
+        .gc-section-title {
+            font-size: 11px;
+            font-weight: bold;
+            color: #888;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+            letter-spacing: 1px;
+        }
+
+        .gc-field {
+            margin-bottom: 12px;
+        }
+
         .gc-section h3 {
             margin: 0 0 10px 0;
             font-size: 14px;
@@ -1693,12 +1829,565 @@
         }
 
         .gc-input {
+            width: 100%;
             background: #222;
             border: 1px solid #444;
             color: white;
             padding: 4px;
             border-radius: 3px;
             font-size: 12px;
+            box-sizing: border-box;
+        }
+
+        .gc-input:focus {
+            border-color: #007acc;
+            outline: none;
+        }
+
+        .gc-btn-primary {
+            background: #007acc;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+            width: 100%;
+        }
+
+        .ui-panel-page {
+            padding: 15px;
+            color: var(--editor-text);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+
+        .ui-panel-title {
+            margin-top: 0;
+            font-size: 16px;
+            color: var(--editor-text);
+            border-bottom: 1px solid var(--editor-accent);
+            padding-bottom: 10px;
+            flex-shrink: 0;
+        }
+
+        .ui-panel-body {
+            flex: 1;
+            min-height: 0;
+            margin-bottom: 10px;
+        }
+
+        .ui-card {
+            margin-bottom: 15px;
+            padding: 10px;
+            background: color-mix(in srgb, var(--editor-surface-1) 86%, transparent);
+            border: 1px solid var(--editor-border);
+            border-radius: 6px;
+        }
+
+        .ui-card:last-child {
+            margin-bottom: 0;
+        }
+
+        .ui-card-inset {
+            margin-bottom: 0;
+            background: color-mix(in srgb, var(--editor-surface-1) 88%, transparent);
+            border: 1px solid var(--editor-border);
+            border-radius: 6px;
+            padding: 10px;
+        }
+
+        .ui-card-title {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: var(--editor-text);
+            border-bottom: 1px solid var(--editor-border-strong);
+            padding-bottom: 5px;
+        }
+
+        .ui-card-title-accent {
+            color: var(--editor-accent);
+        }
+
+        .ui-subtitle {
+            margin: 0;
+            font-size: 13px;
+            color: var(--editor-text-muted);
+        }
+
+        .ui-btn-block {
+            width: 100%;
+            margin-top: 5px;
+        }
+
+        .ui-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+
+        .ui-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .ui-row-spread {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .ui-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .ui-muted {
+            font-size: 11px;
+            color: var(--editor-text-soft);
+            line-height: 1.4;
+        }
+
+        .ui-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .ui-actions-fill>* {
+            flex: 1;
+        }
+
+        .gc-layout {
+            display: flex;
+            gap: 12px;
+            min-height: 0;
+            height: 100%;
+        }
+
+        .gc-sidebar {
+            width: 190px;
+            flex: 0 0 190px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding-right: 2px;
+            border-right: 1px solid var(--editor-border);
+            min-height: 0;
+        }
+
+        .gc-nav-item {
+            width: 100%;
+            border: 1px solid var(--editor-border);
+            border-radius: 6px;
+            background: color-mix(in srgb, var(--editor-surface-1) 86%, transparent);
+            color: var(--editor-text-soft);
+            text-align: left;
+            padding: 8px 10px;
+            font-size: 12px;
+            line-height: 1.2;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+        }
+
+        .gc-nav-item:hover {
+            color: var(--editor-text);
+            border-color: var(--editor-border-strong);
+            background: color-mix(in srgb, var(--editor-surface-2) 92%, transparent);
+        }
+
+        .gc-nav-item.is-active {
+            color: var(--editor-text);
+            border-color: var(--editor-accent);
+            background: color-mix(in srgb, var(--editor-accent) 16%, var(--editor-surface-2) 84%);
+            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--editor-accent) 30%, transparent);
+        }
+
+        .gc-tab-panels {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        .gc-tab-panel {
+            display: none;
+        }
+
+        .gc-tab-panel.is-active {
+            display: block;
+        }
+
+        .gc-tab-panel[hidden] {
+            display: none !important;
+        }
+
+        .gc-subsection {
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid var(--editor-border);
+        }
+
+        .gc-footer {
+            flex-shrink: 0;
+            padding-top: 10px;
+            border-top: 1px solid var(--editor-border);
+            display: flex;
+            justify-content: flex-end;
+            background: var(--editor-surface-1);
+        }
+
+        .gc-apply-btn {
+            min-width: 128px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 4px;
+        }
+
+        .gc-template-hidden {
+            display: none;
+        }
+
+        .gc-template-shell {
+            display: none;
+            height: 100%;
+        }
+
+        .gc-template-shell.is-mounted {
+            display: block;
+        }
+
+        .gc-flex-fill {
+            flex: 1;
+        }
+
+        .gc-full-width {
+            width: 100%;
+        }
+
+        .gc-stack-start {
+            align-items: flex-start;
+            margin-bottom: 0;
+        }
+
+        .gc-muted-heading {
+            font-size: 12px;
+            color: var(--editor-text-muted);
+            font-weight: 600;
+        }
+
+        .gc-size-input {
+            width: 70px;
+        }
+
+        .gc-checkbox-label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .gc-row-no-margin {
+            margin-bottom: 0;
+        }
+
+        .gc-block-gap-lg {
+            margin-bottom: 20px;
+        }
+
+        .gc-mapping-card {
+            background: rgba(255, 255, 255, 0.02);
+            padding: 8px;
+            margin-bottom: 8px;
+        }
+
+        .gc-binding-list {
+            margin-left: 15px;
+            margin-top: 5px;
+        }
+
+        .gc-binding-item {
+            font-size: 11px;
+            background: var(--editor-border);
+            padding: 2px 5px;
+            border-radius: 3px;
+            margin-bottom: 2px;
+        }
+
+        .gc-binding-value {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .gc-binding-scale-label {
+            color: var(--editor-text-soft);
+            margin-left: 5px;
+        }
+
+        .gc-binding-scale-input {
+            width: 40px;
+            background: none;
+            border: none;
+            color: var(--editor-text);
+            font-size: 10px;
+            padding: 0;
+        }
+
+        .gc-binding-scale-input:focus {
+            outline: none;
+        }
+
+        .gc-binding-btn {
+            padding: 0 6px;
+        }
+
+        .gc-binding-add-btn {
+            width: 100%;
+            margin-top: 5px;
+            font-size: 10px;
+        }
+
+        .gc-axis2-row {
+            margin-top: 5px;
+            font-size: 11px;
+        }
+
+        .gc-axis2-row-tight {
+            margin-top: 2px;
+        }
+
+        .gc-axis2-label {
+            width: 50px;
+        }
+
+        .gc-global-var-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            --gc-var-color: var(--editor-text-muted);
+        }
+
+        .gc-global-var-indicator {
+            background: var(--gc-var-color);
+        }
+
+        .gc-global-var-save-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            flex: none;
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            background: var(--editor-bg-elevated);
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .gc-global-var-row[data-save-enabled="true"] .gc-global-var-save-toggle {
+            border-color: var(--editor-accent);
+            background: rgba(59, 130, 246, 0.18);
+        }
+
+        .gc-global-var-save-enabled {
+            display: none;
+        }
+
+        .gc-global-var-save-icon {
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+            background: var(--editor-accent-strong);
+            -webkit-mask-image: url('engine/editor/ui/icons/save.svg');
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-image: url('engine/editor/ui/icons/save.svg');
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+        }
+
+        .gc-global-var-row[data-save-enabled="true"] .gc-global-var-save-icon {
+            background: var(--editor-success);
+        }
+
+        .gc-global-var-name {
+            min-width: 0;
+        }
+
+        .gc-global-var-type {
+            width: 110px;
+            color: var(--gc-var-color);
+        }
+
+        .gc-global-var-value-wrap {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+        }
+
+        .gc-global-var-object-display {
+            cursor: pointer;
+            min-width: 0;
+        }
+
+        .gc-global-var-prefab-path {
+            min-width: 0;
+        }
+
+        .gc-global-var-vec-half {
+            flex: 1 1 50%;
+        }
+
+        .gc-global-var-vec-third {
+            flex: 1 1 33.333%;
+        }
+
+        .gc-capture-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 20000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .gc-capture-title {
+            font-size: 24px;
+            color: #fff;
+            margin-bottom: 10px;
+        }
+
+        .gc-capture-subtitle {
+            color: var(--editor-text-muted);
+        }
+
+        .gc-capture-hint {
+            color: var(--editor-text-soft);
+            font-size: 12px;
+            margin-top: 20px;
+        }
+
+        .gc-capture-cancel {
+            margin-top: 30px;
+            background: var(--editor-border-strong);
+        }
+
+        .gc-capture-mouse-axis {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .gc-capture-axis-btn {
+            padding: 10px;
+        }
+
+        .gc-asset-picker-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 10000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .gc-asset-picker-dialog {
+            background: var(--editor-surface-3);
+            padding: 20px;
+            border-radius: 5px;
+            width: 400px;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .gc-asset-picker-title {
+            color: #dcb67a;
+            margin: 0 0 12px 0;
+        }
+
+        .gc-asset-picker-search {
+            width: 100%;
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border-strong);
+            padding: 8px;
+            margin-bottom: 15px;
+            box-sizing: border-box;
+        }
+
+        .gc-asset-picker-list {
+            flex: 1;
+            overflow-y: auto;
+            background: var(--editor-surface-1);
+            border: 1px solid var(--editor-border-strong);
+            padding: 5px;
+        }
+
+        .gc-asset-picker-empty {
+            color: #666;
+            padding: 10px;
+            font-style: italic;
+        }
+
+        .gc-asset-picker-row {
+            padding: 8px 12px;
+            cursor: pointer;
+            color: var(--editor-text);
+            border-bottom: 1px solid var(--editor-input-bg);
+            transition: background 0.15s ease;
+        }
+
+        .gc-asset-picker-row:hover {
+            background: var(--editor-border);
+        }
+
+        .gc-asset-picker-cancel {
+            margin-top: 15px;
+            padding: 8px;
+            background: var(--editor-border-strong);
+            color: #fff;
+            border: none;
+            cursor: pointer;
+        }
+
+        @media (max-width: 900px) {
+            .gc-layout {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .gc-sidebar {
+                width: 100%;
+                flex: 0 0 auto;
+                border-right: none;
+                padding-right: 0;
+                border-bottom: 1px solid var(--editor-border);
+                padding-bottom: 8px;
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
         }
 
         /* CONTEXT MENU */
@@ -2076,6 +2765,535 @@
             background: var(--editor-button-active);
             color: var(--editor-button-active-text);
             border-color: var(--editor-accent-strong);
+        }
+
+        .editor-panel-surface {
+            background: var(--editor-surface-1);
+        }
+
+        .editor-panel-root {
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .editor-panel-row {
+            display: flex;
+            flex-direction: row;
+        }
+
+        .editor-panel-col {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .editor-panel-fill {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+        }
+
+        .editor-panel-main-col {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .editor-panel-viewport {
+            background: #000;
+        }
+
+        .editor-panel-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .editor-no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .editor-panel-scroll-y {
+            overflow-y: auto;
+        }
+
+        .editor-panel-pad-md {
+            padding: 10px 10px 14px;
+        }
+
+        .editor-panel-empty {
+            padding: 10px;
+            color: var(--editor-text-soft);
+            text-align: center;
+            font-size: 12px;
+        }
+
+        .editor-panel-empty.is-error {
+            color: #f44;
+        }
+
+        .editor-panel-toolbar {
+            padding: 5px;
+            background: var(--editor-surface-3);
+            border-bottom: 1px solid var(--editor-border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .editor-panel-toolbar-info {
+            color: var(--editor-text-soft);
+            font-size: 11px;
+        }
+
+        .logic-editor-panel {
+            display: flex;
+            flex-direction: column;
+            background: var(--editor-bg-elevated);
+        }
+
+        #panel-logiceditor-container.logic-editor-panel {
+            background: var(--editor-bg-elevated);
+        }
+
+        .logic-toolbar {
+            padding: 5px 10px;
+            gap: 12px;
+            justify-content: flex-start;
+        }
+
+        .logic-picker {
+            position: relative;
+        }
+
+        .logic-picker-btn {
+            background: var(--editor-surface-1);
+            color: var(--editor-text-soft);
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            font-size: 11px;
+            padding: 4px 30px 4px 8px;
+            min-width: 240px;
+            max-width: 340px;
+            cursor: pointer;
+            position: relative;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transition: opacity 0.15s ease;
+        }
+
+        .logic-picker-btn.is-dim {
+            opacity: 0.82;
+        }
+
+        .logic-picker-arrow {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-35%);
+            width: 0;
+            height: 0;
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-top: 7px solid var(--editor-text-soft);
+            pointer-events: none;
+            transition: transform 0.15s ease;
+        }
+
+        .logic-picker-arrow.is-open {
+            transform: translateY(-65%) rotate(180deg);
+        }
+
+        .logic-picker-dropdown {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            width: 340px;
+            max-height: 320px;
+            background: var(--editor-surface-2);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 6px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            padding: 8px;
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 1002;
+        }
+
+        .logic-picker-dropdown.is-open {
+            display: flex;
+        }
+
+        .logic-picker-search {
+            width: 100%;
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            font-size: 11px;
+            padding: 6px 8px;
+            box-sizing: border-box;
+        }
+
+        .logic-picker-list {
+            max-height: 250px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .logic-picker-empty {
+            color: var(--editor-text-dim);
+            font-size: 11px;
+            padding: 6px 4px;
+        }
+
+        .logic-picker-item {
+            width: 100%;
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            padding: 6px 8px;
+            font-size: 11px;
+            cursor: pointer;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .logic-picker-item.is-active {
+            background: var(--editor-accent);
+            color: #fff;
+            border-color: var(--editor-accent);
+        }
+
+        .logic-toolbar-context {
+            color: var(--editor-text-soft);
+            font-size: 11px;
+            margin-left: 4px;
+        }
+
+        .logic-toolbar-spacer {
+            flex: 1;
+        }
+
+        .logic-btn-danger {
+            background: var(--editor-danger);
+            color: #fff;
+        }
+
+        .logic-btn-danger:hover {
+            background: var(--editor-danger-strong);
+            color: #fff;
+            border-color: var(--editor-danger-strong);
+        }
+
+        .logic-content-layout {
+            flex: 1;
+            display: flex;
+            flex-direction: row;
+            min-height: 0;
+        }
+
+        .logic-sub-container {
+            flex: 1;
+            position: relative;
+        }
+
+        .logic-sidebar {
+            background: var(--editor-surface-2);
+            border-right: 1px solid var(--editor-border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        .logic-state-sidebar {
+            width: 160px;
+        }
+
+        .logic-group-sidebar {
+            width: 220px;
+            display: none;
+        }
+
+        .logic-sidebar-header {
+            padding: 8px 10px;
+            font-size: 11px;
+            font-weight: bold;
+            color: var(--editor-text-soft);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .logic-sidebar-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logic-sidebar-add-btn {
+            cursor: pointer;
+            font-size: 14px;
+            color: var(--editor-text);
+            border: 0;
+            background: transparent;
+            padding: 0;
+            line-height: 1;
+        }
+
+        .logic-group-body {
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .logic-state-list {
+            flex: 1;
+        }
+
+        .logic-state-item {
+            margin: 6px 8px;
+            border-radius: 4px;
+            overflow: hidden;
+            background: var(--editor-surface-1);
+            border: 1px solid var(--editor-border);
+            display: flex;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+            transition: border-color 0.2s;
+            height: 24px;
+        }
+
+        .logic-state-item.is-active {
+            border-color: var(--editor-accent);
+        }
+
+        .logic-state-item-header {
+            height: 24px;
+            display: flex;
+            align-items: center;
+            padding: 0 8px;
+            color: #fff;
+            font-weight: bold;
+            font-size: 11px;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .logic-state-item-name {
+            flex: 1;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-right: 4px;
+        }
+
+        .logic-state-item-controls {
+            display: flex;
+            gap: 2px;
+            align-items: center;
+            padding-right: 2px;
+        }
+
+        .logic-state-indicator {
+            margin-left: 4px;
+            width: 13px;
+            height: 13px;
+            display: inline-block;
+            flex: 0 0 auto;
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+            -webkit-mask-image: var(--logic-state-icon);
+            mask-image: var(--logic-state-icon);
+        }
+
+        .logic-state-indicator-startup {
+            --logic-state-icon: url('engine/editor/ui/icons/star.svg');
+            background-color: #f6d365;
+        }
+
+        .logic-state-indicator-comment {
+            --logic-state-icon: url('engine/editor/ui/icons/message.svg');
+            background-color: #ffffff;
+            cursor: pointer;
+        }
+
+        .logic-state-icon-btn {
+            cursor: pointer;
+            width: 18px;
+            height: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 2px;
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.7);
+            background: rgba(0, 0, 0, 0.2);
+            transition: background 0.2s, color 0.2s;
+        }
+
+        .logic-state-icon-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            color: #fff;
+        }
+
+        .logic-hidden-color-input {
+            visibility: hidden;
+            position: absolute;
+            width: 0;
+            height: 0;
+        }
+
+        .logic-context-menu {
+            position: fixed;
+            background: var(--editor-surface-2);
+            border: 1px solid #454545;
+            z-index: 10000;
+            padding: 5px 0;
+            border-radius: 3px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            min-width: 120px;
+        }
+
+        .logic-context-menu-item {
+            padding: 6px 12px;
+            font-size: 11px;
+            color: var(--editor-text);
+            cursor: pointer;
+        }
+
+        .logic-context-menu-item:hover {
+            background: var(--editor-surface-hover);
+        }
+
+        .logic-context-menu-item.is-danger {
+            color: #ffb3b3;
+        }
+
+        .logic-context-menu-separator {
+            height: 1px;
+            background: #454545;
+            margin: 4px 0;
+        }
+
+        .logic-group-field-label {
+            font-size: 10px;
+            font-weight: bold;
+            color: var(--editor-text-soft);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .logic-group-empty {
+            font-size: 12px;
+            color: var(--editor-text-soft);
+        }
+
+        .logic-group-name-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .logic-group-input,
+        .logic-group-port-input,
+        .logic-group-port-type {
+            width: 100%;
+            box-sizing: border-box;
+            background: var(--editor-surface-1);
+            border: 1px solid var(--editor-border);
+            color: var(--editor-text);
+            border-radius: 4px;
+        }
+
+        .logic-group-input {
+            padding: 6px 8px;
+            font-size: 12px;
+        }
+
+        .logic-group-hint {
+            font-size: 11px;
+            color: var(--editor-accent);
+            padding: 2px 0;
+        }
+
+        .logic-group-section {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .logic-group-section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logic-group-add-btn {
+            min-width: 22px;
+            height: 20px;
+            border: 1px solid var(--editor-border);
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .logic-group-none {
+            font-size: 11px;
+            color: var(--editor-text-soft);
+        }
+
+        .logic-group-port-row {
+            display: grid;
+            grid-template-columns: 1fr 72px 22px 22px;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .logic-group-port-input,
+        .logic-group-port-type {
+            padding: 5px 7px;
+            font-size: 11px;
+        }
+
+        .logic-group-port-type {
+            padding: 5px 6px;
+        }
+
+        .logic-group-port-btn {
+            width: 22px;
+            height: 22px;
+            border: 1px solid var(--editor-border);
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .logic-group-port-btn:disabled {
+            opacity: 0.45;
+            cursor: default;
         }
 
         .toolbar-gizmo-btn {
@@ -2526,6 +3744,18 @@
             cursor: default !important;
         }
 
+        .menu-check-row {
+            display: flex !important;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+        }
+
+        .menu-check-input {
+            margin-right: 8px;
+            cursor: pointer;
+        }
+
         .menu-input-row:hover {
             background: transparent !important;
         }
@@ -2578,6 +3808,30 @@
             font-weight: bold;
             font-size: 13px;
             padding: 0 16px;
+        }
+
+        .layout-root {
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .layout-container {
+            flex: 1;
+            display: flex;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .layout-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
         }
 
         .theme-option-active::before {
@@ -2675,128 +3929,79 @@
         .pref-section-body {
             min-width: 0;
         }
+
+        .pref-page {
+            width: 100%;
+            height: 100%;
+            overflow-y: auto;
+            background: var(--editor-surface-1);
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .pref-scale-row {
+            display: flex;
+            align-items: center;
+        }
+
+        .pref-scale-row+.pref-scale-row {
+            margin-top: 15px;
+        }
+
+        .pref-scale-label {
+            width: 180px;
+        }
+
+        .pref-scale-slider {
+            flex: 1;
+        }
+
+        .pref-scale-value {
+            margin-left: 10px;
+            width: 30px;
+            text-align: right;
+            color: var(--editor-text-soft);
+        }
+
+        .pref-theme-field {
+            margin: 0;
+            min-width: 0;
+        }
+
+        .pref-theme-label {
+            width: auto;
+            margin-bottom: 5px;
+        }
+
+        .pref-theme-select {
+            width: 100%;
+        }
+
+        .pref-layout-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 15px 0 5px 0;
+        }
+
+        .pref-layout-btn {
+            width: 100%;
+            justify-content: center;
+            height: 30px;
+        }
+
+        .pref-layout-btn-save {
+            background: var(--editor-border);
+            border: 1px solid var(--editor-border-strong);
+        }
+
+        .pref-layout-btn-danger {
+            background: var(--editor-danger);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-danger-strong);
+        }
     </style>
 
-    <!-- TEMPLATES -->
-    <div id="tpl-gamecontroller" style="display:none; height: 100%;">
-        <div
-            style="padding: 15px; color: #eee; height: 100%; display: flex; flex-direction: column; box-sizing: border-box;">
-            <h2
-                style="margin-top: 0; font-size: 16px; color: #fff; border-bottom: 1px solid var(--editor-accent); padding-bottom: 10px; flex-shrink: 0;">
-                Game Controller</h2>
-
-            <div style="flex: 1; overflow-y: auto; padding-right: 5px; margin-bottom: 10px;"
-                class="gc-content-scrollable">
-                <div class="gc-section">
-                    <h3>General Settings</h3>
-                    <div class="gc-row">
-                        <span class="gc-label">Initial Scene:</span>
-                        <select id="gc-initial-scene" class="gc-input" style="flex:1"></select>
-                        <button class="gc-btn-small" onclick="window.populateSceneDropdown()"
-                            title="Refresh Scenes">?</button>
-                    </div>
-                </div>
-
-                <div class="gc-section">
-                    <h3>Rendering</h3>
-                    <div class="gc-row">
-                        <span class="gc-label">Window Size:</span>
-                        <div style="display:flex; gap:5px; flex:1;">
-                            <input type="number" id="gc-window-width" class="gc-input" placeholder="W" value="1280"
-                                style="width:60px;">
-                            <input type="number" id="gc-window-height" class="gc-input" placeholder="H" value="720"
-                                style="width:60px;">
-                        </div>
-                    </div>
-                    <div class="gc-row">
-                        <span class="gc-label">Resolution Scale:</span>
-                        <input type="number" id="gc-internal-res" class="gc-input" value="1.0" step="0.1" min="0.1"
-                            max="2.0" style="flex:1">
-                    </div>
-                    <div class="gc-row">
-                        <span class="gc-label">FPS Limit:</span>
-                        <select id="gc-fps-limit" class="gc-input" style="flex:1">
-                            <option value="0">Unlimited</option>
-                            <option value="30">30 FPS</option>
-                            <option value="60">60 FPS</option>
-                            <option value="120">120 FPS</option>
-                            <option value="144">144 FPS</option>
-                        </select>
-                    </div>
-                    <div class="gc-row">
-                        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                            <input type="checkbox" id="gc-antialias" checked> Anti-aliasing (FXAA/MSAA)
-                        </label>
-                    </div>
-                    <div class="gc-row">
-                        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                            <input type="checkbox" id="gc-mipmaps" checked> Enable Mipmaps
-                        </label>
-                    </div>
-                    <div class="gc-row">
-                        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                            <input type="checkbox" id="gc-interface-mipmaps" checked> Interface Mipmaps
-                        </label>
-                    </div>
-                    <div class="gc-row">
-                        <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                            <input type="checkbox" id="gc-vsync" checked> VSync
-                        </label>
-                    </div>
-                </div>
-
-                <div class="gc-section">
-                    <h3>Global Variables</h3>
-                    <div id="gc-vars-list"></div>
-                    <button class="gc-btn-small" style="width:100%; margin-top:5px;" onclick="window.uiGCAddVar()">+ Add
-                        Variable</button>
-                </div>
-
-                <div class="gc-section">
-                    <h3
-                        style="margin-bottom: 15px; color: var(--editor-accent); border-bottom: 1px solid var(--editor-border-strong); padding-bottom: 5px;">
-                        Input Mappings</h3>
-                    <div
-                        style="background: color-mix(in srgb, var(--editor-surface-1) 88%, transparent); border: 1px solid var(--editor-border); border-radius: 6px; padding: 10px;">
-
-                        <div style="margin-bottom: 20px;">
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                                <h4 style="margin:0; font-size:13px; color: var(--editor-text-muted);">Actions</h4>
-                                <button class="gc-btn-small" onclick="window.uiGCAddAction()">+ Action</button>
-                            </div>
-                            <div id="gc-actions-list"></div>
-                        </div>
-
-                        <div style="margin-bottom: 20px;">
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                                <h4 style="margin:0; font-size:13px; color: var(--editor-text-muted);">Axes</h4>
-                                <button class="gc-btn-small" onclick="window.uiGCAddAxis()">+ Axis</button>
-                            </div>
-                            <div id="gc-axes-list"></div>
-                        </div>
-
-                        <div>
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                                <h4 style="margin:0; font-size:13px; color: var(--editor-text-muted);">Axis2 (Vectors)
-                                </h4>
-                                <button class="gc-btn-small" onclick="window.uiGCAddAxis2()">+ Axis2</button>
-                            </div>
-                            <div id="gc-axis2-list"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div
-                style="flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--editor-border); display: flex; justify-content: flex-end; background: var(--editor-surface-1);">
-                <button class="pm-btn" style="padding: 8px 16px; font-size: 12px;"
-                    onclick="window.saveGameControllerData()">Apply Settings</button>
-            </div>
-        </div>
-    </div>
     <!-- Import Map ... -->
 
 </head>
@@ -2838,33 +4043,29 @@
     <!-- MODAL PICKER REUSED -->
     <div id="modal-overlay">
         <!-- ... keep existing logic ... -->
-        <div id="modal-box"
-            style="display:flex; flex-direction:column; height:80vh; width:80vw; max-width:900px; padding:0; overflow:hidden;">
+        <div id="modal-box" class="modal-picker-box">
             <!-- HEADER -->
-            <div id="modal-header"
-                style="padding:15px; border-bottom:1px solid var(--editor-border); background:var(--editor-surface-2); flex-shrink:0;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span id="modal-title" style="font-size:18px; font-weight:bold;">Select Folder</span>
-                    <button onclick="closePicker()"
-                        style="background:none; border:none; color:var(--editor-text-soft); cursor:pointer;"></button>
+            <div id="modal-header" class="modal-picker-header">
+                <div class="modal-picker-header-top">
+                    <span id="modal-title" class="modal-picker-title">Select Folder</span>
+                    <button class="modal-picker-close-btn" onclick="closePicker()" aria-label="Close">x</button>
                 </div>
-                <div style="display:flex; gap:5px; margin-top:10px; width:100%;">
+                <div class="modal-picker-search-row">
                     <input type="text" id="modal-path-input"
-                        style="flex:1; background:var(--editor-surface-1); color:var(--editor-text); border:1px solid var(--editor-border-strong); padding:6px; border-radius:3px; outline:none;"
+                        class="modal-picker-input-path"
                         placeholder="Path..." onkeydown="if(event.key === 'Enter') loadPicker(this.value)">
                     <input type="text" id="modal-search-input"
-                        style="width:220px; max-width:36%; background:var(--editor-surface-1); color:var(--editor-text); border:1px solid var(--editor-border-strong); padding:6px; border-radius:3px; outline:none;"
+                        class="modal-picker-input-search"
                         placeholder="Search in folder...">
                 </div>
             </div>
 
             <!-- BODY (Flex Row) -->
-            <div style="display:flex; flex:1; overflow:hidden;">
+            <div class="modal-picker-main">
                 <!-- SIDEBAR -->
-                <div id="modal-sidebar"
-                    style="width:200px; background:var(--editor-surface-2); border-right:1px solid var(--editor-border); padding:10px; display:flex; flex-direction:column; gap:5px; overflow-y:auto;">
+                <div id="modal-sidebar" class="modal-picker-sidebar">
                     <!-- Render Drive Shortcuts Here -->
-                    <div style="color:var(--editor-text-soft); font-size:11px; font-weight:bold; margin-bottom:5px;">
+                    <div class="modal-picker-quick-label">
                         QUICK ACCESS</div>
                     <div id="modal-quick-access-list">
                         <div class="sidebar-drive-item disabled">Loading...</div>
@@ -2872,15 +4073,13 @@
                 </div>
 
                 <!-- MAIN CONTENT -->
-                <div id="modal-body"
-                    style="flex:1; overflow-y:auto; padding:15px; background:var(--editor-surface-1); display:grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); auto-rows: 100px; gap: 10px;">
+                <div id="modal-body" class="modal-picker-content">
                     <!-- Items go here -->
                 </div>
             </div>
 
             <!-- FOOTER -->
-            <div id="modal-footer"
-                style="padding:15px; border-top:1px solid var(--editor-border); background:var(--editor-surface-2); flex-shrink:0; display:flex; justify-content:flex-end; gap:10px;">
+            <div id="modal-footer" class="modal-picker-footer">
                 <button class="modal-btn modal-btn-cancel" onclick="closePicker()">Cancel</button>
                 <button id="modal-confirm-btn" class="modal-btn modal-btn-primary" onclick="confirmPicker()">Select
                     Folder</button>
@@ -2894,7 +4093,7 @@
             <div id="dialog-header">Dialog Title</div>
             <div id="dialog-body">
                 <div id="dialog-message"></div>
-                <input type="text" id="dialog-input" style="display:none;">
+                <input type="text" id="dialog-input" class="dialog-input-hidden">
             </div>
             <div id="dialog-footer">
                 <button id="dialog-btn-secondary" class="dialog-btn dialog-btn-cancel">Cancel</button>
@@ -2912,7 +4111,7 @@
     <div id="fps-counter">0 FPS</div>
 
     <!-- DYNAMIC LAYOUT ROOT -->
-    <div id="layout-root" style="width: 100vw; height: 100vh; display: flex; flex-direction: column; overflow: hidden;">
+    <div id="layout-root" class="layout-root">
         <div id="toolbar">
             <!-- FILE MENU -->
             <div class="dropdown">
@@ -2955,7 +4154,7 @@
                             <a onclick="uiAddGameObject('SpotLight')">Spot Light</a>
                         </div>
                     </div>
-                    <div style="border-top: 1px solid var(--editor-border); margin: 5px 0;"></div>
+                    <div class="menu-divider"></div>
                     <div class="dropdown-submenu">
                         <a>3D Primitive</a>
                         <div class="dropdown-content">
@@ -2966,7 +4165,7 @@
                             <a onclick="uiAddPrimitive('Plane')">Plane</a>
                         </div>
                     </div>
-                    <div style="border-top: 1px solid var(--editor-border); margin: 5px 0;"></div>
+                    <div class="menu-divider"></div>
                     <a onclick="uiAddScene()">New Scene</a>
                 </div>
             </div>
@@ -2974,28 +4173,28 @@
             <div class="dropdown" id="menu-display">
                 <button class="tool-btn">Display &#x25BE;</button>
                 <div class="dropdown-content">
-                    <a style="display:flex; align-items:center;" onclick="document.getElementById('chk-pilot').click()">
+                    <a class="menu-check-row" onclick="document.getElementById('chk-pilot').click()">
                         <input type="checkbox" id="chk-pilot" onchange="window.togglePilotCamera(this.checked)"
-                            onclick="event.stopPropagation()" style="margin-right:8px; cursor:pointer;">
+                            onclick="event.stopPropagation()" class="menu-check-input">
                         Camera View (Shift+F)
                     </a>
                     <div class="menu-divider"></div>
-                    <a style="display:flex; align-items:center;"
+                    <a class="menu-check-row"
                         onclick="document.getElementById('chk-simulate-physics').click()">
                         <input type="checkbox" id="chk-simulate-physics" onchange="window.toggleSimulation()"
-                            onclick="event.stopPropagation()" style="margin-right:8px; cursor:pointer;">
+                            onclick="event.stopPropagation()" class="menu-check-input">
                         Simulate Physics
                     </a>
-                    <a style="display:flex; align-items:center;"
+                    <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-colliders').click()">
                         <input type="checkbox" id="chk-show-colliders" onchange="window.togglePhysicsDebug()"
-                            onclick="event.stopPropagation()" style="margin-right:8px; cursor:pointer;">
+                            onclick="event.stopPropagation()" class="menu-check-input">
                         Show Colliders
                     </a>
-                    <a style="display:flex; align-items:center;"
+                    <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-engine-stats').click()">
                         <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
-                            onclick="event.stopPropagation()" style="margin-right:8px; cursor:pointer;">
+                            onclick="event.stopPropagation()" class="menu-check-input">
                         Show Engine Stats
                     </a>
                     <div class="menu-divider"></div>
@@ -3057,106 +4256,166 @@
         </div>
 
         <!-- PANEL TEMPLATES (Hidden, cloned by PanelManager) -->
-        <div style="display:none;">
-            <div id="tpl-gamecontroller"
-                style="width:100%; height:100%; overflow-y:auto; background:var(--editor-surface-1);">
-                <div
-                    style="padding:10px; background:var(--editor-border); font-size:11px; font-weight:bold; color:var(--editor-text-soft); text-transform:uppercase;">
-                    Game Controller</div>
-                <div id="gc-content">
-                    <div class="gc-section">
-                        <div class="gc-section-title">General</div>
-                        <div class="gc-field">
-                            <label class="gc-label">Initial Scene</label>
-                            <input type="text" id="gc-initial-scene" class="gc-input" placeholder="path/to/scene.scene">
+        <div class="gc-template-hidden">
+            <div id="tpl-gamecontroller" class="gc-template-shell">
+                <div class="ui-panel-page">
+                    <h2 class="ui-panel-title">
+                        Game Controller
+                    </h2>
+
+                    <div class="gc-layout ui-panel-body">
+                        <aside class="gc-sidebar" role="tablist" aria-label="Game Controller Categories">
+                            <button type="button" class="gc-nav-item is-active" data-gc-tab="general" role="tab" aria-selected="true" tabindex="0">General Settings</button>
+                            <button type="button" class="gc-nav-item" data-gc-tab="rendering" role="tab" aria-selected="false" tabindex="-1">Rendering</button>
+                            <button type="button" class="gc-nav-item" data-gc-tab="input" role="tab" aria-selected="false" tabindex="-1">Input Mappings</button>
+                            <button type="button" class="gc-nav-item" data-gc-tab="globals" role="tab" aria-selected="false" tabindex="-1">Global Variables</button>
+                        </aside>
+
+                        <div class="gc-tab-panels gc-content-scrollable">
+                            <section class="gc-tab-panel is-active" data-gc-panel="general">
+                                <div class="gc-section ui-card">
+                                    <h3 class="ui-card-title">General Settings</h3>
+                                    <div class="gc-row ui-row">
+                                        <span class="gc-label">Initial Scene:</span>
+                                        <select id="gc-initial-scene" class="gc-input gc-flex-fill"></select>
+                                        <button class="gc-btn-small" onclick="window.populateSceneDropdown()" title="Refresh Scenes">?</button>
+                                    </div>
+
+                                    <div class="gc-subsection">
+                                        <div class="gc-row ui-stack gc-stack-start">
+                                            <span class="gc-muted-heading">Global Logic</span>
+                                            <span class="ui-muted">
+                                                Runs independently from scenes and objects. It keeps working even when scenes change.
+                                            </span>
+                                            <input type="text" id="gc-global-logic-path" class="gc-input gc-full-width" placeholder="logics/global.logic">
+                                            <div class="ui-actions ui-actions-fill gc-full-width">
+                                                <button class="gc-btn-small" onclick="window.uiGCOpenGlobalLogic()">Open</button>
+                                                <button class="gc-btn-small" onclick="window.uiGCBrowseGlobalLogic()">Browse</button>
+                                                <button class="gc-btn-small" onclick="window.uiGCCreateGlobalLogic()">New</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="gc-tab-panel" data-gc-panel="rendering" hidden>
+                                <div class="gc-section ui-card">
+                                    <h3 class="ui-card-title">Rendering</h3>
+                                    <div class="gc-row ui-row">
+                                        <span class="gc-label">Window Size:</span>
+                                        <div class="ui-actions gc-flex-fill">
+                                            <input type="number" id="gc-window-width" class="gc-input gc-size-input" placeholder="W" value="1280">
+                                            <input type="number" id="gc-window-height" class="gc-input gc-size-input" placeholder="H" value="720">
+                                        </div>
+                                    </div>
+                                    <div class="gc-row ui-row">
+                                        <span class="gc-label">Resolution Scale:</span>
+                                        <input type="number" id="gc-internal-res" class="gc-input gc-flex-fill" value="1.0" step="0.1" min="0.1" max="2.0">
+                                    </div>
+                                    <div class="gc-row ui-row">
+                                        <span class="gc-label">FPS Limit:</span>
+                                        <select id="gc-fps-limit" class="gc-input gc-flex-fill">
+                                            <option value="0">Unlimited</option>
+                                            <option value="30">30 FPS</option>
+                                            <option value="60">60 FPS</option>
+                                            <option value="120">120 FPS</option>
+                                            <option value="144">144 FPS</option>
+                                        </select>
+                                    </div>
+                                    <div class="gc-row ui-row">
+                                        <label class="gc-checkbox-label">
+                                            <input type="checkbox" id="gc-antialias" checked> Anti-aliasing (FXAA/MSAA)
+                                        </label>
+                                    </div>
+                                    <div class="gc-row ui-row">
+                                        <label class="gc-checkbox-label">
+                                            <input type="checkbox" id="gc-mipmaps" checked> Enable Mipmaps
+                                        </label>
+                                    </div>
+                                    <div class="gc-row ui-row">
+                                        <label class="gc-checkbox-label">
+                                            <input type="checkbox" id="gc-interface-mipmaps" checked> Interface Mipmaps
+                                        </label>
+                                    </div>
+                                    <div class="gc-row ui-row gc-row-no-margin">
+                                        <label class="gc-checkbox-label">
+                                            <input type="checkbox" id="gc-vsync" checked> VSync
+                                        </label>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="gc-tab-panel" data-gc-panel="input" hidden>
+                                <div class="gc-section ui-card">
+                                    <h3 class="ui-card-title ui-card-title-accent">Input Mappings</h3>
+                                    <div class="ui-card-inset">
+                                        <div class="gc-block-gap-lg">
+                                            <div class="ui-row-spread">
+                                                <h4 class="ui-subtitle">Actions</h4>
+                                                <button class="gc-btn-small" onclick="window.uiGCAddAction()">+ Action</button>
+                                            </div>
+                                            <div id="gc-actions-list"></div>
+                                        </div>
+
+                                        <div class="gc-block-gap-lg">
+                                            <div class="ui-row-spread">
+                                                <h4 class="ui-subtitle">Axes</h4>
+                                                <button class="gc-btn-small" onclick="window.uiGCAddAxis()">+ Axis</button>
+                                            </div>
+                                            <div id="gc-axes-list"></div>
+                                        </div>
+
+                                        <div>
+                                            <div class="ui-row-spread">
+                                                <h4 class="ui-subtitle">Axis2 (Vectors)</h4>
+                                                <button class="gc-btn-small" onclick="window.uiGCAddAxis2()">+ Axis2</button>
+                                            </div>
+                                            <div id="gc-axis2-list"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <section class="gc-tab-panel" data-gc-panel="globals" hidden>
+                                <div class="gc-section ui-card">
+                                    <h3 class="ui-card-title">Global Variables</h3>
+                                    <div id="gc-vars-list"></div>
+                                    <button class="gc-btn-small ui-btn-block" onclick="window.uiGCAddVar()">+ Add Variable</button>
+                                </div>
+                            </section>
                         </div>
                     </div>
-                    <div class="gc-section">
-                        <div class="gc-section-title">Rendering</div>
-                        <div class="gc-field">
-                            <label class="gc-label">Window Size (WxH)</label>
-                            <div style="display:flex; gap:5px;">
-                                <input type="number" id="gc-window-width" class="gc-input" value="1280"
-                                    style="width:60px;">
-                                <input type="number" id="gc-window-height" class="gc-input" value="720"
-                                    style="width:60px;">
-                            </div>
-                        </div>
-                        <div class="gc-field">
-                            <label class="gc-label">Resolution Scale</label>
-                            <input type="number" id="gc-internal-res" class="gc-input" value="1.0" step="0.1" min="0.1"
-                                max="2.0">
-                        </div>
-                        <div class="gc-field">
-                            <label class="gc-label">FPS Limit</label>
-                            <select id="gc-fps-limit" class="gc-input">
-                                <option value="0">Unlimited</option>
-                                <option value="30">30 FPS</option>
-                                <option value="60">60 FPS</option>
-                                <option value="120">120 FPS</option>
-                                <option value="144">144 FPS</option>
-                            </select>
-                        </div>
-                        <div class="gc-field" style="display:flex; align-items:center; gap:10px;">
-                            <label
-                                style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                                <input type="checkbox" id="gc-antialias" checked> Anti-aliasing
-                            </label>
-                            <label
-                                style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                                <input type="checkbox" id="gc-mipmaps" checked> Mipmaps
-                            </label>
-                            <label
-                                style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                                <input type="checkbox" id="gc-interface-mipmaps" checked> Interface Mipmaps
-                            </label>
-                            <label
-                                style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
-                                <input type="checkbox" id="gc-vsync" checked> VSync
-                            </label>
-                        </div>
-                    </div>
-                    <div class="gc-section">
-                        <div class="gc-section-title">Global Variables</div>
-                        <div id="gc-vars-list"></div>
-                        <button class="gc-btn-small" onclick="uiGCAddVar()">+ Add Variable</button>
-                    </div>
-                    <div class="gc-section">
-                        <div class="gc-section-title">Input Mapping</div>
-                        <div id="gc-inputs-list"></div>
-                        <button class="gc-btn-small" onclick="uiGCAddInput()">+ Add Input Mapping</button>
+
+                    <div class="gc-footer">
+                        <button class="gc-btn-small gc-apply-btn" onclick="window.saveGameControllerData()">Apply Settings</button>
                     </div>
                 </div>
             </div>
-            <div id="tpl-preferences"
-                style="width:100%; height:100%; overflow-y:auto; background:var(--editor-surface-1); padding: 20px; box-sizing: border-box;">
-                <div class="gc-section pref-collapsible-section" data-pref-section="editor-appearance"
-                    style="background: rgba(0,0,0,0.2); border-radius: 8px; border: 1px solid var(--editor-border); margin-bottom: 20px;">
+            <div id="tpl-preferences" class="pref-page">
+                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="editor-appearance">
                     <div class="gc-section-title">Gizmos</div>
 
-                    <div class="gc-field" style="display:flex; align-items:center; margin-bottom: 15px;">
-                        <label class="gc-label" style="width: 180px;">Object Gizmos Scale</label>
-
-                        <input type="range" id="pref-object-scale" min="1.0" max="10" step="0.1" style="flex:1;">
-                        <span id="pref-object-scale-val"
-                            style="margin-left: 10px; width: 30px; text-align: right; color:var(--editor-text-soft);">1.0</span>
+                    <div class="gc-field pref-scale-row">
+                        <label class="gc-label pref-scale-label">Object Gizmos Scale</label>
+                        <input type="range" id="pref-object-scale" min="1.0" max="10" step="0.1"
+                            class="pref-scale-slider">
+                        <span id="pref-object-scale-val" class="pref-scale-value">1.0</span>
                     </div>
 
-                    <div class="gc-field" style="display:flex; align-items:center;">
-                        <label class="gc-label" style="width: 180px;">Transform Gizmos Scale</label>
-                        <input type="range" id="pref-transform-scale" min="1.0" max="10" step="0.1" style="flex:1;">
-                        <span id="pref-transform-scale-val"
-                            style="margin-left: 10px; width: 30px; text-align: right; color:var(--editor-text-soft);">1.0</span>
+                    <div class="gc-field pref-scale-row">
+                        <label class="gc-label pref-scale-label">Transform Gizmos Scale</label>
+                        <input type="range" id="pref-transform-scale" min="1.0" max="10" step="0.1"
+                            class="pref-scale-slider">
+                        <span id="pref-transform-scale-val" class="pref-scale-value">1.0</span>
                     </div>
                 </div>
 
-                <div class="gc-section pref-collapsible-section" data-pref-section="interface-theme"
-                    style="background: rgba(0,0,0,0.2); border-radius: 8px; border: 1px solid var(--editor-border); margin-bottom: 20px;">
+                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="interface-theme">
                     <div class="gc-section-title">Theme</div>
                     <div class="pref-theme-toolbar">
-                        <div class="gc-field" style="margin:0; min-width:0;">
-                            <label class="gc-label" style="width:auto; margin-bottom: 5px;">Base Theme</label>
-                            <select id="pref-theme-preset" class="gc-input" style="width:100%;"></select>
+                        <div class="gc-field pref-theme-field">
+                            <label class="gc-label pref-theme-label">Base Theme</label>
+                            <select id="pref-theme-preset" class="gc-input pref-theme-select"></select>
                         </div>
                         <button id="pref-theme-reset-overrides" class="gc-btn-small">Reset Colors</button>
                         <button id="pref-theme-apply" class="gc-btn-small">Apply</button>
@@ -3166,15 +4425,12 @@
                     <div id="pref-theme-colors" class="pref-theme-grid"></div>
                 </div>
 
-                <div class="gc-section pref-collapsible-section" data-pref-section="workspace-layout"
-                    style="background: rgba(0,0,0,0.2); border-radius: 8px; border: 1px solid var(--editor-border); margin-bottom: 20px;">
+                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="workspace-layout">
                     <div class="gc-section-title">Layout</div>
-                    <div style="display:flex; flex-direction:column; gap:10px; padding:15px 0 5px 0;">
-                        <button class="tool-btn"
-                            style="width:100%; justify-content:center; background:var(--editor-border); height:30px; border: 1px solid var(--editor-border-strong);"
+                    <div class="pref-layout-actions">
+                        <button class="tool-btn pref-layout-btn pref-layout-btn-save"
                             onclick="window.saveLayoutToStorage()">Save Current Layout</button>
-                        <button class="tool-btn"
-                            style="width:100%; justify-content:center; background:var(--editor-danger); color:var(--editor-text); height:30px; border: 1px solid var(--editor-danger-strong);"
+                        <button class="tool-btn pref-layout-btn pref-layout-btn-danger"
                             onclick="window.restoreDefaultLayout()">Restore Default Layout</button>
                     </div>
                 </div>
@@ -3183,11 +4439,10 @@
 
 
 
-        <div id="layout-container" style="flex: 1; display: flex; position: relative; overflow: hidden;">
-            <!-- Panels will be dynamically inserted here by LayoutManager -->
-            <canvas id="gl-canvas"
-                style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;"></canvas>
-        </div>
+    <div id="layout-container" class="layout-container">
+        <!-- Panels will be dynamically inserted here by LayoutManager -->
+        <canvas id="gl-canvas" class="layout-canvas"></canvas>
+    </div>
     </div>
 
     <script type="module">

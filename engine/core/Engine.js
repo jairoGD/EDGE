@@ -12,7 +12,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=105'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=114';
+import { GameObject } from './GameObject.js?v=119';
 import { Camera } from './Camera.js?v=106';
 import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -20,11 +20,11 @@ import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=1'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=181';
+import { LogicRunner } from './LogicRunner.js?v=187';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -137,6 +137,7 @@ export class Engine {
         this._activeTriggerPairs = new Map();
         this.physicsEventQueue = null;
         this._logicMessageIdCounter = 0;
+        this._animationIntentFrame = 0;
 
 
         // API Registration
@@ -400,6 +401,7 @@ export class Engine {
             this.syncInputConfigs(); // Sync once before playing
             await this._prepareGlobalLogicForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
+            this._syncRuntimePhysicsStateBeforePlay();
 
 
             // Reset character vertical runtime state on play start.
@@ -417,11 +419,63 @@ export class Engine {
             });
         }
         this.time.reset();
+        this._animationIntentFrame = 0;
         this.isPlaying = true;
         this._startGlobalLogicRuntime();
         this.updateLighting(); // Apply visibility changes
         this._syncEditorPointerLockState();
         this.loop.start();
+    }
+
+    _syncRuntimePhysicsStateBeforePlay() {
+        if (!this.physicsWorld) return;
+
+        const meshWorldPos = new THREE.Vector3();
+        const bodyPos = new THREE.Vector3();
+        const meshWorldQuat = new THREE.Quaternion();
+        const bodyQuat = new THREE.Quaternion();
+
+        this.gameObjects.forEach((go) => {
+            if (!go || !go.body || !go.mesh) return;
+            if (!go.physicsType || go.physicsType === 'NONE' || go.physicsType === 'TRIGGER') return;
+            if (typeof go.syncPhysicsToMesh !== 'function') return;
+
+            go.mesh.updateMatrixWorld(true);
+            go.mesh.getWorldPosition(meshWorldPos);
+            go.mesh.getWorldQuaternion(meshWorldQuat);
+
+            if (go.physicsOffset) {
+                const worldOffset = go.physicsOffset.clone().applyQuaternion(meshWorldQuat);
+                meshWorldPos.add(worldOffset);
+            }
+
+            const rawBodyPos = go.body.translation();
+            const rawBodyRot = go.body.rotation();
+            bodyPos.set(rawBodyPos.x, rawBodyPos.y, rawBodyPos.z);
+            bodyQuat.set(rawBodyRot.x, rawBodyRot.y, rawBodyRot.z, rawBodyRot.w);
+
+            const positionDeltaSq = bodyPos.distanceToSquared(meshWorldPos);
+            const rotationDot = Math.abs(
+                meshWorldQuat.x * bodyQuat.x
+                + meshWorldQuat.y * bodyQuat.y
+                + meshWorldQuat.z * bodyQuat.z
+                + meshWorldQuat.w * bodyQuat.w
+            );
+            const rotationDelta = Math.abs(1 - rotationDot);
+            const requiresSync = positionDeltaSq > 1e-8 || rotationDelta > 1e-6;
+
+            if (requiresSync) {
+                go.syncPhysicsToMesh();
+            } else if (go.physicsType === 'DYNAMIC' || go.physicsType === 'CHARACTER') {
+                go.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+                go.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            }
+
+            go._standingOn = null;
+            go._hasPlatformContact = false;
+            go._platformLastPos = null;
+            go._platformLastQuat = null;
+        });
     }
 
     startEditor() {
@@ -1040,9 +1094,11 @@ export class Engine {
         // 2. Physics & FixedUpdate
         if (this.physicsWorld && this.isPlaying) {
             const pStart = performance.now();
-            const deltaTime = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
+            const rawDeltaTime = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
                 ? this.time.deltaTime
                 : (1 / 60);
+            // Clamp physics delta to avoid solver explosions after stalls/focus changes.
+            const deltaTime = Math.min(rawDeltaTime, 1 / 30);
 
             // Keep Rapier simulation in sync with real frame delta.
             if (this.physicsWorld.integrationParameters) {
@@ -1058,14 +1114,14 @@ export class Engine {
                 if (go.scripts) {
                     go.scripts.forEach(script => {
                         if (script.enabled && script.instance && script._started) {
-                            this.executeScript(go, script, 'fixedUpdate', { deltaTime });
+                            this.executeScript(go, script, 'fixedUpdate', { deltaTime: rawDeltaTime });
                         }
                     });
                 }
             });
 
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
-                this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'fixedUpdate', { deltaTime });
+                this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'fixedUpdate', { deltaTime: rawDeltaTime });
             }
 
             // Step Simulation
@@ -1073,8 +1129,9 @@ export class Engine {
             // 2A. Process Character Platform Motion BEFORE Simulation Step
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
-                // Support both CHARACTER type and DYNAMIC type (for physics-based players with 0 friction)
-                if (go.physicsType === 'CHARACTER' || go.physicsType === 'DYNAMIC') {
+                // Platform riding compensation is intentionally restricted to CHARACTER.
+                // Applying this to generic DYNAMIC bodies injects artificial velocity on regular collisions.
+                if (go.physicsType === 'CHARACTER') {
                     if (go._hasPlatformContact && go._standingOn) {
                         const platform = go._standingOn;
 
@@ -1272,6 +1329,8 @@ export class Engine {
             let sTime = 0;
 
             const deltaTime = this.time.deltaTime;
+            this._animationIntentFrame = (Number(this._animationIntentFrame) || 0) + 1;
+            const animationIntentFrame = this._animationIntentFrame;
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
                 const globalStart = performance.now();
                 this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'update', {
@@ -1287,6 +1346,9 @@ export class Engine {
 
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                if (typeof go.beginActionPlaybackFrame === 'function') {
+                    go.beginActionPlaybackFrame(animationIntentFrame);
+                }
                 // Update Animation Mixer
                 if (go.mixer) {
                     const aStart = performance.now();
@@ -1310,6 +1372,10 @@ export class Engine {
                             }
                         }
                     });
+                }
+
+                if (typeof go.finalizeActionPlaybackFrame === 'function') {
+                    go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
             });
             this.stats.animations = aTime;
@@ -1471,6 +1537,37 @@ export class Engine {
             }
             return false;
         };
+        const supportCharacterBounds = this._supportCharacterBounds || (this._supportCharacterBounds = new THREE.Box3());
+        const supportSurfaceBounds = this._supportSurfaceBounds || (this._supportSurfaceBounds = new THREE.Box3());
+        const isCharacterSupportedBySurface = (characterGo, surfaceGo) => {
+            if (!characterGo || !surfaceGo || characterGo === surfaceGo) return false;
+            if (String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return false;
+
+            const surfaceType = String(surfaceGo.physicsType || '').toUpperCase();
+            if (surfaceType === 'NONE' || surfaceType === 'TRIGGER' || surfaceType === 'CHARACTER') return false;
+            if (!computeBodyBounds(characterGo, supportCharacterBounds)) return false;
+            if (!computeBodyBounds(surfaceGo, supportSurfaceBounds)) return false;
+
+            const overlapX = Math.min(supportCharacterBounds.max.x, supportSurfaceBounds.max.x) - Math.max(supportCharacterBounds.min.x, supportSurfaceBounds.min.x);
+            const overlapZ = Math.min(supportCharacterBounds.max.z, supportSurfaceBounds.max.z) - Math.max(supportCharacterBounds.min.z, supportSurfaceBounds.min.z);
+            if (overlapX <= 0.001 || overlapZ <= 0.001) return false;
+
+            const characterBottom = supportCharacterBounds.min.y;
+            const characterCenterY = (supportCharacterBounds.min.y + supportCharacterBounds.max.y) * 0.5;
+            const surfaceTop = supportSurfaceBounds.max.y;
+            const surfaceCenterY = (supportSurfaceBounds.min.y + supportSurfaceBounds.max.y) * 0.5;
+            const supportTolerance = 0.18;
+            const verticalGap = characterBottom - surfaceTop;
+
+            // Valid support contact:
+            // 1) character is not significantly below the support top (reject side contacts),
+            // 2) bottom is near the top plane (standing zone),
+            // 3) character center is above support center.
+            if (verticalGap < -supportTolerance) return false;
+            if (verticalGap > supportTolerance) return false;
+            if (characterCenterY <= surfaceCenterY) return false;
+            return true;
+        };
 
         const getColliderHandleValue = (collider) => {
             if (!collider) return null;
@@ -1546,12 +1643,12 @@ export class Engine {
                 this.triggerCollisionEnter(go2, go1, pairMeta.collision);
             }
 
-            // Special handling for Character Controllers and Dynamic Players on platforms.
-            if (go1.physicsType === 'CHARACTER' || go1.physicsType === 'DYNAMIC') {
+            // Special handling for Character Controllers on platforms.
+            if (go1.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go1, go2)) {
                 go1._standingOn = go2;
                 go1._hasPlatformContact = true;
             }
-            if (go2.physicsType === 'CHARACTER' || go2.physicsType === 'DYNAMIC') {
+            if (go2.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go2, go1)) {
                 go2._standingOn = go1;
                 go2._hasPlatformContact = true;
             }
@@ -6589,6 +6686,10 @@ export class Engine {
         // the idempotency guard and failing to play/sample.
         gameObject._activeActionName = null;
         gameObject._activeAction = null;
+        gameObject._actionRuntime = new Map();
+        gameObject._actionRequestFrameSerial = 0;
+        gameObject._actionRequestCount = 0;
+        gameObject._manualActionFrameSerial = 0;
     }
 
     // --- MESH & MATERIAL LOADING ---
