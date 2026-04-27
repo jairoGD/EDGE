@@ -1,20 +1,20 @@
 import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
 import { TargetResolverService } from './services/TargetResolverService.js?v=1';
-import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=1';
+import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=1';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=1';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=1';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=2';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=1';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=1';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
-import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=1';
+import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
@@ -622,7 +622,8 @@ export class LogicRunner {
         }
 
         const normalizedLegacyTypes = this._normalizeLegacyNodePrefixes(logicData.states);
-        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes) {
+        const sanitizedTransientNodeData = this._sanitizeTransientNodeData(logicData.states);
+        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes || sanitizedTransientNodeData) {
             if (logicData[_cache] && logicData[_cache].source === logicData) {
                 delete logicData[_cache];
             }
@@ -662,6 +663,35 @@ export class LogicRunner {
                 const nextType = this._normalizeNodeTypePrefix(previousType);
                 if (previousType !== nextType) changed = true;
                 node.type = nextType;
+            });
+        });
+
+        return changed;
+    }
+
+    _sanitizeTransientNodeData(states) {
+        if (!Array.isArray(states)) return false;
+        let changed = false;
+        const playActionTransientKeys = [
+            'currentFrame',
+            'finished',
+            '_EDGEPlayActionStatusSerial',
+            '_EDGEPlayActionSelectionKey',
+            '_EDGEPlayActionSeenLoopVersion',
+            '_EDGEPlayActionSeenFinishedVersion',
+            '_EDGEPlayActionPrevFrame'
+        ];
+
+        states.forEach((state) => {
+            if (!state || !Array.isArray(state.nodes)) return;
+            state.nodes.forEach((node) => {
+                if (!node || String(node.type || '') !== 'EDGE-play-action') return;
+                if (!node.data || typeof node.data !== 'object') return;
+                playActionTransientKeys.forEach((key) => {
+                    if (!Object.prototype.hasOwnProperty.call(node.data, key)) return;
+                    delete node.data[key];
+                    changed = true;
+                });
             });
         });
 
@@ -983,7 +1013,9 @@ export class LogicRunner {
             'EDGE-on-trigger-exit',
             'EDGE-do-once',
             'EDGE-gate',
+            'EDGE-time-gate',
             'EDGE-flip-flop',
+            'EDGE-play-action',
             'EDGE-stop-action',
             'EDGE-set-action-loop',
             'EDGE-set-action-playback',
@@ -1356,16 +1388,39 @@ export class LogicRunner {
                 const loop = getVal('loop');
                 const blendIn = getVal('blendIn');
                 const blendOut = getVal('blendOut');
-                const blendMode = getVal('blendMode');
                 const influence = getVal('influence');
+                const mode = getVal('mode');
+                const interruptMode = getVal('interruptMode');
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
+                const nid = node.id.replace(/-/g, '_');
                 str += `
 {
+    const playActionName = ${actionName};
     const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
     if (target) {
         const speedValue = Number(${speed});
         const influenceValue = parseFloat(${influence});
-        EDGE.playAction(target, ${actionName}, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, ${blendMode}, Number.isFinite(influenceValue) ? influenceValue : 1.0);
+        const modeValue = String(${mode} || '').trim().toLowerCase();
+        const resolvedMode = modeValue === 'overlay'
+            ? 'Overlay'
+            : (modeValue === 'additive'
+                ? 'Additive'
+                : 'Replace');
+        const interruptModeRaw = ${interruptMode};
+        const interruptModeValue = (typeof interruptModeRaw === 'boolean')
+            ? interruptModeRaw
+            : (() => {
+                const normalized = String(interruptModeRaw || '').trim().toLowerCase();
+                return normalized === 'true' || normalized === '1' || normalized === 'instant';
+            })();
+        const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
+    }
+    if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
+        engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);
+    } else {
+        node_${nid}_data["currentFrame"] = 0;
+        node_${nid}_data["finished"] = false;
     }
 }
 `;

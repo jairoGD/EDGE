@@ -127,6 +127,41 @@ export class FlowNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleTimeGate(node, runtime) {
+        const gameObject = runtime.gameObject || null;
+        if (!gameObject) return { handled: true, stop: true };
+
+        if (!gameObject._EDGE_timers) gameObject._EDGE_timers = new Map();
+        let timerData = gameObject._EDGE_timers.get(node.id);
+        const activeState = this._getActiveStateId(runtime);
+
+        if (!timerData || timerData.stateId !== activeState) {
+            timerData = { acc: 0, stateId: activeState };
+            gameObject._EDGE_timers.set(node.id, timerData);
+        }
+
+        const dtMs = (this.engine && this.engine.time)
+            ? ((Number(this.engine.time.deltaTime) || 0) * 1000)
+            : 0;
+        timerData.acc += Math.max(0, dtMs);
+        const elapsedMs = Number(timerData.acc) || 0;
+
+        const startRaw = Number(runtime.resolveData(node, 'start'));
+        const endRaw = Number(runtime.resolveData(node, 'end'));
+        const startMs = Number.isFinite(startRaw) ? Math.max(0, startRaw) : 0;
+        const endMs = Number.isFinite(endRaw) ? Math.max(0, endRaw) : startMs;
+        const gateStart = startMs;
+        const gateEnd = Math.max(gateStart, endMs);
+
+        const outputVal = elapsedMs >= gateStart && elapsedMs <= gateEnd;
+
+        const data = this._ensureNodeData(node);
+        data.output = outputVal;
+
+        if (!runtime.skipFollow) runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleAndFlow(node, runtime) {
         if (runtime.triggeredPort === 'execA' || runtime.triggeredPort === 'execB') {
             const state = runtime.getRuntimeFlowState(node);
@@ -225,6 +260,7 @@ export class FlowNodeExecutionService {
         if (node.type === 'EDGE-wait') return this._handleWait(node, runtime);
         if (node.type === 'EDGE-do-once') return this._handleDoOnce(node, runtime);
         if (node.type === 'EDGE-gate') return this._handleGate(node, runtime);
+        if (node.type === 'EDGE-time-gate') return this._handleTimeGate(node, runtime);
         if (node.type === 'EDGE-flip-flop') return this._handleFlipFlop(node, runtime);
         if (node.type === 'EDGE-and-flow') return this._handleAndFlow(node, runtime);
         if (node.type === 'EDGE-or-flow') return this._handleOrFlow(runtime);

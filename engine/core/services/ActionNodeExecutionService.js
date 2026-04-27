@@ -11,6 +11,22 @@ export class ActionNodeExecutionService {
         });
     }
 
+    _resolvePlayActionMode(modeValue) {
+        const normalizedMode = String(modeValue || '').trim().toLowerCase();
+        if (normalizedMode === 'overlay') return 'Overlay';
+        if (normalizedMode === 'additive') return 'Additive';
+        return 'Replace';
+    }
+
+    _resolvePlayActionInterruptMode(modeValue) {
+        if (typeof modeValue === 'boolean') {
+            return modeValue ? 'Instant' : 'Smooth';
+        }
+        const normalizedMode = String(modeValue || '').trim().toLowerCase();
+        if (normalizedMode === 'true' || normalizedMode === '1' || normalizedMode === 'instant') return 'Instant';
+        return 'Smooth';
+    }
+
     _handlePlayAction(node, runtime) {
         const targetName = runtime.resolveData(node, 'targetName');
         const actionName = runtime.resolveData(node, 'actionName');
@@ -18,12 +34,15 @@ export class ActionNodeExecutionService {
         const loop = runtime.resolveData(node, 'loop');
         const blendIn = runtime.resolveData(node, 'blendIn');
         const blendOut = runtime.resolveData(node, 'blendOut');
-        const blendMode = runtime.resolveData(node, 'blendMode');
         const influence = runtime.resolveData(node, 'influence');
+        const mode = runtime.resolveData(node, 'mode');
+        const interruptMode = runtime.resolveData(node, 'interruptMode');
+        const finalMode = this._resolvePlayActionMode(mode);
+        const finalInterruptMode = this._resolvePlayActionInterruptMode(interruptMode);
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
 
         if (!runtime.skipFollow && target && this.engine && this.engine.EDGE) {
-            this.engine.EDGE.playAction(target, actionName, speed, loop, blendIn, blendOut, blendMode, influence);
+            this.engine.EDGE.playAction(target, actionName, speed, loop, blendIn, blendOut, influence, finalMode, finalInterruptMode);
         }
 
         runtime.updatePlayActionNodeOutputs(node, target, actionName, runtime.executionSerial);

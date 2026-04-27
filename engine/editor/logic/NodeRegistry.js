@@ -240,7 +240,8 @@ export class NodeRegistry {
                     { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true },
                     { id: 'blendIn', label: 'Blend In', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
                     { id: 'blendOut', label: 'Blend Out', type: 'float', inline: true, defaultValue: 0.2, min: 0, max: 10, step: 0.05 },
-                    { id: 'blendMode', label: 'Blend Mode', type: 'select', inline: true, options: ['Normal', 'Additive'], defaultValue: 'Normal' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Replace', 'Overlay', 'Additive'], defaultValue: 'Replace' },
+                    { id: 'interruptMode', label: 'Instant Interrupt', type: 'toggle', inline: true, defaultValue: false, description: 'When enabled, the previous replace action is cut immediately. The new action still respects its Blend In.' },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1.0, min: 0, max: 1, step: 0.01 }
                 ],
                 outputs: [
@@ -1585,6 +1586,21 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'exit', label: 'Exit', type: 'exec' }
+                ]
+            },
+            'EDGE-time-gate': {
+                type: 'EDGE-time-gate',
+                title: 'TIME GATE',
+                category: 'Flow',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'start', label: 'Start (ms)', type: 'float', inline: true, defaultValue: 0.0, min: 0, step: 1, description: 'Time window start in milliseconds.' },
+                    { id: 'end', label: 'End (ms)', type: 'float', inline: true, defaultValue: 1000.0, min: 0, step: 1, description: 'Time window end in milliseconds.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Out', type: 'boolean' }
                 ]
             },
             'EDGE-flip-flop': {
