@@ -51,6 +51,16 @@ export class LogicSystem {
         // Performance state
         this.rafId = null;
         this.mouseState = { clientX: 0, clientY: 0, needsUpdate: false };
+        this.runtimeLinkHighlights = new Map();
+        this._runtimeHighlightSweepCursor = 0;
+        this._runtimeTracePulseMs = 220;
+        this._runtimeTraceExecColor = '#ffd166';
+        this._runtimeTraceDataColor = '#78d6ff';
+        this._lastRuntimeTraceHeartbeat = 0;
+        this._runtimeFlowAnimLastFrameMs = 0;
+        this._runtimeFlowAnimIntervalMs = 50;
+        this._runtimeFlowSpeedExec = 0.12;
+        this._runtimeFlowSpeedData = 0.08;
 
         this.typeColors = {
             'exec': '#ffffff',
@@ -69,6 +79,7 @@ export class LogicSystem {
             'any': '#f1c40f'
         };
 
+        this._enableLogicWireTraceBridgeFlag();
         this.init();
         this.startLoop();
     }
@@ -76,10 +87,36 @@ export class LogicSystem {
     startLoop() {
         if (this.rafId) cancelAnimationFrame(this.rafId);
         const loop = () => {
+            this._emitLogicWireTraceHeartbeat();
+            this._animateRuntimeExecutionHighlights();
+            this._tickRuntimeExecutionHighlights();
             this.onFrame();
             this.rafId = requestAnimationFrame(loop);
         };
         this.rafId = requestAnimationFrame(loop);
+    }
+
+    _enableLogicWireTraceBridgeFlag() {
+        if (typeof window === 'undefined') return;
+        window.__EDGELogicWireTraceEnabled = true;
+        try {
+            if (window.localStorage) window.localStorage.setItem('EDGE_logic_wire_trace_heartbeat', String(Date.now()));
+        } catch (_error) {
+            // Ignore storage failures.
+        }
+    }
+
+    _emitLogicWireTraceHeartbeat() {
+        if (typeof window === 'undefined') return;
+        const now = Date.now();
+        if ((now - Number(this._lastRuntimeTraceHeartbeat || 0)) < 1000) return;
+        this._lastRuntimeTraceHeartbeat = now;
+        window.__EDGELogicWireTraceEnabled = true;
+        try {
+            if (window.localStorage) window.localStorage.setItem('EDGE_logic_wire_trace_heartbeat', String(now));
+        } catch (_error) {
+            // Ignore storage failures.
+        }
     }
 
     onFrame() {
@@ -1355,6 +1392,7 @@ export class LogicSystem {
     _renderGraph(nodesData = [], linksData = [], ensureCoreNodes = false) {
         this.nodes = [];
         this.links = [];
+        this.runtimeLinkHighlights.clear();
         if (this.nodesLayer) this.nodesLayer.innerHTML = '';
         if (this.linksLayer) this.linksLayer.innerHTML = '';
         this.clearSelection();
@@ -1578,10 +1616,22 @@ export class LogicSystem {
         });
         this.svg.addEventListener('contextmenu', (e) => {
             e.preventDefault();
+            const portEl = e.target.closest('.logic-port');
             const nodeEl = e.target.closest('.logic-node');
             const pos = this.getRelativePos(e.clientX, e.clientY);
 
-            if (nodeEl) {
+            if (portEl) {
+                const nodeId = portEl.getAttribute('data-node-id');
+                const portId = portEl.getAttribute('data-port-id');
+                const node = this.nodes.find(n => n.id === nodeId);
+                if (node) {
+                    if (!this.selectedNodes.includes(node)) {
+                        this.clearSelection();
+                        this.selectNode(node, true);
+                    }
+                    this.showPortContextMenu(e.clientX, e.clientY, nodeId, portId);
+                }
+            } else if (nodeEl) {
                 const nodeId = nodeEl.getAttribute('data-id');
                 const node = this.nodes.find(n => n.id === nodeId);
                 if (node) {
@@ -1917,6 +1967,12 @@ export class LogicSystem {
             btn.style.opacity = '0';
             btn.style.pointerEvents = 'none';
         });
+        g.addEventListener('mousedown', (e) => {
+            if (!e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.removeLinkByGroup(g);
+        });
         btn.addEventListener('mousedown', (e) => e.stopPropagation());
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -2129,6 +2185,149 @@ export class LogicSystem {
         return this._isNodeOutputPort(node, portId);
     }
 
+    _getLinkRuntimeKey(sNode, sPort, tNode, tPort) {
+        return `${String(sNode || '')}::${String(sPort || '')}->${String(tNode || '')}::${String(tPort || '')}`;
+    }
+
+    _getBaseLinkStrokeColor(link, sourceNode = null) {
+        const sNode = sourceNode || this.nodes.find(n => n.id === link.sNode);
+        const sPortCfg = sNode ? this.getPortConfig(sNode, link.sPort) : null;
+        if (sPortCfg) return this.typeColors[sPortCfg.type] || '#aaa';
+        return '#aaa';
+    }
+
+    _getRuntimeHighlightForLink(link) {
+        if (!link || !this.runtimeLinkHighlights || this.runtimeLinkHighlights.size === 0) return null;
+        const key = this._getLinkRuntimeKey(link.sNode, link.sPort, link.tNode, link.tPort);
+        const state = this.runtimeLinkHighlights.get(key);
+        if (!state) return null;
+        const now = Date.now();
+        if (Number(state.expiresAt) <= now) return null;
+        return state;
+    }
+
+    _applyRuntimeHighlightVisual(link, baseColor = '#aaa') {
+        if (!link || !link.el || !link.el.linkElements || !link.el.linkElements.main) return;
+        const mainPath = link.el.linkElements.main;
+        const highlight = this._getRuntimeHighlightForLink(link);
+        if (!highlight) {
+            mainPath.setAttribute('stroke', baseColor);
+            mainPath.setAttribute('stroke-width', '2');
+            mainPath.removeAttribute('stroke-dasharray');
+            mainPath.style.removeProperty('stroke-dasharray');
+            mainPath.style.removeProperty('stroke-dashoffset');
+            mainPath.style.filter = '';
+            mainPath.style.opacity = '1';
+            return;
+        }
+
+        const isExec = highlight.kind === 'exec';
+        const pulseColor = isExec ? this._runtimeTraceExecColor : this._runtimeTraceDataColor;
+        mainPath.setAttribute('stroke', pulseColor);
+        mainPath.setAttribute('stroke-width', isExec ? '3.4' : '3');
+        mainPath.setAttribute('stroke-dasharray', isExec ? '14 8' : '10 7');
+        mainPath.style.strokeDasharray = isExec ? '14 8' : '10 7';
+        this._applyRuntimeFlowOffset(mainPath, highlight);
+        mainPath.style.filter = '';
+        mainPath.style.opacity = '1';
+    }
+
+    _applyRuntimeFlowOffset(pathElement, highlight) {
+        if (!pathElement || !highlight) return;
+        const phase = Number(highlight.phase);
+        pathElement.style.strokeDashoffset = Number.isFinite(phase) ? String(phase) : '0';
+    }
+
+    _normalizeTracePathCandidate(value) {
+        const raw = String(value || '').trim();
+        if (!raw) return '';
+        const normalized = (typeof this._normalizeProjectPath === 'function')
+            ? this._normalizeProjectPath(raw)
+            : raw.replace(/\\/g, '/');
+        return String(normalized || '').replace(/\/+$/, '').toLowerCase();
+    }
+
+    _traceMatchesCurrentLogic(tracePath) {
+        const currentPath = this._normalizeTracePathCandidate(this.currentPath || '');
+        const incomingPath = this._normalizeTracePathCandidate(tracePath || '');
+        if (!currentPath || !incomingPath) return true;
+        if (currentPath === incomingPath) return true;
+        return currentPath.endsWith(incomingPath) || incomingPath.endsWith(currentPath);
+    }
+
+    applyRuntimeExecutionTrace(trace) {
+        if (!trace || typeof trace !== 'object') return false;
+        if (!this._traceMatchesCurrentLogic(trace.scriptPath)) return false;
+
+        const sNode = String(trace.sNode || '').trim();
+        const sPort = String(trace.sPort || '').trim();
+        const tNode = String(trace.tNode || '').trim();
+        const tPort = String(trace.tPort || '').trim();
+        if (!sNode || !sPort || !tNode || !tPort) return false;
+
+        const kind = String(trace.kind || 'exec').trim().toLowerCase() === 'data' ? 'data' : 'exec';
+        const now = Number(trace.time) || Date.now();
+        const ttl = kind === 'exec' ? this._runtimeTracePulseMs : Math.max(120, this._runtimeTracePulseMs - 40);
+        const key = this._getLinkRuntimeKey(sNode, sPort, tNode, tPort);
+        const previous = this.runtimeLinkHighlights.get(key);
+        this.runtimeLinkHighlights.set(key, {
+            kind,
+            phase: (previous && Number.isFinite(Number(previous.phase))) ? Number(previous.phase) : 0,
+            expiresAt: Math.max(previous && Number(previous.expiresAt) ? Number(previous.expiresAt) : 0, now + ttl)
+        });
+
+        const matchingLinks = this.links.filter((link) => (
+            String(link.sNode) === sNode
+            && String(link.sPort) === sPort
+            && String(link.tNode) === tNode
+            && String(link.tPort) === tPort
+        ));
+        if (matchingLinks.length === 0) return false;
+
+        matchingLinks.forEach((link) => this.updateLinkPos(link));
+        return true;
+    }
+
+    _tickRuntimeExecutionHighlights() {
+        if (!this.runtimeLinkHighlights || this.runtimeLinkHighlights.size === 0) return;
+        const now = Date.now();
+        this._runtimeHighlightSweepCursor += 1;
+        if (this._runtimeHighlightSweepCursor % 3 !== 0) return;
+
+        const expiredKeys = [];
+        this.runtimeLinkHighlights.forEach((state, key) => {
+            if (!state || Number(state.expiresAt) <= now) expiredKeys.push(key);
+        });
+        if (expiredKeys.length === 0) return;
+
+        expiredKeys.forEach((key) => this.runtimeLinkHighlights.delete(key));
+        const expiredSet = new Set(expiredKeys);
+        this.links.forEach((link) => {
+            const key = this._getLinkRuntimeKey(link.sNode, link.sPort, link.tNode, link.tPort);
+            if (expiredSet.has(key)) this.updateLinkPos(link);
+        });
+    }
+
+    _animateRuntimeExecutionHighlights() {
+        if (!this.runtimeLinkHighlights || this.runtimeLinkHighlights.size === 0) return;
+        const now = Date.now();
+        const last = Number(this._runtimeFlowAnimLastFrameMs || 0);
+        if (last && (now - last) < this._runtimeFlowAnimIntervalMs) return;
+        const deltaMs = Math.max(0, Math.min(120, last ? (now - last) : 0));
+        this._runtimeFlowAnimLastFrameMs = now;
+
+        this.links.forEach((link) => {
+            if (!link || !link.el || !link.el.linkElements || !link.el.linkElements.main) return;
+            const highlight = this._getRuntimeHighlightForLink(link);
+            if (!highlight) return;
+            const speed = highlight.kind === 'exec' ? this._runtimeFlowSpeedExec : this._runtimeFlowSpeedData;
+            const previousPhase = Number(highlight.phase);
+            const phase = (Number.isFinite(previousPhase) ? previousPhase : 0) - (deltaMs * speed);
+            highlight.phase = phase;
+            this._applyRuntimeFlowOffset(link.el.linkElements.main, highlight);
+        });
+    }
+
     updateLinkPos(link) {
         const sNode = this.nodes.find(n => n.id === link.sNode);
         const tNode = this.nodes.find(n => n.id === link.tNode);
@@ -2138,11 +2337,8 @@ export class LogicSystem {
         const tPortPos = this.getPortPos(tNode, link.tPort);
         this.updatePath(link.el, sPortPos, tPortPos);
 
-        const sPortCfg = this.getPortConfig(sNode, link.sPort);
-        if (sPortCfg && link.el && link.el.linkElements) {
-            const color = this.typeColors[sPortCfg.type] || '#aaa';
-            link.el.linkElements.main.setAttribute('stroke', color);
-        }
+        const baseColor = this._getBaseLinkStrokeColor(link, sNode);
+        this._applyRuntimeHighlightVisual(link, baseColor);
     }
 
     getPortPos(node, portId) {
@@ -2169,14 +2365,14 @@ export class LogicSystem {
         this.links.filter(l => l.sNode === nodeId || l.tNode === nodeId).forEach(l => this.updateLinkPos(l));
     }
 
-    removeLinksForPort(nodeId, portId, options = {}) {
+    _removeLinksMatching(matcher, historyLabel, options = {}) {
         const recordHistory = options.recordHistory !== false;
         const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
-        const affectedNodeIds = new Set([String(nodeId)]);
+        const affectedNodeIds = new Set();
 
         const beforeCount = this.links.length;
         this.links = this.links.filter((l) => {
-            const hit = (l.sNode === nodeId && l.sPort === portId) || (l.tNode === nodeId && l.tPort === portId);
+            const hit = !!(typeof matcher === 'function' && matcher(l));
             if (hit) {
                 affectedNodeIds.add(String(l.sNode));
                 affectedNodeIds.add(String(l.tNode));
@@ -2201,10 +2397,42 @@ export class LogicSystem {
         }
 
         if (beforeSnapshot) {
-            this._pushHistorySnapshot('Logic: Disconnect Port', beforeSnapshot);
+            this._pushHistorySnapshot(historyLabel || 'Logic: Remove Link', beforeSnapshot);
         }
 
         return true;
+    }
+
+    removeLinksForPort(nodeId, portId, options = {}) {
+        return this._removeLinksMatching(
+            (l) => (l.sNode === nodeId && l.sPort === portId) || (l.tNode === nodeId && l.tPort === portId),
+            'Logic: Disconnect Port',
+            options
+        );
+    }
+
+    removeIncomingLinksForPort(nodeId, portId, options = {}) {
+        return this._removeLinksMatching(
+            (l) => l.tNode === nodeId && l.tPort === portId,
+            'Logic: Disconnect Input',
+            options
+        );
+    }
+
+    removeOutgoingLinksForPort(nodeId, portId, options = {}) {
+        return this._removeLinksMatching(
+            (l) => l.sNode === nodeId && l.sPort === portId,
+            'Logic: Disconnect Output',
+            options
+        );
+    }
+
+    removeLinksForNode(nodeId, options = {}) {
+        return this._removeLinksMatching(
+            (l) => l.sNode === nodeId || l.tNode === nodeId,
+            'Logic: Disconnect Node Links',
+            options
+        );
     }
 
     removeLinkByGroup(group, options = {}) {
@@ -2850,7 +3078,108 @@ export class LogicSystem {
             }
         });
     }
+
+    _closePortContextMenu() {
+        if (this._portContextCloseHandler) {
+            window.removeEventListener('mousedown', this._portContextCloseHandler);
+            this._portContextCloseHandler = null;
+        }
+        if (this._portContextMenuEl && this._portContextMenuEl.parentNode) {
+            this._portContextMenuEl.remove();
+        }
+        this._portContextMenuEl = null;
+    }
+
+    showPortContextMenu(clientX, clientY, nodeId, portId) {
+        if (this._portContextMenuEl && this._portContextMenuEl.isConnected) {
+            this._closePortContextMenu();
+            return;
+        }
+        this._closeNodeContextMenu();
+        this._closePortContextMenu();
+
+        const node = this.nodes.find((entry) => String(entry.id) === String(nodeId));
+        if (!node) return;
+        const isOutput = this.isPortOutput(node, portId);
+        const portConfig = this.getPortConfig(node, portId) || null;
+        const portLabel = String((portConfig && portConfig.label) || portId || '').trim() || 'Port';
+
+        const portTotalCount = this.links.filter((link) => (
+            (link.sNode === nodeId && link.sPort === portId)
+            || (link.tNode === nodeId && link.tPort === portId)
+        )).length;
+        const nodeTotalCount = this.links.filter((link) => link.sNode === nodeId || link.tNode === nodeId).length;
+
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            left: clientX + 'px',
+            top: clientY + 'px',
+            background: '#252526',
+            border: '1px solid #454545',
+            zIndex: '10000',
+            padding: '5px 0',
+            borderRadius: '3px',
+            boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
+            minWidth: '220px'
+        });
+
+        const title = document.createElement('div');
+        title.textContent = `${isOutput ? 'Output' : 'Input'}: ${portLabel}`;
+        Object.assign(title.style, {
+            padding: '4px 12px',
+            color: '#9cdcfe',
+            fontSize: '10px',
+            fontWeight: 'bold',
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em'
+        });
+        menu.appendChild(title);
+        menu.appendChild(this._createMenuSeparator());
+
+        const createAction = (label, enabled, action, color = '#ccc') => {
+            const item = this.createMenuItem(label, enabled ? color : '#666');
+            if (!enabled) {
+                item.style.cursor = 'default';
+                item.onmouseover = null;
+                item.onmouseout = null;
+                return item;
+            }
+            item.onclick = () => {
+                action();
+                this._closePortContextMenu();
+            };
+            return item;
+        };
+
+        menu.appendChild(createAction(
+            `Disconnect Link (${portTotalCount})`,
+            portTotalCount > 0,
+            () => this.removeLinksForPort(nodeId, portId)
+        ));
+        menu.appendChild(this._createMenuSeparator());
+        menu.appendChild(createAction(
+            `Disconnect Node Links (${nodeTotalCount})`,
+            nodeTotalCount > 0,
+            () => this.removeLinksForNode(nodeId),
+            '#ffb86b'
+        ));
+
+        document.body.appendChild(menu);
+        this._portContextMenuEl = menu;
+        this._positionFloatingMenuWithinViewport(menu, clientX, clientY, { preferredMaxHeight: 220 });
+
+        const close = (e) => {
+            if (e && e.button === 2) return;
+            if (!menu.contains(e.target)) this._closePortContextMenu();
+        };
+        this._portContextCloseHandler = close;
+        setTimeout(() => window.addEventListener('mousedown', close), 10);
+    }
+
     _closeNodeContextMenu() {
+        this._closePortContextMenu();
         if (this._nodeContextCloseHandler) {
             window.removeEventListener('mousedown', this._nodeContextCloseHandler);
             this._nodeContextCloseHandler = null;
@@ -2866,6 +3195,7 @@ export class LogicSystem {
             this._closeNodeContextMenu();
             return;
         }
+        this._closePortContextMenu();
         this._closeNodeContextMenu();
 
         const menu = document.createElement('div');
@@ -3753,6 +4083,7 @@ export class LogicSystem {
     }
 
     showCanvasContextMenu(clientX, clientY, x, y) {
+        this._closePortContextMenu();
         this._closeNodeContextMenu();
         if (!this.currentPath) {
             if (window.showToast) window.showToast("Please open or create a .logic file first", "warning");
@@ -3896,6 +4227,7 @@ export class LogicSystem {
     }
 
     showAddNodeMenu(clientX, clientY) {
+        this._closePortContextMenu();
         this._closeNodeContextMenu();
         if (!this.currentPath) {
             if (window.showToast) window.showToast("Please open or create a .logic file first", "warning");

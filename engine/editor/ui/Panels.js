@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=84';
+import { LogicSystem } from '../logic/LogicSystem.js?v=91';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -34,8 +34,14 @@ function ensureEditorConsoleBridge() {
         const channel = new BroadcastChannel(nextChannelName);
         channel.onmessage = (event) => {
             const payload = event && event.data ? event.data : null;
-            if (!payload || payload.type !== 'console-entry' || !payload.entry) return;
-            pushEditorConsoleEntry(payload.entry);
+            if (!payload || !payload.type) return;
+            if (payload.type === 'console-entry' && payload.entry) {
+                pushEditorConsoleEntry(payload.entry);
+                return;
+            }
+            if (payload.type === 'logic-link-trace' && payload.trace) {
+                dispatchLogicLinkTrace(payload.trace);
+            }
         };
         window.__editorConsoleBridge = channel;
         window.__editorConsoleBridgeName = nextChannelName;
@@ -43,6 +49,30 @@ function ensureEditorConsoleBridge() {
     } catch (_error) {
         return null;
     }
+}
+
+function emitLogicTraceSubscription() {
+    if (typeof window === 'undefined') return;
+    const channel = ensureEditorConsoleBridge();
+    if (!channel) return;
+    const logicSystem = window.logicSystemInstance;
+    if (!logicSystem || !logicSystem.currentPath) return;
+    try {
+        channel.postMessage({
+            type: 'logic-trace-subscription',
+            time: Date.now(),
+            scriptPath: String(logicSystem.currentPath || '')
+        });
+    } catch (_error) {
+        // Ignore channel send failures.
+    }
+}
+
+function dispatchLogicLinkTrace(trace) {
+    if (typeof window === 'undefined' || !trace) return;
+    const logicSystem = window.logicSystemInstance;
+    if (!logicSystem || typeof logicSystem.applyRuntimeExecutionTrace !== 'function') return;
+    logicSystem.applyRuntimeExecutionTrace(trace);
 }
 
 function ensureEditorConsoleStore() {
@@ -387,6 +417,19 @@ const refreshDebugPanel = () => {
 
 if (typeof window !== 'undefined') {
     ensureEditorConsoleBridge();
+    if (!window.__logicTraceSubscriptionTimer) {
+        window.__logicTraceSubscriptionTimer = window.setInterval(() => {
+            emitLogicTraceSubscription();
+        }, 1000);
+    }
+    emitLogicTraceSubscription();
+    if (!window.__logicLinkTraceEventBridgeInstalled) {
+        window.__logicLinkTraceEventBridgeInstalled = true;
+        window.addEventListener('logic-link-trace', (event) => {
+            const trace = event && event.detail ? event.detail : null;
+            dispatchLogicLinkTrace(trace);
+        });
+    }
     window.refreshDebugPanel = refreshDebugPanel;
     window.pushEditorConsoleEntry = pushEditorConsoleEntry;
     window.clearEditorConsoleEntries = clearEditorConsoleEntries;
@@ -1537,6 +1580,7 @@ export function createPanelContent(type, panel) {
         }
         const logicSystem = panel.logicSystem;
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
+        emitLogicTraceSubscription();
         if (typeof window.refreshLogicStates === 'function') {
             window.refreshLogicStates();
         }
