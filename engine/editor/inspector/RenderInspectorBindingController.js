@@ -259,6 +259,32 @@ export function createRenderInspectorBindingController(options = {}) {
             });
         }
 
+        const shadowDistanceInput = document.getElementById('inspector-light-shadow-distance');
+        if (shadowDistanceInput) {
+            shadowDistanceInput.addEventListener('input', (event) => {
+                const value = parseFloat(event.target.value);
+                if (!Number.isFinite(value)) return;
+                obj.shadowDistance = Math.max(1, value);
+                markSceneDirty();
+            });
+        }
+
+        const shadowCacheInput = document.getElementById('inspector-light-shadow-cache');
+        if (shadowCacheInput) {
+            shadowCacheInput.addEventListener('change', (event) => {
+                obj.shadowStaticCache = event.target.checked;
+                markSceneDirty();
+            });
+        }
+
+        const shadowCullInput = document.getElementById('inspector-light-shadow-cull');
+        if (shadowCullInput) {
+            shadowCullInput.addEventListener('change', (event) => {
+                obj.shadowCasterCulling = event.target.checked;
+                markSceneDirty();
+            });
+        }
+
         const enabledInput = document.getElementById('inspector-light-enabled');
         if (enabledInput) {
             enabledInput.addEventListener('change', (event) => {

@@ -66,6 +66,15 @@ export function createMaterialInspectorUIController(options = {}) {
                 const value = Number(material.userData && material.userData.renderPriority);
                 return Number.isFinite(value) ? value : 0;
             })();
+            const faceOrientation = (() => {
+                const raw = String(
+                    (material.userData && material.userData.faceOrientation)
+                    || material.faceOrientation
+                    || 'normal'
+                ).toLowerCase();
+                if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+                return 'normal';
+            })();
             const materialReceiveShadow = material.userData && material.userData.materialReceiveShadow !== undefined
                 ? !!material.userData.materialReceiveShadow
                 : true;
@@ -367,6 +376,15 @@ export function createMaterialInspectorUIController(options = {}) {
                         <option value="classic" ${layerTransparencyMode === 'classic' ? 'selected' : ''}>Classic (Blend)</option>
                         <option value="hash" ${layerTransparencyMode === 'hash' ? 'selected' : ''}>Hash (Dithered)</option>
                         <option value="auto" ${layerTransparencyMode === 'auto' ? 'selected' : ''}>Auto</option>
+                    </select>
+                </div>
+                <div class="ins-field" style="margin-top:6px;">
+                    <label class="ins-label" style="font-size:11px; margin-bottom:4px;">Face Orientation</label>
+                    <select id="${idPrefix}face-orientation" class="ins-input" style="padding:2px;">
+                        <option value="normal" ${faceOrientation === 'normal' ? 'selected' : ''}>Normal</option>
+                        <option value="billboard" ${faceOrientation === 'billboard' ? 'selected' : ''}>Billboard</option>
+                        <option value="halo" ${faceOrientation === 'halo' ? 'selected' : ''}>Halo</option>
+                        <option value="shadow" ${faceOrientation === 'shadow' ? 'selected' : ''}>Shadow</option>
                     </select>
                 </div>
                 ${window.editorUI.row('Render Priority', `<input type="number" id="${idPrefix}render-priority" value="${renderPriority.toFixed(3)}" step="0.1" class="ins-input" style="width:100%; text-align:right;">`)}
@@ -1195,6 +1213,22 @@ export function createMaterialInspectorUIController(options = {}) {
                 }
                 markSceneDirty();
                 markMaterialPreviewDirty();
+            });
+
+            const faceOrientationEl = document.getElementById(idPrefix + 'face-orientation');
+            if (faceOrientationEl) faceOrientationEl.addEventListener('change', (e) => {
+                const raw = String(e.target.value || 'normal').toLowerCase();
+                const mode = (raw === 'billboard' || raw === 'halo' || raw === 'shadow') ? raw : 'normal';
+                material.userData = material.userData || {};
+                material.userData.faceOrientation = mode;
+                material.faceOrientation = mode;
+                material.needsUpdate = true;
+                material._unsaved = true;
+                if (window.engineRef && typeof window.engineRef.refreshMaterialFaceOrientationBindingsInScene === 'function') {
+                    window.engineRef.refreshMaterialFaceOrientationBindingsInScene(material);
+                }
+                markSceneDirty();
+                markMaterialPreviewDirty(true);
             });
 
             const renderPriorityEl = document.getElementById(idPrefix + 'render-priority');

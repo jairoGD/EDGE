@@ -23,23 +23,6 @@
     "depth": 25,
     "minimumIntensity": 0
   },
-  "sceneDirectionalLight": {
-    "enabled": true,
-    "color": 16777215,
-    "intensity": 1,
-    "castShadow": true,
-    "shadowDistance": 120,
-    "shadowResolution": 1024,
-    "shadowBias": -0.000001,
-    "shadowRadius": 1,
-    "shadowStaticCache": true,
-    "shadowCasterCulling": true,
-    "rotation": {
-      "x": -0.7853981633974483,
-      "y": 0.7853981633974483,
-      "z": 0
-    }
-  },
   "objects": [
     {
       "uuid": "631ef887-5140-4ea7-aa88-4f850c23a559",

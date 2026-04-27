@@ -1764,6 +1764,7 @@ export function createAssetDirectoryController(options = {}) {
                 const item = documentRef.createElement('div');
                 item.className = 'file-item';
                 item.setAttribute('data-path', filePath);
+                item.setAttribute('data-is-dir', file.isDir ? '1' : '0');
                 item.draggable = !isProtectedDefaultFolder;
 
                 const selectedFilePaths = getSelectedFilePaths();

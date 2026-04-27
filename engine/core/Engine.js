@@ -138,6 +138,17 @@ export class Engine {
         this.physicsEventQueue = null;
         this._logicMessageIdCounter = 0;
         this._animationIntentFrame = 0;
+        this._faceOrientationWorldPosition = new THREE.Vector3();
+        this._faceOrientationTargetPosition = new THREE.Vector3();
+        this._faceOrientationParentWorldQuaternion = new THREE.Quaternion();
+        this._faceOrientationLocalQuaternion = new THREE.Quaternion();
+        this._faceOrientationWorldQuaternion = new THREE.Quaternion();
+        this._faceOrientationLookAtHelper = new THREE.Object3D();
+        this._faceOrientationLookAtHelper.up.set(0, 1, 0);
+        this._faceOrientationCameraWorldPosition = new THREE.Vector3();
+        this._faceOrientationShadowWorldQuaternion = new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(-Math.PI * 0.5, 0, 0, 'XYZ')
+        );
 
 
         // API Registration
@@ -215,10 +226,8 @@ export class Engine {
             depth: 25,
             minimumIntensity: 0
         };
-        this.sceneDirectionalLight = this._createSceneDirectionalLight();
-        this.scene.add(this.sceneDirectionalLight.mesh);
+        this.sceneDirectionalLight = null;
         this.applySceneMistSettings();
-        this.applySceneDirectionalLightSettings();
 
         this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 1000);
         this.camera.position.set(0, 0.5, 1);
@@ -2874,6 +2883,7 @@ export class Engine {
     }
 
     migrateLegacyDirectionalLightsInScene() {
+        if (!this.sceneDirectionalLight) return;
         const legacyLights = this.gameObjects.filter((go) =>
             go && go.type === 'GlobalLight'
         );
@@ -5868,6 +5878,13 @@ export class Engine {
                 this._applyNodeShadowStateFromMaterials(node);
             });
         };
+        const applyFaceOrientationBindings = () => {
+            gameObject.mesh.traverse((node) => {
+                if (!node.isMesh || !node.material) return;
+                if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
+                this._ensureMaterialFaceOrientationRenderBinding(node);
+            });
+        };
         if (slots.length === 0) {
             // Fallback for legacy materialPath if slots are empty
             if (gameObject.materialPath) {
@@ -5887,6 +5904,7 @@ export class Engine {
                     });
                     applyNodeShadowState();
                     applyNodePriority();
+                    applyFaceOrientationBindings();
                     return;
                 }
             }
@@ -5904,6 +5922,7 @@ export class Engine {
             });
             applyNodeShadowState();
             applyNodePriority();
+            applyFaceOrientationBindings();
             return;
         }
 
@@ -5980,6 +5999,7 @@ export class Engine {
         await Promise.all(loadPromises);
         applyNodeShadowState();
         applyNodePriority();
+        applyFaceOrientationBindings();
     }
 
     // --- SERIALIZATION ---
@@ -6008,23 +6028,6 @@ export class Engine {
                 depth: this.sceneMist.depth,
                 minimumIntensity: this.sceneMist.minimumIntensity
             } : null,
-            sceneDirectionalLight: this.sceneDirectionalLight ? {
-                enabled: this.sceneDirectionalLight.enabled,
-                color: this.sceneDirectionalLight.color,
-                intensity: this.sceneDirectionalLight.intensity,
-                castShadow: this.sceneDirectionalLight.castShadow,
-                shadowDistance: this.sceneDirectionalLight.shadowDistance,
-                shadowResolution: this.sceneDirectionalLight.shadowResolution,
-                shadowBias: this.sceneDirectionalLight.shadowBias,
-                shadowRadius: this.sceneDirectionalLight.shadowRadius,
-                shadowStaticCache: this.sceneDirectionalLight.shadowStaticCache,
-                shadowCasterCulling: this.sceneDirectionalLight.shadowCasterCulling,
-                rotation: {
-                    x: this.sceneDirectionalLight.mesh.rotation.x,
-                    y: this.sceneDirectionalLight.mesh.rotation.y,
-                    z: this.sceneDirectionalLight.mesh.rotation.z
-                }
-            } : null,
             scenePostProcessStack: this.getScenePostProcessStack(),
 
             objects: this.gameObjects.filter(go => go.type !== 'GlobalLight').map(go => go.toJSON())
@@ -6039,19 +6042,6 @@ export class Engine {
         if (typeof window !== 'undefined' && window.currentScenePath) {
             this.currentScenePath = String(window.currentScenePath);
         }
-        this.setSceneDirectionalLightSettings({
-            enabled: true,
-            color: 0xffffff,
-            intensity: 1.0,
-            castShadow: true,
-            shadowDistance: 120,
-            shadowResolution: 2048,
-            shadowBias: -0.0001,
-            shadowRadius: 1,
-            shadowStaticCache: true,
-            shadowCasterCulling: true,
-            rotation: { x: -Math.PI / 4, y: Math.PI / 4, z: 0 }
-        });
         this.setSceneMistSettings({
             enabled: false,
             falloff: 'quadratic',
@@ -6081,28 +6071,18 @@ export class Engine {
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 
-        if (json.sceneDirectionalLight) {
-            this.setSceneDirectionalLightSettings(json.sceneDirectionalLight);
-        }
-
         this.updateLighting();
 
         // Recreate GameObjects
         if (json.objects) {
             const meshLoadPromises = [];
             const restoredByUUID = new Map();
-            let legacyDirectionalData = null;
 
             json.objects.forEach(data => {
-                if (data.type === 'GlobalLight') {
-                    if (!legacyDirectionalData) legacyDirectionalData = data;
-                    return;
-                }
-
                 let go;
                 if (data.type === 'Camera') {
                     go = new Camera(data.name, data.uuid);
-                } else if (data.type === 'DirectionalLight') {
+                } else if (data.type === 'DirectionalLight' || data.type === 'GlobalLight') {
                     go = new DirectionalLight(data.name, data.uuid);
                 } else if (data.type === 'PointLight') {
                     go = new PointLight(data.name, data.uuid);
@@ -6141,10 +6121,6 @@ export class Engine {
             this.ensureUniqueGameObjectNames();
             this._rebuildGameObjectLookupMaps();
 
-            if (!json.sceneDirectionalLight && legacyDirectionalData) {
-                this.applyLegacySceneDirectionalLightData(legacyDirectionalData);
-            }
-
             if (meshLoadPromises.length > 0) {
                 await Promise.all(meshLoadPromises);
             }
@@ -6163,6 +6139,39 @@ export class Engine {
                     this.scene.add(child.mesh);
                 }
             });
+        }
+
+        const hasDirectionalAfterLoad = this.gameObjects.some((go) => go && go.type === 'DirectionalLight');
+        if (json.sceneDirectionalLight && !hasDirectionalAfterLoad) {
+            const legacySunData = json.sceneDirectionalLight || {};
+            const rotation = legacySunData.rotation || { x: -Math.PI / 4, y: Math.PI / 4, z: 0 };
+            const migratedLight = new DirectionalLight(this.getUniqueName('Directional Light'), legacySunData.uuid || null);
+            migratedLight.fromJSON({
+                type: 'DirectionalLight',
+                name: migratedLight.name,
+                enabled: legacySunData.enabled !== undefined ? legacySunData.enabled : true,
+                color: legacySunData.color !== undefined ? legacySunData.color : 0xffffff,
+                intensity: legacySunData.intensity !== undefined ? legacySunData.intensity : 1.0,
+                castShadow: legacySunData.castShadow !== undefined ? legacySunData.castShadow : true,
+                shadowDistance: legacySunData.shadowDistance !== undefined ? legacySunData.shadowDistance : 120,
+                shadowResolution: legacySunData.shadowResolution !== undefined ? legacySunData.shadowResolution : 2048,
+                shadowBias: legacySunData.shadowBias !== undefined ? legacySunData.shadowBias : -0.0001,
+                shadowRadius: legacySunData.shadowRadius !== undefined ? legacySunData.shadowRadius : 1,
+                shadowStaticCache: legacySunData.shadowStaticCache !== undefined ? legacySunData.shadowStaticCache : true,
+                shadowCasterCulling: legacySunData.shadowCasterCulling !== undefined ? legacySunData.shadowCasterCulling : true,
+                transform: {
+                    position: { x: 0, y: 0, z: 0 },
+                    rotation: {
+                        x: Number(rotation.x) || 0,
+                        y: Number(rotation.y) || 0,
+                        z: Number(rotation.z) || 0
+                    },
+                    scale: { x: 1, y: 1, z: 1 }
+                }
+            });
+            this.gameObjects.push(migratedLight);
+            this.scene.add(migratedLight.mesh);
+            this._markGameObjectLookupDirty();
         }
 
         this.gameObjects.forEach(go => {
@@ -7677,6 +7686,7 @@ export class Engine {
             } else {
                 binding.node.material = runtimeMaterial;
             }
+            this._ensureMaterialFaceOrientationRenderBinding(binding.node);
             if (runtimeMaterial.customDepthMaterial) binding.node.customDepthMaterial = runtimeMaterial.customDepthMaterial;
             else if (binding.node.customDepthMaterial) delete binding.node.customDepthMaterial;
             if (runtimeMaterial.customDistanceMaterial) binding.node.customDistanceMaterial = runtimeMaterial.customDistanceMaterial;
@@ -10939,6 +10949,117 @@ export class Engine {
         this._applyLayeredTextures(material, layers, true, null);
     }
 
+    _normalizeMaterialFaceOrientation(value) {
+        const raw = String(value || 'normal').toLowerCase();
+        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+        return 'normal';
+    }
+
+    _getMaterialFaceOrientation(material) {
+        if (!material) return 'normal';
+        const fromUserData = material.userData ? material.userData.faceOrientation : undefined;
+        const fromMaterial = material.faceOrientation;
+        return this._normalizeMaterialFaceOrientation(fromUserData !== undefined ? fromUserData : fromMaterial);
+    }
+
+    _applyFaceOrientationToNodeForRender(node, camera, mode) {
+        if (!node || !camera || mode === 'normal') return;
+
+        const worldPosition = this._faceOrientationWorldPosition;
+        const targetPosition = this._faceOrientationTargetPosition;
+        const cameraWorldPosition = this._faceOrientationCameraWorldPosition;
+        const parentWorldQuaternion = this._faceOrientationParentWorldQuaternion;
+        const localQuaternion = this._faceOrientationLocalQuaternion;
+        const worldQuaternion = this._faceOrientationWorldQuaternion;
+
+        node.getWorldPosition(worldPosition);
+
+        if (mode === 'shadow') {
+            worldQuaternion.copy(this._faceOrientationShadowWorldQuaternion);
+        } else {
+            if (typeof camera.getWorldPosition === 'function') {
+                camera.getWorldPosition(cameraWorldPosition);
+                targetPosition.copy(cameraWorldPosition);
+            } else {
+                targetPosition.copy(camera.position);
+            }
+            if (mode === 'billboard') {
+                targetPosition.y = worldPosition.y;
+                const planarDx = targetPosition.x - worldPosition.x;
+                const planarDz = targetPosition.z - worldPosition.z;
+                if ((planarDx * planarDx + planarDz * planarDz) < 1e-12) return;
+            }
+
+            this._faceOrientationLookAtHelper.position.copy(worldPosition);
+            this._faceOrientationLookAtHelper.lookAt(targetPosition);
+            worldQuaternion.copy(this._faceOrientationLookAtHelper.quaternion);
+        }
+
+        if (node.parent) {
+            node.parent.getWorldQuaternion(parentWorldQuaternion);
+            localQuaternion.copy(parentWorldQuaternion).invert().multiply(worldQuaternion);
+            node.quaternion.copy(localQuaternion);
+        } else {
+            node.quaternion.copy(worldQuaternion);
+        }
+
+        node.updateMatrix();
+        node.updateMatrixWorld(true);
+    }
+
+    _ensureMaterialFaceOrientationRenderBinding(node) {
+        if (!node) return;
+        node.userData = node.userData || {};
+        if (node.userData._materialFaceOrientationRenderBindingInstalled) return;
+
+        const previousOnBeforeRender = typeof node.onBeforeRender === 'function' ? node.onBeforeRender : null;
+        const previousOnAfterRender = typeof node.onAfterRender === 'function' ? node.onAfterRender : null;
+
+        node.userData._materialFaceOrientationRenderBindingInstalled = true;
+        node.userData._materialFaceOrientationPreviousOnBeforeRender = previousOnBeforeRender;
+        node.userData._materialFaceOrientationPreviousOnAfterRender = previousOnAfterRender;
+        node.userData._materialFaceOrientationBackupQuaternion = new THREE.Quaternion();
+        node.userData._materialFaceOrientationBackupActive = false;
+
+        node.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+            const mode = this._getMaterialFaceOrientation(material);
+            if (mode !== 'normal') {
+                if (!node.userData._materialFaceOrientationBackupActive) {
+                    node.userData._materialFaceOrientationBackupQuaternion.copy(node.quaternion);
+                    node.userData._materialFaceOrientationBackupActive = true;
+                }
+                this._applyFaceOrientationToNodeForRender(node, camera, mode);
+            }
+
+            if (previousOnBeforeRender) {
+                previousOnBeforeRender.call(node, renderer, scene, camera, geometry, material, group);
+            }
+        };
+
+        node.onAfterRender = (renderer, scene, camera, geometry, material, group) => {
+            if (node.userData._materialFaceOrientationBackupActive) {
+                node.quaternion.copy(node.userData._materialFaceOrientationBackupQuaternion);
+                node.userData._materialFaceOrientationBackupActive = false;
+                node.updateMatrix();
+                node.updateMatrixWorld(true);
+            }
+
+            if (previousOnAfterRender) {
+                previousOnAfterRender.call(node, renderer, scene, camera, geometry, material, group);
+            }
+        };
+    }
+
+    refreshMaterialFaceOrientationBindingsInScene(material = null) {
+        if (!this.scene) return;
+        this.scene.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            if (material && !mats.includes(material)) return;
+            this._ensureMaterialFaceOrientationRenderBinding(node);
+        });
+    }
+
     _getMaterialRenderPriority(material) {
         if (!material) return 0;
         const value = Number(material.userData && material.userData.renderPriority);
@@ -11244,9 +11365,16 @@ export class Engine {
                 const allowLayerInjection = true;
                 const savedTransparencyMode = String(json.layerTransparencyMode || json.transparencyMode || "classic").toLowerCase();
                 const savedRenderPriority = Number(json.renderPriority !== undefined ? json.renderPriority : (json.zOffset !== undefined ? json.zOffset : 0));
+                const savedFaceOrientation = this._normalizeMaterialFaceOrientation(
+                    json.faceOrientation !== undefined
+                        ? json.faceOrientation
+                        : (json.userData && json.userData.faceOrientation !== undefined ? json.userData.faceOrientation : 'normal')
+                );
                 material.userData.textureLayers = normalizeTextureLayerTree(layers); // Persist in memory
                 material.userData.layerTransparencyMode = (savedTransparencyMode === "hash" || savedTransparencyMode === "auto") ? savedTransparencyMode : "classic";
                 material.userData.renderPriority = Number.isFinite(savedRenderPriority) ? savedRenderPriority : 0;
+                material.userData.faceOrientation = savedFaceOrientation;
+                material.faceOrientation = savedFaceOrientation;
 
                 this._applyLayeredTextures(material, material.userData.textureLayers, allowLayerInjection, loadTexture);
                 this.applyMaterialRenderPriority(material);

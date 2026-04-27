@@ -322,6 +322,22 @@ export function createEditorHotkeysController(options = {}) {
         return false;
     }
 
+    function handleFileRename(event) {
+        if (!event || event.key !== 'F2') return false;
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return false;
+
+        const selectedFilePaths = getSelectedFilePaths() || [];
+        if (selectedFilePaths.length === 0) return false;
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof windowRef.uiRenameFile === 'function') {
+            windowRef.uiRenameFile(selectedFilePaths[0]);
+            return true;
+        }
+        return false;
+    }
+
     function handleDuplicate(event) {
         const key = String(event.key || '').toLowerCase();
         if (!(event.shiftKey && key === 'd')) return false;
@@ -388,6 +404,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleViewportSelectionLockHotkeys(event)) return;
 
         if (handleDelete(event)) return;
+        if (handleFileRename(event)) return;
         if (handleFileClipboard(event)) return;
         if (handleDuplicate(event)) return;
         handleTransformReset(event);

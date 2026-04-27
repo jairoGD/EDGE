@@ -102,7 +102,7 @@ export function createAssetContextMenuController(options = {}) {
         if (!isProtectedDefaultFolder) {
             menuItems.push({ separator: true });
             if (!isMultiSelection) {
-                menuItems.push({ label: 'Rename', action: () => windowRef.uiRenameFile && windowRef.uiRenameFile(normalizedPath) });
+                menuItems.push({ label: 'Rename', action: () => windowRef.uiRenameFile && windowRef.uiRenameFile(normalizedPath, { isDir: !!isDir }) });
             }
             menuItems.push({ label: `Delete${itemLabelSuffix}`, action: () => windowRef.uiDeleteFile && windowRef.uiDeleteFile(normalizedPath) });
         }

@@ -64,7 +64,7 @@ export function createEditorModalController(options = {}) {
                 this._input.value = defaultValue || '';
             }
 
-            this._btnPrimary.className = isDanger ? 'dialog-btn dialog-btn-danger' : 'dialog-btn dialog-btn-primary';
+            this._btnPrimary.className = isDanger ? 'dialog-btn dialog-btn-danger' : 'dialog-btn dialog-btn-cancel';
             this._overlay.style.display = 'flex';
 
             if (isPrompt) {
