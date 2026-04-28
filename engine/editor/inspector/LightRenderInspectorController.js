@@ -32,6 +32,12 @@ export function createLightRenderInspectorController(options = {}) {
             `;
         }
 
+        if (obj.type === 'DirectionalLight') {
+            lightSpecificContent += `
+                ${ui.row('Shadow Distance', ui.input('inspector-light-shadow-distance', Number(obj.shadowDistance ?? 120).toFixed(1), 'number', 'step="1" min="1"'))}
+            `;
+        }
+
         const lightContent = `
             <div style="padding: 0;">
                 ${ui.row('Color', ui.color('inspector-light-color', '#' + new THREERef.Color(obj.color).getHexString()))}
@@ -50,6 +56,8 @@ export function createLightRenderInspectorController(options = {}) {
                 ], obj.shadowResolution))}
 
                 <div style="margin-top: 8px;">
+                    ${obj.type === 'DirectionalLight' ? ui.row('Static Cache', ui.checkbox('inspector-light-shadow-cache', obj.shadowStaticCache !== false)) : ''}
+                    ${obj.type === 'DirectionalLight' ? ui.row('Caster Culling', ui.checkbox('inspector-light-shadow-cull', obj.shadowCasterCulling !== false)) : ''}
                     ${ui.row('Cast Shadows', ui.checkbox('inspector-light-shadow', obj.castShadow))}
                     ${ui.row('Enabled', ui.checkbox('inspector-light-enabled', obj.enabled))}
                 </div>

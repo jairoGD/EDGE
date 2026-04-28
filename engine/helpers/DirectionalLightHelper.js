@@ -44,8 +44,6 @@ class DirectionalLightHelper extends Object3D {
 		 * @type {DirectionalLight}
 		 */
 		this.light = light;
-
-		this.matrix = light.matrixWorld;
 		this.matrixAutoUpdate = false;
 
 		/**
@@ -112,12 +110,30 @@ class DirectionalLightHelper extends Object3D {
 	 * light being visualized.
 	 */
 	update() {
+		const owner = this.userData && this.userData.gameObject && this.userData.gameObject.mesh
+			? this.userData.gameObject
+			: null;
 
-		this.light.updateWorldMatrix(true, false);
-		this.light.target.updateWorldMatrix(true, false);
+		if (owner) {
+			owner.mesh.updateWorldMatrix(true, false);
+			// In editor mode we want the helper to track the DirectionalLight object transform,
+			// even when shadow optimization offsets the internal light component.
+			this.matrix.copy(owner.mesh.matrixWorld);
+			this.matrixWorld.copy(owner.mesh.matrixWorld);
 
-		_v1.setFromMatrixPosition(this.light.matrixWorld);
-		_v2.setFromMatrixPosition(this.light.target.matrixWorld);
+			_v1.setFromMatrixPosition(owner.mesh.matrixWorld);
+			_v2.set(0, -1, 0).transformDirection(owner.mesh.matrixWorld).add(_v1);
+		} else {
+			this.light.updateWorldMatrix(true, false);
+			this.light.target.updateWorldMatrix(true, false);
+
+			this.matrix.copy(this.light.matrixWorld);
+			this.matrixWorld.copy(this.light.matrixWorld);
+
+			_v1.setFromMatrixPosition(this.light.matrixWorld);
+			_v2.setFromMatrixPosition(this.light.target.matrixWorld);
+		}
+
 		_v3.subVectors(_v2, _v1);
 
 		this.lightPlane.lookAt(_v2);

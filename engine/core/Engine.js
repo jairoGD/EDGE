@@ -18,13 +18,14 @@ import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
+import { ParticleEmitter } from './ParticleEmitter.js?v=13';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=187';
+import { LogicRunner } from './LogicRunner.js?v=190';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -138,6 +139,17 @@ export class Engine {
         this.physicsEventQueue = null;
         this._logicMessageIdCounter = 0;
         this._animationIntentFrame = 0;
+        this._faceOrientationWorldPosition = new THREE.Vector3();
+        this._faceOrientationTargetPosition = new THREE.Vector3();
+        this._faceOrientationParentWorldQuaternion = new THREE.Quaternion();
+        this._faceOrientationLocalQuaternion = new THREE.Quaternion();
+        this._faceOrientationWorldQuaternion = new THREE.Quaternion();
+        this._faceOrientationLookAtHelper = new THREE.Object3D();
+        this._faceOrientationLookAtHelper.up.set(0, 1, 0);
+        this._faceOrientationCameraWorldPosition = new THREE.Vector3();
+        this._faceOrientationShadowWorldQuaternion = new THREE.Quaternion().setFromEuler(
+            new THREE.Euler(-Math.PI * 0.5, 0, 0, 'XYZ')
+        );
 
 
         // API Registration
@@ -215,10 +227,8 @@ export class Engine {
             depth: 25,
             minimumIntensity: 0
         };
-        this.sceneDirectionalLight = this._createSceneDirectionalLight();
-        this.scene.add(this.sceneDirectionalLight.mesh);
+        this.sceneDirectionalLight = null;
         this.applySceneMistSettings();
-        this.applySceneDirectionalLightSettings();
 
         this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.01, 1000);
         this.camera.position.set(0, 0.5, 1);
@@ -415,6 +425,12 @@ export class Engine {
                     const v = go.body.linvel();
                     go.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
                     go.body.wakeUp();
+                }
+            });
+
+            this.gameObjects.forEach((go) => {
+                if (go && typeof go.resetParticleEmitterRuntime === 'function') {
+                    go.resetParticleEmitterRuntime(true);
                 }
             });
         }
@@ -644,6 +660,11 @@ export class Engine {
 
     stop() {
         this.isPlaying = false;
+        this.gameObjects.forEach((go) => {
+            if (go && typeof go.resetParticleEmitterRuntime === 'function') {
+                go.resetParticleEmitterRuntime(true);
+            }
+        });
         this.updateLighting(); // Restore editor visuals
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
@@ -1383,6 +1404,30 @@ export class Engine {
             this.stats.scripts = sTime;
         }
 
+        // Editor-Mode Physics Sync (pre-particle):
+        // keep collider transforms aligned with edited mesh transforms before particle raycasts.
+        if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
+            for (let i = 0; i < this.gameObjects.length; i++) {
+                const go = this.gameObjects[i];
+                if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
+                    go.syncPhysicsToMesh();
+                }
+            }
+        }
+
+        // Particle emitters are also previewed in editor mode (not only during Play).
+        if (this.isPlaying || this.isEditorMode) {
+            const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
+                ? this.time.deltaTime
+                : (1 / 60);
+            this.gameObjects.forEach((go) => {
+                if (!go || go.enabled === false) return;
+                if (typeof go.updateParticleEmitter === 'function') {
+                    go.updateParticleEmitter(dt, this);
+                }
+            });
+        }
+
         this.gameObjects.forEach(go => {
             if (typeof go.updateAudioPlayback === 'function') {
                 go.updateAudioPlayback(this);
@@ -1391,18 +1436,6 @@ export class Engine {
 
         // Update physics debug visualization
         if (this.debugDrawer) {
-            // Editor-Mode Foolproof Physics Sync:
-            // Ensure physics bodies match the visual mesh perfectly at all times when not playing.
-            // This handles Inspector live-drags, Keyboard shortcuts, and undo/redo automatically.
-            if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
-                for (let i = 0; i < this.gameObjects.length; i++) {
-                    const go = this.gameObjects[i];
-                    if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
-                        go.syncPhysicsToMesh();
-                    }
-                }
-            }
-
             this.debugDrawer.update();
         }
 
@@ -2874,6 +2907,7 @@ export class Engine {
     }
 
     migrateLegacyDirectionalLightsInScene() {
+        if (!this.sceneDirectionalLight) return;
         const legacyLights = this.gameObjects.filter((go) =>
             go && go.type === 'GlobalLight'
         );
@@ -4856,6 +4890,8 @@ export class Engine {
             go = new Empty(name);
         } else if (prefabData.type === 'Speaker') {
             go = new Speaker(name);
+        } else if (prefabData.type === 'ParticleEmitter') {
+            go = new ParticleEmitter(name);
         } else {
             go = new GameObject(name);
         }
@@ -5253,6 +5289,12 @@ export class Engine {
         const uniqueName = this.getUniqueName(name, parent);
         const light = new SpotLight(uniqueName, uuid);
         return this._initGameObject(light, parent);
+    }
+
+    createParticleEmitter(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        const emitter = new ParticleEmitter(uniqueName, uuid);
+        return this._initGameObject(emitter, parent);
     }
 
     clearScene() {
@@ -5665,6 +5707,20 @@ export class Engine {
                         light.target.position.set(0, -1, 0);
                         light.add(light.target);
                         group.add(light);
+                    } else if (data.type === 'ParticleEmitter') {
+                        const geometry = new THREE.BufferGeometry();
+                        geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+                        const material = new THREE.PointsMaterial({
+                            color: data?.particle?.startColor !== undefined ? data.particle.startColor : 0xffffff,
+                            size: 0.25,
+                            sizeAttenuation: true,
+                            transparent: true,
+                            opacity: 0.85,
+                            depthWrite: false
+                        });
+                        const points = new THREE.Points(geometry, material);
+                        points.name = `${data.name || 'ParticleEmitter'}_Preview`;
+                        group.add(points);
                     }
 
                     if (data.children) {
@@ -5868,6 +5924,13 @@ export class Engine {
                 this._applyNodeShadowStateFromMaterials(node);
             });
         };
+        const applyFaceOrientationBindings = () => {
+            gameObject.mesh.traverse((node) => {
+                if (!node.isMesh || !node.material) return;
+                if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
+                this._ensureMaterialFaceOrientationRenderBinding(node);
+            });
+        };
         if (slots.length === 0) {
             // Fallback for legacy materialPath if slots are empty
             if (gameObject.materialPath) {
@@ -5887,6 +5950,7 @@ export class Engine {
                     });
                     applyNodeShadowState();
                     applyNodePriority();
+                    applyFaceOrientationBindings();
                     return;
                 }
             }
@@ -5904,6 +5968,7 @@ export class Engine {
             });
             applyNodeShadowState();
             applyNodePriority();
+            applyFaceOrientationBindings();
             return;
         }
 
@@ -5980,6 +6045,7 @@ export class Engine {
         await Promise.all(loadPromises);
         applyNodeShadowState();
         applyNodePriority();
+        applyFaceOrientationBindings();
     }
 
     // --- SERIALIZATION ---
@@ -6008,23 +6074,6 @@ export class Engine {
                 depth: this.sceneMist.depth,
                 minimumIntensity: this.sceneMist.minimumIntensity
             } : null,
-            sceneDirectionalLight: this.sceneDirectionalLight ? {
-                enabled: this.sceneDirectionalLight.enabled,
-                color: this.sceneDirectionalLight.color,
-                intensity: this.sceneDirectionalLight.intensity,
-                castShadow: this.sceneDirectionalLight.castShadow,
-                shadowDistance: this.sceneDirectionalLight.shadowDistance,
-                shadowResolution: this.sceneDirectionalLight.shadowResolution,
-                shadowBias: this.sceneDirectionalLight.shadowBias,
-                shadowRadius: this.sceneDirectionalLight.shadowRadius,
-                shadowStaticCache: this.sceneDirectionalLight.shadowStaticCache,
-                shadowCasterCulling: this.sceneDirectionalLight.shadowCasterCulling,
-                rotation: {
-                    x: this.sceneDirectionalLight.mesh.rotation.x,
-                    y: this.sceneDirectionalLight.mesh.rotation.y,
-                    z: this.sceneDirectionalLight.mesh.rotation.z
-                }
-            } : null,
             scenePostProcessStack: this.getScenePostProcessStack(),
 
             objects: this.gameObjects.filter(go => go.type !== 'GlobalLight').map(go => go.toJSON())
@@ -6039,19 +6088,6 @@ export class Engine {
         if (typeof window !== 'undefined' && window.currentScenePath) {
             this.currentScenePath = String(window.currentScenePath);
         }
-        this.setSceneDirectionalLightSettings({
-            enabled: true,
-            color: 0xffffff,
-            intensity: 1.0,
-            castShadow: true,
-            shadowDistance: 120,
-            shadowResolution: 2048,
-            shadowBias: -0.0001,
-            shadowRadius: 1,
-            shadowStaticCache: true,
-            shadowCasterCulling: true,
-            rotation: { x: -Math.PI / 4, y: Math.PI / 4, z: 0 }
-        });
         this.setSceneMistSettings({
             enabled: false,
             falloff: 'quadratic',
@@ -6081,28 +6117,18 @@ export class Engine {
         if (json.sceneMist) this.setSceneMistSettings(json.sceneMist);
         if (json.scenePostProcessStack) this.setScenePostProcessStack(json.scenePostProcessStack);
 
-        if (json.sceneDirectionalLight) {
-            this.setSceneDirectionalLightSettings(json.sceneDirectionalLight);
-        }
-
         this.updateLighting();
 
         // Recreate GameObjects
         if (json.objects) {
             const meshLoadPromises = [];
             const restoredByUUID = new Map();
-            let legacyDirectionalData = null;
 
             json.objects.forEach(data => {
-                if (data.type === 'GlobalLight') {
-                    if (!legacyDirectionalData) legacyDirectionalData = data;
-                    return;
-                }
-
                 let go;
                 if (data.type === 'Camera') {
                     go = new Camera(data.name, data.uuid);
-                } else if (data.type === 'DirectionalLight') {
+                } else if (data.type === 'DirectionalLight' || data.type === 'GlobalLight') {
                     go = new DirectionalLight(data.name, data.uuid);
                 } else if (data.type === 'PointLight') {
                     go = new PointLight(data.name, data.uuid);
@@ -6112,6 +6138,8 @@ export class Engine {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
                     go = new Speaker(data.name, data.uuid);
+                } else if (data.type === 'ParticleEmitter') {
+                    go = new ParticleEmitter(data.name, data.uuid);
                 } else if (data.type === 'Empty') {
                     go = new Empty(data.name, data.uuid);
                 } else {
@@ -6141,10 +6169,6 @@ export class Engine {
             this.ensureUniqueGameObjectNames();
             this._rebuildGameObjectLookupMaps();
 
-            if (!json.sceneDirectionalLight && legacyDirectionalData) {
-                this.applyLegacySceneDirectionalLightData(legacyDirectionalData);
-            }
-
             if (meshLoadPromises.length > 0) {
                 await Promise.all(meshLoadPromises);
             }
@@ -6163,6 +6187,39 @@ export class Engine {
                     this.scene.add(child.mesh);
                 }
             });
+        }
+
+        const hasDirectionalAfterLoad = this.gameObjects.some((go) => go && go.type === 'DirectionalLight');
+        if (json.sceneDirectionalLight && !hasDirectionalAfterLoad) {
+            const legacySunData = json.sceneDirectionalLight || {};
+            const rotation = legacySunData.rotation || { x: -Math.PI / 4, y: Math.PI / 4, z: 0 };
+            const migratedLight = new DirectionalLight(this.getUniqueName('Directional Light'), legacySunData.uuid || null);
+            migratedLight.fromJSON({
+                type: 'DirectionalLight',
+                name: migratedLight.name,
+                enabled: legacySunData.enabled !== undefined ? legacySunData.enabled : true,
+                color: legacySunData.color !== undefined ? legacySunData.color : 0xffffff,
+                intensity: legacySunData.intensity !== undefined ? legacySunData.intensity : 1.0,
+                castShadow: legacySunData.castShadow !== undefined ? legacySunData.castShadow : true,
+                shadowDistance: legacySunData.shadowDistance !== undefined ? legacySunData.shadowDistance : 120,
+                shadowResolution: legacySunData.shadowResolution !== undefined ? legacySunData.shadowResolution : 2048,
+                shadowBias: legacySunData.shadowBias !== undefined ? legacySunData.shadowBias : -0.0001,
+                shadowRadius: legacySunData.shadowRadius !== undefined ? legacySunData.shadowRadius : 1,
+                shadowStaticCache: legacySunData.shadowStaticCache !== undefined ? legacySunData.shadowStaticCache : true,
+                shadowCasterCulling: legacySunData.shadowCasterCulling !== undefined ? legacySunData.shadowCasterCulling : true,
+                transform: {
+                    position: { x: 0, y: 0, z: 0 },
+                    rotation: {
+                        x: Number(rotation.x) || 0,
+                        y: Number(rotation.y) || 0,
+                        z: Number(rotation.z) || 0
+                    },
+                    scale: { x: 1, y: 1, z: 1 }
+                }
+            });
+            this.gameObjects.push(migratedLight);
+            this.scene.add(migratedLight.mesh);
+            this._markGameObjectLookupDirty();
         }
 
         this.gameObjects.forEach(go => {
@@ -7677,6 +7734,7 @@ export class Engine {
             } else {
                 binding.node.material = runtimeMaterial;
             }
+            this._ensureMaterialFaceOrientationRenderBinding(binding.node);
             if (runtimeMaterial.customDepthMaterial) binding.node.customDepthMaterial = runtimeMaterial.customDepthMaterial;
             else if (binding.node.customDepthMaterial) delete binding.node.customDepthMaterial;
             if (runtimeMaterial.customDistanceMaterial) binding.node.customDistanceMaterial = runtimeMaterial.customDistanceMaterial;
@@ -10939,6 +10997,117 @@ export class Engine {
         this._applyLayeredTextures(material, layers, true, null);
     }
 
+    _normalizeMaterialFaceOrientation(value) {
+        const raw = String(value || 'normal').toLowerCase();
+        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+        return 'normal';
+    }
+
+    _getMaterialFaceOrientation(material) {
+        if (!material) return 'normal';
+        const fromUserData = material.userData ? material.userData.faceOrientation : undefined;
+        const fromMaterial = material.faceOrientation;
+        return this._normalizeMaterialFaceOrientation(fromUserData !== undefined ? fromUserData : fromMaterial);
+    }
+
+    _applyFaceOrientationToNodeForRender(node, camera, mode) {
+        if (!node || !camera || mode === 'normal') return;
+
+        const worldPosition = this._faceOrientationWorldPosition;
+        const targetPosition = this._faceOrientationTargetPosition;
+        const cameraWorldPosition = this._faceOrientationCameraWorldPosition;
+        const parentWorldQuaternion = this._faceOrientationParentWorldQuaternion;
+        const localQuaternion = this._faceOrientationLocalQuaternion;
+        const worldQuaternion = this._faceOrientationWorldQuaternion;
+
+        node.getWorldPosition(worldPosition);
+
+        if (mode === 'shadow') {
+            worldQuaternion.copy(this._faceOrientationShadowWorldQuaternion);
+        } else {
+            if (typeof camera.getWorldPosition === 'function') {
+                camera.getWorldPosition(cameraWorldPosition);
+                targetPosition.copy(cameraWorldPosition);
+            } else {
+                targetPosition.copy(camera.position);
+            }
+            if (mode === 'billboard') {
+                targetPosition.y = worldPosition.y;
+                const planarDx = targetPosition.x - worldPosition.x;
+                const planarDz = targetPosition.z - worldPosition.z;
+                if ((planarDx * planarDx + planarDz * planarDz) < 1e-12) return;
+            }
+
+            this._faceOrientationLookAtHelper.position.copy(worldPosition);
+            this._faceOrientationLookAtHelper.lookAt(targetPosition);
+            worldQuaternion.copy(this._faceOrientationLookAtHelper.quaternion);
+        }
+
+        if (node.parent) {
+            node.parent.getWorldQuaternion(parentWorldQuaternion);
+            localQuaternion.copy(parentWorldQuaternion).invert().multiply(worldQuaternion);
+            node.quaternion.copy(localQuaternion);
+        } else {
+            node.quaternion.copy(worldQuaternion);
+        }
+
+        node.updateMatrix();
+        node.updateMatrixWorld(true);
+    }
+
+    _ensureMaterialFaceOrientationRenderBinding(node) {
+        if (!node) return;
+        node.userData = node.userData || {};
+        if (node.userData._materialFaceOrientationRenderBindingInstalled) return;
+
+        const previousOnBeforeRender = typeof node.onBeforeRender === 'function' ? node.onBeforeRender : null;
+        const previousOnAfterRender = typeof node.onAfterRender === 'function' ? node.onAfterRender : null;
+
+        node.userData._materialFaceOrientationRenderBindingInstalled = true;
+        node.userData._materialFaceOrientationPreviousOnBeforeRender = previousOnBeforeRender;
+        node.userData._materialFaceOrientationPreviousOnAfterRender = previousOnAfterRender;
+        node.userData._materialFaceOrientationBackupQuaternion = new THREE.Quaternion();
+        node.userData._materialFaceOrientationBackupActive = false;
+
+        node.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+            const mode = this._getMaterialFaceOrientation(material);
+            if (mode !== 'normal') {
+                if (!node.userData._materialFaceOrientationBackupActive) {
+                    node.userData._materialFaceOrientationBackupQuaternion.copy(node.quaternion);
+                    node.userData._materialFaceOrientationBackupActive = true;
+                }
+                this._applyFaceOrientationToNodeForRender(node, camera, mode);
+            }
+
+            if (previousOnBeforeRender) {
+                previousOnBeforeRender.call(node, renderer, scene, camera, geometry, material, group);
+            }
+        };
+
+        node.onAfterRender = (renderer, scene, camera, geometry, material, group) => {
+            if (node.userData._materialFaceOrientationBackupActive) {
+                node.quaternion.copy(node.userData._materialFaceOrientationBackupQuaternion);
+                node.userData._materialFaceOrientationBackupActive = false;
+                node.updateMatrix();
+                node.updateMatrixWorld(true);
+            }
+
+            if (previousOnAfterRender) {
+                previousOnAfterRender.call(node, renderer, scene, camera, geometry, material, group);
+            }
+        };
+    }
+
+    refreshMaterialFaceOrientationBindingsInScene(material = null) {
+        if (!this.scene) return;
+        this.scene.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            if (material && !mats.includes(material)) return;
+            this._ensureMaterialFaceOrientationRenderBinding(node);
+        });
+    }
+
     _getMaterialRenderPriority(material) {
         if (!material) return 0;
         const value = Number(material.userData && material.userData.renderPriority);
@@ -11244,9 +11413,16 @@ export class Engine {
                 const allowLayerInjection = true;
                 const savedTransparencyMode = String(json.layerTransparencyMode || json.transparencyMode || "classic").toLowerCase();
                 const savedRenderPriority = Number(json.renderPriority !== undefined ? json.renderPriority : (json.zOffset !== undefined ? json.zOffset : 0));
+                const savedFaceOrientation = this._normalizeMaterialFaceOrientation(
+                    json.faceOrientation !== undefined
+                        ? json.faceOrientation
+                        : (json.userData && json.userData.faceOrientation !== undefined ? json.userData.faceOrientation : 'normal')
+                );
                 material.userData.textureLayers = normalizeTextureLayerTree(layers); // Persist in memory
                 material.userData.layerTransparencyMode = (savedTransparencyMode === "hash" || savedTransparencyMode === "auto") ? savedTransparencyMode : "classic";
                 material.userData.renderPriority = Number.isFinite(savedRenderPriority) ? savedRenderPriority : 0;
+                material.userData.faceOrientation = savedFaceOrientation;
+                material.faceOrientation = savedFaceOrientation;
 
                 this._applyLayeredTextures(material, material.userData.textureLayers, allowLayerInjection, loadTexture);
                 this.applyMaterialRenderPriority(material);
@@ -11537,6 +11713,24 @@ export class Engine {
         return String(source.globalLogicPath || '').trim().replace(/\\/g, '/');
     }
 
+    _coerceLogicVariableBooleanValue(value) {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return false;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     _normalizeLogicVariableDescriptor(variable) {
         if (!variable || typeof variable !== 'object') {
             return { name: '', type: 'String', value: '', saveEnabled: false };
@@ -11556,7 +11750,7 @@ export class Engine {
             } else if (type === 'Array') {
                 value = Array.isArray(value) ? [...value] : [];
             } else if (type === 'Boolean') {
-                value = !!value;
+                value = this._coerceLogicVariableBooleanValue(value);
             } else if (type === 'Object') {
                 value = value && typeof value === 'object'
                     ? { uuid: value.uuid || '', name: value.name || '' }
@@ -11610,7 +11804,7 @@ export class Engine {
                 return [];
             }
         }
-        if (type === 'Boolean') return !!value;
+        if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);
         if (type === 'Object') {
             return value && typeof value === 'object'
                 ? { uuid: String(value.uuid || ''), name: String(value.name || '') }
@@ -11678,11 +11872,12 @@ export class Engine {
         return this._normalizeLogicVariableDescriptor({ name: '', type, value }).value;
     }
 
-    _applySavedVariablesToTarget(targetVariables, savedVariables) {
+    _applySavedVariablesToTarget(targetVariables, savedVariables, options = {}) {
         if (!Array.isArray(targetVariables) || !Array.isArray(savedVariables) || savedVariables.length === 0) {
             return 0;
         }
 
+        const createMissing = !!(options && options.createMissing);
         const savedMap = new Map();
         savedVariables.forEach((entry) => {
             if (!entry || typeof entry !== 'object') return;
@@ -11692,15 +11887,38 @@ export class Engine {
         });
 
         let appliedCount = 0;
+        const targetMap = new Map();
         targetVariables.forEach((variable) => {
             const normalized = this._normalizeLogicVariableDescriptor(variable);
             const name = String(normalized.name || '').trim();
-            if (!name || !normalized.saveEnabled) return;
+            if (!name) return;
+            targetMap.set(name, variable);
+            if (!normalized.saveEnabled) return;
             const savedEntry = savedMap.get(name);
             if (!savedEntry) return;
             variable.value = this._coerceLoadedVariableValue(normalized.type, savedEntry.value);
             appliedCount += 1;
         });
+
+        if (createMissing) {
+            savedMap.forEach((savedEntry, name) => {
+                if (targetMap.has(name)) return;
+                const normalizedSaved = this._normalizeLogicVariableDescriptor({
+                    name,
+                    type: savedEntry.type,
+                    value: savedEntry.value,
+                    saveEnabled: true
+                });
+                targetVariables.push({
+                    name,
+                    type: normalizedSaved.type,
+                    value: normalizedSaved.value,
+                    saveEnabled: true
+                });
+                appliedCount += 1;
+            });
+        }
+
         return appliedCount;
     }
 
@@ -11814,11 +12032,11 @@ export class Engine {
         if (typeof window !== 'undefined') {
             if (!window.gcData || typeof window.gcData !== 'object') window.gcData = {};
             if (!Array.isArray(window.gcData.globalVars)) window.gcData.globalVars = [];
-            appliedGlobals += this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals);
+            appliedGlobals += this._applySavedVariablesToTarget(window.gcData.globalVars, savedGlobals, { createMissing: true });
         }
 
         if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars)) {
-            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals);
+            appliedGlobals += this._applySavedVariablesToTarget(this.globalLogicHost.vars, savedGlobals, { createMissing: true });
         }
 
         for (const savedObject of savedObjects) {
@@ -11826,7 +12044,11 @@ export class Engine {
             const target = (savedObject.uuid ? this.getGameObjectByUUID(savedObject.uuid) : null)
                 || (savedObject.name ? this.getGameObjectByName(savedObject.name) : null);
             if (!target || !Array.isArray(target.vars)) continue;
-            appliedObjects += this._applySavedVariablesToTarget(target.vars, Array.isArray(savedObject.vars) ? savedObject.vars : []);
+            appliedObjects += this._applySavedVariablesToTarget(
+                target.vars,
+                Array.isArray(savedObject.vars) ? savedObject.vars : [],
+                { createMissing: true }
+            );
         }
 
         const prefabPreloadEntries = [...savedGlobals];

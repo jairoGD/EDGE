@@ -78,6 +78,7 @@ export function createEditorWorkspaceInspectorOperationsBridgeController(deps) {
         createDataInspectorBindingController: deps.createDataInspectorBindingController,
         createCameraRenderInspectorController: deps.createCameraRenderInspectorController,
         createLightRenderInspectorController: deps.createLightRenderInspectorController,
+        createParticleEmitterRenderInspectorController: deps.createParticleEmitterRenderInspectorController,
         createSpeakerAudioInspectorController: deps.createSpeakerAudioInspectorController,
         createRenderInspectorBindingController: deps.createRenderInspectorBindingController,
         createSpeakerAudioInspectorBindingController: deps.createSpeakerAudioInspectorBindingController,

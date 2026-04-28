@@ -254,10 +254,6 @@ export function createSceneInspectorController(options = {}) {
                         <div style="font-size: 10px; color: #666;">Mist color follows Ambient Color.</div>
                     </div>
                 </div>
-                <button class="gc-btn-small" style="padding: 6px 8px; width: 100%; font-size: 11px; margin-top: 10px; background: var(--editor-success); color: var(--editor-surface-1);"
-                        onclick="window.saveProject()">
-                    Save Scene Assets
-                </button>
             </div>
         `;
         const backgroundContent = `
@@ -314,68 +310,8 @@ export function createSceneInspectorController(options = {}) {
                 </div>
             </div>
         `;
-        const sunLightContent = `
-            <div style="padding: 0;">
-                <div style="margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px;">Enabled</label>
-                    <input type="checkbox" id="scene-sun-enabled" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.enabled !== false ? 'checked' : ''}>
-                </div>
-                <div style="margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px;">Cast Shadows</label>
-                    <input type="checkbox" id="scene-sun-cast-shadow" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.castShadow === true ? 'checked' : ''}>
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Sun Color:</label>
-                    <input type="color" id="scene-sun-color" value="#${engine && engine.sceneDirectionalLight ? new THREERef.Color(engine.sceneDirectionalLight.color).getHexString() : 'ffffff'}"
-                           style="width: 100%; height: 24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Sun Intensity:</label>
-                    <input type="range" id="scene-sun-intensity" min="0" max="5" step="0.05" value="${engine && engine.sceneDirectionalLight ? engine.sceneDirectionalLight.intensity : 1.0}" style="width: 100%;">
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Sun Rotation:</label>
-                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;">
-                        <input type="number" id="scene-sun-rot-x" value="${engine && engine.sceneDirectionalLight ? THREERef.MathUtils.radToDeg(engine.sceneDirectionalLight.mesh.rotation.x).toFixed(1) : '-45.0'}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;" placeholder="X">
-                        <input type="number" id="scene-sun-rot-y" value="${engine && engine.sceneDirectionalLight ? THREERef.MathUtils.radToDeg(engine.sceneDirectionalLight.mesh.rotation.y).toFixed(1) : '45.0'}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;" placeholder="Y">
-                        <input type="number" id="scene-sun-rot-z" value="${engine && engine.sceneDirectionalLight ? THREERef.MathUtils.radToDeg(engine.sceneDirectionalLight.mesh.rotation.z).toFixed(1) : '0.0'}" step="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;" placeholder="Z">
-                    </div>
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Shadow Distance:</label>
-                    <input type="number" id="scene-sun-shadow-distance" value="${engine && engine.sceneDirectionalLight ? engine.sceneDirectionalLight.shadowDistance : 120}" step="1" min="1" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Shadow Resolution:</label>
-                    <select id="scene-sun-shadow-resolution" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                        <option value="512" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowResolution === 512 ? 'selected' : ''}>512</option>
-                        <option value="1024" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowResolution === 1024 ? 'selected' : ''}>1024</option>
-                        <option value="2048" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowResolution === 2048 ? 'selected' : ''}>2048</option>
-                        <option value="4096" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowResolution === 4096 ? 'selected' : ''}>4096</option>
-                    </select>
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Shadow Bias:</label>
-                    <input type="number" id="scene-sun-shadow-bias" value="${engine && engine.sceneDirectionalLight ? (engine.sceneDirectionalLight.shadowBias || 0).toFixed(5) : '-0.00010'}" step="0.00001" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                </div>
-                <div style="margin-bottom: 8px;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Shadow Smoothness:</label>
-                    <input type="number" id="scene-sun-shadow-radius" value="${engine && engine.sceneDirectionalLight ? (engine.sceneDirectionalLight.shadowRadius || 0).toFixed(2) : '1.00'}" step="0.1" min="0" style="width: 100%; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
-                </div>
-                <div style="margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px;">Static Cache</label>
-                    <input type="checkbox" id="scene-sun-shadow-cache" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowStaticCache !== false ? 'checked' : ''}>
-                </div>
-                <div style="margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between;">
-                    <label style="color: var(--editor-text-soft); font-size: 11px;">Caster Culling</label>
-                    <input type="checkbox" id="scene-sun-shadow-cull" ${engine && engine.sceneDirectionalLight && engine.sceneDirectionalLight.shadowCasterCulling !== false ? 'checked' : ''}>
-                </div>
-            </div>
-        `;
-
         return createInspectorSection('General', generalContent, 'sceneGeneral')
             + createInspectorSection('3D View Background', backgroundContent, 'sceneViewBackground')
-            + createInspectorSection('Sun Light', sunLightContent, 'sceneSunLight')
             + createInspectorSection('Pos Process', postProcessContent, 'scenePostProcess');
     }
 
@@ -577,99 +513,6 @@ export function createSceneInspectorController(options = {}) {
                     markSceneDirty();
                 }
             };
-        }
-
-        const applySceneSunSettings = (patch) => {
-            if (!engine || !engine.setSceneDirectionalLightSettings) return;
-            engine.setSceneDirectionalLightSettings(patch);
-            markSceneDirty();
-        };
-
-        const sceneSunEnabledInput = document.getElementById('scene-sun-enabled');
-        if (sceneSunEnabledInput) {
-            sceneSunEnabledInput.onchange = (event) => applySceneSunSettings({ enabled: event.target.checked });
-        }
-
-        const sceneSunCastShadowInput = document.getElementById('scene-sun-cast-shadow');
-        if (sceneSunCastShadowInput) {
-            sceneSunCastShadowInput.onchange = (event) => applySceneSunSettings({ castShadow: event.target.checked });
-        }
-
-        const sceneSunColorInput = document.getElementById('scene-sun-color');
-        if (sceneSunColorInput) {
-            sceneSunColorInput.oninput = (event) => applySceneSunSettings({ color: parseInt(event.target.value.replace('#', '0x'), 16) });
-        }
-
-        const sceneSunIntensityInput = document.getElementById('scene-sun-intensity');
-        if (sceneSunIntensityInput) {
-            sceneSunIntensityInput.oninput = (event) => {
-                const value = parseFloat(event.target.value);
-                if (!Number.isNaN(value)) applySceneSunSettings({ intensity: value });
-            };
-        }
-
-        const sceneSunRotationInputs = [
-            document.getElementById('scene-sun-rot-x'),
-            document.getElementById('scene-sun-rot-y'),
-            document.getElementById('scene-sun-rot-z')
-        ];
-        const applySceneSunRotation = () => {
-            const x = parseFloat(sceneSunRotationInputs[0] && sceneSunRotationInputs[0].value);
-            const y = parseFloat(sceneSunRotationInputs[1] && sceneSunRotationInputs[1].value);
-            const z = parseFloat(sceneSunRotationInputs[2] && sceneSunRotationInputs[2].value);
-            if ([x, y, z].some((value) => Number.isNaN(value))) return;
-            applySceneSunSettings({
-                rotation: {
-                    x: THREERef.MathUtils.degToRad(x),
-                    y: THREERef.MathUtils.degToRad(y),
-                    z: THREERef.MathUtils.degToRad(z)
-                }
-            });
-        };
-        sceneSunRotationInputs.forEach((input) => {
-            if (input) input.oninput = applySceneSunRotation;
-        });
-
-        const sceneSunShadowDistanceInput = document.getElementById('scene-sun-shadow-distance');
-        if (sceneSunShadowDistanceInput) {
-            sceneSunShadowDistanceInput.oninput = (event) => {
-                const value = parseFloat(event.target.value);
-                if (!Number.isNaN(value)) applySceneSunSettings({ shadowDistance: value });
-            };
-        }
-
-        const sceneSunShadowResolutionInput = document.getElementById('scene-sun-shadow-resolution');
-        if (sceneSunShadowResolutionInput) {
-            sceneSunShadowResolutionInput.onchange = (event) => {
-                const value = parseInt(event.target.value, 10);
-                if (!Number.isNaN(value)) applySceneSunSettings({ shadowResolution: value });
-            };
-        }
-
-        const sceneSunShadowBiasInput = document.getElementById('scene-sun-shadow-bias');
-        if (sceneSunShadowBiasInput) {
-            sceneSunShadowBiasInput.oninput = (event) => {
-                const value = parseFloat(event.target.value);
-                if (!Number.isNaN(value)) applySceneSunSettings({ shadowBias: value });
-            };
-        }
-
-        const sceneSunShadowRadiusInput = document.getElementById('scene-sun-shadow-radius');
-        if (sceneSunShadowRadiusInput) {
-            sceneSunShadowRadiusInput.oninput = (event) => {
-                const value = parseFloat(event.target.value);
-                if (!Number.isNaN(value)) applySceneSunSettings({ shadowRadius: value });
-            };
-        }
-
-        const sceneSunShadowCacheInput = document.getElementById('scene-sun-shadow-cache');
-        if (sceneSunShadowCacheInput) {
-            sceneSunShadowCacheInput.onchange = (event) => applySceneSunSettings({ shadowStaticCache: event.target.checked });
-        }
-
-        const sceneSunShadowCullInput = document.getElementById('scene-sun-shadow-cull');
-        if (sceneSunShadowCullInput) {
-            sceneSunShadowCullInput.onchange = (event) => applySceneSunSettings({ shadowCasterCulling: event.target.checked });
         }
 
         const applySceneMistSettings = (patch) => {

@@ -124,6 +124,26 @@ export function createFilePickerController(options = {}) {
         return pickerAllowedExtensions && pickerAllowedExtensions.length > 0 ? 'Import' : 'Select Folder';
     }
 
+    function canConfirmSelection() {
+        if (pickerFileNameConfig && pickerFileNameConfig.enabled) {
+            return String(pickerFileNameConfig.value || '').trim().length > 0;
+        }
+        if (pickerMultiSelect) {
+            return pickerSelectedPaths.size > 0;
+        }
+        if (pickerAllowedExtensions && pickerAllowedExtensions.length > 0) {
+            return !!pickerSelectedPath;
+        }
+        return true;
+    }
+
+    function updateConfirmButtonVisualState(btn) {
+        if (!btn) return;
+        const isReady = canConfirmSelection();
+        btn.classList.toggle('modal-btn-primary', isReady);
+        btn.classList.toggle('modal-btn-cancel', !isReady);
+    }
+
     function updateConfirmButtonLabel() {
         const btn = getConfirmBtnEl();
         if (!btn) return;
@@ -131,9 +151,10 @@ export function createFilePickerController(options = {}) {
         if (pickerMultiSelect) {
             const selectedCount = pickerSelectedPaths.size;
             btn.innerText = selectedCount > 0 ? `${baseLabel} (${selectedCount})` : baseLabel;
-            return;
+        } else {
+            btn.innerText = baseLabel;
         }
-        btn.innerText = baseLabel;
+        updateConfirmButtonVisualState(btn);
     }
 
     function ensureFooterControls() {
@@ -196,6 +217,7 @@ export function createFilePickerController(options = {}) {
         });
         input.oninput = () => {
             pickerFileNameConfig.value = input.value;
+            updateConfirmButtonLabel();
         };
         input.onkeydown = (event) => {
             if (event.key === 'Enter') {
@@ -450,6 +472,28 @@ export function createFilePickerController(options = {}) {
     function confirmPicker() {
         const targetPath = pickerSelectedPath || pickerCurrentPath;
         const selectedPaths = pickerMultiSelect ? Array.from(pickerSelectedPaths.values()) : null;
+        if (!canConfirmSelection()) {
+            if (pickerFileNameConfig && pickerFileNameConfig.enabled) {
+                if (typeof windowRef.showToast === 'function') {
+                    windowRef.showToast('Enter a file name first.', 'warning');
+                }
+                const input = documentRef.getElementById('modal-file-name-input');
+                if (input && typeof input.focus === 'function') input.focus();
+                return;
+            }
+            if (pickerMultiSelect) {
+                if (typeof windowRef.showToast === 'function') {
+                    windowRef.showToast('Select at least one file.', 'warning');
+                }
+                return;
+            }
+            if (pickerAllowedExtensions && pickerAllowedExtensions.length > 0) {
+                if (typeof windowRef.showToast === 'function') {
+                    windowRef.showToast('Select a file first.', 'warning');
+                }
+                return;
+            }
+        }
         if (pickerMultiSelect) {
             if (!selectedPaths || selectedPaths.length === 0) {
                 if (typeof windowRef.showToast === 'function') {

@@ -133,7 +133,43 @@ export function createAssetFileOperationsController(options = {}) {
         }
     }
 
-    async function uiRenameFile(oldPath) {
+    function splitNameAndExtension(fileName) {
+        const safeName = String(fileName || '');
+        const lastDotIndex = safeName.lastIndexOf('.');
+        if (lastDotIndex <= 0) {
+            return { baseName: safeName, extension: '' };
+        }
+        return {
+            baseName: safeName.slice(0, lastDotIndex),
+            extension: safeName.slice(lastDotIndex)
+        };
+    }
+
+    function resolveIsDirectoryForPath(pathValue, options = null) {
+        if (typeof options === 'boolean') return options;
+        if (options && typeof options === 'object' && typeof options.isDir === 'boolean') {
+            return options.isDir;
+        }
+
+        const normalizedPath = normalizePath(pathValue || '');
+        if (!normalizedPath) return false;
+
+        const escapedPath = normalizedPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        const domEntry = documentRef.querySelector(
+            `.file-item[data-path="${escapedPath}"], .tree-item[data-path="${escapedPath}"], .tree-item-file[data-path="${escapedPath}"]`
+        );
+        if (!domEntry) return false;
+
+        const explicitFlag = domEntry.getAttribute('data-is-dir');
+        if (explicitFlag === '1' || explicitFlag === 'true') return true;
+        if (explicitFlag === '0' || explicitFlag === 'false') return false;
+
+        if (domEntry.classList.contains('tree-item')) return true;
+        if (domEntry.classList.contains('tree-item-file')) return false;
+        return false;
+    }
+
+    async function uiRenameFile(oldPath, renameOptions = null) {
         if (isRequiredProjectRootFolder(oldPath, getAssetProjectRoot(windowRef, getProjectRoot()))) {
             warnProtectedFolders('rename', [oldPath]);
             return;
@@ -142,12 +178,26 @@ export function createAssetFileOperationsController(options = {}) {
         const parts = String(oldPath || '').replace(/\\/g, '/').split('/');
         const oldName = parts.pop();
         const parentDir = parts.join('/');
+        const isDirectory = resolveIsDirectoryForPath(oldPath, renameOptions);
+        const { baseName, extension } = isDirectory ? { baseName: oldName, extension: '' } : splitNameAndExtension(oldName);
+        const promptLabel = extension ? `Rename to (${extension} will be kept):` : 'Rename to:';
 
         const editorModal = getEditorModal();
-        const newName = editorModal && typeof editorModal.prompt === 'function'
-            ? await editorModal.prompt('Rename to:', oldName)
+        const typedName = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt(promptLabel, baseName)
             : null;
-        if (!newName || newName === oldName) return;
+        if (!typedName) return;
+
+        let cleanedName = String(typedName || '').trim();
+        if (!cleanedName) return;
+
+        if (!isDirectory && extension && cleanedName.toLowerCase().endsWith(extension.toLowerCase())) {
+            cleanedName = cleanedName.slice(0, -extension.length).trim();
+        }
+        if (!cleanedName) return;
+
+        const newName = isDirectory ? cleanedName : `${cleanedName}${extension}`;
+        if (newName === oldName) return;
 
         const newPath = parentDir + '/' + newName;
 

@@ -1263,6 +1263,18 @@ export class NodeRegistry {
                     { id: 'output', label: 'Value', type: 'string' }
                 ]
             },
+            'EDGE-const-boolean': {
+                type: 'EDGE-const-boolean',
+                title: 'BOOLEAN',
+                category: 'Utils',
+                color: '#95a5a6',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'boolean', inline: true, defaultValue: false }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'boolean' }
+                ]
+            },
             'EDGE-const-vector3': {
                 type: 'EDGE-const-vector3',
                 title: 'VECTOR3',
@@ -1601,6 +1613,33 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'output', label: 'Out', type: 'boolean' }
+                ]
+            },
+            'EDGE-new-var': {
+                type: 'EDGE-new-var',
+                title: 'NEW VAR',
+                category: 'Variables',
+                color: '#27ae60',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Object', type: 'object', description: 'Target object. Leave empty to use the logic owner.' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, defaultValue: 'newVar' },
+                    {
+                        id: 'varType',
+                        label: 'Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        defaultValue: 'Float',
+                        rerenderOnChange: true
+                    },
+                    { id: 'value', label: 'Value', type: 'any', inline: true, defaultValue: 0, description: 'Initial value used when creating the variable.' },
+                    { id: 'saveEnabled', label: 'Save/Load', type: 'toggle', inline: true, defaultValue: false, description: 'Include this variable in Save Game / Load Game.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'created', label: 'Created', type: 'boolean' },
+                    { id: 'value', label: 'Value', type: 'object' }
                 ]
             },
             'EDGE-flip-flop': {

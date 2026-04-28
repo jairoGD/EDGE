@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=72';
+import { NodeRegistry } from './NodeRegistry.js?v=74';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
@@ -16,6 +16,7 @@ export class LogicSystem {
         this.states = [];
         this.activeStateId = null;
         this.startupStateId = null;
+        this._lastLoadedPath = '';
         this.selectedNodes = [];
         this.registry = new NodeRegistry(this);
         this.groupLibrary = { version: 1, groups: [] };
@@ -4500,6 +4501,7 @@ export class LogicSystem {
 
     async load(path) {
         this.currentPath = path;
+        this._lastLoadedPath = path;
         this.viewContext = { mode: 'state', stateId: null, groupId: null, groupNodeId: null };
         await this.ensureGroupLibraryLoaded();
 
@@ -5846,14 +5848,44 @@ const LogicUI = {
         system._handleInlineNodeDataChange(node);
     },
 
+    _isNewVarValuePort(node, port) {
+        return !!(
+            node &&
+            port &&
+            String(node.type || '') === 'EDGE-new-var' &&
+            String(port.id || '') === 'value'
+        );
+    },
+
+    _getNewVarValueInputType(node) {
+        if (!node || !node.data) return 'float';
+        const token = String(node.data.varType || 'Float').trim().toLowerCase();
+        if (token === 'vector3' || token === 'vec3') return 'vec3';
+        if (token === 'vector2' || token === 'vec2') return 'vec2';
+        if (token === 'boolean' || token === 'bool') return 'boolean';
+        if (token === 'prefab') return 'prefab';
+        if (token === 'object') return 'object';
+        if (token === 'string' || token === 'str' || token === 'text') return 'string';
+        if (token === 'int' || token === 'integer') return 'int';
+        if (token === 'array' || token === 'list') return 'array';
+        return 'float';
+    },
+
+    _resolveEffectiveInlinePortType(node, port, isOutput) {
+        if (isOutput || !port || !port.inline) return port && port.type ? port.type : 'any';
+        if (this._isNewVarValuePort(node, port)) return this._getNewVarValueInputType(node);
+        return port && port.type ? port.type : 'any';
+    },
+
     renderComponent(system, node, port, py, isOutput, options = {}) {
         const nodeWidth = 180;
         const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+        const effectivePortType = this._resolveEffectiveInlinePortType(node, port, isOutput);
         const isSeparateVectorInput =
             node.type === 'EDGE-separate-xyz' &&
             !isOutput &&
             port.inline &&
-            port.type === 'vec3' &&
+            effectivePortType === 'vec3' &&
             port.id === 'vector';
 
         // Strategy: 
@@ -5862,7 +5894,7 @@ const LogicUI = {
         const labelLift = 8;   // aumenta pra subir mais (10, 12...)
         const inlineLift = 0;  // deixa 0 pra n鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽo mexer nos campos inline
 
-        const isBooleanInline = port.type === 'toggle' || port.type === 'boolean';
+        const isBooleanInline = effectivePortType === 'toggle' || effectivePortType === 'boolean';
 
         const isForEachUseRangeToggle =
             !isOutput &&
@@ -5881,7 +5913,7 @@ const LogicUI = {
             // campos inline (vec3, string, toggle) ficam como estavam
             oy = isBooleanInline ? (py - 12 - inlineLift + forEachToggleYAdjust) : (py - 4 - inlineLift);
         }
-        let oh = ((port.type === 'vec3' || port.type === 'vec2') && port.inline) ? 44 : ((port.inline && !isBooleanInline) ? 52 : 32);
+        let oh = ((effectivePortType === 'vec3' || effectivePortType === 'vec2') && port.inline) ? 44 : ((port.inline && !isBooleanInline) ? 52 : 32);
         if (isSeparateVectorInput) oh = 156; // 3 rows * 52px
 
         const usesCompactInlineWidth =
@@ -5889,8 +5921,8 @@ const LogicUI = {
             port.inline &&
             !isBooleanInline &&
             !isSeparateVectorInput &&
-            port.type !== 'vec3' &&
-            port.type !== 'vec2';
+            effectivePortType !== 'vec3' &&
+            effectivePortType !== 'vec2';
 
         const inlineInputWidth = isForEachUseRangeToggle
             ? 136
@@ -5914,19 +5946,21 @@ const LogicUI = {
         let container;
         if (port.inline) {
             if (isSeparateVectorInput) container = this.createSeparateVectorField(node, port);
-            else if (port.type === 'vec3') container = this.createVector3Field(node, port);
-            else if (port.type === 'vec2') container = this.createVector2Field(node, port);
-            else if (port.type === 'toggle' || port.type === 'boolean') container = this.createToggleField(node, port);
-            else if (port.type === 'select') container = this.createDropdownField(node, port);
+            else if (effectivePortType === 'vec3') container = this.createVector3Field(node, { ...port, type: 'vec3' });
+            else if (effectivePortType === 'vec2') container = this.createVector2Field(node, { ...port, type: 'vec2' });
+            else if (effectivePortType === 'toggle' || effectivePortType === 'boolean') container = this.createToggleField(node, { ...port, type: 'boolean' });
+            else if (effectivePortType === 'select') container = this.createDropdownField(node, port);
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
-            else if (this._isSceneObjectPickerPort(node, port)) container = this.createSceneObjectField(node, port);
-            else if (port.type === 'sound') container = this.createSoundField(node, port);
-            else if (port.type === 'scene') container = this.createSceneField(node, port);
-            else if (port.type === 'material') container = this.createMaterialField(node, port);
-            else if (port.type === 'model') container = this.createModelField(node, port);
-            else if (port.type === 'prefab') container = this.createPrefabField(node, port);
-            else container = this.createStringField(node, port);
+            else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
+            else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
+                container = this.createSceneObjectField(node, { ...port, type: 'object', placeholder: port.placeholder || 'Select object...' });
+            } else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
+            else if (effectivePortType === 'scene') container = this.createSceneField(node, port);
+            else if (effectivePortType === 'material') container = this.createMaterialField(node, port);
+            else if (effectivePortType === 'model') container = this.createModelField(node, port);
+            else if (effectivePortType === 'prefab') container = this.createPrefabField(node, { ...port, type: 'prefab' });
+            else container = this.createStringField(node, { ...port, type: effectivePortType });
         } else {
             container = this.createBaseContainer();
             const fallbackLabel = port.label || port.id;
@@ -6767,6 +6801,583 @@ const LogicUI = {
                 onPick: (tagValue) => {
                     node.data[port.id] = tagValue;
                     input.value = tagValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isVariablePickerPort(node, port) {
+        if (!node || !port) return false;
+        if (String(port.id || '') !== 'varName') return false;
+        const nodeType = String(node.type || '');
+        return (
+            nodeType === 'EDGE-get-var' ||
+            nodeType === 'EDGE-set-var' ||
+            nodeType === 'EDGE-get-object-var' ||
+            nodeType === 'EDGE-set-object-var'
+        );
+    },
+
+    _getCurrentLogicPathCandidates() {
+        const candidates = new Set();
+        const addCandidate = (value) => {
+            const normalized = this._normalizeProjectPath(value).trim().toLowerCase();
+            if (!normalized) return;
+            const clean = normalized.replace(/\/+$/, '');
+            if (!clean) return;
+            candidates.add(clean);
+            candidates.add(clean.replace(/^\/+/, ''));
+            const parts = clean.split('/').filter(Boolean);
+            const baseName = parts.length ? parts[parts.length - 1] : '';
+            if (baseName) {
+                candidates.add(baseName);
+                candidates.add(`logics/${baseName}`);
+                candidates.add(`/logics/${baseName}`);
+            }
+        };
+
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance) ? window.logicSystemInstance : null;
+        const sourcePaths = [
+            String((logicSystem && logicSystem.currentPath) || this.currentPath || '').trim(),
+            String((logicSystem && logicSystem._lastLoadedPath) || this._lastLoadedPath || '').trim(),
+            String(window.__logicEditorCurrentPath || '').trim(),
+            String(window.__logicEditorLastLoadedPath || '').trim()
+        ].filter((entry) => !!entry);
+
+        sourcePaths.forEach((pathValue) => {
+            addCandidate(pathValue);
+            if (typeof window.relativizePath === 'function') {
+                addCandidate(window.relativizePath(pathValue));
+            }
+
+            const projectRoot = this._normalizeProjectPath(window.projectRoot || '').replace(/\/$/, '');
+            const normalizedPath = this._normalizeProjectPath(pathValue).replace(/\/$/, '');
+            if (projectRoot && normalizedPath && this._isPathInsideRoot(normalizedPath, projectRoot)) {
+                const relative = normalizedPath.slice(projectRoot.length).replace(/^\/+/, '');
+                addCandidate(relative);
+                addCandidate('/' + relative);
+            }
+        });
+
+        return candidates;
+    },
+
+    _matchesCurrentLogicPath(pathValue, candidateSet = null) {
+        const candidates = candidateSet instanceof Set ? candidateSet : this._getCurrentLogicPathCandidates();
+        if (!candidates.size) return false;
+        const normalized = this._normalizeProjectPath(pathValue).trim().toLowerCase().replace(/\/+$/, '');
+        if (!normalized) return false;
+        if (candidates.has(normalized)) return true;
+        const withoutLeadingSlash = normalized.replace(/^\/+/, '');
+        if (candidates.has(withoutLeadingSlash)) return true;
+        const normalizedFileName = normalized.split('/').filter(Boolean).pop() || '';
+        if (normalizedFileName && candidates.has(normalizedFileName)) return true;
+        for (const candidate of candidates) {
+            if (!candidate) continue;
+            if (normalized.endsWith('/' + candidate) || candidate.endsWith('/' + normalized)) {
+                return true;
+            }
+        }
+        if (typeof window.relativizePath === 'function') {
+            const relative = this._normalizeProjectPath(window.relativizePath(normalized)).trim().toLowerCase().replace(/\/+$/, '');
+            if (relative && (candidates.has(relative) || candidates.has(relative.replace(/^\/+/, '')))) {
+                return true;
+            }
+        }
+        return false;
+    },
+
+    _getSceneObjects() {
+        const engine = window.engineRef;
+        return Array.isArray(engine && engine.gameObjects) ? engine.gameObjects : [];
+    },
+
+    _findSceneObjectsByName(name) {
+        const safeName = String(name == null ? '' : name).trim();
+        if (!safeName) return [];
+        const lower = safeName.toLowerCase();
+        return this._getSceneObjects().filter((gameObject) => {
+            const objectName = String(gameObject && gameObject.name != null ? gameObject.name : '').trim().toLowerCase();
+            return objectName === lower;
+        });
+    },
+
+    _findSceneObjectsByTag(tag) {
+        const safeTag = String(tag == null ? '' : tag).trim();
+        if (!safeTag) return [];
+        const lower = safeTag.toLowerCase();
+        return this._getSceneObjects().filter((gameObject) => {
+            if (!gameObject || !Array.isArray(gameObject.tags)) return false;
+            return gameObject.tags.some((entry) => String(entry == null ? '' : entry).trim().toLowerCase() === lower);
+        });
+    },
+
+    _dedupeSceneObjects(objects) {
+        const result = [];
+        const seen = new Set();
+        (Array.isArray(objects) ? objects : []).forEach((gameObject) => {
+            if (!gameObject) return;
+            const key = String(gameObject.uuid || gameObject.name || '');
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            result.push(gameObject);
+        });
+        return result;
+    },
+
+    _getLogicOwnerObjects() {
+        const objects = this._getSceneObjects();
+        const candidates = this._getCurrentLogicPathCandidates();
+        if (!objects.length || !candidates.size) return [];
+
+        return objects.filter((gameObject) => {
+            if (!gameObject || !Array.isArray(gameObject.scripts)) return false;
+            return gameObject.scripts.some((scriptEntry) => {
+                if (!scriptEntry || !scriptEntry.path) return false;
+                const scriptPath = String(scriptEntry.path).trim().toLowerCase();
+                if (!scriptPath.endsWith('.logic')) return false;
+                return this._matchesCurrentLogicPath(scriptEntry.path, candidates);
+            });
+        });
+    },
+
+    _getLogicOwnerUuidSet() {
+        const owners = this._getLogicOwnerObjects();
+        const set = new Set();
+        owners.forEach((gameObject) => {
+            if (!gameObject || !gameObject.uuid) return;
+            set.add(String(gameObject.uuid));
+        });
+        return set;
+    },
+
+    _buildVariableSuggestionEntriesFromObjects(objects, ownerUuidSet = null) {
+        const owners = ownerUuidSet instanceof Set ? ownerUuidSet : this._getLogicOwnerUuidSet();
+        const entries = [];
+        this._dedupeSceneObjects(objects).forEach((gameObject) => {
+            if (!gameObject || !Array.isArray(gameObject.vars)) return;
+            const objectName = String(gameObject.name == null ? 'Object' : gameObject.name).trim() || 'Object';
+            const isOwnerObject = !!(gameObject.uuid && owners.has(String(gameObject.uuid)));
+            gameObject.vars.forEach((variable) => {
+                const safeName = String(variable && variable.name ? variable.name : '').trim();
+                if (!safeName) return;
+                entries.push({
+                    value: safeName,
+                    objectName,
+                    originLabel: isOwnerObject ? '' : objectName
+                });
+            });
+        });
+        return entries;
+    },
+
+    _getSelectedObjectVariableSuggestions(ownerUuidSet = null) {
+        const objects = this._getSceneObjects();
+        if (!objects.length) return [];
+
+        let selectedUuid = null;
+        if (typeof window.getSingleSelectedUUID === 'function') {
+            selectedUuid = window.getSingleSelectedUUID();
+        } else if (window.selectedObjectUUID) {
+            selectedUuid = window.selectedObjectUUID;
+        } else if (window.lockedInspectorUUID) {
+            selectedUuid = window.lockedInspectorUUID;
+        }
+
+        if (!selectedUuid) return [];
+        const selectedObject = objects.find((entry) => entry && String(entry.uuid) === String(selectedUuid));
+        if (!selectedObject) return [];
+        return this._buildVariableSuggestionEntriesFromObjects([selectedObject], ownerUuidSet);
+    },
+
+    _getOwnerObjectVariableSuggestions(ownerUuidSet = null) {
+        const owners = this._getLogicOwnerObjects();
+        return this._buildVariableSuggestionEntriesFromObjects(owners, ownerUuidSet);
+    },
+
+    _resolveStaticObjectSourcesFromNode(logicSystem, sourceNode, sourcePortId, visited = null) {
+        if (!logicSystem || !sourceNode) return [];
+        const nextVisited = visited instanceof Set ? visited : new Set();
+        const sourceNodeId = String(sourceNode.id || '');
+        const sourcePortKey = `${sourceNodeId}:${String(sourcePortId || '')}`;
+        if (sourceNodeId && nextVisited.has(sourcePortKey)) return [];
+        if (sourceNodeId) nextVisited.add(sourcePortKey);
+
+        const sourceType = String(sourceNode.type || '');
+        if (sourceType === 'EDGE-get-object') {
+            return this._findSceneObjectsByName(sourceNode.data && sourceNode.data.objName);
+        }
+        if (sourceType === 'EDGE-get-object-by-tag') {
+            return this._findSceneObjectsByTag(sourceNode.data && sourceNode.data.tag).slice(0, 1);
+        }
+        if (sourceType === 'EDGE-reroute') {
+            const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+            const rerouteIncoming = links.filter((link) => {
+                if (!link) return false;
+                if (String(link.tNode || '') !== sourceNodeId) return false;
+                const tPort = String(link.tPort || '').trim().toLowerCase();
+                return tPort === 'in' || tPort === '';
+            });
+            const resolved = [];
+            rerouteIncoming.forEach((link) => {
+                const previousNode = Array.isArray(logicSystem.nodes)
+                    ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                    : null;
+                const branch = this._resolveStaticObjectSourcesFromNode(logicSystem, previousNode, link.sPort, nextVisited);
+                if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+            });
+            return resolved;
+        }
+        return [];
+    },
+
+    _getStaticTargetObjectsForVariableNode(node, targetPortId = 'target') {
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance) ? window.logicSystemInstance : null;
+        if (!logicSystem || !node || !node.id) return [];
+        const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+        const incoming = links.filter((link) => (
+            link &&
+            String(link.tNode || '') === String(node.id) &&
+            String(link.tPort || '') === String(targetPortId || 'target')
+        ));
+
+        const resolved = [];
+        incoming.forEach((link) => {
+            const sourceNode = Array.isArray(logicSystem.nodes)
+                ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                : null;
+            const branch = this._resolveStaticObjectSourcesFromNode(logicSystem, sourceNode, link.sPort, new Set());
+            if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+        });
+
+        if (resolved.length === 0) {
+            const hintedTarget = String(node.data && node.data[targetPortId] ? node.data[targetPortId] : '').trim();
+            if (hintedTarget) {
+                resolved.push(...this._findSceneObjectsByName(hintedTarget));
+            }
+        }
+
+        return this._dedupeSceneObjects(resolved);
+    },
+
+    _getDeclaredNewVarSuggestions() {
+        const names = [];
+        const collectFromNodes = (nodes) => {
+            if (!Array.isArray(nodes)) return;
+            nodes.forEach((logicNode) => {
+                if (!logicNode || String(logicNode.type || '') !== 'EDGE-new-var') return;
+                const safeName = String(logicNode.data && logicNode.data.varName ? logicNode.data.varName : '').trim();
+                if (safeName) names.push(safeName);
+            });
+        };
+
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance) ? window.logicSystemInstance : null;
+        const states = Array.isArray(logicSystem && logicSystem.states)
+            ? logicSystem.states
+            : (Array.isArray(this.states) ? this.states : []);
+        states.forEach((state) => collectFromNodes(state && state.nodes));
+
+        const activeNodes = Array.isArray(logicSystem && logicSystem.nodes)
+            ? logicSystem.nodes
+            : (Array.isArray(this.nodes) ? this.nodes : []);
+        collectFromNodes(activeNodes);
+
+        const latestStateId = logicSystem && logicSystem.activeStateId ? String(logicSystem.activeStateId) : '';
+        if (latestStateId) {
+            const activeState = states.find((state) => state && String(state.id) === latestStateId);
+            collectFromNodes(activeState && activeState.nodes);
+        }
+        return names;
+    },
+
+    _getAvailableVariableSuggestions(node = null, targetPortId = 'target') {
+        const ownerUuidSet = this._getLogicOwnerUuidSet();
+        const explicitTargetVars = node
+            ? this._buildVariableSuggestionEntriesFromObjects(this._getStaticTargetObjectsForVariableNode(node, targetPortId), ownerUuidSet)
+            : [];
+        const ownerVars = explicitTargetVars.length > 0 ? [] : this._getOwnerObjectVariableSuggestions(ownerUuidSet);
+        const fallbackSelectedVars = (explicitTargetVars.length > 0 || ownerVars.length > 0)
+            ? []
+            : this._getSelectedObjectVariableSuggestions(ownerUuidSet);
+        const declaredVars = this._getDeclaredNewVarSuggestions().map((entry) => ({
+            value: entry,
+            objectName: '',
+            originLabel: ''
+        }));
+        const combined = [...explicitTargetVars, ...ownerVars, ...fallbackSelectedVars, ...declaredVars];
+        const deduped = [];
+        const seen = new Set();
+        combined.forEach((entry) => {
+            const safeValue = String(entry && entry.value ? entry.value : '').trim();
+            if (!safeValue) return;
+            const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+            const key = `${safeValue.toLowerCase()}::${originLabel.toLowerCase()}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push({
+                value: safeValue,
+                originLabel,
+                objectName: String(entry && entry.objectName ? entry.objectName : '').trim()
+            });
+        });
+        deduped.sort((a, b) => {
+            const compareValue = a.value.localeCompare(b.value, undefined, { sensitivity: 'base' });
+            if (compareValue !== 0) return compareValue;
+            return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+        });
+        return deduped;
+    },
+
+    _closeLogicVariablePickerMenu() {
+        const existingMenu = document.getElementById('logic-variable-picker-menu');
+        if (existingMenu) existingMenu.remove();
+        if (window.__logicVariablePickerCloseHandler) {
+            window.removeEventListener('mousedown', window.__logicVariablePickerCloseHandler);
+            window.__logicVariablePickerCloseHandler = null;
+        }
+    },
+
+    _showLogicVariablePicker(anchorElement, options = {}) {
+        this._closeLogicVariablePickerMenu();
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const pickerNode = options && options.node ? options.node : null;
+        const pickerTargetPortId = String(options && options.targetPortId ? options.targetPortId : 'target');
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+
+        const menu = document.createElement('div');
+        menu.id = 'logic-variable-picker-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '320px',
+            overflowY: 'auto',
+            minWidth: '250px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search variable...';
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicVariablePickerMenu();
+        const commitValue = (value) => {
+            const safe = String(value == null ? '' : value).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            const safeFilter = String(filter == null ? '' : filter).trim();
+            const lowerFilter = safeFilter.toLowerCase();
+            const suggestions = this._getAvailableVariableSuggestions(pickerNode, pickerTargetPortId);
+            const filtered = suggestions.filter((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').toLowerCase();
+                const origin = String(entry && entry.originLabel ? entry.originLabel : '').toLowerCase();
+                return value.includes(lowerFilter) || origin.includes(lowerFilter);
+            });
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = safeFilter ? 'No matching variables' : 'No variables found';
+                listContainer.appendChild(emptyDiv);
+            }
+
+            filtered.forEach((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').trim();
+                if (!value) return;
+                const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent',
+                    borderBottom: '1px solid rgba(255,255,255,0.04)'
+                });
+                const nameLine = document.createElement('div');
+                nameLine.textContent = value;
+                nameLine.style.fontSize = '12px';
+                nameLine.style.lineHeight = '1.2';
+                nameLine.style.wordBreak = 'break-word';
+                itemDiv.appendChild(nameLine);
+
+                if (originLabel) {
+                    const originLine = document.createElement('div');
+                    originLine.textContent = originLabel;
+                    originLine.style.fontSize = '10px';
+                    originLine.style.lineHeight = '1.2';
+                    originLine.style.color = '#8f8f8f';
+                    originLine.style.marginTop = '2px';
+                    originLine.style.wordBreak = 'break-word';
+                    itemDiv.appendChild(originLine);
+                }
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitValue(value);
+                };
+                listContainer.appendChild(itemDiv);
+            });
+
+            if (safeFilter) {
+                const exactExists = suggestions.some((entry) => String(entry && entry.value ? entry.value : '').toLowerCase() === lowerFilter);
+                if (!exactExists) {
+                    const customDiv = document.createElement('div');
+                    Object.assign(customDiv.style, {
+                        padding: '6px 12px',
+                        cursor: 'pointer',
+                        color: 'var(--editor-accent, #4fc1ff)',
+                        borderTop: '1px solid #3a3a3a'
+                    });
+                    customDiv.innerText = `Use "${safeFilter}"`;
+                    customDiv.onmouseover = () => { customDiv.style.background = '#3e3e42'; };
+                    customDiv.onmouseout = () => { customDiv.style.background = 'transparent'; };
+                    customDiv.onclick = (event) => {
+                        event.stopPropagation();
+                        commitValue(safeFilter);
+                    };
+                    listContainer.appendChild(customDiv);
+                }
+            }
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const typed = String(searchInput.value || '').trim();
+                if (typed) commitValue(typed);
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 320 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('');
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window.__logicVariablePickerCloseHandler = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+        }, 10);
+    },
+
+    createVariableField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'myVar';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicVariablePicker(button, {
+                currentValue: input.value,
+                node,
+                targetPortId: 'target',
+                onPick: (pickedValue) => {
+                    node.data[port.id] = pickedValue;
+                    input.value = pickedValue;
                     this.notifyNodeDataChanged(node);
                 }
             });

@@ -39,6 +39,7 @@ export function createOutlinerController(options = {}) {
         GlobalLight: 'directionallight.svg',
         PointLight: 'pointLght.svg',
         SpotLight: 'spotlight.svg',
+        ParticleEmitter: 'sprite.svg',
         PrefabActor: 'prefab.svg'
     });
 
@@ -50,6 +51,7 @@ export function createOutlinerController(options = {}) {
         { value: 'DirectionalLight', label: 'Directional Light', iconFile: 'directionallight.svg' },
         { value: 'PointLight', label: 'Point Light', iconFile: 'pointLght.svg' },
         { value: 'SpotLight', label: 'Spot Light', iconFile: 'spotlight.svg' },
+        { value: 'ParticleEmitter', label: 'Particle Emitter', iconFile: 'sprite.svg' },
         { value: 'PrefabActor', label: 'Prefab', iconFile: 'prefab.svg' }
     ]);
 

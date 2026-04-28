@@ -1,4 +1,4 @@
-import { createLogicDiagnosticMessage } from '../LogicDiagnostics.js?v=3';
+import { createLogicDiagnosticMessage } from '../LogicDiagnostics.js?v=5';
 
 export class LogicDiagnosticsService {
     constructor(engine, adapters = {}) {

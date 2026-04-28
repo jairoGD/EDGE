@@ -23,8 +23,9 @@ import { createDataInspectorController } from '../inspector/DataInspectorControl
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=1';
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=2';
+import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=2';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=6';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=1';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -107,6 +108,7 @@ export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
         createDataInspectorBindingController,
         createCameraRenderInspectorController,
         createLightRenderInspectorController,
+        createParticleEmitterRenderInspectorController,
         createSpeakerAudioInspectorController,
         createRenderInspectorBindingController,
         createSpeakerAudioInspectorBindingController,

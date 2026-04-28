@@ -30,6 +30,23 @@ export function createRenderInspectorBindingController(options = {}) {
         }
         windowRef.lockedInspectorUUID = value || null;
     };
+    const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
+    const getProjectRoot = () => (typeof options.getProjectRoot === 'function' ? options.getProjectRoot() : windowRef.projectRoot);
+    const relativizePath = (...args) => {
+        if (typeof options.relativizePath === 'function') return options.relativizePath(...args);
+        if (typeof windowRef.relativizePath === 'function') return windowRef.relativizePath(...args);
+        return args[0];
+    };
+    const showPicker = (...args) => {
+        if (typeof options.showPicker === 'function') return options.showPicker(...args);
+        if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
+        return undefined;
+    };
+    const refreshInspector = (...args) => {
+        if (typeof options.refreshInspector === 'function') return options.refreshInspector(...args);
+        if (typeof windowRef.refreshInspector === 'function') return windowRef.refreshInspector(...args);
+        return undefined;
+    };
 
     function executePropertyChange(obj, property, nextValue) {
         if (!obj) return false;
@@ -259,6 +276,32 @@ export function createRenderInspectorBindingController(options = {}) {
             });
         }
 
+        const shadowDistanceInput = document.getElementById('inspector-light-shadow-distance');
+        if (shadowDistanceInput) {
+            shadowDistanceInput.addEventListener('input', (event) => {
+                const value = parseFloat(event.target.value);
+                if (!Number.isFinite(value)) return;
+                obj.shadowDistance = Math.max(1, value);
+                markSceneDirty();
+            });
+        }
+
+        const shadowCacheInput = document.getElementById('inspector-light-shadow-cache');
+        if (shadowCacheInput) {
+            shadowCacheInput.addEventListener('change', (event) => {
+                obj.shadowStaticCache = event.target.checked;
+                markSceneDirty();
+            });
+        }
+
+        const shadowCullInput = document.getElementById('inspector-light-shadow-cull');
+        if (shadowCullInput) {
+            shadowCullInput.addEventListener('change', (event) => {
+                obj.shadowCasterCulling = event.target.checked;
+                markSceneDirty();
+            });
+        }
+
         const enabledInput = document.getElementById('inspector-light-enabled');
         if (enabledInput) {
             enabledInput.addEventListener('change', (event) => {
@@ -268,14 +311,312 @@ export function createRenderInspectorBindingController(options = {}) {
         }
     }
 
+    function bindParticleEmitterControls(obj) {
+        if (!obj || obj.type !== 'ParticleEmitter') return;
+
+        const parseNumber = (value, fallback = 0) => {
+            const numeric = parseFloat(value);
+            return Number.isFinite(numeric) ? numeric : fallback;
+        };
+
+        const parseInteger = (value, fallback = 0) => {
+            const numeric = parseInt(value, 10);
+            return Number.isFinite(numeric) ? numeric : fallback;
+        };
+
+        const bindNumberInput = (id, callback) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => callback(input));
+        };
+
+        const bindCheckbox = (id, callback) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => callback(input));
+        };
+
+        bindCheckbox('inspector-particle-enabled', (input) => {
+            obj.particleEnabled = input.checked;
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-rate', (input) => {
+            obj.emissionRate = Math.max(0, parseNumber(input.value, obj.emissionRate || 0));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-burst', (input) => {
+            obj.emissionBurst = Math.max(0, parseInteger(input.value, obj.emissionBurst || 0));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-lifetime', (input) => {
+            obj.particleLifetime = Math.max(0.016, parseNumber(input.value, obj.particleLifetime || 1));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-max', (input) => {
+            const value = Math.max(1, parseInteger(input.value, obj.maxParticles || 256));
+            if (typeof obj.setMaxParticles === 'function') obj.setMaxParticles(value);
+            else obj.maxParticles = value;
+            markSceneDirty();
+        });
+
+        const shapeInput = document.getElementById('inspector-particle-shape');
+        if (shapeInput) {
+            shapeInput.addEventListener('change', () => {
+                obj.shapeType = String(shapeInput.value || 'point');
+                markSceneDirty();
+                refreshInspector();
+            });
+        }
+
+        bindNumberInput('inspector-particle-shape-radius', (input) => {
+            obj.shapeRadius = Math.max(0, parseNumber(input.value, obj.shapeRadius || 0.5));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-shape-box-x', (input) => {
+            obj.shapeBox = obj.shapeBox || { x: 1, y: 1, z: 1 };
+            obj.shapeBox.x = Math.max(0, parseNumber(input.value, obj.shapeBox.x || 1));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-shape-box-y', (input) => {
+            obj.shapeBox = obj.shapeBox || { x: 1, y: 1, z: 1 };
+            obj.shapeBox.y = Math.max(0, parseNumber(input.value, obj.shapeBox.y || 1));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-shape-box-z', (input) => {
+            obj.shapeBox = obj.shapeBox || { x: 1, y: 1, z: 1 };
+            obj.shapeBox.z = Math.max(0, parseNumber(input.value, obj.shapeBox.z || 1));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-shape-cone-angle', (input) => {
+            obj.shapeConeAngle = Math.max(0, Math.min(89.9, parseNumber(input.value, obj.shapeConeAngle || 22.5)));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-shape-cone-radius', (input) => {
+            obj.shapeConeRadius = Math.max(0, parseNumber(input.value, obj.shapeConeRadius || 0.5));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-shape-circle-radius', (input) => {
+            obj.shapeCircleRadius = Math.max(0, parseNumber(input.value, obj.shapeCircleRadius || 0.5));
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-speed', (input) => {
+            obj.startSpeed = Math.max(0, parseNumber(input.value, obj.startSpeed || 0));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-dir-x', (input) => {
+            obj.direction = obj.direction || { x: 0, y: 1, z: 0 };
+            obj.direction.x = parseNumber(input.value, obj.direction.x || 0);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-dir-y', (input) => {
+            obj.direction = obj.direction || { x: 0, y: 1, z: 0 };
+            obj.direction.y = parseNumber(input.value, obj.direction.y || 1);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-dir-z', (input) => {
+            obj.direction = obj.direction || { x: 0, y: 1, z: 0 };
+            obj.direction.z = parseNumber(input.value, obj.direction.z || 0);
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-grav-x', (input) => {
+            obj.gravity = obj.gravity || { x: 0, y: -2.5, z: 0 };
+            obj.gravity.x = parseNumber(input.value, obj.gravity.x || 0);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-grav-y', (input) => {
+            obj.gravity = obj.gravity || { x: 0, y: -2.5, z: 0 };
+            obj.gravity.y = parseNumber(input.value, obj.gravity.y || -2.5);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-grav-z', (input) => {
+            obj.gravity = obj.gravity || { x: 0, y: -2.5, z: 0 };
+            obj.gravity.z = parseNumber(input.value, obj.gravity.z || 0);
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-acc-x', (input) => {
+            obj.acceleration = obj.acceleration || { x: 0, y: 0, z: 0 };
+            obj.acceleration.x = parseNumber(input.value, obj.acceleration.x || 0);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-acc-y', (input) => {
+            obj.acceleration = obj.acceleration || { x: 0, y: 0, z: 0 };
+            obj.acceleration.y = parseNumber(input.value, obj.acceleration.y || 0);
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-acc-z', (input) => {
+            obj.acceleration = obj.acceleration || { x: 0, y: 0, z: 0 };
+            obj.acceleration.z = parseNumber(input.value, obj.acceleration.z || 0);
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-drag', (input) => {
+            obj.drag = Math.max(0, parseNumber(input.value, obj.drag || 0));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-spread', (input) => {
+            obj.randomSpread = Math.max(0, parseNumber(input.value, obj.randomSpread || 0));
+            markSceneDirty();
+        });
+
+        const spriteInput = document.getElementById('inspector-particle-sprite');
+        if (spriteInput) {
+            spriteInput.addEventListener('change', () => {
+                const engine = getEngine();
+                const normalizedPath = relativizePath(String(spriteInput.value || '').replace(/\\/g, '/').trim());
+                if (typeof obj.setSpritePath === 'function') obj.setSpritePath(normalizedPath, engine);
+                else obj.spritePath = normalizedPath;
+                spriteInput.value = obj.spritePath || '';
+                markSceneDirty();
+            });
+        }
+
+        const spritePickButton = document.getElementById('inspector-particle-sprite-pick');
+        if (spritePickButton) {
+            spritePickButton.addEventListener('click', () => {
+                const projectRoot = getProjectRoot();
+                const texturesRoot = projectRoot ? `${projectRoot}/textures` : '';
+                const startPath = texturesRoot || projectRoot || 'C:/';
+                showPicker(
+                    'Select Particle Sprite',
+                    startPath,
+                    (pickedPath) => {
+                        if (!pickedPath) return;
+                        const engine = getEngine();
+                        const relativePath = relativizePath(String(pickedPath).replace(/\\/g, '/'));
+                        if (typeof obj.setSpritePath === 'function') obj.setSpritePath(relativePath, engine);
+                        else obj.spritePath = relativePath;
+                        const input = document.getElementById('inspector-particle-sprite');
+                        if (input) input.value = obj.spritePath || '';
+                        markSceneDirty();
+                    },
+                    ['.png', '.jpg', '.jpeg', '.webp', '.gif'],
+                    {
+                        rootPath: projectRoot || null,
+                        rootLabel: projectRoot ? 'project' : ''
+                    }
+                );
+            });
+        }
+
+        const blendModeInput = document.getElementById('inspector-particle-blend-mode');
+        if (blendModeInput) {
+            blendModeInput.addEventListener('change', () => {
+                const safeMode = String(blendModeInput.value || 'normal').toLowerCase();
+                if (typeof obj.setBlendMode === 'function') {
+                    obj.setBlendMode(safeMode);
+                } else if (typeof obj._applyBlendMode === 'function') {
+                    obj.blendMode = safeMode;
+                    obj._applyBlendMode();
+                } else {
+                    obj.blendMode = safeMode;
+                }
+                markSceneDirty();
+            });
+        }
+
+        bindNumberInput('inspector-particle-start-size', (input) => {
+            obj.startSize = Math.max(0.001, parseNumber(input.value, obj.startSize || 0.001));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-end-size', (input) => {
+            obj.endSize = Math.max(0, parseNumber(input.value, obj.endSize || 0));
+            markSceneDirty();
+        });
+
+        const startColorInput = document.getElementById('inspector-particle-start-color');
+        if (startColorInput) {
+            startColorInput.addEventListener('input', () => {
+                obj.startColor = parseInt(String(startColorInput.value || '#ffffff').replace('#', '0x'), 16);
+                markSceneDirty();
+            });
+        }
+        const endColorInput = document.getElementById('inspector-particle-end-color');
+        if (endColorInput) {
+            endColorInput.addEventListener('input', () => {
+                obj.endColor = parseInt(String(endColorInput.value || '#ffffff').replace('#', '0x'), 16);
+                markSceneDirty();
+            });
+        }
+
+        bindNumberInput('inspector-particle-start-opacity', (input) => {
+            obj.startOpacity = Math.max(0, Math.min(1, parseNumber(input.value, obj.startOpacity || 0)));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-end-opacity', (input) => {
+            obj.endOpacity = Math.max(0, Math.min(1, parseNumber(input.value, obj.endOpacity || 0)));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-spin', (input) => {
+            obj.spin = parseNumber(input.value, obj.spin || 0);
+            markSceneDirty();
+        });
+
+        bindNumberInput('inspector-particle-frames', (input) => {
+            obj.spriteSheetFrames = Math.max(1, parseInteger(input.value, obj.spriteSheetFrames || 1));
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-frame-speed', (input) => {
+            obj.spriteFrameSpeed = Math.max(0, parseNumber(input.value, obj.spriteFrameSpeed || 0));
+            markSceneDirty();
+        });
+        bindCheckbox('inspector-particle-random-start-frame', (input) => {
+            obj.spriteRandomStartFrame = input.checked;
+            markSceneDirty();
+        });
+
+        bindCheckbox('inspector-particle-loop', (input) => {
+            obj.loop = input.checked;
+            markSceneDirty();
+        });
+
+        const spaceSelect = document.getElementById('inspector-particle-space');
+        if (spaceSelect) {
+            spaceSelect.addEventListener('change', () => {
+                obj.space = String(spaceSelect.value || 'local') === 'world' ? 'world' : 'local';
+                markSceneDirty();
+                refreshInspector();
+            });
+        }
+
+        bindCheckbox('inspector-particle-follow', (input) => {
+            obj.followEmitter = input.checked;
+            markSceneDirty();
+        });
+        bindCheckbox('inspector-particle-destroy', (input) => {
+            obj.destroyWhenFinished = input.checked;
+            markSceneDirty();
+        });
+
+        const resetButton = document.getElementById('inspector-particle-reset-btn');
+        if (resetButton) {
+            resetButton.addEventListener('click', () => {
+                if (typeof obj.resetParticleEmitterRuntime === 'function') {
+                    obj.resetParticleEmitterRuntime(true);
+                }
+                markSceneDirty();
+            });
+        }
+    }
+
     function bindRenderInspectorControls(obj) {
         bindCameraControls(obj);
         bindLightControls(obj);
+        bindParticleEmitterControls(obj);
     }
 
     const controller = {
         bindCameraControls,
         bindLightControls,
+        bindParticleEmitterControls,
         bindRenderInspectorControls,
         installGlobals() {
             windowRef.bindRenderInspectorControls = bindRenderInspectorControls;

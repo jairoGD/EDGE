@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
 import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
-import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=1';
+import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=3';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=1';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
@@ -10,7 +10,7 @@ import { EventNodeExecutionService } from './services/EventNodeExecutionService.
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=2';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=1';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=1';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=4';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -90,7 +90,8 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-save-game',
     'EDGE-load-game',
     'EDGE-get-object-var',
-    'EDGE-set-object-var'
+    'EDGE-set-object-var',
+    'EDGE-new-var'
 ]);
 
 export class LogicRunner {
@@ -296,6 +297,37 @@ export class LogicRunner {
         return true;
     }
 
+    _normalizeLogicVariableTypeName(typeName) {
+        const normalizedType = String(typeName == null ? '' : typeName).trim().toLowerCase();
+        if (normalizedType === 'int' || normalizedType === 'integer') return 'Int';
+        if (normalizedType === 'string' || normalizedType === 'str' || normalizedType === 'text') return 'String';
+        if (normalizedType === 'boolean' || normalizedType === 'bool') return 'Boolean';
+        if (normalizedType === 'array' || normalizedType === 'list') return 'Array';
+        if (normalizedType === 'object') return 'Object';
+        if (normalizedType === 'vector2' || normalizedType === 'vec2') return 'Vector2';
+        if (normalizedType === 'vector3' || normalizedType === 'vec3') return 'Vector3';
+        if (normalizedType === 'prefab') return 'Prefab';
+        return 'Float';
+    }
+
+    _coerceLogicBooleanValue(value) {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) && value !== 0;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return false;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     _coerceLogicVariableValue(type, value) {
         const normalizedType = String(type == null ? '' : type).trim().toLowerCase();
 
@@ -343,7 +375,7 @@ export class LogicRunner {
             }
         }
 
-        if (normalizedType === 'boolean' || normalizedType === 'bool') return !!value;
+        if (normalizedType === 'boolean' || normalizedType === 'bool') return this._coerceLogicBooleanValue(value);
 
         if (normalizedType === 'float' || normalizedType === 'number') {
             const numberValue = Number(value);
@@ -1839,6 +1871,56 @@ export class LogicRunner {
                 str += `}\n`;
             }
 
+            if (node.type === 'EDGE-new-var') {
+                const target = getVal('target');
+                const varName = getVal('varName');
+                const varType = getVal('varType');
+                const value = getVal('value');
+                const saveEnabled = getVal('saveEnabled');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                const nodeLabel = JSON.stringify(this._describeNode(node));
+
+                str += `let target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});\n`;
+                str += `const rawVarName_${nid} = ${varName};\n`;
+                str += `const normalizedVarName_${nid} = rawVarName_${nid} == null ? "" : String(rawVarName_${nid}).trim();\n`;
+                str += `const normalizedVarType_${nid} = (engine.logicRunner && typeof engine.logicRunner._normalizeLogicVariableTypeName === "function")\n`;
+                str += `  ? engine.logicRunner._normalizeLogicVariableTypeName(${varType})\n`;
+                str += `  : "Float";\n`;
+                str += `const coercedVarValue_${nid} = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function")\n`;
+                str += `  ? engine.logicRunner._coerceLogicVariableValue(normalizedVarType_${nid}, ${value})\n`;
+                str += `  : ${value};\n`;
+                str += `let createdVar_${nid} = false;\n`;
+                str += `let resultVarValue_${nid} = 0;\n`;
+                str += `if (target_${nid} && normalizedVarName_${nid}) {\n`;
+                str += `  if (!Array.isArray(target_${nid}.vars)) target_${nid}.vars = [];\n`;
+                str += `  let existingVar_${nid} = target_${nid}.vars.find(vv => vv && String(vv.name || "").trim() === normalizedVarName_${nid});\n`;
+                str += `  if (!existingVar_${nid}) {\n`;
+                str += `    existingVar_${nid} = {\n`;
+                str += `      name: normalizedVarName_${nid},\n`;
+                str += `      type: normalizedVarType_${nid},\n`;
+                str += `      value: coercedVarValue_${nid},\n`;
+                str += `      saveEnabled: !!${saveEnabled}\n`;
+                str += `    };\n`;
+                str += `    target_${nid}.vars.push(existingVar_${nid});\n`;
+                str += `    createdVar_${nid} = true;\n`;
+                str += `  } else {\n`;
+                str += `    const alreadyExistsWarnKey_${nid} = String((target_${nid} && (target_${nid}.uuid || target_${nid}.name)) || "target") + "::" + normalizedVarName_${nid};\n`;
+                str += `    if (node_${nid}_data._lastExistsWarningKey !== alreadyExistsWarnKey_${nid}) {\n`;
+                str += `      node_${nid}_data._lastExistsWarningKey = alreadyExistsWarnKey_${nid};\n`;
+                str += `      __emitLogicDiagnostic("warn", "logic.variable.alreadyExists", {\n`;
+                str += `        varName: normalizedVarName_${nid},\n`;
+                str += `        objectName: (target_${nid} && target_${nid}.name) ? String(target_${nid}.name) : "Object"\n`;
+                str += `      }, ${nodeLabel});\n`;
+                str += `    }\n`;
+                str += `  }\n`;
+                str += `  resultVarValue_${nid} = existingVar_${nid} ? existingVar_${nid}.value : 0;\n`;
+                str += `}\n`;
+                str += `node_${nid}_data["created"] = createdVar_${nid};\n`;
+                str += `node_${nid}_data["value"] = resultVarValue_${nid};\n`;
+                str += `node_${nid}_data["output"] = resultVarValue_${nid};\n`;
+            }
+
             if (node.type === 'EDGE-set-global-var') {
                 const varName = getVal('varName');
                 const value = getVal('value');
@@ -1910,6 +1992,17 @@ export class LogicRunner {
                 str += `{
     const stringValue_${nid} = ${value};
     node_${nid}_data["output"] = stringValue_${nid} == null ? "" : String(stringValue_${nid});
+}\n`;
+            }
+
+            if (node.type === 'EDGE-const-boolean') {
+                const value = getVal('value');
+                const nid = node.id.replace(/-/g, '_');
+                str += `{
+    const boolValue_${nid} = ${value};
+    node_${nid}_data["output"] = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function")
+        ? engine.logicRunner._coerceLogicVariableValue("Boolean", boolValue_${nid})
+        : !!boolValue_${nid};
 }\n`;
             }
 
@@ -2940,6 +3033,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             toComparableNumber: (value) => this._toComparableNumber(value),
             toComparableString: (value) => this._toComparableString(value),
             getLogicValueType: (value) => this._getLogicValueType(value),
+            coerceLogicVariableValue: (type, value) => this._coerceLogicVariableValue(type, value),
             getTargetMap: (sourceNode) => (index && index.linksByTarget ? index.linksByTarget.get(sourceNode.id) : null)
         });
     }
@@ -2974,6 +3068,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             describeNode: (sourceNode) => this._describeNode(sourceNode),
             emitLogicDiagnostic: (level, id, params = {}, meta = {}) => this._emitLogicDiagnostic(level, id, params, meta),
             coerceLogicVariableValue: (type, value) => this._coerceLogicVariableValue(type, value),
+            normalizeLogicVariableTypeName: (typeName) => this._normalizeLogicVariableTypeName(typeName),
             setGlobalVariableValue: (varName, value) => this._setGlobalVariableValue(varName, value),
             setSuspendState: (target, suspend) => this._setSuspendState(target, suspend),
             setGhostState: (target, ghost) => this._setGhostState(target, ghost),
@@ -3276,7 +3371,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-add', 'EDGE-sub', 'EDGE-mul', 'EDGE-div', 'EDGE-mod', 'EDGE-pow',
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
-                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-vector3', 'EDGE-const-vector2',
+                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
                         'EDGE-key', 'EDGE-mouse', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',

@@ -127,6 +127,16 @@ export function createMaterialPersistenceController(options = {}) {
         json.layerTransparencyMode = (material.userData && (material.userData.layerTransparencyMode === 'hash' || material.userData.layerTransparencyMode === 'auto'))
             ? material.userData.layerTransparencyMode
             : 'classic';
+        json.faceOrientation = (() => {
+            const raw = String(
+                (material.userData && material.userData.faceOrientation)
+                || material.faceOrientation
+                || 'normal'
+            ).toLowerCase();
+            if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+            return 'normal';
+        })();
+        json.userData.faceOrientation = json.faceOrientation;
         json.renderPriority = Number(material.userData && material.userData.renderPriority);
         if (!Number.isFinite(json.renderPriority)) json.renderPriority = 0;
 
