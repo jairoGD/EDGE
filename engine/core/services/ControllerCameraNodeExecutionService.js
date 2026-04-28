@@ -58,18 +58,8 @@ export class ControllerCameraNodeExecutionService {
             if (moveVector.lengthSq() > 0.001) {
                 ctrlGo._rotationLockYRequested = true;
             }
-
-            const currentVel = ctrlGo.body.linvel();
-            let curY = currentVel.y;
-
-            if (ctrlGo._kineticActive) {
-                curY = ctrlGo._vVel;
-            }
-
-            if (this.engine.physicsWorld) {
-                ctrlGo.body.setLinvel({ x: moveVector.x * speed, y: curY, z: moveVector.z * speed }, true);
-                ctrlGo.body.wakeUp();
-            }
+            if (!ctrlGo._kccDesiredVelocity) ctrlGo._kccDesiredVelocity = new THREERef.Vector3();
+            ctrlGo._kccDesiredVelocity.set(moveVector.x * speed, 0, moveVector.z * speed);
 
             if (moveVector.lengthSq() > 0.001) {
                 let rotationOffset = 0;
@@ -98,18 +88,15 @@ export class ControllerCameraNodeExecutionService {
 
                 if (ctrlGo.body) {
                     const q = ctrlGo.mesh.quaternion;
-                    ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-                    ctrlGo.body.wakeUp();
+                    if (typeof ctrlGo.body.setNextKinematicRotation === 'function') {
+                        ctrlGo.body.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+                    } else {
+                        ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+                    }
                 }
-
-                const yDelta = Math.abs(ctrlGo.mesh.position.y - ctrlGo._ctrlState.lastYPos);
-                if (Math.abs(curY) < 0.1 && yDelta < 0.05) {
-                    ctrlGo._ctrlState.grounded = true;
-                } else if (curY < -0.5) {
-                    ctrlGo._ctrlState.grounded = false;
-                }
-                ctrlGo._ctrlState.lastYPos = ctrlGo.mesh.position.y;
             }
+            ctrlGo._ctrlState.grounded = !!ctrlGo._kccGrounded;
+            ctrlGo._ctrlState.lastYPos = ctrlGo.mesh.position.y;
         }
 
         runtime.followExec('execOut');

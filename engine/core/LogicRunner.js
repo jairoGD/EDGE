@@ -654,8 +654,9 @@ export class LogicRunner {
         }
 
         const normalizedLegacyTypes = this._normalizeLegacyNodePrefixes(logicData.states);
+        const normalizedLegacyPorts = this._normalizeLegacyNodePorts(logicData.states);
         const sanitizedTransientNodeData = this._sanitizeTransientNodeData(logicData.states);
-        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes || sanitizedTransientNodeData) {
+        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes || normalizedLegacyPorts || sanitizedTransientNodeData) {
             if (logicData[_cache] && logicData[_cache].source === logicData) {
                 delete logicData[_cache];
             }
@@ -695,6 +696,118 @@ export class LogicRunner {
                 const nextType = this._normalizeNodeTypePrefix(previousType);
                 if (previousType !== nextType) changed = true;
                 node.type = nextType;
+            });
+        });
+
+        return changed;
+    }
+
+    _getLegacyInputPortAliasesByType(nodeType) {
+        const type = String(nodeType || '');
+        if (!type) return null;
+
+        if (type === 'EDGE-apply-movement') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                vec3: ['velocity', 'vector', 'value', 'movement']
+            };
+        }
+        if (type === 'EDGE-set-velocity') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                velocity: ['vec3', 'vector', 'value', 'movement']
+            };
+        }
+        if (type === 'EDGE-set-angular-velocity') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                velocity: ['vec3', 'vector', 'value']
+            };
+        }
+        if (type === 'EDGE-apply-impulse') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                impulse: ['vec3', 'vector', 'value']
+            };
+        }
+        if (type === 'EDGE-add-force') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                force: ['vec3', 'vector', 'value']
+            };
+        }
+        if (type === 'EDGE-rotate') {
+            return {
+                targetName: ['target', 'object', 'objName'],
+                vec3: ['rotation', 'vector', 'value']
+            };
+        }
+        return null;
+    }
+
+    _cloneLegacyPortValue(value) {
+        if (value === null || value === undefined) return value;
+        if (typeof globalThis.structuredClone === 'function') {
+            try {
+                return globalThis.structuredClone(value);
+            } catch (_error) {
+                // Fall through to JSON clone.
+            }
+        }
+        if (typeof value === 'object') {
+            try {
+                return JSON.parse(JSON.stringify(value));
+            } catch (_error) {
+                // Fall through to direct return.
+            }
+        }
+        return value;
+    }
+
+    _normalizeLegacyNodePorts(states) {
+        if (!Array.isArray(states)) return false;
+        let changed = false;
+
+        states.forEach((state) => {
+            if (!state || !Array.isArray(state.nodes)) return;
+
+            const nodesById = new Map();
+            state.nodes.forEach((node) => {
+                if (!node || !node.id) return;
+                nodesById.set(String(node.id), node);
+            });
+
+            state.nodes.forEach((node) => {
+                if (!node || typeof node !== 'object') return;
+                const aliasMap = this._getLegacyInputPortAliasesByType(node.type);
+                if (!aliasMap || !node.data || typeof node.data !== 'object') return;
+
+                Object.entries(aliasMap).forEach(([canonicalPort, aliases]) => {
+                    if (node.data[canonicalPort] !== undefined) return;
+                    if (!Array.isArray(aliases)) return;
+                    const aliasKey = aliases.find((candidate) => node.data[candidate] !== undefined);
+                    if (!aliasKey) return;
+                    node.data[canonicalPort] = this._cloneLegacyPortValue(node.data[aliasKey]);
+                    changed = true;
+                });
+            });
+
+            if (!Array.isArray(state.links)) return;
+            state.links.forEach((link) => {
+                if (!link || typeof link !== 'object') return;
+                const targetNode = nodesById.get(String(link.tNode || ''));
+                if (!targetNode) return;
+                const aliasMap = this._getLegacyInputPortAliasesByType(targetNode.type);
+                if (!aliasMap) return;
+
+                const targetPort = String(link.tPort || '').trim();
+                if (!targetPort) return;
+                Object.entries(aliasMap).forEach(([canonicalPort, aliases]) => {
+                    if (!Array.isArray(aliases) || targetPort === canonicalPort) return;
+                    if (!aliases.includes(targetPort)) return;
+                    link.tPort = canonicalPort;
+                    changed = true;
+                });
             });
         });
 
@@ -1073,7 +1186,15 @@ export class LogicRunner {
             'EDGE-reroute',
             'EDGE-and-flow',
             'EDGE-or-flow',
-            'EDGE-not-flow'
+            'EDGE-not-flow',
+            // Keep movement/physics mutators on interpreter path to avoid
+            // runtime-only divergence when editor wire-trace is inactive.
+            'EDGE-apply-movement',
+            'EDGE-set-velocity',
+            'EDGE-set-angular-velocity',
+            'EDGE-apply-impulse',
+            'EDGE-add-force',
+            'EDGE-rotate'
         ]);
         if (this.engine && this.engine.isEditorMode) {
             jitUnsupportedTypes.add('EDGE-get-object');
@@ -2640,20 +2761,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     // Lock Y rotation only when actually moving
     if (moveVector.lengthSq() > 0.001) { ctrlGo._rotationLockYRequested = true; }
 
-    // Physics Update
-    const currentVel = ctrlGo.body.linvel();
-    let curY = currentVel.y;
-    
-    // WARNING: If jump is forcing a kinetic descent, do not abruptly snap Y velocity if we're falling without world gravity.
-    if (ctrlGo._kineticActive) {
-        curY = ctrlGo._vVel;
-    }
-    
-    const targetVelX = moveVector.x * parseFloat(${speed});
-    const targetVelZ = moveVector.z * parseFloat(${speed});
-    
-    ctrlGo.body.setLinvel({ x: targetVelX, y: curY, z: targetVelZ }, true);
-    ctrlGo.body.wakeUp();
+    // KCC intent update
+    if (!ctrlGo._kccDesiredVelocity) ctrlGo._kccDesiredVelocity = new THREE.Vector3();
+    ctrlGo._kccDesiredVelocity.set(
+        moveVector.x * parseFloat(${speed}),
+        0,
+        moveVector.z * parseFloat(${speed})
+    );
 
     // Character Rotation Logic
     if (moveVector.x !== 0 || moveVector.z !== 0) {
@@ -2680,18 +2794,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         // Physics Sync (Rotation Only)
         if (ctrlGo.body) {
             const q = ctrlGo.mesh.quaternion;
-            ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-            ctrlGo.body.wakeUp();
+            if (typeof ctrlGo.body.setNextKinematicRotation === 'function') {
+                ctrlGo.body.setNextKinematicRotation({ x: q.x, y: q.y, z: q.z, w: q.w });
+            } else {
+                ctrlGo.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+            }
         }
     }
-
-    // Grounded Detection
-    const yDelta = Math.abs(ctrlGo.mesh.position.y - ctrlGo._ctrlState.lastYPos);
-    if (Math.abs(curY) < 0.1 && yDelta < 0.05) {
-        ctrlGo._ctrlState.grounded = true;
-    } else if (curY < -0.5) {
-        ctrlGo._ctrlState.grounded = false;
-    }
+    ctrlGo._ctrlState.grounded = !!ctrlGo._kccGrounded;
     ctrlGo._ctrlState.lastYPos = ctrlGo.mesh.position.y;
 }
 `;
@@ -4119,8 +4229,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         if (suspend) {
-            if (typeof body.setLinvel === 'function') body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-            if (typeof body.setAngvel === 'function') body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+            if (target.physicsType !== 'CHARACTER' && typeof body.setLinvel === 'function') body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+            if (target.physicsType !== 'CHARACTER' && typeof body.setAngvel === 'function') body.setAngvel({ x: 0, y: 0, z: 0 }, true);
             if (typeof body.sleep === 'function') body.sleep();
             return;
         }
@@ -4153,6 +4263,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
     _applyTorqueVector(target, tx, ty, tz, localSpace = false) {
         if (!target || !target.body) return;
+        if (target.physicsType === 'CHARACTER') return;
         let torque = new THREE.Vector3(Number(tx) || 0, Number(ty) || 0, Number(tz) || 0);
 
         if (localSpace && target.mesh) {

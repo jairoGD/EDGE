@@ -8,8 +8,8 @@
                 {
                     "id": "node_ie4find97",
                     "type": "EDGE-start",
-                    "x": 90,
-                    "y": 106,
+                    "x": 96.44204000000002,
+                    "y": 152.70479,
                     "data": {}
                 },
                 {
@@ -27,8 +27,8 @@
     "activeStateId": "state_ih63pyw",
     "startupStateId": "state_ih63pyw",
     "transform": {
-        "x": 0,
-        "y": 0,
-        "zoom": 1
+        "x": 128.68273459648992,
+        "y": 82.71619377942622,
+        "zoom": 0.5644739300537776
     }
 }

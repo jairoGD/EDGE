@@ -405,7 +405,7 @@ export class EDGEAPI {
 
     applyImpulse(obj, x, y, z) {
         if (!obj || !obj.body) return;
-        if (obj.physicsType !== 'DYNAMIC' && obj.physicsType !== 'CHARACTER') return;
+        if (obj.physicsType !== 'DYNAMIC') return;
 
         obj.body.wakeUp();
         obj.body.applyImpulse({ x: x || 0, y: y || 0, z: z || 0 }, true);
@@ -413,7 +413,7 @@ export class EDGEAPI {
 
     applyForce(obj, x, y, z) {
         if (!obj || !obj.body) return;
-        if (obj.physicsType !== 'DYNAMIC' && obj.physicsType !== 'CHARACTER') return;
+        if (obj.physicsType !== 'DYNAMIC') return;
 
         obj.body.wakeUp();
         obj.body.addForce({ x: x || 0, y: y || 0, z: z || 0 }, true);
@@ -421,6 +421,14 @@ export class EDGEAPI {
 
     jump(obj, force = 5, maxJumps = 1) {
         if (!obj || !obj.body) return;
+
+        if (obj.physicsType === 'CHARACTER') {
+            obj._kccJumpSpeed = Number(force) || 5;
+            obj._kccMaxJumps = Math.max(1, Number(maxJumps) || 1);
+            obj._kccJumpQueued = true;
+            obj.body.wakeUp();
+            return;
+        }
 
         const grounded = this.isGrounded(obj);
         if (grounded) {
@@ -453,13 +461,14 @@ export class EDGEAPI {
             vx = v.x; vy = v.y; vz = v.z;
         }
 
-        // --- GROUNDED PINNING FIX ---
-        // If we are a character on the ground and trying to set Y=0, 
-        // preserve the current vertical velocity (which might be platform pinning gravity).
-        if (obj.physicsType === 'CHARACTER' && Math.abs(vy) < 0.001) {
-            if (this.isGrounded(obj)) {
-                vy = obj.body.linvel().y;
+        if (obj.physicsType === 'CHARACTER') {
+            if (!obj._kccDesiredVelocity) obj._kccDesiredVelocity = new THREE.Vector3();
+            obj._kccDesiredVelocity.set(vx, 0, vz);
+            if (Math.abs(vy) > 0.0001) {
+                obj._kccVerticalVelocity = vy;
+                obj._kccGrounded = false;
             }
+            return;
         }
 
         obj.body.setLinvel({ x: vx, y: vy, z: vz }, true);
@@ -468,6 +477,7 @@ export class EDGEAPI {
     setAngularVelocity(obj, x, y, z, isGlobal = true) {
         if (!obj || !obj.body) return;
         if (obj.physicsType === 'NONE') return;
+        if (obj.physicsType === 'CHARACTER') return;
 
         obj.body.wakeUp();
         let ax = x || 0;
@@ -485,6 +495,9 @@ export class EDGEAPI {
 
     isGrounded(obj, distance = 0.1) {
         if (!obj || !obj.body || !this.engine.physicsWorld) return false;
+        if (obj.physicsType === 'CHARACTER' && obj._kccGrounded !== undefined) {
+            return !!obj._kccGrounded;
+        }
 
         // Use the body translation (center of the collider) as the ray origin
         const pos = obj.body.translation();

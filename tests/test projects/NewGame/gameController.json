@@ -48,6 +48,15 @@
           "value": "0"
         }
       ]
+    },
+    {
+      "name": "jump",
+      "bindings": [
+        {
+          "type": "key",
+          "value": " "
+        }
+      ]
     }
   ],
   "axes": [

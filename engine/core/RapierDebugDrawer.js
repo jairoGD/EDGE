@@ -79,14 +79,19 @@ export class RapierDebugDrawer {
 
         switch (go.colliderType) {
             case 'SPHERE':
-                geometry = new THREE.SphereGeometry(size.x, 16, 16);
+                geometry = new THREE.SphereGeometry(Math.max(size.x, size.y, size.z) * 0.5, 16, 16);
                 break;
             case 'CAPSULE':
-                // Rapier capsule height in GameObject.js was sy (total cylinder height)
-                geometry = new THREE.CapsuleGeometry(size.x, size.y, 4, 16);
+                {
+                    // Three.js CapsuleGeometry args: (radius, cylinderHeight, ...).
+                    // Our physicsSize.y stores total capsule height in world units.
+                    const radius = Math.max(size.x, size.z) * 0.5;
+                    const cylinderHeight = Math.max(0.001, size.y - (radius * 2));
+                    geometry = new THREE.CapsuleGeometry(radius, cylinderHeight, 4, 16);
+                }
                 break;
             case 'CYLINDER':
-                geometry = new THREE.CylinderGeometry(size.x, size.x, size.y, 16);
+                geometry = new THREE.CylinderGeometry(Math.max(size.x, size.z) * 0.5, Math.max(size.x, size.z) * 0.5, size.y, 16);
                 break;
             case 'CONVEX':
             case 'MESH':

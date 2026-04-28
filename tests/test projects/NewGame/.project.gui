@@ -19,8 +19,8 @@
           "type": "button",
           "parentId": null,
           "name": "Button 1",
-          "x": 122,
-          "y": 639,
+          "x": 139,
+          "y": 625,
           "width": 180,
           "height": 48,
           "anchor": [
@@ -34,10 +34,10 @@
             0.5
           ],
           "margin": [
-            32,
-            615,
-            -212,
-            -663
+            49,
+            601,
+            -229,
+            -649
           ],
           "text": "Button",
           "visible": true,

@@ -591,6 +591,10 @@ export function createRenderInspectorBindingController(options = {}) {
             obj.followEmitter = input.checked;
             markSceneDirty();
         });
+        bindCheckbox('inspector-particle-collision', (input) => {
+            obj.collision = input.checked;
+            markSceneDirty();
+        });
         bindCheckbox('inspector-particle-destroy', (input) => {
             obj.destroyWhenFinished = input.checked;
             markSceneDirty();

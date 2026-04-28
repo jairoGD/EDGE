@@ -116,6 +116,7 @@ export class ParticleEmitter extends Empty {
         this.loop = true;
         this.space = 'local'; // local | world
         this.followEmitter = false;
+        this.collision = false;
         this.destroyWhenFinished = false;
 
         this._particles = [];
@@ -621,7 +622,6 @@ export class ParticleEmitter extends Empty {
                 particle.frame = (particle.frameBase + Math.floor(frameDelta)) % frameCount;
             }
         }
-
     }
 
     _syncAttributes() {
@@ -677,7 +677,7 @@ export class ParticleEmitter extends Empty {
         }
     }
 
-    updateParticleEmitter(deltaTime, _engine = null) {
+    updateParticleEmitter(deltaTime, engine = null) {
         const dt = clampNumber(deltaTime, 0, 0);
         if (dt <= 0) return;
 
@@ -767,6 +767,7 @@ export class ParticleEmitter extends Empty {
             loop: this.loop,
             space: this.space,
             followEmitter: this.followEmitter,
+            collision: this.collision,
             destroyWhenFinished: this.destroyWhenFinished
         };
         return data;
@@ -831,6 +832,7 @@ export class ParticleEmitter extends Empty {
         this.loop = particle.loop !== false;
         this.space = String(particle.space || this.space || 'local') === 'world' ? 'world' : 'local';
         this.followEmitter = particle.followEmitter === true;
+        this.collision = !!particle.collision;
         this.destroyWhenFinished = !!particle.destroyWhenFinished;
 
         this._ensureCapacity(this.maxParticles);
