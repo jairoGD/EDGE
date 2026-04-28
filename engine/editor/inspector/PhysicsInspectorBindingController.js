@@ -64,8 +64,8 @@ export function createPhysicsInspectorBindingController(options = {}) {
                 }
 
                 if (typeSelect.value === 'CHARACTER') {
-                    if (obj.colliderType !== 'BOX') {
-                        commands.push(createPropertyChangeCommand(obj, 'colliderType', obj.colliderType, 'BOX'));
+                    if (obj.colliderType !== 'CAPSULE') {
+                        commands.push(createPropertyChangeCommand(obj, 'colliderType', obj.colliderType, 'CAPSULE'));
                     }
                     if (obj.angularDamping !== 1) {
                         commands.push(createPropertyChangeCommand(obj, 'angularDamping', obj.angularDamping || 0.1, 1));
@@ -155,6 +155,8 @@ export function createPhysicsInspectorBindingController(options = {}) {
         bindPhysicsProp('inspector-linear-damping', 'linearDamping');
         bindPhysicsProp('inspector-angular-damping', 'angularDamping');
         bindPhysicsProp('inspector-fall-speed', 'fallSpeed');
+        bindPhysicsProp('inspector-character-step-height', 'characterStepHeight');
+        bindPhysicsProp('inspector-character-max-slope-deg', 'characterMaxSlopeAngleDeg');
 
         const triggerDetectionCheckbox = document.getElementById('inspector-trigger-detection-enabled');
         if (triggerDetectionCheckbox) {

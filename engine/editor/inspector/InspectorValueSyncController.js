@@ -98,6 +98,8 @@ export function createInspectorValueSyncController(options = {}) {
             updateInput('inspector-linear-damping', go.linearDamping || 0.04);
             updateInput('inspector-angular-damping', go.angularDamping !== undefined ? go.angularDamping : 0.1);
             updateInput('inspector-fall-speed', go.fallSpeed || 15.0);
+            updateInput('inspector-character-step-height', go.characterStepHeight !== undefined ? go.characterStepHeight : 0.35);
+            updateInput('inspector-character-max-slope-deg', go.characterMaxSlopeAngleDeg !== undefined ? go.characterMaxSlopeAngleDeg : 60);
 
             const dynamicProps = document.getElementById('physics-dynamic-props');
             if (dynamicProps) {
