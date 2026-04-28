@@ -65,6 +65,8 @@ export function createPhysicsInspectorController(options = {}) {
                     ${ui.row('Angular Damping', ui.input('inspector-angular-damping', obj.angularDamping !== undefined ? obj.angularDamping : 0.1, 'number', 'step="0.01" min="0"'))}
                     ${obj.physicsType !== 'CHARACTER' ? ui.row('Friction', ui.input('inspector-friction', obj.friction || 0.5, 'number', 'step="0.1" min="0"')) : ''}
                     ${obj.physicsType === 'CHARACTER' ? ui.row('Fall Speed', ui.input('inspector-fall-speed', obj.fallSpeed || 15.0, 'number', 'step="0.1" min="0.001"')) : ''}
+                    ${obj.physicsType === 'CHARACTER' ? ui.row('Step Height', ui.input('inspector-character-step-height', (obj.characterStepHeight !== undefined ? obj.characterStepHeight : 0.35), 'number', 'step="0.01" min="0"')) : ''}
+                    ${obj.physicsType === 'CHARACTER' ? ui.row('Max Slope (deg)', ui.input('inspector-character-max-slope-deg', (obj.characterMaxSlopeAngleDeg !== undefined ? obj.characterMaxSlopeAngleDeg : 60), 'number', 'step="0.1" min="1" max="89.5"')) : ''}
                     ${(obj.physicsType === 'DYNAMIC' || obj.physicsType === 'CHARACTER')
                         ? `
                             <div class="ins-row">

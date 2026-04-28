@@ -18,7 +18,7 @@ import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
-import { ParticleEmitter } from './ParticleEmitter.js?v=13';
+import { ParticleEmitter } from './ParticleEmitter.js?v=9';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=106';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
@@ -137,6 +137,7 @@ export class Engine {
         this._activeCollisionPairs = new Map();
         this._activeTriggerPairs = new Map();
         this.physicsEventQueue = null;
+        this.characterController = null;
         this._logicMessageIdCounter = 0;
         this._animationIntentFrame = 0;
         this._faceOrientationWorldPosition = new THREE.Vector3();
@@ -421,9 +422,29 @@ export class Engine {
                 go._vVel = 0;
                 go._kineticActive = false;
                 go._jumpCount = 0;
+                go._kccVerticalVelocity = 0;
+                go._kccGrounded = false;
+                go._kccJumpQueued = false;
+                go._kccJumpCount = 0;
+                if (!go._kccDesiredVelocity) go._kccDesiredVelocity = new THREE.Vector3();
+                else go._kccDesiredVelocity.set(0, 0, 0);
+                if (!go._kccExternalDisplacement) go._kccExternalDisplacement = new THREE.Vector3();
+                else go._kccExternalDisplacement.set(0, 0, 0);
+                if (!go._kccForcedDisplacement) go._kccForcedDisplacement = new THREE.Vector3();
+                else go._kccForcedDisplacement.set(0, 0, 0);
+                if (!go._kccLastCorrectedMove) go._kccLastCorrectedMove = new THREE.Vector3();
+                else go._kccLastCorrectedMove.set(0, 0, 0);
+                go._contactMotionPrevPos = null;
+                go._contactMotionPrevQuat = null;
+                if (!go._contactMotionDeltaPos) go._contactMotionDeltaPos = new THREE.Vector3();
+                else go._contactMotionDeltaPos.set(0, 0, 0);
+                if (!go._contactMotionDeltaQuat) go._contactMotionDeltaQuat = new THREE.Quaternion();
+                else go._contactMotionDeltaQuat.identity();
                 if (go.body) {
-                    const v = go.body.linvel();
-                    go.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
+                    if (go.physicsType === 'DYNAMIC' && typeof go.body.setLinvel === 'function') {
+                        const v = go.body.linvel();
+                        go.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
+                    }
                     go.body.wakeUp();
                 }
             });
@@ -482,7 +503,7 @@ export class Engine {
 
             if (requiresSync) {
                 go.syncPhysicsToMesh();
-            } else if (go.physicsType === 'DYNAMIC' || go.physicsType === 'CHARACTER') {
+            } else if (go.physicsType === 'DYNAMIC') {
                 go.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
                 go.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
             }
@@ -1129,6 +1150,34 @@ export class Engine {
                 this.physicsWorld.timestep = deltaTime;
             }
 
+            // Track per-body transform deltas between physics frames.
+            this.gameObjects.forEach((go) => {
+                if (!go || go.enabled === false || !go.body || typeof go.body.translation !== 'function' || typeof go.body.rotation !== 'function') return;
+
+                const t = go.body.translation();
+                const r = go.body.rotation();
+                if (!go._contactMotionCurrPos) go._contactMotionCurrPos = new THREE.Vector3();
+                if (!go._contactMotionCurrQuat) go._contactMotionCurrQuat = new THREE.Quaternion();
+                if (!go._contactMotionDeltaPos) go._contactMotionDeltaPos = new THREE.Vector3();
+                if (!go._contactMotionDeltaQuat) go._contactMotionDeltaQuat = new THREE.Quaternion();
+
+                go._contactMotionCurrPos.set(Number(t.x) || 0, Number(t.y) || 0, Number(t.z) || 0);
+                go._contactMotionCurrQuat.set(Number(r.x) || 0, Number(r.y) || 0, Number(r.z) || 0, Number(r.w) || 1).normalize();
+
+                if (!go._contactMotionPrevPos || !go._contactMotionPrevQuat) {
+                    go._contactMotionPrevPos = go._contactMotionCurrPos.clone();
+                    go._contactMotionPrevQuat = go._contactMotionCurrQuat.clone();
+                    go._contactMotionDeltaPos.set(0, 0, 0);
+                    go._contactMotionDeltaQuat.identity();
+                } else {
+                    go._contactMotionDeltaPos.subVectors(go._contactMotionCurrPos, go._contactMotionPrevPos);
+                    const prevInv = go._contactMotionPrevQuat.clone().invert();
+                    go._contactMotionDeltaQuat.copy(go._contactMotionCurrQuat).multiply(prevInv).normalize();
+                    go._contactMotionPrevPos.copy(go._contactMotionCurrPos);
+                    go._contactMotionPrevQuat.copy(go._contactMotionCurrQuat);
+                }
+            });
+
             // FixedUpdate for Scripts (before physics step)
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
@@ -1147,187 +1196,373 @@ export class Engine {
 
             // Step Simulation
 
-            // 2A. Process Character Platform Motion BEFORE Simulation Step
-            this.gameObjects.forEach(go => {
+            // 2A. Kinematic Character Controller (Rapier)
+            const characterController = this.characterController;
+            const isFullyLockedDynamicForKcc = (obj) => {
+                if (!obj || String(obj.physicsType || '').toUpperCase() !== 'DYNAMIC') return false;
+                const lf = obj.linearFactor;
+                const af = obj.angularFactor;
+                const eps = 0.000001;
+                const linearLocked = lf
+                    && Math.abs(Number(lf.x) || 0) <= eps
+                    && Math.abs(Number(lf.y) || 0) <= eps
+                    && Math.abs(Number(lf.z) || 0) <= eps;
+                const angularLocked = af
+                    && Math.abs(Number(af.x) || 0) <= eps
+                    && Math.abs(Number(af.y) || 0) <= eps
+                    && Math.abs(Number(af.z) || 0) <= eps;
+                return !!(linearLocked && angularLocked);
+            };
+            const getGameObjectFromRigidBodyForKcc = (body) => {
+                if (!body) return null;
+                const bodyUuid = body.userData && body.userData.uuid ? String(body.userData.uuid) : '';
+                if (bodyUuid) {
+                    const byUuid = this.gameObjects.find((g) => g && g.uuid === bodyUuid);
+                    if (byUuid) return byUuid;
+                }
+                return this.gameObjects.find((g) => g && g.body === body) || null;
+            };
+            this.gameObjects.forEach((go) => {
                 if (go.enabled === false) return;
-                // Platform riding compensation is intentionally restricted to CHARACTER.
-                // Applying this to generic DYNAMIC bodies injects artificial velocity on regular collisions.
+                go._hadPlatformContact = !!go._hasPlatformContact;
+                go._hadKccGrounded = !!go._kccGrounded;
+
                 if (go.physicsType === 'CHARACTER') {
-                    if (go._hasPlatformContact && go._standingOn) {
+                    if (!go._kccPlatformDelta) go._kccPlatformDelta = new THREE.Vector3();
+                    if (!go._kccPlatformDeltaQuat) go._kccPlatformDeltaQuat = new THREE.Quaternion();
+                    go._kccPlatformDelta.set(0, 0, 0);
+                    go._kccPlatformDeltaQuat.identity();
+
+                    if (go._hasPlatformContact && go._standingOn && go._standingOn.mesh && go._kccGrounded) {
                         const platform = go._standingOn;
+                        const platformId = platform && platform.uuid ? String(platform.uuid) : '';
+                        const platformPos = new THREE.Vector3();
+                        const platformQuat = new THREE.Quaternion();
+                        platform.mesh.getWorldPosition(platformPos);
+                        platform.mesh.getWorldQuaternion(platformQuat);
+                        const lastSupportId = go._platformLastSupportId ? String(go._platformLastSupportId) : '';
+                        const supportChanged = !!(platformId && lastSupportId && platformId !== lastSupportId);
 
-                        // Ensure platform world matrix is up to date (might be animated)
-                        if (platform.mesh) {
-                            // Measure Platform translation and rotation delta since last check
-                            const currentPos = new THREE.Vector3();
-                            const currentQuat = new THREE.Quaternion();
-                            platform.mesh.getWorldPosition(currentPos);
-                            platform.mesh.getWorldQuaternion(currentQuat);
-
-                            if (go._platformLastPos && go._platformLastQuat) {
-                                // 1. Calculate the rotation delta
+                        if (supportChanged) {
+                            // Switching support surface (step up / platform-to-platform transition):
+                            // reset carry baseline to avoid one-frame launch from unrelated transforms.
+                            go._platformLastPos = platformPos.clone();
+                            go._platformLastQuat = platformQuat.clone();
+                            go._platformLastSupportId = platformId;
+                            go._kccPlatformDelta.set(0, 0, 0);
+                            go._kccPlatformDeltaQuat.identity();
+                        } else {
+                            if (go._platformLastPos && go._platformLastQuat && go.body) {
+                                const rbPos = go.body.translation();
+                                const charPos = new THREE.Vector3(rbPos.x, rbPos.y, rbPos.z);
                                 const lastQuatInv = go._platformLastQuat.clone().invert();
-                                const deltaQuat = currentQuat.clone().multiply(lastQuatInv);
-
-                                // 2. Calculate offset of character from platform's LAST position
-                                const myPos = new THREE.Vector3();
-                                if (go.mesh) go.mesh.getWorldPosition(myPos);
-                                const lastOffset = myPos.clone().sub(go._platformLastPos);
-
-                                // 3. Apply the rotation delta to the offset to find the expected new offset
-                                const newOffset = lastOffset.clone().applyQuaternion(deltaQuat);
-
-                                // 4. The total expected movement is (expected offset back + pure translation)
-                                const pureTranslation = currentPos.clone().sub(go._platformLastPos);
-                                const rotationTranslation = newOffset.clone().sub(lastOffset);
-                                const totalDelta = pureTranslation.add(rotationTranslation);
-
-                                // Only move if significant delta
-                                if (totalDelta.lengthSq() > 0.000001 || Math.abs(deltaQuat.w - 1) > 0.000001) {
-                                    if (go.body) {
-                                        const currentPos = go.body.translation();
-                                        const currentRot = go.body.rotation();
-
-                                        // Apply rotation to body
-                                        const bodyQuat = new THREE.Quaternion(currentRot.x, currentRot.y, currentRot.z, currentRot.w);
-                                        bodyQuat.premultiply(deltaQuat); // Add platform rotation
-
-                                        if (platform.physicsType === 'STATIC') {
-                                            // Teleport logic
-                                            const newPos = {
-                                                x: currentPos.x + totalDelta.x,
-                                                y: currentPos.y + totalDelta.y,
-                                                z: currentPos.z + totalDelta.z
-                                            };
-                                            const newRot = {
-                                                x: bodyQuat.x,
-                                                y: bodyQuat.y,
-                                                z: bodyQuat.z,
-                                                w: bodyQuat.w
-                                            };
-
-                                            go.body.setTranslation(newPos, true);
-                                            go.body.setRotation(newRot, true);
-                                        } else {
-                                            // Dynamic velocities
-                                            const ffps = 1 / (deltaTime || (1 / 60));
-                                            const platVel = {
-                                                x: totalDelta.x * ffps,
-                                                y: totalDelta.y * ffps,
-                                                z: totalDelta.z * ffps
-                                            };
-
-                                            const currentVel = go.body.linvel();
-                                            let finalVelY = currentVel.y;
-                                            if (platVel.y > 0) finalVelY += platVel.y;
-                                            else if (platVel.y < -0.01) finalVelY = platVel.y;
-
-                                            go.body.setLinvel({
-                                                x: currentVel.x + platVel.x,
-                                                y: finalVelY,
-                                                z: currentVel.z + platVel.z
-                                            }, true);
-
-                                            // Still apply rotation instantly
-                                            go.body.setRotation({
-                                                x: bodyQuat.x,
-                                                y: bodyQuat.y,
-                                                z: bodyQuat.z,
-                                                w: bodyQuat.w
-                                            }, true);
-                                        }
-
-                                        if (go.updatePhysicsTransform) {
-                                            go.updatePhysicsTransform();
-                                        }
-                                        go.body.wakeUp();
-                                    }
+                                const deltaQuat = platformQuat.clone().multiply(lastQuatInv);
+                                const lastOffset = charPos.sub(go._platformLastPos);
+                                const rotatedOffset = lastOffset.clone().applyQuaternion(deltaQuat);
+                                const pureTranslation = platformPos.clone().sub(go._platformLastPos);
+                                const rotationTranslation = rotatedOffset.sub(lastOffset);
+                                const combinedDelta = pureTranslation.add(rotationTranslation);
+                                // Keep carry stable: avoid large vertical pops from platform rotation jitter.
+                                combinedDelta.y = Math.max(-0.25, Math.min(0.25, Number(combinedDelta.y) || 0));
+                                // Safety clamp on horizontal carry to prevent launch spikes on edge/step transitions.
+                                const carryX = Number(combinedDelta.x) || 0;
+                                const carryZ = Number(combinedDelta.z) || 0;
+                                const carryLen = Math.hypot(carryX, carryZ);
+                                const carryMax = 0.40;
+                                if (carryLen > carryMax && carryLen > 1e-8) {
+                                    const scale = carryMax / carryLen;
+                                    combinedDelta.x = carryX * scale;
+                                    combinedDelta.z = carryZ * scale;
                                 }
+                                go._kccPlatformDelta.copy(combinedDelta);
+
+                                // Only inherit yaw from platform to keep characters upright.
+                                const dEuler = new THREE.Euler().setFromQuaternion(deltaQuat, 'YXZ');
+                                const yawOnly = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, dEuler.y, 0, 'YXZ'));
+                                go._kccPlatformDeltaQuat.copy(yawOnly);
                             }
-                            // Store new platform state for next frame
-                            go._platformLastPos = currentPos.clone();
-                            go._platformLastQuat = currentQuat.clone();
+
+                            go._platformLastPos = platformPos.clone();
+                            go._platformLastQuat = platformQuat.clone();
+                            go._platformLastSupportId = platformId;
                         }
                     } else {
-                        // Lost contact or no platform
                         go._platformLastPos = null;
                         go._platformLastQuat = null;
+                        go._platformLastSupportId = null;
                         go._standingOn = null;
                     }
                 } else {
-                    // Lost contact or no platform
                     go._platformLastPos = null;
+                    go._platformLastSupportId = null;
                     go._standingOn = null;
                 }
 
-                // Reset flag for this frame's collision detection to re-verify
+                // Reset flag for this frame; collisions after step will set it again.
                 go._hasPlatformContact = false;
             });
 
-            // 2B. Process Kinetic Jumps (Manual Integration)
-            this.gameObjects.forEach(go => {
+            this.gameObjects.forEach((go) => {
                 if (go.enabled === false) return;
-                if (go.body && go.physicsType === 'CHARACTER') {
-                    const grounded = this.EDGE.isGrounded(go, 0.2);
+                if (go.physicsType !== 'CHARACTER' || !go.body || !characterController) return;
 
-                    if (grounded && (go._vVel <= 0 || !go._kineticActive)) {
-                        // RESET STATE when landing (or if already stationary on ground)
-                        go._jumpCount = 0;
-                        go._vVel = 0;
-                        go._kineticActive = false;
+                let collider = go.collider || null;
+                if (!collider && typeof go.body.collider === 'function' && typeof go.body.numColliders === 'function' && go.body.numColliders() > 0) {
+                    collider = go.body.collider(0);
+                }
+                if (!collider) return;
 
-                        // PIN TO SURFACE: Enable scene gravity to allow Rapier to resolve platform pinning
-                        go.body.setGravityScale(1.0, true);
-                        go.body.wakeUp();
+                const desiredVelocity = go._kccDesiredVelocity || new THREE.Vector3();
+                const desiredMove = new THREE.Vector3(
+                    (Number(desiredVelocity.x) || 0) * deltaTime,
+                    0,
+                    (Number(desiredVelocity.z) || 0) * deltaTime
+                );
+                if (!Number.isFinite(go._kccGroundGraceTime)) go._kccGroundGraceTime = 0;
 
-                        // Note: We do NOT manually set velocity here to avoid overriding Rapier's gravity/friction
-                    } else {
-                        // AIRBORNE or JUMPING: Ignore scene gravity to use custom kinetic arc
-                        go.body.setGravityScale(0.0, true);
-
-                        // KINETIC FALL CALCULATION:
-                        const gravity = Math.max(0.001, go.fallSpeed !== undefined ? go.fallSpeed : 15.0);
-                        const fallDelta = Math.min(deltaTime, 1 / 30);
-
-                        // Only apply gravity if the physical size is valid (prevent first-frame sinkholes)
-                        if ((go.physicsSize?.y || 0) > 0.1) {
-                            go._vVel -= gravity * fallDelta;
-                        } else {
-                            go._vVel = 0;
+                // Carry by platform motion from previous contact frame.
+                if (go._hadPlatformContact && go._hadKccGrounded && go._kccPlatformDelta) {
+                    desiredMove.add(go._kccPlatformDelta);
+                }
+                // External pushes (dynamic bodies / other characters).
+                if (go._kccExternalDisplacement) {
+                    desiredMove.add(go._kccExternalDisplacement);
+                }
+                // Forced push lanes: for fully-locked moving platforms, keep at least
+                // the platform push component even if player input is opposite.
+                if (go._kccForcedDisplacement) {
+                    const fx = Number(go._kccForcedDisplacement.x) || 0;
+                    const fz = Number(go._kccForcedDisplacement.z) || 0;
+                    const fLenSq = (fx * fx) + (fz * fz);
+                    if (fLenSq > 1e-10) {
+                        const fLen = Math.sqrt(fLenSq);
+                        const nx = fx / fLen;
+                        const nz = fz / fLen;
+                        const currentAlong = (desiredMove.x * nx) + (desiredMove.z * nz);
+                        if (currentAlong < fLen) {
+                            const addAlong = fLen - currentAlong;
+                            desiredMove.x += nx * addAlong;
+                            desiredMove.z += nz * addAlong;
                         }
-
-                        // Apply movement via velocity
-                        const v = go.body.linvel();
-                        go.body.setLinvel({ x: v.x, y: go._vVel, z: v.z }, true);
-                        go.body.wakeUp();
                     }
                 }
-            });
 
+                const maxJumps = Math.max(1, Number(go._kccMaxJumps) || 1);
+                if (go._kccJumpQueued) {
+                    if (go._kccGrounded) go._kccJumpCount = 0;
+                    if (go._kccGrounded || go._kccJumpCount < maxJumps) {
+                        go._kccVerticalVelocity = Number(go._kccJumpSpeed) || 5;
+                        go._kccJumpCount += 1;
+                        go._kccGrounded = false;
+                    }
+                    go._kccJumpQueued = false;
+                }
+
+                const gravity = Math.max(0.001, go.fallSpeed !== undefined ? go.fallSpeed : 15.0);
+                if (go._kccGrounded && go._kccVerticalVelocity <= 0) {
+                    // Grounded idle: keep contact without accumulating downward speed.
+                    go._kccVerticalVelocity = 0;
+                    // Tiny downward bias for snap-to-ground condition without visible bouncing.
+                    desiredMove.y += -0.00005;
+                } else {
+                    go._kccVerticalVelocity -= gravity * deltaTime;
+                    if (go._kccVerticalVelocity < -60) go._kccVerticalVelocity = -60;
+                    desiredMove.y += go._kccVerticalVelocity * deltaTime;
+                }
+
+                if (typeof characterController.enableAutostep === 'function') {
+                    const stepHeight = Math.max(0, Number(go.characterStepHeight ?? go.stepHeight ?? 0.35) || 0.35);
+                    const stepWidth = Math.max(0, Number(go.characterStepMinWidth ?? go.stepMinWidth ?? 0.08) || 0.08);
+                    characterController.enableAutostep(stepHeight, stepWidth, true);
+                }
+                if (typeof characterController.enableSnapToGround === 'function') {
+                    const snapDistance = Math.max(0, Number(go.characterSnapToGround ?? 0.2) || 0.2);
+                    characterController.enableSnapToGround(snapDistance);
+                }
+                if (typeof characterController.setMaxSlopeClimbAngle === 'function') {
+                    const maxSlopeDeg = Math.max(1, Math.min(89.5, Number(go.characterMaxSlopeAngleDeg ?? 60) || 60));
+                    const maxSlopeRad = (maxSlopeDeg * Math.PI) / 180;
+                    characterController.setMaxSlopeClimbAngle(maxSlopeRad);
+                    if (typeof characterController.setMinSlopeSlideAngle === 'function') {
+                        // Keep slide threshold slightly above climb threshold for stable behavior.
+                        const slideSlopeDeg = Math.max(maxSlopeDeg + 0.5, Math.min(89.9, maxSlopeDeg + 2));
+                        characterController.setMinSlopeSlideAngle((slideSlopeDeg * Math.PI) / 180);
+                    }
+                }
+
+                characterController.computeColliderMovement(collider, desiredMove);
+                let corrected = characterController.computedMovement();
+
+                // Immediate compensation for locked rotating/moving platforms based on
+                // same-frame character collision events (prevents input-vs-platform canceling).
+                let compensationX = 0;
+                let compensationZ = 0;
+                const collisionCount = (typeof characterController.numComputedCollisions === 'function')
+                    ? (Number(characterController.numComputedCollisions()) || 0)
+                    : 0;
+                if (collisionCount > 0) {
+                    for (let i = 0; i < collisionCount; i++) {
+                        const col = characterController.computedCollision(i);
+                        if (!col || !col.collider || typeof col.collider.parent !== 'function') continue;
+
+                        const obstacleBody = col.collider.parent();
+                        const obstacleGo = getGameObjectFromRigidBodyForKcc(obstacleBody);
+                        if (!isFullyLockedDynamicForKcc(obstacleGo)) continue;
+
+                        const normal1 = (col.normal1 && typeof col.normal1 === 'object')
+                            ? col.normal1
+                            : (typeof col.worldNormal1 === 'function' ? col.worldNormal1() : null);
+                        const witness1 = (col.witness1 && typeof col.witness1 === 'object')
+                            ? col.witness1
+                            : (typeof col.worldWitness1 === 'function' ? col.worldWitness1() : null);
+                        const witness2 = (col.witness2 && typeof col.witness2 === 'object')
+                            ? col.witness2
+                            : (typeof col.worldWitness2 === 'function' ? col.worldWitness2() : null);
+                        const toiValue = Number(typeof col.toi === 'function' ? col.toi() : col.toi);
+
+                        // Ignore pre-contact/vestigial collisions.
+                        if (Number.isFinite(toiValue) && toiValue > 0.20) continue;
+                        if (witness1 && witness2) {
+                            const gx = (Number(witness1.x) || 0) - (Number(witness2.x) || 0);
+                            const gy = (Number(witness1.y) || 0) - (Number(witness2.y) || 0);
+                            const gz = (Number(witness1.z) || 0) - (Number(witness2.z) || 0);
+                            const gap = Math.hypot(gx, gy, gz);
+                            if (gap > 0.06) continue;
+                        }
+
+                        const normalX = Number(normal1 && normal1.x) || 0;
+                        const normalY = Number(normal1 && normal1.y) || 0;
+                        const normalZ = Number(normal1 && normal1.z) || 0;
+                        // Ignore floor/top contacts to avoid influencing "standing on top".
+                        if (normalY > 0.50) continue;
+                        const normalLen = Math.hypot(normalX, normalZ);
+                        if (normalLen <= 1e-5) continue;
+                        const nx = normalX / normalLen;
+                        const nz = normalZ / normalLen;
+
+                        // Platform point delta at this contact (v + w x r via transform delta).
+                        let platformDx = 0;
+                        let platformDz = 0;
+                        const w1 = witness1;
+                        if (
+                            w1
+                            && obstacleGo._contactMotionPrevPos
+                            && obstacleGo._contactMotionCurrPos
+                            && obstacleGo._contactMotionDeltaQuat
+                        ) {
+                            const relPrev = new THREE.Vector3(
+                                (Number(w1.x) || 0) - obstacleGo._contactMotionPrevPos.x,
+                                (Number(w1.y) || 0) - obstacleGo._contactMotionPrevPos.y,
+                                (Number(w1.z) || 0) - obstacleGo._contactMotionPrevPos.z
+                            );
+                            const relRotated = relPrev.clone().applyQuaternion(obstacleGo._contactMotionDeltaQuat);
+                            const expectedPoint = new THREE.Vector3(
+                                obstacleGo._contactMotionCurrPos.x,
+                                obstacleGo._contactMotionCurrPos.y,
+                                obstacleGo._contactMotionCurrPos.z
+                            ).add(relRotated);
+                            platformDx = expectedPoint.x - (Number(w1.x) || 0);
+                            platformDz = expectedPoint.z - (Number(w1.z) || 0);
+                        } else if (obstacleGo.body && typeof obstacleGo.body.linvel === 'function') {
+                            const lv = obstacleGo.body.linvel();
+                            platformDx = (Number(lv.x) || 0) * deltaTime;
+                            platformDz = (Number(lv.z) || 0) * deltaTime;
+                        }
+
+                        const platformAlongOutward = (platformDx * nx) + (platformDz * nz);
+                        if (platformAlongOutward <= 1e-6) continue;
+
+                        const correctedAlongOutward = ((Number(corrected.x) || 0) * nx) + ((Number(corrected.z) || 0) * nz);
+                        if (correctedAlongOutward + 1e-6 < platformAlongOutward) {
+                            const missing = Math.min(1.20, platformAlongOutward - correctedAlongOutward);
+                            compensationX += nx * missing;
+                            compensationZ += nz * missing;
+                        }
+                    }
+                }
+                const compensationLenSq = (compensationX * compensationX) + (compensationZ * compensationZ);
+                if (compensationLenSq > 1e-10) {
+                    const compensationLen = Math.sqrt(compensationLenSq);
+                    const compensationMax = 1.25;
+                    const compScale = compensationLen > compensationMax ? (compensationMax / compensationLen) : 1.0;
+                    const secondDesiredMove = desiredMove.clone();
+                    secondDesiredMove.x += compensationX * compScale;
+                    secondDesiredMove.z += compensationZ * compScale;
+                    characterController.computeColliderMovement(collider, secondDesiredMove);
+                    corrected = characterController.computedMovement();
+                }
+                let groundedNow = !!characterController.computedGrounded();
+
+                // Grounded hysteresis to avoid rapid grounded/not-grounded toggles that cause jitter.
+                if (groundedNow) {
+                    go._kccGroundGraceTime = 0.08;
+                } else if ((go._kccGroundGraceTime > 0) && (Number(go._kccVerticalVelocity) <= 0.05) && !go._kccJumpQueued) {
+                    groundedNow = true;
+                    go._kccGroundGraceTime = Math.max(0, go._kccGroundGraceTime - deltaTime);
+                } else {
+                    go._kccGroundGraceTime = 0;
+                }
+
+                let correctedX = Number(corrected.x) || 0;
+                let correctedY = Number(corrected.y) || 0;
+                let correctedZ = Number(corrected.z) || 0;
+                if (groundedNow && Math.abs(correctedY) < 0.0025) {
+                    correctedY = 0;
+                }
+
+                const currentPos = go.body.translation();
+                const nextPos = {
+                    x: currentPos.x + correctedX,
+                    y: currentPos.y + correctedY,
+                    z: currentPos.z + correctedZ
+                };
+                if (typeof go.body.setNextKinematicTranslation === 'function') {
+                    go.body.setNextKinematicTranslation(nextPos);
+                } else {
+                    go.body.setTranslation(nextPos, true);
+                }
+
+                // Keep upright with current mesh yaw, optionally inherit platform yaw.
+                const currentMeshQuat = go.mesh ? go.mesh.quaternion.clone() : new THREE.Quaternion();
+                const uprightEuler = new THREE.Euler().setFromQuaternion(currentMeshQuat, 'YXZ');
+                const targetQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, uprightEuler.y, 0, 'YXZ'));
+                if (go._hadPlatformContact && go._kccPlatformDeltaQuat) {
+                    targetQuat.premultiply(go._kccPlatformDeltaQuat);
+                }
+                if (typeof go.body.setNextKinematicRotation === 'function') {
+                    go.body.setNextKinematicRotation({ x: targetQuat.x, y: targetQuat.y, z: targetQuat.z, w: targetQuat.w });
+                } else {
+                    go.body.setRotation({ x: targetQuat.x, y: targetQuat.y, z: targetQuat.z, w: targetQuat.w }, true);
+                }
+
+                go._kccGrounded = groundedNow;
+                if (!go._kccLastCorrectedMove) go._kccLastCorrectedMove = new THREE.Vector3();
+                go._kccLastCorrectedMove.set(
+                    correctedX,
+                    correctedY,
+                    correctedZ
+                );
+                if (groundedNow) {
+                    if (go._kccVerticalVelocity < 0) go._kccVerticalVelocity = 0;
+                    go._kccJumpCount = 0;
+                }
+                go._rotationLockYRequested = false;
+
+                // Consume per-frame movement intent to prevent stale sliding when logic
+                // didn't write new character input this frame.
+                if (go._kccDesiredVelocity) {
+                    go._kccDesiredVelocity.set(0, 0, 0);
+                }
+                if (go._kccExternalDisplacement) {
+                    go._kccExternalDisplacement.set(0, 0, 0);
+                }
+                if (go._kccForcedDisplacement) {
+                    go._kccForcedDisplacement.set(0, 0, 0);
+                }
+            });
 
             if (this.physicsEventQueue) this.physicsWorld.step(this.physicsEventQueue);
             else this.physicsWorld.step();
-
-            // 2C. Anti-spin: When a CHARACTER was actively moving this frame,
-            // undo any Y-axis rotation the physics engine applied (wall friction torque).
-            // At this point, mesh.quaternion still has the CORRECT pre-step rotation
-            // (updatePhysicsTransform hasn't run yet), so we restore body rotation from mesh.
-            this.gameObjects.forEach(go => {
-                if (go.enabled === false) return;
-                if (go.body && go.physicsType === 'CHARACTER') {
-                    const av = go.body.angvel();
-                    if (go._rotationLockYRequested && go.mesh) {
-                        // Zero out Y angular velocity
-                        if (Math.abs(av.y) > 0.0001) {
-                            go.body.setAngvel({ x: av.x, y: 0, z: av.z }, true);
-                        }
-                        // Restore body rotation from mesh (undoes spin from this step)
-                        const q = go.mesh.quaternion;
-                        go.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-                    }
-                }
-                go._rotationLockYRequested = false;
-            });
 
             // Check for collisions to trigger logic events
             this.checkCollisions();
@@ -1404,17 +1639,6 @@ export class Engine {
             this.stats.scripts = sTime;
         }
 
-        // Editor-Mode Physics Sync (pre-particle):
-        // keep collider transforms aligned with edited mesh transforms before particle raycasts.
-        if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
-            for (let i = 0; i < this.gameObjects.length; i++) {
-                const go = this.gameObjects[i];
-                if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
-                    go.syncPhysicsToMesh();
-                }
-            }
-        }
-
         // Particle emitters are also previewed in editor mode (not only during Play).
         if (this.isPlaying || this.isEditorMode) {
             const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
@@ -1436,6 +1660,18 @@ export class Engine {
 
         // Update physics debug visualization
         if (this.debugDrawer) {
+            // Editor-Mode Foolproof Physics Sync:
+            // Ensure physics bodies match the visual mesh perfectly at all times when not playing.
+            // This handles Inspector live-drags, Keyboard shortcuts, and undo/redo automatically.
+            if (!this.isPlaying && this.isEditorMode && this.physicsWorld) {
+                for (let i = 0; i < this.gameObjects.length; i++) {
+                    const go = this.gameObjects[i];
+                    if (go.physicsType && go.physicsType !== 'NONE' && go.syncPhysicsToMesh) {
+                        go.syncPhysicsToMesh();
+                    }
+                }
+            }
+
             this.debugDrawer.update();
         }
 
@@ -1492,6 +1728,27 @@ export class Engine {
 
         // Initialize Physics Debug Drawer
         this.debugDrawer = new RapierDebugDrawer(this.scene, this.physicsWorld);
+        this.characterController = this.physicsWorld.createCharacterController(0.02);
+        if (this.characterController) {
+            if (typeof this.characterController.setUp === 'function') {
+                this.characterController.setUp({ x: 0, y: 1, z: 0 });
+            }
+            if (typeof this.characterController.setNormalNudgeFactor === 'function') {
+                this.characterController.setNormalNudgeFactor(0.02);
+            }
+            if (typeof this.characterController.setSlideEnabled === 'function') {
+                this.characterController.setSlideEnabled(true);
+            }
+            if (typeof this.characterController.enableAutostep === 'function') {
+                this.characterController.enableAutostep(0.35, 0.08, true);
+            }
+            if (typeof this.characterController.enableSnapToGround === 'function') {
+                this.characterController.enableSnapToGround(0.2);
+            }
+            if (typeof this.characterController.setApplyImpulsesToDynamicBodies === 'function') {
+                this.characterController.setApplyImpulsesToDynamicBodies(false);
+            }
+        }
 
         console.log("Physics World Initialized (Rapier)");
     }
@@ -1572,6 +1829,118 @@ export class Engine {
         };
         const supportCharacterBounds = this._supportCharacterBounds || (this._supportCharacterBounds = new THREE.Box3());
         const supportSurfaceBounds = this._supportSurfaceBounds || (this._supportSurfaceBounds = new THREE.Box3());
+        const kccPenCharacterBounds = this._kccPenCharacterBounds || (this._kccPenCharacterBounds = new THREE.Box3());
+        const kccPenSourceBounds = this._kccPenSourceBounds || (this._kccPenSourceBounds = new THREE.Box3());
+        const pushTempSourceDelta = this._pushTempSourceDelta || (this._pushTempSourceDelta = new THREE.Vector3());
+        const pushTempRelPrev = this._pushTempRelPrev || (this._pushTempRelPrev = new THREE.Vector3());
+        const pushTempRelRotated = this._pushTempRelRotated || (this._pushTempRelRotated = new THREE.Vector3());
+        const pushTempExpectedPoint = this._pushTempExpectedPoint || (this._pushTempExpectedPoint = new THREE.Vector3());
+        const isFullyLockedDynamicBody = (go) => {
+            if (!go || String(go.physicsType || '').toUpperCase() !== 'DYNAMIC') return false;
+            const lf = go.linearFactor;
+            const af = go.angularFactor;
+            const eps = 0.000001;
+            const linearLocked = lf
+                && Math.abs(Number(lf.x) || 0) <= eps
+                && Math.abs(Number(lf.y) || 0) <= eps
+                && Math.abs(Number(lf.z) || 0) <= eps;
+            const angularLocked = af
+                && Math.abs(Number(af.x) || 0) <= eps
+                && Math.abs(Number(af.y) || 0) <= eps
+                && Math.abs(Number(af.z) || 0) <= eps;
+            return !!(linearLocked && angularLocked);
+        };
+        const getGameObjectFromBody = (body) => {
+            if (!body) return null;
+            const bodyUuid = body.userData && body.userData.uuid ? String(body.userData.uuid) : '';
+            if (bodyUuid) {
+                const byUuid = this.gameObjects.find((go) => go && go.uuid === bodyUuid);
+                if (byUuid) return byUuid;
+            }
+            return this.gameObjects.find((go) => go && go.body === body) || null;
+        };
+        const resolveCharacterSupportByProbe = (characterGo) => {
+            if (!characterGo || characterGo.enabled === false || String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return null;
+            if (!characterGo.body || typeof characterGo.body.translation !== 'function' || typeof RAPIER === 'undefined') return null;
+            if (!this.physicsWorld || typeof this.physicsWorld.castRay !== 'function') return null;
+
+            const translation = characterGo.body.translation();
+            if (!translation) return null;
+
+            const px = Number(translation.x) || 0;
+            const py = Number(translation.y) || 0;
+            const pz = Number(translation.z) || 0;
+
+            const sizeX = Math.max(0.05, Number(characterGo.physicsSize && characterGo.physicsSize.x) || 0.5);
+            const sizeY = Math.max(0.10, Number(characterGo.physicsSize && characterGo.physicsSize.y) || 1.0);
+            const sizeZ = Math.max(0.05, Number(characterGo.physicsSize && characterGo.physicsSize.z) || 0.5);
+            const halfHeight = sizeY * 0.5;
+            const baseRadius = Math.max(0.04, Math.min(sizeX, sizeZ) * 0.5);
+            const probeRadius = Math.max(0.03, baseRadius * 0.72);
+            const probeLift = Math.max(0.03, Math.min(0.20, baseRadius * 0.90));
+            const stepHeight = Math.max(0, Number(characterGo.characterStepHeight ?? characterGo.stepHeight ?? 0.35) || 0.35);
+            const snapDistance = Math.max(0, Number(characterGo.characterSnapToGround ?? 0.2) || 0.2);
+            const rayDistance = Math.max(0.14, stepHeight + snapDistance + 0.10);
+            const startY = py - halfHeight + probeLift;
+            const downDir = { x: 0, y: -1, z: 0 };
+            const samplePattern = this._characterSupportSamplePattern || (this._characterSupportSamplePattern = [
+                [0, 0],
+                [1, 0], [-1, 0], [0, 1], [0, -1],
+                [0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, 0.7071], [-0.7071, -0.7071]
+            ]);
+
+            let bestSurface = null;
+            let bestToi = Infinity;
+            for (let i = 0; i < samplePattern.length; i++) {
+                const sample = samplePattern[i];
+                const origin = {
+                    x: px + (sample[0] * probeRadius),
+                    y: startY,
+                    z: pz + (sample[1] * probeRadius)
+                };
+                const ray = new RAPIER.Ray(origin, downDir);
+
+                let hit = null;
+                if (typeof this.physicsWorld.castRayAndGetNormal === 'function') {
+                    try {
+                        hit = this.physicsWorld.castRayAndGetNormal(ray, rayDistance, true, null, null, null, characterGo.body);
+                    } catch (_error) {
+                        hit = null;
+                    }
+                }
+                if (!hit) {
+                    try {
+                        hit = this.physicsWorld.castRay(ray, rayDistance, true, null, null, null, characterGo.body);
+                    } catch (_error) {
+                        hit = null;
+                    }
+                }
+                if (!hit || !hit.collider) continue;
+
+                const hitToiRaw = Number(hit.toi);
+                const hitToiAlt = Number(hit.timeOfImpact);
+                const hitToi = Number.isFinite(hitToiRaw) ? hitToiRaw : hitToiAlt;
+                if (!Number.isFinite(hitToi) || hitToi < 0 || hitToi > (rayDistance + 0.0001)) continue;
+
+                const hitNormalY = Number(hit.normal && hit.normal.y);
+                if (Number.isFinite(hitNormalY) && hitNormalY < 0.20) continue;
+
+                const hitCollider = hit.collider;
+                if (hitCollider && typeof hitCollider.isSensor === 'function' && hitCollider.isSensor()) continue;
+                const hitBody = hitCollider && typeof hitCollider.parent === 'function' ? hitCollider.parent() : null;
+                const surfaceGo = getGameObjectFromBody(hitBody);
+                if (!surfaceGo || surfaceGo === characterGo || surfaceGo.enabled === false) continue;
+
+                const surfaceType = String(surfaceGo.physicsType || '').toUpperCase();
+                if (surfaceType === 'NONE' || surfaceType === 'TRIGGER' || surfaceType === 'CHARACTER') continue;
+
+                if (hitToi < bestToi) {
+                    bestToi = hitToi;
+                    bestSurface = surfaceGo;
+                }
+            }
+            return bestSurface;
+        };
         const isCharacterSupportedBySurface = (characterGo, surfaceGo) => {
             if (!characterGo || !surfaceGo || characterGo === surfaceGo) return false;
             if (String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return false;
@@ -1589,7 +1958,7 @@ export class Engine {
             const characterCenterY = (supportCharacterBounds.min.y + supportCharacterBounds.max.y) * 0.5;
             const surfaceTop = supportSurfaceBounds.max.y;
             const surfaceCenterY = (supportSurfaceBounds.min.y + supportSurfaceBounds.max.y) * 0.5;
-            const supportTolerance = 0.18;
+            const supportTolerance = 0.10;
             const verticalGap = characterBottom - surfaceTop;
 
             // Valid support contact:
@@ -1600,6 +1969,148 @@ export class Engine {
             if (verticalGap > supportTolerance) return false;
             if (characterCenterY <= surfaceCenterY) return false;
             return true;
+        };
+        const accumulateCharacterExternalPush = (characterGo, sourceGo, isSupportContact = false) => {
+            if (!characterGo || !sourceGo || characterGo === sourceGo) return;
+            if (String(characterGo.physicsType || '').toUpperCase() !== 'CHARACTER') return;
+            const sourceType = String(sourceGo.physicsType || '').toUpperCase();
+            if (sourceType !== 'DYNAMIC' && sourceType !== 'CHARACTER') return;
+            if (!characterGo.body || !sourceGo.body) return;
+            if (isSupportContact) return;
+
+            if (!characterGo._kccExternalDisplacement) characterGo._kccExternalDisplacement = new THREE.Vector3();
+            const pushAccumulator = characterGo._kccExternalDisplacement;
+            if (!characterGo._kccForcedDisplacement) characterGo._kccForcedDisplacement = new THREE.Vector3();
+            const forcedAccumulator = characterGo._kccForcedDisplacement;
+            const isFullyLockedDynamicSource = isFullyLockedDynamicBody(sourceGo);
+
+            const dtRaw = (Number.isFinite(this.time?.deltaTime) && this.time.deltaTime > 0) ? this.time.deltaTime : (1 / 60);
+            const dt = Math.min(Math.max(dtRaw, 1 / 240), 1 / 20);
+
+            pushTempSourceDelta.set(0, 0, 0);
+            if (sourceType === 'DYNAMIC' && typeof sourceGo.body.linvel === 'function') {
+                const charPos = characterGo.body.translation();
+                let usedTransformDelta = false;
+                if (
+                    charPos
+                    && sourceGo._contactMotionPrevPos
+                    && sourceGo._contactMotionCurrPos
+                    && sourceGo._contactMotionDeltaQuat
+                ) {
+                    // Displacement at the character point caused by source transform delta (pos + rot).
+                    // This captures rotational sweep correctly for wide/rectangular platforms.
+                    pushTempRelPrev.set(
+                        (Number(charPos.x) || 0) - sourceGo._contactMotionPrevPos.x,
+                        (Number(charPos.y) || 0) - sourceGo._contactMotionPrevPos.y,
+                        (Number(charPos.z) || 0) - sourceGo._contactMotionPrevPos.z
+                    );
+                    pushTempRelRotated.copy(pushTempRelPrev).applyQuaternion(sourceGo._contactMotionDeltaQuat);
+                    pushTempExpectedPoint.copy(sourceGo._contactMotionCurrPos).add(pushTempRelRotated);
+                    pushTempSourceDelta.set(
+                        pushTempExpectedPoint.x - (Number(charPos.x) || 0),
+                        0,
+                        pushTempExpectedPoint.z - (Number(charPos.z) || 0)
+                    );
+                    usedTransformDelta = pushTempSourceDelta.lengthSq() > 1e-10;
+                }
+
+                if (!usedTransformDelta && typeof sourceGo.body.velocityAtPoint === 'function' && charPos) {
+                    const velAtPoint = sourceGo.body.velocityAtPoint({
+                        x: Number(charPos.x) || 0,
+                        y: Number(charPos.y) || 0,
+                        z: Number(charPos.z) || 0
+                    });
+                    pushTempSourceDelta.set(
+                        (Number(velAtPoint.x) || 0) * dt,
+                        0,
+                        (Number(velAtPoint.z) || 0) * dt
+                    );
+                } else if (!usedTransformDelta) {
+                    const lv = sourceGo.body.linvel();
+                    pushTempSourceDelta.set((Number(lv.x) || 0) * dt, 0, (Number(lv.z) || 0) * dt);
+
+                    // Fallback: add tangential velocity from angular motion (w x r).
+                    if (typeof sourceGo.body.angvel === 'function' && charPos && typeof sourceGo.body.translation === 'function') {
+                        const av = sourceGo.body.angvel();
+                        const sp = sourceGo.body.translation();
+                        const rx = (Number(charPos.x) || 0) - (Number(sp.x) || 0);
+                        const ry = (Number(charPos.y) || 0) - (Number(sp.y) || 0);
+                        const rz = (Number(charPos.z) || 0) - (Number(sp.z) || 0);
+                        const wx = Number(av.x) || 0;
+                        const wy = Number(av.y) || 0;
+                        const wz = Number(av.z) || 0;
+                        const tx = (wy * rz) - (wz * ry);
+                        const tz = (wx * ry) - (wy * rx);
+                        pushTempSourceDelta.x += tx * dt;
+                        pushTempSourceDelta.z += tz * dt;
+                    }
+                }
+            } else if (sourceType === 'CHARACTER' && sourceGo._kccLastCorrectedMove) {
+                pushTempSourceDelta.copy(sourceGo._kccLastCorrectedMove);
+                pushTempSourceDelta.y = 0;
+            }
+            if (pushTempSourceDelta.lengthSq() <= 1e-8) return;
+            // Apply push in world-space using the source motion itself.
+            // This avoids any dependency on the character's look direction.
+            const pushScale = sourceType === 'DYNAMIC' ? 1.0 : 0.75;
+            const pushMax = isFullyLockedDynamicSource ? 0.95 : 0.35;
+            const sourceLen = Math.sqrt((pushTempSourceDelta.x * pushTempSourceDelta.x) + (pushTempSourceDelta.z * pushTempSourceDelta.z));
+            if (sourceLen <= 1e-8) return;
+            const applied = Math.min(pushMax, sourceLen * pushScale);
+            const nx = pushTempSourceDelta.x / sourceLen;
+            const nz = pushTempSourceDelta.z / sourceLen;
+            pushAccumulator.x += nx * applied;
+            pushAccumulator.z += nz * applied;
+            if (isFullyLockedDynamicSource) {
+                forcedAccumulator.x += nx * applied;
+                forcedAccumulator.z += nz * applied;
+            }
+
+            // Safety clamp (per-frame).
+            const maxAccum = isFullyLockedDynamicSource ? 1.20 : 0.45;
+            const accumLenSq = (pushAccumulator.x * pushAccumulator.x) + (pushAccumulator.z * pushAccumulator.z);
+            if (accumLenSq > (maxAccum * maxAccum)) {
+                const invLen = 1 / Math.sqrt(accumLenSq);
+                pushAccumulator.x *= invLen * maxAccum;
+                pushAccumulator.z *= invLen * maxAccum;
+            }
+            if (isFullyLockedDynamicSource) {
+                const forcedLenSq = (forcedAccumulator.x * forcedAccumulator.x) + (forcedAccumulator.z * forcedAccumulator.z);
+                if (forcedLenSq > (maxAccum * maxAccum)) {
+                    const invForcedLen = 1 / Math.sqrt(forcedLenSq);
+                    forcedAccumulator.x *= invForcedLen * maxAccum;
+                    forcedAccumulator.z *= invForcedLen * maxAccum;
+                }
+            }
+
+            // Extra anti-penetration when pressing against a rotating locked platform.
+            // This keeps the character outside even if contact manifolds flicker for a frame.
+            if (isFullyLockedDynamicSource && !isSupportContact) {
+                if (computeBodyBounds(characterGo, kccPenCharacterBounds) && computeBodyBounds(sourceGo, kccPenSourceBounds)) {
+                    const overlapX = Math.min(kccPenCharacterBounds.max.x, kccPenSourceBounds.max.x) - Math.max(kccPenCharacterBounds.min.x, kccPenSourceBounds.min.x);
+                    const overlapZ = Math.min(kccPenCharacterBounds.max.z, kccPenSourceBounds.max.z) - Math.max(kccPenCharacterBounds.min.z, kccPenSourceBounds.min.z);
+                    if (overlapX > 0.0005 && overlapZ > 0.0005) {
+                        const characterBottom = kccPenCharacterBounds.min.y;
+                        const sourceTop = kccPenSourceBounds.max.y;
+                        const onTop = characterBottom >= (sourceTop - 0.10);
+                        if (!onTop) {
+                            const characterCenterX = (kccPenCharacterBounds.min.x + kccPenCharacterBounds.max.x) * 0.5;
+                            const characterCenterZ = (kccPenCharacterBounds.min.z + kccPenCharacterBounds.max.z) * 0.5;
+                            const sourceCenterX = (kccPenSourceBounds.min.x + kccPenSourceBounds.max.x) * 0.5;
+                            const sourceCenterZ = (kccPenSourceBounds.min.z + kccPenSourceBounds.max.z) * 0.5;
+
+                            const bias = 0.020;
+                            if (overlapX <= overlapZ) {
+                                const dir = characterCenterX >= sourceCenterX ? 1 : -1;
+                                forcedAccumulator.x += dir * Math.min(0.30, overlapX + bias);
+                            } else {
+                                const dir = characterCenterZ >= sourceCenterZ ? 1 : -1;
+                                forcedAccumulator.z += dir * Math.min(0.30, overlapZ + bias);
+                            }
+                        }
+                    }
+                }
+            }
         };
 
         const getColliderHandleValue = (collider) => {
@@ -1637,6 +2148,41 @@ export class Engine {
             }
             return null;
         };
+        const hasNarrowPhaseTouch = (colliderA, colliderB) => {
+            if (!this.physicsWorld || !this.physicsWorld.narrowPhase) return null;
+            let touching = false;
+            let attempted = false;
+            const testPair = (a, b) => {
+                if (touching) return;
+                try {
+                    attempted = true;
+                    this.physicsWorld.narrowPhase.contactPair(a, b, (manifold) => {
+                        const n = (typeof manifold.numContacts === 'function') ? (Number(manifold.numContacts()) || 0) : 0;
+                        if (n > 0) {
+                            for (let i = 0; i < n; i++) {
+                                const dist = (typeof manifold.contactDist === 'function') ? Number(manifold.contactDist(i)) : 0;
+                                if (!Number.isFinite(dist) || dist <= 0.04) {
+                                    touching = true;
+                                    return;
+                                }
+                            }
+                        }
+                        if (!touching && typeof manifold.numSolverContacts === 'function') {
+                            if ((Number(manifold.numSolverContacts()) || 0) > 0) touching = true;
+                        }
+                    });
+                } catch (_error) {
+                    // Ignore incompatible signatures and try another variant.
+                }
+            };
+            const handleA = getColliderHandleValue(colliderA);
+            const handleB = getColliderHandleValue(colliderB);
+            testPair(handleA, handleB);
+            testPair(colliderA, colliderB);
+            if (touching) return true;
+            if (attempted) return false;
+            return null;
+        };
         const processCollisionPair = (collider, otherCollider) => {
             const h1 = getColliderHandleKey(collider);
             const h2 = getColliderHandleKey(otherCollider);
@@ -1664,6 +2210,9 @@ export class Engine {
             if (go1.enabled === false || go2.enabled === false) return;
             if (go1.physicsType === 'TRIGGER' || go2.physicsType === 'TRIGGER') return;
 
+            const narrowTouch = hasNarrowPhaseTouch(collider, otherCollider);
+            const allowKccPush = (narrowTouch === true);
+
             const pairMeta = { go1, go2, collision: null };
             nextActivePairs.set(pairKey, pairMeta);
             const isNewPair = !this._activeCollisionPairs.has(pairKey);
@@ -1677,13 +2226,15 @@ export class Engine {
             }
 
             // Special handling for Character Controllers on platforms.
-            if (go1.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go1, go2)) {
-                go1._standingOn = go2;
-                go1._hasPlatformContact = true;
+            const go1SupportedByGo2 = go1.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go1, go2);
+            const go2SupportedByGo1 = go2.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go2, go1);
+            // KCCs are kinematic and don't naturally get pushed by physics bodies,
+            // so we inject an external displacement from contact motion.
+            if (allowKccPush && go1.physicsType === 'CHARACTER') {
+                accumulateCharacterExternalPush(go1, go2, go1SupportedByGo2);
             }
-            if (go2.physicsType === 'CHARACTER' && isCharacterSupportedBySurface(go2, go1)) {
-                go2._standingOn = go1;
-                go2._hasPlatformContact = true;
+            if (allowKccPush && go2.physicsType === 'CHARACTER') {
+                accumulateCharacterExternalPush(go2, go1, go2SupportedByGo1);
             }
         };
 
@@ -1706,6 +2257,19 @@ export class Engine {
             // - newer builds: contactPairsWith(colliderHandle, callback)
             invokeContactPairs(collider);
             invokeContactPairs(getColliderHandleValue(collider));
+        });
+
+        // Resolve support platform from actual collider geometry under the character.
+        // This avoids AABB-style false footprints and keeps carry aligned with platform shape/scale.
+        this.gameObjects.forEach((go) => {
+            if (!go || go.enabled === false || String(go.physicsType || '').toUpperCase() !== 'CHARACTER') return;
+            const supportGo = resolveCharacterSupportByProbe(go);
+            if (supportGo) {
+                go._standingOn = supportGo;
+                go._hasPlatformContact = true;
+            } else {
+                go._standingOn = null;
+            }
         });
 
         const triggerBoundsA = this._triggerBoundsA || (this._triggerBoundsA = new THREE.Box3());

@@ -24,15 +24,35 @@ export class GameObject {
 
         // Physics
         this.body = null; // Rapier RigidBody
+        this.collider = null; // Primary Rapier Collider
         this.physicsOffset = null; // Stored during init
 
         // Character Platform Riding State
         this._standingOn = null;
         this._platformLastPos = new THREE.Vector3();
         this._hasPlatformContact = false;
+        this._hadPlatformContact = false;
 
         // Rotation Lock (Dynamic for Characters)
         this._rotationLockYRequested = false;
+        this._kccDesiredVelocity = new THREE.Vector3();
+        this._kccVerticalVelocity = 0;
+        this._kccGrounded = false;
+        this._kccJumpQueued = false;
+        this._kccJumpSpeed = 0;
+        this._kccJumpCount = 0;
+        this._kccMaxJumps = 1;
+        this._kccPlatformDelta = new THREE.Vector3();
+        this._kccPlatformDeltaQuat = new THREE.Quaternion();
+        this._kccExternalDisplacement = new THREE.Vector3();
+        this._kccForcedDisplacement = new THREE.Vector3();
+        this._kccLastCorrectedMove = new THREE.Vector3();
+        this._contactMotionPrevPos = null;
+        this._contactMotionPrevQuat = null;
+        this._contactMotionCurrPos = new THREE.Vector3();
+        this._contactMotionCurrQuat = new THREE.Quaternion();
+        this._contactMotionDeltaPos = new THREE.Vector3();
+        this._contactMotionDeltaQuat = new THREE.Quaternion();
 
         // For now, every GameObject has a mesh so we can see it
         // In the future, this would be a Component
@@ -50,6 +70,8 @@ export class GameObject {
         this.linearDamping = 0.04; // Fall speed / air resistance
         this.angularDamping = 0.1;
         this.fallSpeed = 15.0; // Artificial gravity for kinetic jumps/falls
+        this.characterStepHeight = 0.35; // KCC auto-step max height
+        this.characterMaxSlopeAngleDeg = 60; // KCC max climb slope angle
         this._vVel = 0; // Vertical velocity for custom gravity
         this.colliderType = 'BOX'; // BOX, SPHERE, CAPSULE, CYLINDER, CONVEX, MESH
         this.colliderOffset = new THREE.Vector3(0, 0, 0);
@@ -689,6 +711,7 @@ export class GameObject {
         if (this.body) {
             engine.physicsWorld.removeRigidBody(this.body);
             this.body = null;
+            this.collider = null;
         }
 
         if (this.physicsType === 'NONE') return;
@@ -746,8 +769,12 @@ export class GameObject {
 
         // --- RAPIER RIGID BODY ---
         let rbDesc;
-        if (this.physicsType === 'DYNAMIC' || this.physicsType === 'CHARACTER') {
+        if (this.physicsType === 'DYNAMIC') {
             rbDesc = RAPIER.RigidBodyDesc.dynamic();
+        } else if (this.physicsType === 'CHARACTER') {
+            rbDesc = RAPIER.RigidBodyDesc.kinematicPositionBased();
+            // KCC standard collider: always capsule for stable stepping/sliding.
+            if (this.colliderType !== 'CAPSULE') this.colliderType = 'CAPSULE';
         } else if (this.physicsType === 'STATIC' || this.physicsType === 'TRIGGER') {
             rbDesc = RAPIER.RigidBodyDesc.fixed();
         } else {
@@ -788,7 +815,7 @@ export class GameObject {
         }
         rbDesc.setAngularDamping(angDamp);
 
-        if (this.mass !== undefined && this.mass !== null && this.mass > 0) {
+        if (this.physicsType !== 'CHARACTER' && this.mass !== undefined && this.mass !== null && this.mass > 0) {
             rbDesc.setAdditionalMass(this.mass);
         }
 
@@ -804,8 +831,15 @@ export class GameObject {
             case 'CAPSULE':
                 // Rapier capsule: halfHeight is distance between centers of spheres.
                 // Bullet capsule: height is length of cylinder part.
-                // They are equivalent!
-                clDesc = RAPIER.ColliderDesc.capsule(sy * 0.5, Math.max(sx, sz) * 0.5);
+                // To match desired total height (sy):
+                // totalHeight = 2 * halfHeight + 2 * radius  => halfHeight = sy*0.5 - radius
+                {
+                    const radius = Math.max(sx, sz) * 0.5;
+                    const halfHeight = Math.max(0.001, (sy * 0.5) - radius);
+                    clDesc = RAPIER.ColliderDesc.capsule(halfHeight, radius);
+                    const totalHeight = (halfHeight * 2) + (radius * 2);
+                    this.physicsSize.set(radius * 2, totalHeight, radius * 2);
+                }
                 break;
             case 'CYLINDER':
                 clDesc = RAPIER.ColliderDesc.cylinder(sy * 0.5, Math.max(sx, sz) * 0.5);
@@ -827,10 +861,9 @@ export class GameObject {
         }
 
         if (clDesc) {
-            let friction = this.friction !== undefined ? this.friction : 0.5;
-            if (this.physicsType === 'CHARACTER') {
-                friction = 0.001; // Force minimal friction to prevent wall sticking while maintaining platform stability
-            }
+            // Respect per-object friction for all body types, including CHARACTER.
+            // Forcing near-zero friction on characters causes noticeable sliding.
+            const friction = this.friction !== undefined ? this.friction : 0.5;
             clDesc.setFriction(friction);
             clDesc.setRestitution(this.restitution !== undefined ? this.restitution : 0);
             clDesc.setSensor(this.physicsType === 'TRIGGER');
@@ -846,7 +879,7 @@ export class GameObject {
             // But we already baked the offset into the Body position. 
             // So clDesc should have no extra offset unless we want to support it specifically.
 
-            engine.physicsWorld.createCollider(clDesc, this.body);
+            this.collider = engine.physicsWorld.createCollider(clDesc, this.body);
         }
 
         // Apply Axis Locks (Rapier approach)
@@ -869,12 +902,11 @@ export class GameObject {
             const txEnabled = Math.abs(Number(this.linearFactor?.x ?? 1)) > 0.000001;
             const tyEnabled = Math.abs(Number(this.linearFactor?.y ?? 1)) > 0.000001;
             const tzEnabled = Math.abs(Number(this.linearFactor?.z ?? 1)) > 0.000001;
-            // CHARACTER: X and Z MUST always be locked to keep the character upright.
-            // Y is always enabled at init; the anti-spin logic in Engine.js manages it per-frame.
+            // CHARACTER (KCC): keep upright, allow yaw rotation.
             this.body.setEnabledRotations(
-                false,  // X: always locked
-                true,   // Y: free (managed dynamically per-frame)
-                false,  // Z: always locked
+                false,
+                true,
+                false,
                 true
             );
             this.body.setEnabledTranslations(
@@ -883,7 +915,6 @@ export class GameObject {
                 tzEnabled,
                 true
             );
-            this.body.setGravityScale(0, true);
         }
     }
 
@@ -1011,11 +1042,20 @@ export class GameObject {
             physicsPos.add(offset);
         }
 
-        this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
-        this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
+        if (this.physicsType === 'CHARACTER' && typeof this.body.setNextKinematicTranslation === 'function') {
+            this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
+            if (typeof this.body.setNextKinematicRotation === 'function') {
+                this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+            } else {
+                this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
+            }
+        } else {
+            this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
+            this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
+        }
 
         // Reset velocities if dynamic
-        if (this.physicsType === 'DYNAMIC' || this.physicsType === 'CHARACTER') {
+        if (this.physicsType === 'DYNAMIC') {
             this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
             this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         }
@@ -1090,7 +1130,9 @@ export class GameObject {
                 colliderScale: { x: this.colliderScale.x, y: this.colliderScale.y, z: this.colliderScale.z },
                 linearFactor: { x: this.linearFactor.x, y: this.linearFactor.y, z: this.linearFactor.z },
                 angularFactor: { x: this.angularFactor.x, y: this.angularFactor.y, z: this.angularFactor.z },
-                fallSpeed: this.fallSpeed
+                fallSpeed: this.fallSpeed,
+                characterStepHeight: this.characterStepHeight,
+                characterMaxSlopeAngleDeg: this.characterMaxSlopeAngleDeg
             },
             scripts: this.scripts.map(s => ({ path: s.path, enabled: s.enabled, state: s.state })),
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
@@ -1169,6 +1211,8 @@ export class GameObject {
             if (p.linearFactor) this.linearFactor.set(p.linearFactor.x, p.linearFactor.y, p.linearFactor.z);
             if (p.angularFactor) this.angularFactor.set(p.angularFactor.x, p.angularFactor.y, p.angularFactor.z);
             if (p.fallSpeed !== undefined) this.fallSpeed = p.fallSpeed;
+            if (p.characterStepHeight !== undefined) this.characterStepHeight = p.characterStepHeight;
+            if (p.characterMaxSlopeAngleDeg !== undefined) this.characterMaxSlopeAngleDeg = p.characterMaxSlopeAngleDeg;
         } else {
             // DEPRECATED FALLBACK: Old format had them at root
             if (data.linearFactor) this.linearFactor.set(data.linearFactor.x, data.linearFactor.y, data.linearFactor.z);
