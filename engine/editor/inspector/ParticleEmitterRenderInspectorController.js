@@ -109,6 +109,7 @@ export function createParticleEmitterRenderInspectorController(options = {}) {
                         { value: 'world', label: 'World' }
                     ], String(obj.space || 'local') === 'world' ? 'world' : 'local'))}
                     ${isWorldSpace ? ui.row('Follow In World', ui.checkbox('inspector-particle-follow', obj.followEmitter === true)) : ''}
+                    ${ui.row('Collision', ui.checkbox('inspector-particle-collision', obj.collision === true))}
                     ${ui.row('Destroy End', ui.checkbox('inspector-particle-destroy', obj.destroyWhenFinished === true))}
                     <div style="margin-top:8px;">
                         <button id="inspector-particle-reset-btn" type="button" class="ins-tag-add-btn" style="width:100%;">Restart Preview</button>

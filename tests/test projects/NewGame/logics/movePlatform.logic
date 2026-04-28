@@ -1,0 +1,55 @@
+{
+    "states": [
+        {
+            "id": "state_1777377905411",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_7ispnrxev",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_4i7qt6xww",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_ais8r697l",
+                    "type": "EDGE-apply-movement",
+                    "x": 367.39996337890625,
+                    "y": 189.29999542236328,
+                    "data": {
+                        "vec3": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0.3
+                        }
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_7ru2v63y9",
+                    "sNode": "node_4i7qt6xww",
+                    "sPort": "execOut",
+                    "tNode": "node_ais8r697l",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1777377905411",
+    "startupStateId": null,
+    "transform": {
+        "x": -84.19100000000003,
+        "y": -21.05950000000007,
+        "zoom": 1
+    }
+}
