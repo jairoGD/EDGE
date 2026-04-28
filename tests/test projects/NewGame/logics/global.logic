@@ -18,6 +18,26 @@
                     "x": 105,
                     "y": 270,
                     "data": {}
+                },
+                {
+                    "id": "node_fk5pxzc5y",
+                    "type": "EDGE-key",
+                    "x": 360.89749753900617,
+                    "y": 360.66112322236313,
+                    "data": {
+                        "level": false,
+                        "state": "pressed"
+                    }
+                },
+                {
+                    "id": "node_v91mtplr0",
+                    "type": "EDGE-on-input",
+                    "x": 376.8415465390061,
+                    "y": 516.5584912223632,
+                    "data": {
+                        "level": false,
+                        "state": "pressed"
+                    }
                 }
             ],
             "links": [],
@@ -27,8 +47,8 @@
     "activeStateId": "state_ih63pyw",
     "startupStateId": "state_ih63pyw",
     "transform": {
-        "x": 128.68273459648992,
-        "y": 82.71619377942622,
-        "zoom": 0.5644739300537776
+        "x": -154.28838916010056,
+        "y": -373.8739818000005,
+        "zoom": 1.0000000000000009
     }
 }

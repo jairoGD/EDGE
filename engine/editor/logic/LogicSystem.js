@@ -5963,6 +5963,7 @@ const LogicUI = {
             else if (effectivePortType === 'vec2') container = this.createVector2Field(node, { ...port, type: 'vec2' });
             else if (effectivePortType === 'toggle' || effectivePortType === 'boolean') container = this.createToggleField(node, { ...port, type: 'boolean' });
             else if (effectivePortType === 'select') container = this.createDropdownField(node, port);
+            else if (this._isInputMappingPickerPort(node, port)) container = this.createInputMappingField(node, port);
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
@@ -6512,6 +6513,326 @@ const LogicUI = {
                 input.value = finalValue;
                 this.notifyNodeDataChanged(node);
             }, ['.action'], { rootPath: actionsRoot });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isInputMappingPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (String(port.id || '') !== 'keyName') return false;
+        const nodeType = String(node.type || '');
+        return nodeType === 'EDGE-key' || nodeType === 'EDGE-on-input';
+    },
+
+    _closeLogicInputMappingPickerMenu() {
+        const existingMenu = document.getElementById('logic-input-mapping-picker-menu');
+        if (existingMenu) existingMenu.remove();
+        if (window.__logicInputMappingPickerCloseHandler) {
+            window.removeEventListener('mousedown', window.__logicInputMappingPickerCloseHandler);
+            window.__logicInputMappingPickerCloseHandler = null;
+        }
+    },
+
+    _getInputMappingSuggestions(node = null) {
+        const liveGCData = (typeof window.getGCDataFromUI === 'function')
+            ? window.getGCDataFromUI()
+            : null;
+        const gcData = (liveGCData && typeof liveGCData === 'object')
+            ? liveGCData
+            : ((window.gcData && typeof window.gcData === 'object') ? window.gcData : {});
+        const actions = Array.isArray(gcData.actions) ? gcData.actions : [];
+        const axes = Array.isArray(gcData.axes) ? gcData.axes : [];
+        const legacyMappings = Array.isArray(gcData.inputMappings) ? gcData.inputMappings : [];
+
+        const actionEntries = [];
+        const axisEntries = [];
+
+        actions.forEach((entry) => {
+            const name = String(entry && entry.name ? entry.name : '').trim();
+            if (!name) return;
+            actionEntries.push({ value: name, kind: 'Action' });
+        });
+        axes.forEach((entry) => {
+            const name = String(entry && entry.name ? entry.name : '').trim();
+            if (!name) return;
+            axisEntries.push({ value: name, kind: 'Axis' });
+        });
+        legacyMappings.forEach((entry) => {
+            const name = String(entry && entry.action ? entry.action : '').trim();
+            if (!name) return;
+            actionEntries.push({ value: name, kind: 'Action' });
+        });
+
+        const dedupeEntries = (entries) => {
+            const out = [];
+            const seen = new Set();
+            entries.forEach((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').trim();
+                const kind = String(entry && entry.kind ? entry.kind : '').trim();
+                if (!value) return;
+                const key = `${value.toLowerCase()}::${kind.toLowerCase()}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                out.push({ value, kind });
+            });
+            out.sort((a, b) => a.value.localeCompare(b.value, undefined, { sensitivity: 'base' }));
+            return out;
+        };
+
+        const dedupedActions = dedupeEntries(actionEntries);
+        const dedupedAxes = dedupeEntries(axisEntries);
+        const allDeduped = dedupeEntries([...dedupedActions, ...dedupedAxes]);
+
+        if (!node) return allDeduped;
+        const stateRaw = String(node.data && node.data.state ? node.data.state : '').trim().toLowerCase();
+        if (stateRaw === 'axis') {
+            return dedupeEntries([...dedupedAxes, ...dedupedActions]);
+        }
+        return allDeduped;
+    },
+
+    _showLogicInputMappingPicker(anchorElement, options = {}) {
+        this._closeLogicInputMappingPickerMenu();
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const pickerNode = options && options.node ? options.node : null;
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+
+        const menu = document.createElement('div');
+        menu.id = 'logic-input-mapping-picker-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '320px',
+            overflowY: 'auto',
+            minWidth: '240px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search input mapping...';
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicInputMappingPickerMenu();
+        const commitValue = (value) => {
+            const safe = String(value == null ? '' : value).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            const safeFilter = String(filter == null ? '' : filter).trim().toLowerCase();
+            const suggestions = this._getInputMappingSuggestions(pickerNode);
+            const filtered = suggestions.filter((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').toLowerCase();
+                const kind = String(entry && entry.kind ? entry.kind : '').toLowerCase();
+                return value.includes(safeFilter) || kind.includes(safeFilter);
+            });
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = 'No input mappings found';
+                listContainer.appendChild(emptyDiv);
+            }
+
+            filtered.forEach((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').trim();
+                const kind = String(entry && entry.kind ? entry.kind : '').trim();
+                if (!value) return;
+
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent',
+                    borderBottom: '1px solid rgba(255,255,255,0.04)'
+                });
+
+                const nameLine = document.createElement('div');
+                nameLine.textContent = value;
+                nameLine.style.fontSize = '12px';
+                nameLine.style.lineHeight = '1.2';
+                nameLine.style.wordBreak = 'break-word';
+                itemDiv.appendChild(nameLine);
+
+                if (kind) {
+                    const kindLine = document.createElement('div');
+                    kindLine.textContent = kind;
+                    kindLine.style.fontSize = '10px';
+                    kindLine.style.lineHeight = '1.2';
+                    kindLine.style.color = '#8f8f8f';
+                    kindLine.style.marginTop = '2px';
+                    itemDiv.appendChild(kindLine);
+                }
+
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitValue(value);
+                };
+
+                listContainer.appendChild(itemDiv);
+            });
+
+            if (safeFilter) {
+                const exactExists = suggestions.some((entry) => String(entry && entry.value ? entry.value : '').toLowerCase() === safeFilter);
+                if (!exactExists) {
+                    const useDiv = document.createElement('div');
+                    Object.assign(useDiv.style, {
+                        padding: '6px 12px',
+                        cursor: 'pointer',
+                        color: 'var(--editor-accent, #4fc1ff)',
+                        borderTop: '1px solid #3a3a3a'
+                    });
+                    useDiv.innerText = `Use "${safeFilter}"`;
+                    useDiv.onmouseover = () => { useDiv.style.background = '#3e3e42'; };
+                    useDiv.onmouseout = () => { useDiv.style.background = 'transparent'; };
+                    useDiv.onclick = (event) => {
+                        event.stopPropagation();
+                        commitValue(safeFilter);
+                    };
+                    listContainer.appendChild(useDiv);
+                }
+            }
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const typed = String(searchInput.value || '').trim();
+                if (typed) commitValue(typed);
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 320 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('');
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window.__logicInputMappingPickerCloseHandler = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+        }, 10);
+    },
+
+    createInputMappingField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'up';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicInputMappingPicker(button, {
+                currentValue: input.value,
+                node,
+                onPick: (pickedValue) => {
+                    node.data[port.id] = pickedValue;
+                    input.value = pickedValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
         });
         container.appendChild(button);
 
