@@ -244,9 +244,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 21.0206707815895,
-      "shadowNear": 161.5299204009,
-      "shadowFar": 291.4461125549937,
+      "shadowSize": 20.144809499023275,
+      "shadowNear": 161.489668465334,
+      "shadowFar": 291.4058606194277,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -302,9 +302,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.367318119613172,
+          "x": -2.7384849207498685,
           "y": 2.495742737238588,
-          "z": 3.851941528468841
+          "z": 2.289622773830252
         },
         "rotation": {
           "x": 0,

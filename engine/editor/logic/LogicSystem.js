@@ -3459,6 +3459,8 @@ export class LogicSystem {
         const updateSubMenuPos = () => {
             const margin = 8;
             const gap = -1;
+            const minUsableHeight = 80;
+            const preferredMaxHeight = 360;
             const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
             const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
             const rect = triggerEl.getBoundingClientRect();
@@ -3474,17 +3476,28 @@ export class LogicSystem {
                 left = flippedLeft >= margin ? flippedLeft : Math.max(margin, viewportWidth - panelRect.width - margin);
             }
 
-            let top = rect.top;
-            if (top + panelRect.height > viewportHeight - margin) {
-                top = Math.max(margin, viewportHeight - panelRect.height - margin);
+            const desiredTop = rect.top;
+            const spaceBelow = Math.max(0, viewportHeight - margin - desiredTop);
+            const spaceAbove = Math.max(0, rect.bottom - margin);
+            const openUpward = spaceBelow < minUsableHeight && spaceAbove > spaceBelow;
+
+            let availableHeight = openUpward ? spaceAbove : spaceBelow;
+            if (!Number.isFinite(availableHeight) || availableHeight <= 0) {
+                availableHeight = minUsableHeight;
+            }
+            const boundedMaxHeight = Math.max(80, Math.floor(Math.min(preferredMaxHeight, availableHeight)));
+            subMenu.style.maxHeight = boundedMaxHeight + 'px';
+            panelRect = subMenu.getBoundingClientRect();
+
+            let top = desiredTop;
+            if (openUpward) {
+                // Anchor submenu to the hovered row when opening upward.
+                top = rect.bottom - panelRect.height;
             }
 
-            const availableHeight = Math.max(140, viewportHeight - margin - top);
-            subMenu.style.maxHeight = Math.floor(Math.min(360, availableHeight)) + 'px';
-            panelRect = subMenu.getBoundingClientRect();
-            if (top + panelRect.height > viewportHeight - margin) {
-                top = Math.max(margin, viewportHeight - panelRect.height - margin);
-            }
+            const minTop = margin;
+            const maxTop = Math.max(minTop, viewportHeight - margin - panelRect.height);
+            top = Math.min(Math.max(top, minTop), maxTop);
 
             subMenu.style.left = Math.round(left) + 'px';
             subMenu.style.top = Math.round(top) + 'px';
