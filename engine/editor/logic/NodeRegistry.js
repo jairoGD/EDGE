@@ -1360,7 +1360,7 @@ export class NodeRegistry {
                         type: 'select',
                         inline: true,
                         rerenderOnChange: true,
-                        options: ['Mouse Look', 'Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement'],
+                        options: ['Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement'],
                         defaultValue: 'Left Click'
                     },
                     {
@@ -1373,7 +1373,7 @@ export class NodeRegistry {
                         defaultValue: 'Any',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
                         }
                     },
                     {
@@ -1394,7 +1394,7 @@ export class NodeRegistry {
                         type: 'exec',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Look', 'Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click', 'Wheel Up', 'Wheel Down', 'Mouse Movement']
                         }
                     },
                     {
@@ -1403,7 +1403,7 @@ export class NodeRegistry {
                         type: 'object',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
                         }
                     },
                     {
@@ -1412,7 +1412,7 @@ export class NodeRegistry {
                         type: 'vec3',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
                         }
                     },
                     {
@@ -1421,7 +1421,7 @@ export class NodeRegistry {
                         type: 'vec3',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
                         }
                     },
                     {
@@ -1430,7 +1430,7 @@ export class NodeRegistry {
                         type: 'float',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Over', 'Left Click', 'Right Click', 'Middle Button Click']
+                            values: ['Left Click', 'Right Click', 'Middle Button Click']
                         }
                     },
                     {
@@ -1448,7 +1448,7 @@ export class NodeRegistry {
                         type: 'float',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Look', 'Mouse Movement']
+                            values: ['Mouse Movement']
                         }
                     },
                     {
@@ -1457,7 +1457,7 @@ export class NodeRegistry {
                         type: 'float',
                         visibleFor: {
                             field: 'sensor',
-                            values: ['Mouse Look', 'Mouse Movement']
+                            values: ['Mouse Movement']
                         }
                     },
                     {
@@ -1469,6 +1469,53 @@ export class NodeRegistry {
                             values: ['Mouse Movement']
                         }
                     }
+                ]
+            },
+            'EDGE-mouse-look': {
+                type: 'EDGE-mouse-look',
+                title: 'MOUSE LOOK',
+                category: 'Events',
+                color: '#e67e22',
+                inputs: [],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'any', label: 'Any', type: 'boolean' }
+                ]
+            },
+            'EDGE-mouse-over': {
+                type: 'EDGE-mouse-over',
+                title: 'MOUSE OVER',
+                category: 'Input',
+                color: '#e67e22',
+                inputs: [
+                    {
+                        id: 'filterType',
+                        label: 'Filter',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['Any', 'Name', 'Tag'],
+                        defaultValue: 'Any'
+                    },
+                    {
+                        id: 'filterValue',
+                        label: 'Value',
+                        type: 'string',
+                        inline: true,
+                        visibleFor: {
+                            field: 'filterType',
+                            values: ['Name', 'Tag']
+                        }
+                    }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Output', type: 'boolean' },
+                    { id: 'object', label: 'Object', type: 'object' },
+                    { id: 'point', label: 'Point', type: 'vec3' },
+                    { id: 'normal', label: 'Normal', type: 'vec3' },
+                    { id: 'distance', label: 'Distance', type: 'float' }
                 ]
             },
             'EDGE-get-screen-position': {
