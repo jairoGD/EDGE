@@ -3773,8 +3773,11 @@ export class Engine {
         this._ensurePostProcessComposerDepthTarget(this.postProcessComposer.renderTarget2, width, height);
     }
 
-    _ensurePostProcessAODepthTarget(slot = 'default') {
-        const { width, height } = this._getPostProcessViewportSize();
+    _ensurePostProcessAODepthTarget(slot = 'default', renderScale = 1) {
+        const viewportSize = this._getPostProcessViewportSize();
+        const normalizedScale = THREE.MathUtils.clamp(Number(renderScale) || 1, 0.25, 1);
+        const width = Math.max(1, Math.floor(viewportSize.width * normalizedScale));
+        const height = Math.max(1, Math.floor(viewportSize.height * normalizedScale));
         const normalizedSlot = String(slot || 'default').trim().toLowerCase() || 'default';
         if (!this.postProcessAODepthTargetsBySlot) {
             this.postProcessAODepthTargetsBySlot = new Map();
@@ -3893,7 +3896,8 @@ export class Engine {
         if (!this.renderer || !this.scene || !this.camera) return null;
 
         const depthSlot = String(options && options.depthSlot ? options.depthSlot : 'default');
-        const depthTarget = this._ensurePostProcessAODepthTarget(depthSlot);
+        const renderScale = options && options.renderScale !== undefined ? options.renderScale : 1;
+        const depthTarget = this._ensurePostProcessAODepthTarget(depthSlot, renderScale);
         if (!depthTarget || !depthTarget.depthTexture) return null;
 
         const previousTarget = typeof this.renderer.getRenderTarget === 'function'
@@ -3929,8 +3933,11 @@ export class Engine {
         return depthTarget.depthTexture;
     }
 
-    _ensurePostProcessNormalTarget() {
-        const { width, height } = this._getPostProcessViewportSize();
+    _ensurePostProcessNormalTarget(renderScale = 1) {
+        const viewportSize = this._getPostProcessViewportSize();
+        const normalizedScale = THREE.MathUtils.clamp(Number(renderScale) || 1, 0.25, 1);
+        const width = Math.max(1, Math.floor(viewportSize.width * normalizedScale));
+        const height = Math.max(1, Math.floor(viewportSize.height * normalizedScale));
         if (!this.postProcessNormalTarget) {
             this.postProcessNormalTarget = new THREE.WebGLRenderTarget(width, height, {
                 minFilter: THREE.LinearFilter,
@@ -3957,7 +3964,8 @@ export class Engine {
     _renderPostProcessNormalTexture(options = {}) {
         if (!this.renderer || !this.scene || !this.camera) return null;
 
-        const normalTarget = this._ensurePostProcessNormalTarget();
+        const renderScale = options && options.renderScale !== undefined ? options.renderScale : 1;
+        const normalTarget = this._ensurePostProcessNormalTarget(renderScale);
         if (!normalTarget || !normalTarget.texture) return null;
 
         const previousTarget = typeof this.renderer.getRenderTarget === 'function'

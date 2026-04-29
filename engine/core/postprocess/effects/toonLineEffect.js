@@ -12,6 +12,8 @@ export const toonLinePostProcessEffect = {
         toonLineColor: '#000000',
         toonLineNormalSensitivity: 2.0,
         toonLineDepthSensitivity: 1.5,
+        toonLineBufferScale: 1.0,
+        toonLineSampleQuality: 2.0,
         toonLineMixAmount: 1.0,
         toonLineInvert: false,
         toonLineRespectOcclusion: true,
@@ -24,6 +26,8 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineColor', label: 'Line Color', type: 'color' },
         { key: 'toonLineNormalSensitivity', label: 'Normal Sens.', type: 'number', min: 0, max: 8, step: 0.05, decimals: 2 },
         { key: 'toonLineDepthSensitivity', label: 'Depth Sens.', type: 'number', min: 0, max: 8, step: 0.05, decimals: 2 },
+        { key: 'toonLineBufferScale', label: 'Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
+        { key: 'toonLineSampleQuality', label: 'Samples', type: 'number', min: 1, max: 3, step: 1, decimals: 0 },
         { key: 'toonLineMixAmount', label: 'Multiply Mix', type: 'number', min: 0, max: 1, step: 0.01, decimals: 2 },
         { key: 'toonLineInvert', label: 'Invert', type: 'checkbox' },
         { key: 'toonLineRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
@@ -53,6 +57,8 @@ export const toonLinePostProcessEffect = {
             toonLineColor,
             toonLineNormalSensitivity: clampNumber(source.toonLineNormalSensitivity, 2.0, 0, 8),
             toonLineDepthSensitivity: clampNumber(source.toonLineDepthSensitivity, 1.5, 0, 8),
+            toonLineBufferScale: clampNumber(source.toonLineBufferScale, 1.0, 0.25, 1),
+            toonLineSampleQuality: clampNumber(source.toonLineSampleQuality, 2.0, 1, 3),
             toonLineMixAmount: clampNumber(source.toonLineMixAmount, 1.0, 0, 1),
             toonLineInvert: !!source.toonLineInvert,
             toonLineRespectOcclusion: source.toonLineRespectOcclusion === undefined ? true : !!source.toonLineRespectOcclusion,
@@ -68,15 +74,18 @@ export const toonLinePostProcessEffect = {
         if (pass.uniforms.farPlane) pass.uniforms.farPlane.value = Number(engine.camera && engine.camera.far) || 1000.0;
 
         const viewport = engine._getPostProcessViewportSize();
+        const bufferScale = clampNumber(config.toonLineBufferScale, 1.0, 0.25, 1);
+        const bufferWidth = Math.max(1, Math.floor(viewport.width * bufferScale));
+        const bufferHeight = Math.max(1, Math.floor(viewport.height * bufferScale));
         if (pass.uniforms.resolution) {
             if (!pass.uniforms.resolution.value || typeof pass.uniforms.resolution.value !== 'object') {
-                pass.uniforms.resolution.value = { x: viewport.width, y: viewport.height };
+                pass.uniforms.resolution.value = { x: bufferWidth, y: bufferHeight };
             }
             if (typeof pass.uniforms.resolution.value.set === 'function') {
-                pass.uniforms.resolution.value.set(viewport.width, viewport.height);
+                pass.uniforms.resolution.value.set(bufferWidth, bufferHeight);
             } else {
-                pass.uniforms.resolution.value.x = viewport.width;
-                pass.uniforms.resolution.value.y = viewport.height;
+                pass.uniforms.resolution.value.x = bufferWidth;
+                pass.uniforms.resolution.value.y = bufferHeight;
             }
         }
 
@@ -94,6 +103,7 @@ export const toonLinePostProcessEffect = {
         }
         if (pass.uniforms.normalSensitivity) pass.uniforms.normalSensitivity.value = clampNumber(config.toonLineNormalSensitivity, 2.0, 0, 8);
         if (pass.uniforms.depthSensitivity) pass.uniforms.depthSensitivity.value = clampNumber(config.toonLineDepthSensitivity, 1.5, 0, 8);
+        if (pass.uniforms.sampleQuality) pass.uniforms.sampleQuality.value = clampNumber(config.toonLineSampleQuality, 2.0, 1, 3);
         if (pass.uniforms.mixAmount) pass.uniforms.mixAmount.value = clampNumber(config.toonLineMixAmount, 1.0, 0, 1);
         if (pass.uniforms.invert) pass.uniforms.invert.value = config.toonLineInvert ? 1.0 : 0.0;
         if (pass.uniforms.respectOcclusion) pass.uniforms.respectOcclusion.value = config.toonLineRespectOcclusion === false ? 0.0 : 1.0;
@@ -105,7 +115,8 @@ export const toonLinePostProcessEffect = {
         const captureOptions = {
             excludeHelpers: true,
             materialNames,
-            onlyMeshes: true
+            onlyMeshes: true,
+            renderScale: bufferScale
         };
 
         if (typeof engine._renderPostProcessNormalTexture === 'function' && pass.uniforms.tNormals) {
@@ -121,7 +132,8 @@ export const toonLinePostProcessEffect = {
             pass.uniforms.tSceneDepth.value = engine._renderPostProcessAODepthTexture({
                 excludeHelpers: true,
                 onlyMeshes: true,
-                depthSlot: 'toon-line-scene'
+                depthSlot: 'toon-line-scene',
+                renderScale: bufferScale
             });
         }
     },
