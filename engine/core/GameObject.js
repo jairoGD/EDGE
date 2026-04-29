@@ -1045,11 +1045,23 @@ export class GameObject {
             physicsPos.add(offset);
         }
 
+        const engine = (typeof window !== 'undefined' && window.EDGE && window.EDGE.engine)
+            ? window.EDGE.engine
+            : null;
+        const isPlaying = !!(engine && engine.isPlaying);
+
         if (this.physicsType === 'CHARACTER' && typeof this.body.setNextKinematicTranslation === 'function') {
-            this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
-            if (typeof this.body.setNextKinematicRotation === 'function') {
-                this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+            // In Play mode, keep Rapier's kinematic pipeline (next-step transform).
+            // In Editor mode, apply immediately so debug colliders follow gizmo/object moves without waiting for a step.
+            if (isPlaying) {
+                this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
+                if (typeof this.body.setNextKinematicRotation === 'function') {
+                    this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+                } else {
+                    this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
+                }
             } else {
+                this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
                 this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
             }
         } else {

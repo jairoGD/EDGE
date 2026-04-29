@@ -23,27 +23,7 @@
     "depth": 25,
     "minimumIntensity": 0
   },
-  "scenePostProcessStack": [
-    {
-      "effect": "toon line",
-      "enabled": true,
-      "toonLineStrength": 1,
-      "toonLineThickness": 1,
-      "toonLineColor": "#1f0000",
-      "toonLineNormalSensitivity": 0.8,
-      "toonLineDepthSensitivity": 1,
-      "toonLineBufferScale": 0.9,
-      "toonLineSampleQuality": 1,
-      "toonLineMixAmount": 1,
-      "toonLineInvert": false,
-      "toonLineRespectOcclusion": true,
-      "toonLineMaterialNames": "TX",
-      "toonLineMaterialNameList": [
-        "TX"
-      ],
-      "outlineObjectNames": []
-    }
-  ],
+  "scenePostProcessStack": [],
   "objects": [
     {
       "name": "bloco",
@@ -266,9 +246,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 42.776686550335384,
-      "shadowNear": 135.6331696190988,
-      "shadowFar": 312.55569083857193,
+      "shadowSize": 46.58752722297105,
+      "shadowNear": 138.19032529060212,
+      "shadowFar": 315.11284651007526,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -324,9 +304,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.9966175954072078,
+          "x": -3.096458638818891,
           "y": 2.495742737238588,
-          "z": 5.831701012217658
+          "z": 6.362420359911351
         },
         "rotation": {
           "x": 0,
@@ -486,9 +466,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.1387001021457985,
+          "x": -2.490277966455338,
           "y": 2.624266164789139,
-          "z": 0.4450082006940663
+          "z": 0.519930862067171
         },
         "rotation": {
           "x": 0,
@@ -1353,7 +1333,7 @@
       "transform": {
         "position": {
           "x": 3.4514274707719856,
-          "y": 2.028426789931248,
+          "y": 2.3489695638847783,
           "z": 2.5944037846880996
         },
         "rotation": {
