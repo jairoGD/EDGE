@@ -54,8 +54,8 @@
         },
         "rotation": {
           "x": 0.3621394567710083,
-          "y": 0.20197299162590424,
-          "z": 0.7819674418414294
+          "y": 0.2019729916259042,
+          "z": 0.7819674418414292
         },
         "scale": {
           "x": 1.9372171548188042,
@@ -244,9 +244,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 21.0206707815895,
-      "shadowNear": 160.32271130241062,
-      "shadowFar": 290.23890345650426,
+      "shadowSize": 23.842890469858464,
+      "shadowNear": 162.60728111190846,
+      "shadowFar": 292.5234732660021,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -320,7 +320,7 @@
       "physics": {
         "type": "CHARACTER",
         "triggerDetectionEnabled": true,
-        "mass": 0,
+        "mass": 1,
         "friction": 0.5,
         "restitution": 5,
         "linearDamping": 6,
@@ -462,9 +462,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.766405374216742,
+          "x": -11.35206274576452,
           "y": 1.5174863396684977,
-          "z": 3.8050155245449266
+          "z": 2.75970083281205
         },
         "rotation": {
           "x": 0,
@@ -1136,11 +1136,11 @@
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshPath": "engine/editor/basicGeometry/Cylinder.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "/materials/ground.mat"
+        null
       ],
       "materialSlotNames": [
         "DefaultMaterial"
@@ -1152,9 +1152,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 4.377964012669694,
-          "y": 0.9575603477526817,
-          "z": 3.2274915047225914
+          "x": 4.205254822199328,
+          "y": 1.5257062561714276,
+          "z": 3.3979605657294556
         },
         "rotation": {
           "x": 0,
@@ -1164,7 +1164,7 @@
         "scale": {
           "x": 6.120867921572852,
           "y": 0.76633384298355,
-          "z": 4.81216390111263
+          "z": 6.02731894036046
         }
       },
       "physics": {
@@ -1175,7 +1175,7 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "BOX",
+        "colliderType": "CYLINDER",
         "colliderOffset": {
           "x": 0,
           "y": 0,
@@ -1246,7 +1246,7 @@
       "physics": {
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
-        "mass": 1,
+        "mass": 300,
         "friction": 0.5,
         "restitution": 0,
         "linearDamping": 0.04,
@@ -1333,7 +1333,7 @@
       "physics": {
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
-        "mass": 1,
+        "mass": 200,
         "friction": 0.5,
         "restitution": 0,
         "linearDamping": 0.04,
