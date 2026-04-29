@@ -147,11 +147,13 @@ export function createPhysicsInspectorBindingController(options = {}) {
         bindColliderVec('inspector-collider-scale-z', 'colliderScale', 'z');
 
         bindPhysicsProp('inspector-mass', 'mass');
-        bindPhysicsProp('inspector-friction', 'friction');
+        bindPhysicsProp('inspector-friction-static', 'friction');
+        bindPhysicsProp('inspector-friction-dynamic', 'friction');
         bindPhysicsProp('inspector-restitution', 'restitution');
         bindPhysicsProp('inspector-linear-damping', 'linearDamping');
         bindPhysicsProp('inspector-angular-damping', 'angularDamping');
         bindPhysicsProp('inspector-fall-speed', 'fallSpeed');
+        bindPhysicsProp('inspector-character-friction-scale', 'characterSurfaceFrictionScale');
         bindPhysicsProp('inspector-character-step-height', 'characterStepHeight');
         bindPhysicsProp('inspector-character-max-slope-deg', 'characterMaxSlopeAngleDeg');
 

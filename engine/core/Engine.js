@@ -428,6 +428,9 @@ export class Engine {
                 go._kccJumpCount = 0;
                 if (!go._kccDesiredVelocity) go._kccDesiredVelocity = new THREE.Vector3();
                 else go._kccDesiredVelocity.set(0, 0, 0);
+                if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
+                else go._kccPlanarVelocity.set(0, 0, 0);
+                go._kccSurfaceFriction = 1.0;
                 if (!go._kccExternalDisplacement) go._kccExternalDisplacement = new THREE.Vector3();
                 else go._kccExternalDisplacement.set(0, 0, 0);
                 if (!go._kccForcedDisplacement) go._kccForcedDisplacement = new THREE.Vector3();
@@ -1313,10 +1316,52 @@ export class Engine {
                 if (!collider) return;
 
                 const desiredVelocity = go._kccDesiredVelocity || new THREE.Vector3();
+                const desiredTargetVelX = Number(desiredVelocity.x) || 0;
+                const desiredTargetVelZ = Number(desiredVelocity.z) || 0;
+                if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
+                const planarVelocity = go._kccPlanarVelocity;
+                const hasMoveInput = (Math.abs(desiredTargetVelX) > 0.0001) || (Math.abs(desiredTargetVelZ) > 0.0001);
+                const hasGroundSupport = !!(go._hadKccGrounded && go._hadPlatformContact && go._standingOn);
+
+                let supportFriction = Number(go.friction);
+                if (hasGroundSupport) {
+                    supportFriction = Number(go._standingOn && go._standingOn.friction);
+                }
+                if (!Number.isFinite(supportFriction)) supportFriction = 1.0;
+                const characterFrictionScaleRaw = Number(go.characterSurfaceFrictionScale);
+                const characterFrictionScale = Number.isFinite(characterFrictionScaleRaw)
+                    ? Math.max(0, characterFrictionScaleRaw)
+                    : 1.0;
+                supportFriction *= characterFrictionScale;
+                supportFriction = Math.max(0, Math.min(1, supportFriction));
+                go._kccSurfaceFriction = supportFriction;
+
+                if (hasGroundSupport) {
+                    // Surface traction model:
+                    // high friction -> quick response + quick stop
+                    // low friction -> slippery inertia
+                    const accelRate = 2.0 + (28.0 * supportFriction);
+                    const decelRate = 0.05 + (22.0 * supportFriction);
+                    const responseRate = hasMoveInput ? accelRate : decelRate;
+                    const blend = 1.0 - Math.exp(-responseRate * deltaTime);
+                    planarVelocity.x += (desiredTargetVelX - planarVelocity.x) * blend;
+                    planarVelocity.z += (desiredTargetVelZ - planarVelocity.z) * blend;
+
+                    // Tiny residual drag on pure ice to avoid infinite drift from numeric residue.
+                    if (!hasMoveInput && supportFriction < 0.02) {
+                        const tinyDrag = Math.max(0, 1 - (deltaTime * 0.015));
+                        planarVelocity.x *= tinyDrag;
+                        planarVelocity.z *= tinyDrag;
+                    }
+                } else {
+                    // Keep previous behavior when airborne/unresolved support.
+                    planarVelocity.set(desiredTargetVelX, 0, desiredTargetVelZ);
+                }
+
                 const desiredMove = new THREE.Vector3(
-                    (Number(desiredVelocity.x) || 0) * deltaTime,
+                    planarVelocity.x * deltaTime,
                     0,
-                    (Number(desiredVelocity.z) || 0) * deltaTime
+                    planarVelocity.z * deltaTime
                 );
                 if (!Number.isFinite(go._kccGroundGraceTime)) go._kccGroundGraceTime = 0;
 

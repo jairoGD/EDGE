@@ -2652,6 +2652,38 @@ export class LogicSystem {
         title.textContent = config.title || node.type;
         g.appendChild(title);
 
+        if (config.warning) {
+            const warningBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            warningBtn.setAttribute('transform', 'translate(' + (nodeWidth - 30) + ', 13)');
+            warningBtn.style.cursor = 'pointer';
+
+            const warningHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            warningHit.setAttribute('x', '-9');
+            warningHit.setAttribute('y', '-9');
+            warningHit.setAttribute('width', '18');
+            warningHit.setAttribute('height', '18');
+            warningHit.setAttribute('rx', '4');
+            warningHit.setAttribute('fill', 'rgba(255,255,255,0.001)');
+            warningBtn.appendChild(warningHit);
+
+            const warningIcon = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+            warningIcon.setAttribute('x', '-6');
+            warningIcon.setAttribute('y', '-6');
+            warningIcon.setAttribute('width', '12');
+            warningIcon.setAttribute('height', '12');
+            warningIcon.setAttribute('href', 'engine/editor/ui/icons/warning.svg?v=1');
+            warningIcon.setAttribute('pointer-events', 'none');
+            warningBtn.appendChild(warningIcon);
+
+            const warningTooltip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+            warningTooltip.textContent = String(config.warning);
+            warningBtn.appendChild(warningTooltip);
+
+            warningBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+            warningBtn.addEventListener('click', (e) => e.stopPropagation());
+            g.appendChild(warningBtn);
+        }
+
         const collapseBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         collapseBtn.setAttribute('transform', 'translate(' + (nodeWidth - 14) + ', 13)');
         collapseBtn.style.cursor = 'pointer';
