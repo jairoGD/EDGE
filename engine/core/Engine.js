@@ -32,6 +32,7 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js';
 import {
     createDefaultPostProcessConfig,
     getPostProcessEffectCatalog,
@@ -176,9 +177,13 @@ export class Engine {
         this.postProcessGTAOPass = null;
         this.postProcessGTAOPostPass = null;
         this.postProcessAODepthTarget = null;
+        this.postProcessAODepthTargetsBySlot = new Map();
+        this.postProcessNormalTarget = null;
+        this.postProcessNormalOverrideMaterial = null;
         this.layerDepthFactorTarget = null;
         this.layerSceneColorTarget = null;
         this.postProcessOutlinePass = null;
+        this.postProcessToonLinePass = null;
         this.postProcessMonochromePass = null;
         this.postProcessSolidColorPass = null;
         this.postProcessInvertPass = null;
@@ -3768,41 +3773,127 @@ export class Engine {
         this._ensurePostProcessComposerDepthTarget(this.postProcessComposer.renderTarget2, width, height);
     }
 
-    _ensurePostProcessAODepthTarget() {
+    _ensurePostProcessAODepthTarget(slot = 'default') {
         const { width, height } = this._getPostProcessViewportSize();
+        const normalizedSlot = String(slot || 'default').trim().toLowerCase() || 'default';
+        if (!this.postProcessAODepthTargetsBySlot) {
+            this.postProcessAODepthTargetsBySlot = new Map();
+        }
 
-        if (!this.postProcessAODepthTarget) {
-            this.postProcessAODepthTarget = new THREE.WebGLRenderTarget(width, height, {
+        let depthTarget = this.postProcessAODepthTargetsBySlot.get(normalizedSlot) || null;
+        if (!depthTarget) {
+            depthTarget = new THREE.WebGLRenderTarget(width, height, {
                 minFilter: THREE.NearestFilter,
                 magFilter: THREE.NearestFilter,
                 format: THREE.RGBAFormat,
                 depthBuffer: true,
                 stencilBuffer: false
             });
-            this.postProcessAODepthTarget.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
-            if (this.postProcessAODepthTarget.depthTexture) {
-                this.postProcessAODepthTarget.depthTexture.format = THREE.DepthFormat;
-                this.postProcessAODepthTarget.depthTexture.type = THREE.UnsignedIntType;
+            depthTarget.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+            if (depthTarget.depthTexture) {
+                depthTarget.depthTexture.format = THREE.DepthFormat;
+                depthTarget.depthTexture.type = THREE.UnsignedIntType;
             }
+            this.postProcessAODepthTargetsBySlot.set(normalizedSlot, depthTarget);
+            if (normalizedSlot === 'default') this.postProcessAODepthTarget = depthTarget;
         }
 
-        if (typeof this.postProcessAODepthTarget.setSize === 'function') {
-            this.postProcessAODepthTarget.setSize(width, height);
+        if (typeof depthTarget.setSize === 'function') {
+            depthTarget.setSize(width, height);
         }
 
-        if (this.postProcessAODepthTarget.depthTexture && this.postProcessAODepthTarget.depthTexture.image) {
-            this.postProcessAODepthTarget.depthTexture.image.width = width;
-            this.postProcessAODepthTarget.depthTexture.image.height = height;
-            this.postProcessAODepthTarget.depthTexture.needsUpdate = true;
+        if (depthTarget.depthTexture && depthTarget.depthTexture.image) {
+            depthTarget.depthTexture.image.width = width;
+            depthTarget.depthTexture.image.height = height;
+            depthTarget.depthTexture.needsUpdate = true;
         }
 
-        return this.postProcessAODepthTarget;
+        return depthTarget;
     }
 
-    _renderPostProcessAODepthTexture() {
+    _normalizePostProcessMaterialFilterNames(materialNames) {
+        if (Array.isArray(materialNames)) {
+            return materialNames
+                .map((name) => String(name || '').trim().toLowerCase())
+                .filter((name) => name.length > 0);
+        }
+        if (typeof materialNames === 'string') {
+            return materialNames
+                .split(/[\n,;]+/)
+                .map((name) => name.trim().toLowerCase())
+                .filter((name) => name.length > 0);
+        }
+        return [];
+    }
+
+    _postProcessMeshMatchesMaterialFilter(mesh, materialNameSet) {
+        if (!mesh || !mesh.isMesh) return false;
+        if (!materialNameSet || materialNameSet.size === 0) return true;
+        const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (let i = 0; i < materialList.length; i++) {
+            const material = materialList[i];
+            if (!material) continue;
+            const materialName = String(material.name || '').trim().toLowerCase();
+            if (materialName && materialNameSet.has(materialName)) return true;
+        }
+        return false;
+    }
+
+    _collectPostProcessHiddenNodes(options = {}) {
+        const hiddenNodes = [];
+        const excludeHelpers = options.excludeHelpers !== false;
+        const onlyMeshes = options.onlyMeshes === true;
+        const materialNameList = this._normalizePostProcessMaterialFilterNames(options.materialNames);
+        const materialNameSet = materialNameList.length > 0 ? new Set(materialNameList) : null;
+
+        if (!this.scene || typeof this.scene.traverse !== 'function') return hiddenNodes;
+
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true) return;
+            const isHelperNode = !!(node.userData && node.userData.isHelper);
+            if (excludeHelpers && isHelperNode) {
+                hiddenNodes.push(node);
+                node.visible = false;
+                return;
+            }
+            if (onlyMeshes && !node.isMesh) {
+                const isNonMeshRenderable = !!(
+                    node.isLine
+                    || node.isLineSegments
+                    || node.isLineLoop
+                    || node.isPoints
+                    || node.isSprite
+                );
+                if (isNonMeshRenderable) {
+                    hiddenNodes.push(node);
+                    node.visible = false;
+                }
+                return;
+            }
+            if (materialNameSet && node.isMesh) {
+                if (!this._postProcessMeshMatchesMaterialFilter(node, materialNameSet)) {
+                    hiddenNodes.push(node);
+                    node.visible = false;
+                }
+            }
+        });
+
+        return hiddenNodes;
+    }
+
+    _restorePostProcessHiddenNodes(hiddenNodes = []) {
+        for (let i = 0; i < hiddenNodes.length; i++) {
+            const node = hiddenNodes[i];
+            if (!node) continue;
+            node.visible = true;
+        }
+    }
+
+    _renderPostProcessAODepthTexture(options = {}) {
         if (!this.renderer || !this.scene || !this.camera) return null;
 
-        const depthTarget = this._ensurePostProcessAODepthTarget();
+        const depthSlot = String(options && options.depthSlot ? options.depthSlot : 'default');
+        const depthTarget = this._ensurePostProcessAODepthTarget(depthSlot);
         if (!depthTarget || !depthTarget.depthTexture) return null;
 
         const previousTarget = typeof this.renderer.getRenderTarget === 'function'
@@ -3810,17 +3901,99 @@ export class Engine {
             : null;
         const previousAutoClear = this.renderer.autoClear;
         const previousBackground = this.scene.background;
+        const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
+        const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
+        const hiddenNodes = this._collectPostProcessHiddenNodes(options);
 
-        this.scene.background = null;
-        this.renderer.autoClear = true;
-        this.renderer.setRenderTarget(depthTarget);
-        this.renderer.clear(true, true, true);
-        this.renderer.render(this.scene, this.camera);
-        this.renderer.setRenderTarget(previousTarget || null);
-        this.renderer.autoClear = previousAutoClear;
-        this.scene.background = previousBackground;
+        try {
+            this.scene.background = null;
+            this.renderer.autoClear = true;
+            if (this.renderer && this.renderer.shadowMap) {
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = false;
+            }
+            this.renderer.setRenderTarget(depthTarget);
+            this.renderer.clear(true, true, true);
+            this.renderer.render(this.scene, this.camera);
+        } finally {
+            this.renderer.setRenderTarget(previousTarget || null);
+            this.renderer.autoClear = previousAutoClear;
+            this.scene.background = previousBackground;
+            if (this.renderer && this.renderer.shadowMap) {
+                if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
+                if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
+            }
+            this._restorePostProcessHiddenNodes(hiddenNodes);
+        }
 
         return depthTarget.depthTexture;
+    }
+
+    _ensurePostProcessNormalTarget() {
+        const { width, height } = this._getPostProcessViewportSize();
+        if (!this.postProcessNormalTarget) {
+            this.postProcessNormalTarget = new THREE.WebGLRenderTarget(width, height, {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                format: THREE.RGBAFormat,
+                depthBuffer: true,
+                stencilBuffer: false
+            });
+        }
+
+        if (typeof this.postProcessNormalTarget.setSize === 'function') {
+            this.postProcessNormalTarget.setSize(width, height);
+        }
+
+        if (!this.postProcessNormalOverrideMaterial) {
+            this.postProcessNormalOverrideMaterial = new THREE.MeshNormalMaterial();
+            this.postProcessNormalOverrideMaterial.side = THREE.DoubleSide;
+            this.postProcessNormalOverrideMaterial.blending = THREE.NoBlending;
+        }
+
+        return this.postProcessNormalTarget;
+    }
+
+    _renderPostProcessNormalTexture(options = {}) {
+        if (!this.renderer || !this.scene || !this.camera) return null;
+
+        const normalTarget = this._ensurePostProcessNormalTarget();
+        if (!normalTarget || !normalTarget.texture) return null;
+
+        const previousTarget = typeof this.renderer.getRenderTarget === 'function'
+            ? this.renderer.getRenderTarget()
+            : null;
+        const previousAutoClear = this.renderer.autoClear;
+        const previousBackground = this.scene.background;
+        const previousOverrideMaterial = this.scene.overrideMaterial;
+        const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
+        const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
+        const hiddenNodes = this._collectPostProcessHiddenNodes(options);
+
+        try {
+            this.scene.background = null;
+            this.scene.overrideMaterial = this.postProcessNormalOverrideMaterial || null;
+            this.renderer.autoClear = true;
+            if (this.renderer && this.renderer.shadowMap) {
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = false;
+            }
+            this.renderer.setRenderTarget(normalTarget);
+            this.renderer.clear(true, true, true);
+            this.renderer.render(this.scene, this.camera);
+        } finally {
+            this.renderer.setRenderTarget(previousTarget || null);
+            this.renderer.autoClear = previousAutoClear;
+            this.scene.background = previousBackground;
+            this.scene.overrideMaterial = previousOverrideMaterial || null;
+            if (this.renderer && this.renderer.shadowMap) {
+                if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
+                if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
+            }
+            this._restorePostProcessHiddenNodes(hiddenNodes);
+        }
+
+        return normalTarget.texture;
     }
 
     _getLayerDepthFactorViewportSize() {
@@ -4543,7 +4716,8 @@ export class Engine {
                 vignette: VIGNETTE_POST_SHADER,
                 monochrome: MONOCHROME_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
-                solidColor: SOLID_COLOR_POST_SHADER
+                solidColor: SOLID_COLOR_POST_SHADER,
+                toonLine: TOON_LINE_POST_SHADER
             }
         };
 
@@ -4568,7 +4742,8 @@ export class Engine {
                 vignette: VIGNETTE_POST_SHADER,
                 monochrome: MONOCHROME_POST_SHADER,
                 invertColor: INVERT_POST_SHADER,
-                solidColor: SOLID_COLOR_POST_SHADER
+                solidColor: SOLID_COLOR_POST_SHADER,
+                toonLine: TOON_LINE_POST_SHADER
             }
         };
 

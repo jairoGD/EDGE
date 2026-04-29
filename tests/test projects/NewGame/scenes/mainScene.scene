@@ -25,9 +25,20 @@
   },
   "scenePostProcessStack": [
     {
-      "effect": "monochrome",
-      "enabled": true,
-      "monochromeStrength": 1,
+      "effect": "toon line",
+      "enabled": false,
+      "toonLineStrength": 0.5,
+      "toonLineThickness": 1,
+      "toonLineColor": "#000000",
+      "toonLineNormalSensitivity": 2,
+      "toonLineDepthSensitivity": 1.5,
+      "toonLineMixAmount": 1,
+      "toonLineInvert": false,
+      "toonLineRespectOcclusion": true,
+      "toonLineMaterialNames": "TX",
+      "toonLineMaterialNameList": [
+        "TX"
+      ],
       "outlineObjectNames": []
     }
   ],
@@ -253,9 +264,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 44.01520976894197,
-      "shadowNear": 137.91565343360097,
-      "shadowFar": 314.8381746530741,
+      "shadowSize": 42.96722858396716,
+      "shadowNear": 134.9620065563865,
+      "shadowFar": 311.8845277758596,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -311,9 +322,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.277398244297895,
+          "x": -1.9966175954072078,
           "y": 2.495742737238588,
-          "z": 7.340939243648512
+          "z": 5.831701012217658
         },
         "rotation": {
           "x": 0,
@@ -557,11 +568,11 @@
       "transform": {
         "position": {
           "x": 5.65548663373775,
-          "y": -0.469906383492096,
+          "y": 1.6697359279129156,
           "z": -8.668961493923543
         },
         "rotation": {
-          "x": 0.2994965458188717,
+          "x": 0,
           "y": 0,
           "z": 0
         },
@@ -606,7 +617,9 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [],
+      "tags": [
+        "obstacle"
+      ],
       "vars": [],
       "children": []
     },
@@ -1337,9 +1350,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.8354025733655726,
+          "x": 3.4514274707719856,
           "y": 2.028426789931248,
-          "z": 4.4842879101713
+          "z": 2.5944037846880996
         },
         "rotation": {
           "x": 0,

@@ -143,7 +143,16 @@ export function createSceneInspectorController(options = {}) {
                 if (type === 'textarea') {
                     const rows = Number(field.rows) > 0 ? Number(field.rows) : 2;
                     const placeholder = field.placeholder ? ` placeholder="${escapeInspectorHtml(field.placeholder)}"` : '';
-                    return `<textarea class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" rows="${rows}" style="${inputStyle} resize:vertical; min-height:44px;"${placeholder}>${escapeInspectorHtml(rawValue || '')}</textarea>`;
+                    const textArea = `<textarea class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" rows="${rows}" style="${inputStyle} resize:vertical; min-height:44px;"${placeholder}>${escapeInspectorHtml(rawValue || '')}</textarea>`;
+                    if (String(field.eyedrop || '').toLowerCase() === 'material') {
+                        return `<div style="display:flex; gap:6px; align-items:flex-start;">
+                            <div style="flex:1; min-width:0;">${textArea}</div>
+                            <button type="button" class="gc-btn-small scene-pp-eyedrop" data-pp-index="${index}" data-pp-field="${fieldKey}" data-pp-eyedrop="material" title="Pick material from viewport" style="width:24px; height:24px; padding:0; display:inline-flex; align-items:center; justify-content:center;">
+                                <span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask-image:url('engine/editor/ui/icons/eyedropper.svg'); mask-image:url('engine/editor/ui/icons/eyedropper.svg'); -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat; -webkit-mask-position:center; mask-position:center; -webkit-mask-size:contain; mask-size:contain;"></span>
+                            </button>
+                        </div>`;
+                    }
+                    return textArea;
                 }
                 if (type === 'checkbox' || type === 'boolean') {
                     return `<input type="checkbox" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" ${rawValue ? 'checked' : ''}>`;
@@ -633,6 +642,128 @@ export function createSceneInspectorController(options = {}) {
                     stack[index][field] = normalizePath(relativized || normalized);
                     applyScenePostProcessStack(stack, true);
                 }, allowedExtensions);
+            };
+        });
+
+        const resolveMaterialIndexFromHit = (hit, meshNode) => {
+            if (hit && hit.face && Number.isInteger(hit.face.materialIndex)) {
+                return Math.max(0, hit.face.materialIndex);
+            }
+            if (!hit || !Number.isInteger(hit.faceIndex) || !meshNode || !meshNode.geometry || !Array.isArray(meshNode.geometry.groups)) {
+                return 0;
+            }
+            const indexStart = hit.faceIndex * 3;
+            const group = meshNode.geometry.groups.find((entry) => {
+                const start = Number(entry && entry.start);
+                const count = Number(entry && entry.count);
+                if (!Number.isFinite(start) || !Number.isFinite(count)) return false;
+                return indexStart >= start && indexStart < (start + count);
+            });
+            if (group && Number.isInteger(group.materialIndex)) return Math.max(0, group.materialIndex);
+            return 0;
+        };
+
+        const resolveMaterialNameFromHit = (hit) => {
+            const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
+            if (!meshNode || !meshNode.material) return '';
+            if (Array.isArray(meshNode.material)) {
+                const materials = meshNode.material;
+                if (!materials.length) return '';
+                const matIndex = Math.min(
+                    Math.max(resolveMaterialIndexFromHit(hit, meshNode), 0),
+                    Math.max(0, materials.length - 1)
+                );
+                const mat = materials[matIndex];
+                const name = String(mat && mat.name ? mat.name : '').trim();
+                return name;
+            }
+            return String(meshNode.material && meshNode.material.name ? meshNode.material.name : '').trim();
+        };
+
+        const pickMaterialNameFromViewport = (onPicked) => {
+            const activeEngine = getEngine();
+            if (!activeEngine || !activeEngine.scene || !activeEngine.camera) return;
+
+            const viewportContainer = document.getElementById('panel-viewport-container')
+                || (activeEngine.canvas ? activeEngine.canvas.parentElement : null);
+            if (!viewportContainer) return;
+
+            let active = true;
+            const previousCursor = viewportContainer.style.cursor;
+            viewportContainer.style.cursor = 'crosshair';
+
+            const cleanup = () => {
+                if (!active) return;
+                active = false;
+                viewportContainer.style.cursor = previousCursor || '';
+                windowRef.removeEventListener('pointerdown', handlePointerDown, true);
+                windowRef.removeEventListener('keydown', handleKeyDown, true);
+            };
+
+            const handleKeyDown = (event) => {
+                if (!active) return;
+                if (event.key === 'Escape') {
+                    cleanup();
+                }
+            };
+
+            const handlePointerDown = (event) => {
+                if (!active) return;
+                const rect = viewportContainer.getBoundingClientRect();
+                const insideViewport = event.clientX >= rect.left
+                    && event.clientX <= rect.right
+                    && event.clientY >= rect.top
+                    && event.clientY <= rect.bottom;
+                if (!insideViewport) return;
+
+                event.preventDefault();
+                event.stopPropagation();
+
+                const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+                const raycaster = new THREERef.Raycaster();
+                raycaster.setFromCamera({ x, y }, activeEngine.camera);
+
+                const hits = raycaster.intersectObject(activeEngine.scene, true);
+                for (let i = 0; i < hits.length; i += 1) {
+                    const hit = hits[i];
+                    const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
+                    if (!meshNode || !meshNode.material) continue;
+                    if (meshNode.userData && meshNode.userData.isHelper) continue;
+                    const materialName = resolveMaterialNameFromHit(hit);
+                    if (!materialName) continue;
+                    cleanup();
+                    onPicked(materialName);
+                    return;
+                }
+            };
+
+            windowRef.addEventListener('pointerdown', handlePointerDown, true);
+            windowRef.addEventListener('keydown', handleKeyDown, true);
+        };
+
+        const postProcessEyedropButtons = document.querySelectorAll('.scene-pp-eyedrop');
+        postProcessEyedropButtons.forEach((button) => {
+            button.onclick = () => {
+                const index = parseInt(button.dataset.ppIndex, 10);
+                const field = String(button.dataset.ppField || '');
+                if (Number.isNaN(index) || !field) return;
+
+                pickMaterialNameFromViewport((materialName) => {
+                    const stack = getScenePostProcessStack();
+                    if (index < 0 || index >= stack.length) return;
+                    const entry = { ...stack[index] };
+                    const raw = String(entry[field] || '').trim();
+                    const names = raw
+                        ? raw.split(/[\n,;]+/).map((name) => name.trim()).filter(Boolean)
+                        : [];
+                    if (!names.some((name) => String(name).toLowerCase() === materialName.toLowerCase())) {
+                        names.push(materialName);
+                    }
+                    entry[field] = names.join(', ');
+                    stack[index] = entry;
+                    applyScenePostProcessStack(stack, true);
+                });
             };
         });
 
