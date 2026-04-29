@@ -60,9 +60,9 @@ export function createPhysicsInspectorController(options = {}) {
                 <div id="physics-dynamic-props" style="display: ${(obj.physicsType === 'DYNAMIC' || obj.physicsType === 'CHARACTER') ? 'block' : 'none'}">
                     ${ui.header(obj.physicsType === 'CHARACTER' ? 'Props' : 'Rigid Body Props')}
                     ${ui.row('Mass', ui.input('inspector-mass', obj.mass, 'number', 'step="0.1"'))}
-                    ${ui.row('Bounciness', ui.input('inspector-restitution', obj.restitution || 0, 'number', 'step="0.1" min="0"'))}
-                    ${ui.row('Linear Damping', ui.input('inspector-linear-damping', obj.linearDamping || 0.04, 'number', 'step="0.01" min="0"'))}
-                    ${ui.row('Angular Damping', ui.input('inspector-angular-damping', obj.angularDamping !== undefined ? obj.angularDamping : 0.1, 'number', 'step="0.01" min="0"'))}
+                    ${obj.physicsType !== 'CHARACTER' ? ui.row('Bounciness', ui.input('inspector-restitution', obj.restitution || 0, 'number', 'step="0.1" min="0"')) : ''}
+                    ${obj.physicsType !== 'CHARACTER' ? ui.row('Linear Damping', ui.input('inspector-linear-damping', obj.linearDamping || 0.04, 'number', 'step="0.01" min="0"')) : ''}
+                    ${obj.physicsType !== 'CHARACTER' ? ui.row('Angular Damping', ui.input('inspector-angular-damping', obj.angularDamping !== undefined ? obj.angularDamping : 0.1, 'number', 'step="0.01" min="0"')) : ''}
                     ${obj.physicsType !== 'CHARACTER' ? ui.row('Friction', ui.input('inspector-friction', obj.friction || 0.5, 'number', 'step="0.1" min="0"')) : ''}
                     ${obj.physicsType === 'CHARACTER' ? ui.row('Fall Speed', ui.input('inspector-fall-speed', obj.fallSpeed || 15.0, 'number', 'step="0.1" min="0.001"')) : ''}
                     ${obj.physicsType === 'CHARACTER' ? ui.row('Step Height', ui.input('inspector-character-step-height', (obj.characterStepHeight !== undefined ? obj.characterStepHeight : 0.35), 'number', 'step="0.01" min="0"')) : ''}

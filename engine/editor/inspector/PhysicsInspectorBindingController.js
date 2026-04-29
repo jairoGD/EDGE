@@ -67,9 +67,6 @@ export function createPhysicsInspectorBindingController(options = {}) {
                     if (obj.colliderType !== 'CAPSULE') {
                         commands.push(createPropertyChangeCommand(obj, 'colliderType', obj.colliderType, 'CAPSULE'));
                     }
-                    if (obj.angularDamping !== 1) {
-                        commands.push(createPropertyChangeCommand(obj, 'angularDamping', obj.angularDamping || 0.1, 1));
-                    }
                 }
 
                 const filtered = commands.filter(Boolean);
