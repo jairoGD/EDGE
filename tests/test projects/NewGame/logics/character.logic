@@ -382,8 +382,8 @@
                 {
                     "id": "node_ox2gna2se",
                     "type": "EDGE-get-active-camera",
-                    "x": 692.6767302635927,
-                    "y": 1.6830733757537075,
+                    "x": 720.3433165046591,
+                    "y": 7.735139115986986,
                     "data": {}
                 },
                 {
@@ -484,26 +484,6 @@
                     "x": 452.13327599931785,
                     "y": 916.0070031846664,
                     "data": {}
-                },
-                {
-                    "id": "node_ne7eimmgp",
-                    "type": "EDGE-set-state",
-                    "x": -76.62491570206905,
-                    "y": 1560.3706042346548,
-                    "data": {
-                        "state": "attack1"
-                    }
-                },
-                {
-                    "id": "node_wru1cl5ui",
-                    "type": "EDGE-on-input",
-                    "x": -349.8612386856727,
-                    "y": 1559.3048274882506,
-                    "data": {
-                        "level": false,
-                        "state": "pressed",
-                        "keyName": "attack"
-                    }
                 },
                 {
                     "id": "node_jqqfldni7",
@@ -708,13 +688,6 @@
                     "sPort": "output",
                     "tNode": "node_faj0lkjhn",
                     "tPort": "condition"
-                },
-                {
-                    "id": "link_yft0tk4iq",
-                    "sNode": "node_wru1cl5ui",
-                    "sPort": "execOut",
-                    "tNode": "node_ne7eimmgp",
-                    "tPort": "execIn"
                 },
                 {
                     "id": "link_e1jpz7bxm",
@@ -1339,8 +1312,8 @@
     "activeStateId": "state_b85jf1s96",
     "startupStateId": "state_1777091344924",
     "transform": {
-        "x": -12.490979184789381,
-        "y": 198.16321155885888,
-        "zoom": 0.3685379207210205
+        "x": -1067.39622365794,
+        "y": -21.67223430884627,
+        "zoom": 0.8689931392100749
     }
 }

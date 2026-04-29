@@ -33,6 +33,19 @@ export class InputNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleMouseLook(node, runtime) {
+        const result = runtime.calculateMouseResult(node);
+        if (result && result.triggered && !runtime.skipFollow) {
+            runtime.followExec('execOut');
+        }
+        return { handled: true, stop: true };
+    }
+
+    _handleMouseOver(node, runtime) {
+        runtime.calculateMouseResult(node);
+        return { handled: true, stop: true };
+    }
+
     _handleGetScreenPosition(node, runtime) {
         const targetInput = runtime.resolveData(node, 'target');
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
@@ -93,6 +106,8 @@ export class InputNodeExecutionService {
         if (node.type === 'EDGE-key') return this._handleKey(node, runtime);
         if (node.type === 'EDGE-on-input') return this._handleOnInput(node, runtime);
         if (node.type === 'EDGE-mouse') return this._handleMouse(node, runtime);
+        if (node.type === 'EDGE-mouse-look') return this._handleMouseLook(node, runtime);
+        if (node.type === 'EDGE-mouse-over') return this._handleMouseOver(node, runtime);
         if (node.type === 'EDGE-get-screen-position') return this._handleGetScreenPosition(node, runtime);
         if (node.type === 'EDGE-on-screen') return this._handleOnScreen(node, runtime);
         if (node.type === 'EDGE-get-mouse-position') return this._handleGetMousePosition(node);

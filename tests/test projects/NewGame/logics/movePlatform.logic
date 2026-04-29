@@ -15,31 +15,177 @@
                 {
                     "id": "node_4i7qt6xww",
                     "type": "EDGE-update",
-                    "x": 50,
-                    "y": 150,
+                    "x": -323.0792999999999,
+                    "y": 246.47329999999997,
                     "data": {}
                 },
                 {
                     "id": "node_ais8r697l",
                     "type": "EDGE-apply-movement",
-                    "x": 367.39996337890625,
-                    "y": 189.29999542236328,
+                    "x": 1216.6783361061773,
+                    "y": 167.5522772405452,
                     "data": {
                         "vec3": {
                             "x": 0,
                             "y": 0,
-                            "z": 0.3
+                            "z": 3
                         }
+                    }
+                },
+                {
+                    "id": "node_3xw9vi271",
+                    "type": "EDGE-rotate",
+                    "x": 388.8779633789061,
+                    "y": 693.965895422363,
+                    "data": {
+                        "isGlobal": true,
+                        "vec3": {
+                            "x": 0,
+                            "y": 0.3,
+                            "z": 0
+                        }
+                    }
+                },
+                {
+                    "id": "node_96jn728dw",
+                    "type": "EDGE-get-object",
+                    "x": 111.72766337890633,
+                    "y": 699.6382954223633,
+                    "data": {
+                        "objName": "New Cube.011"
+                    }
+                },
+                {
+                    "id": "node_te44p9iw9",
+                    "type": "EDGE-sequence",
+                    "x": -67.74377438146965,
+                    "y": 231.16739105175793,
+                    "data": {
+                        "_dynamicPortCount": 5
+                    }
+                },
+                {
+                    "id": "node_q0mql6u4p",
+                    "type": "EDGE-wait",
+                    "x": 333.9830656185303,
+                    "y": 164.65235105175816,
+                    "data": {
+                        "time": 5000,
+                        "repeat": true,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_aij8mhzg4",
+                    "type": "EDGE-apply-movement",
+                    "x": 1313.7667861061768,
+                    "y": 396.0346272405449,
+                    "data": {
+                        "vec3": {
+                            "x": 0,
+                            "y": 0,
+                            "z": -3
+                        }
+                    }
+                },
+                {
+                    "id": "node_95qp013yh",
+                    "type": "EDGE-gate",
+                    "x": 877.4592198823525,
+                    "y": 123.18782140920612,
+                    "data": {
+                        "startClosed": true
+                    }
+                },
+                {
+                    "id": "node_ttx1h7kl5",
+                    "type": "EDGE-gate",
+                    "x": 928.6983498823523,
+                    "y": 428.6999814092053,
+                    "data": {
+                        "startClosed": false
+                    }
+                },
+                {
+                    "id": "node_g59vq9rn3",
+                    "type": "EDGE-flip-flop",
+                    "x": 617.6457566006276,
+                    "y": -18.5425358894234,
+                    "data": {
+                        "startWithB": false
                     }
                 }
             ],
             "links": [
                 {
-                    "id": "link_7ru2v63y9",
+                    "id": "link_fg9ye0pkj",
+                    "sNode": "node_96jn728dw",
+                    "sPort": "output",
+                    "tNode": "node_3xw9vi271",
+                    "tPort": "targetName"
+                },
+                {
+                    "id": "link_ryvhky9mx",
                     "sNode": "node_4i7qt6xww",
                     "sPort": "execOut",
+                    "tNode": "node_te44p9iw9",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_3fpr84ymq",
+                    "sNode": "node_te44p9iw9",
+                    "sPort": "dyn_0",
+                    "tNode": "node_3xw9vi271",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_kew6sa3ev",
+                    "sNode": "node_te44p9iw9",
+                    "sPort": "dyn_1",
+                    "tNode": "node_q0mql6u4p",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_kdinanelh",
+                    "sNode": "node_ttx1h7kl5",
+                    "sPort": "exit",
+                    "tNode": "node_aij8mhzg4",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_pgr9gdp94",
+                    "sNode": "node_95qp013yh",
+                    "sPort": "exit",
                     "tNode": "node_ais8r697l",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_qx6t6qokv",
+                    "sNode": "node_te44p9iw9",
+                    "sPort": "dyn_2",
+                    "tNode": "node_95qp013yh",
+                    "tPort": "enter"
+                },
+                {
+                    "id": "link_wxch6icpy",
+                    "sNode": "node_te44p9iw9",
+                    "sPort": "dyn_3",
+                    "tNode": "node_ttx1h7kl5",
+                    "tPort": "enter"
+                },
+                {
+                    "id": "link_skk54p2c3",
+                    "sNode": "node_q0mql6u4p",
+                    "sPort": "execOut",
+                    "tNode": "node_95qp013yh",
+                    "tPort": "toggle"
+                },
+                {
+                    "id": "link_s4d6n9wxe",
+                    "sNode": "node_q0mql6u4p",
+                    "sPort": "execOut",
+                    "tNode": "node_ttx1h7kl5",
+                    "tPort": "toggle"
                 }
             ],
             "comment": ""
@@ -48,8 +194,8 @@
     "activeStateId": "state_1777377905411",
     "startupStateId": null,
     "transform": {
-        "x": -84.19100000000003,
-        "y": -21.05950000000007,
-        "zoom": 1
+        "x": -791.5242434026532,
+        "y": -196.46378569565144,
+        "zoom": 1.100000000000008
     }
 }

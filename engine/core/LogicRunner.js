@@ -43,6 +43,8 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-set-mouse-position',
     'EDGE-get-mouse-position',
     'EDGE-mouse',
+    'EDGE-mouse-look',
+    'EDGE-mouse-over',
     'EDGE-get-screen-position',
     'EDGE-send-message',
     'EDGE-receive-message',
@@ -3482,7 +3484,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
                         'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
@@ -3791,7 +3793,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _calculateMouseResult(node, logicData, index) {
-        const sensor = String(this.resolveData(node, 'sensor', logicData, null, index) || 'Left Click').trim();
+        const nodeType = String(node && node.type ? node.type : '').trim();
+        const forcedSensor = (
+            nodeType === 'EDGE-mouse-look'
+                ? 'Mouse Look'
+                : (nodeType === 'EDGE-mouse-over' ? 'Mouse Over' : '')
+        );
+        const sensor = String(forcedSensor || this.resolveData(node, 'sensor', logicData, null, index) || 'Left Click').trim();
         const filterType = String(this.resolveData(node, 'filterType', logicData, null, index) || 'Any').trim();
         const filterValue = this.resolveData(node, 'filterValue', logicData, null, index);
         const input = this.engine && this.engine.input ? this.engine.input : null;
@@ -3881,6 +3889,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         node.data.point = point;
         node.data.normal = normal;
         node.data.distance = distance;
+        node.data.output = !!triggered;
         node.data.value = value;
         node.data.x = x;
         node.data.y = y;

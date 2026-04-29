@@ -48,19 +48,19 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.9282030001725774,
-          "y": 3.9621018709590086,
-          "z": -5.195542171878705
+          "x": -5.405169819387384,
+          "y": 2.808382070854563,
+          "z": -4.482487208881427
         },
         "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
+          "x": 0.3621394567710083,
+          "y": 0.2019729916259042,
+          "z": 0.7819674418414292
         },
         "scale": {
-          "x": 1.0076604389760146,
-          "y": 7.665598766840478,
-          "z": 6.693209509610789
+          "x": 1.9372171548188042,
+          "y": 1.9372171548188042,
+          "z": 1.9372171548188042
         }
       },
       "physics": {
@@ -244,9 +244,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 21.0206707815895,
-      "shadowNear": 161.5299204009,
-      "shadowFar": 291.4461125549937,
+      "shadowSize": 23.842890469858464,
+      "shadowNear": 162.60728111190846,
+      "shadowFar": 292.5234732660021,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -302,9 +302,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.367318119613172,
+          "x": -2.7384849207498685,
           "y": 2.495742737238588,
-          "z": 3.851941528468841
+          "z": 2.289622773830252
         },
         "rotation": {
           "x": 0,
@@ -323,7 +323,7 @@
         "mass": 1,
         "friction": 0.5,
         "restitution": 5,
-        "linearDamping": 0,
+        "linearDamping": 6,
         "angularDamping": 1,
         "colliderType": "CAPSULE",
         "colliderOffset": {
@@ -462,9 +462,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.766405374216742,
+          "x": -11.35206274576452,
           "y": 1.5174863396684977,
-          "z": 3.8050155245449266
+          "z": 2.75970083281205
         },
         "rotation": {
           "x": 0,
@@ -621,7 +621,7 @@
       "transform": {
         "position": {
           "x": 9.6088741562187,
-          "y": 0.11239069521964673,
+          "y": 0.44253453541872156,
           "z": 0.6603837871917796
         },
         "rotation": {
@@ -696,9 +696,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 9.792755287298277,
-          "y": -0.0043641644104845945,
-          "z": 1.3021361925660546
+          "x": 10.328374652408739,
+          "y": 0.7182483062453011,
+          "z": 2.1898643603930337
         },
         "rotation": {
           "x": 0,
@@ -1136,11 +1136,11 @@
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshPath": "engine/editor/basicGeometry/Cylinder.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "/materials/ground.mat"
+        null
       ],
       "materialSlotNames": [
         "DefaultMaterial"
@@ -1152,9 +1152,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 3.2570940953680827,
-          "y": 0.9575603477526817,
-          "z": 4.0088300127535765
+          "x": 4.205254822199328,
+          "y": 1.5257062561714276,
+          "z": 3.3979605657294556
         },
         "rotation": {
           "x": 0,
@@ -1164,7 +1164,7 @@
         "scale": {
           "x": 6.120867921572852,
           "y": 0.76633384298355,
-          "z": 4.81216390111263
+          "z": 6.02731894036046
         }
       },
       "physics": {
@@ -1175,7 +1175,7 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "BOX",
+        "colliderType": "CYLINDER",
         "colliderOffset": {
           "x": 0,
           "y": 0,
@@ -1195,6 +1195,169 @@
           "x": 0,
           "y": 0,
           "z": 0
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "bloco.001",
+      "uuid": "e38d4809-5430-45a5-9089-3e4e5c0d1d57",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/ground.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "fc5cc492-aa09-4fe3-8fd2-e9f8fac78415"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -2.8410900995123782,
+          "y": 2.808382070854563,
+          "z": -5.612266419256714
+        },
+        "rotation": {
+          "x": 0.5682152090014048,
+          "y": -0.8698184265446482,
+          "z": 1.311751251963455
+        },
+        "scale": {
+          "x": 1.9372171548188042,
+          "y": 1.9372171548188042,
+          "z": 1.9372171548188042
+        }
+      },
+      "physics": {
+        "type": "DYNAMIC",
+        "triggerDetectionEnabled": false,
+        "mass": 300,
+        "friction": 0.5,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60
+      },
+      "scripts": [
+        {
+          "path": "/logics/testeGetVar.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [],
+      "vars": [
+        {
+          "name": "blocoCinza",
+          "type": "Float",
+          "saveEnabled": false,
+          "value": 0
+        }
+      ],
+      "children": []
+    },
+    {
+      "name": "New Sphere",
+      "uuid": "a86a4203-1295-4764-bce7-1522fa47cebb",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        null
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.5878823672048608,
+          "y": 2.028426789931248,
+          "z": -2.179392791240458
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "DYNAMIC",
+        "triggerDetectionEnabled": false,
+        "mass": 200,
+        "friction": 0.5,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "SPHERE",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,

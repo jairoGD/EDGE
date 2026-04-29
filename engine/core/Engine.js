@@ -1390,6 +1390,19 @@ export class Engine {
                     }
                 }
 
+                // KCC mass -> dynamic body pushing behavior.
+                // If mass <= 0, disable pushing. If mass > 0, enable and use this mass.
+                const kccMassRaw = Number(go.mass);
+                const kccMass = (Number.isFinite(kccMassRaw) && kccMassRaw > 0.000001)
+                    ? Math.max(0.000001, kccMassRaw)
+                    : null;
+                if (typeof characterController.setApplyImpulsesToDynamicBodies === 'function') {
+                    characterController.setApplyImpulsesToDynamicBodies(!!kccMass);
+                }
+                if (typeof characterController.setCharacterMass === 'function') {
+                    characterController.setCharacterMass(kccMass);
+                }
+
                 characterController.computeColliderMovement(collider, desiredMove);
                 let corrected = characterController.computedMovement();
 
