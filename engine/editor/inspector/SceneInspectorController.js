@@ -88,15 +88,20 @@ export function createSceneInspectorController(options = {}) {
         const postProcessStack = (engine && typeof engine.getScenePostProcessStack === 'function')
             ? engine.getScenePostProcessStack()
             : [];
-        const postProcessEffectOptions = [
-            { value: 'ambient occlusion', label: 'Ambient Occlusion' },
-            { value: 'vinheta', label: 'Vinheta' },
-            { value: 'bloom', label: 'Bloom' },
-            { value: 'outline', label: 'Outline' },
-            { value: 'monochrome', label: 'Monochrome' },
-            { value: 'solid color', label: 'Solid Color' },
-            { value: 'invert color', label: 'Invert Color' }
-        ];
+        const postProcessDefinitions = (engine && typeof engine.getPostProcessEffectDefinitions === 'function')
+            ? engine.getPostProcessEffectDefinitions()
+            : [];
+        const postProcessDefinitionById = new Map(
+            postProcessDefinitions
+                .filter((definition) => definition && definition.id)
+                .map((definition) => [String(definition.id).toLowerCase(), definition])
+        );
+        const postProcessEffectOptions = postProcessDefinitions.length > 0
+            ? postProcessDefinitions.map((definition) => ({
+                value: String(definition.id).toLowerCase(),
+                label: definition.label || definition.id
+            }))
+            : [{ value: 'ambient occlusion', label: 'Ambient Occlusion' }];
         const escapeInspectorHtml = (value) => String(value ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
@@ -108,60 +113,52 @@ export function createSceneInspectorController(options = {}) {
         };
         const buildPostProcessFields = (entry, index) => {
             if (!entry || !entry.effect) return '';
+            const definition = postProcessDefinitionById.get(String(entry.effect || '').toLowerCase());
+            if (!definition || !Array.isArray(definition.fields) || definition.fields.length === 0) return '';
 
             const inputStyle = 'width:100%; padding:4px 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 11px;';
-            const row = (label, html) => `
-                <div style="display:grid; grid-template-columns: 106px minmax(0, 1fr); gap:8px; align-items:center; margin-bottom:6px;">
+            const row = (label, html, align = 'center') => `
+                <div style="display:grid; grid-template-columns: 106px minmax(0, 1fr); gap:8px; align-items:${align}; margin-bottom:6px;">
                     <label style="font-size:11px; color:var(--editor-text-soft);">${label}</label>
                     ${html}
                 </div>
             `;
-
-            switch (String(entry.effect || '').toLowerCase()) {
-                case 'ambient occlusion':
-                    return `
-                        ${row('AO Radius', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="aoRadius" value="${formatPPNumber(entry.aoRadius, 4.0, 2)}" min="0.1" max="32" step="0.1" style="${inputStyle}">`)}
-                        ${row('AO Intensity', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="aoIntensity" value="${formatPPNumber(entry.aoIntensity, 1.0, 2)}" min="0" max="5" step="0.05" style="${inputStyle}">`)}
-                        ${row('AO Falloff', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="aoDistanceFalloff" value="${formatPPNumber(entry.aoDistanceFalloff, 1.0, 2)}" min="0.01" max="10" step="0.05" style="${inputStyle}">`)}
-                    `;
-                case 'vinheta':
-                    return `
-                        ${row('Offset', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="vignetteOffset" value="${formatPPNumber(entry.vignetteOffset, 1.2, 2)}" min="0.1" max="4" step="0.05" style="${inputStyle}">`)}
-                        ${row('Darkness', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="vignetteDarkness" value="${formatPPNumber(entry.vignetteDarkness, 1.2, 2)}" min="0" max="3" step="0.05" style="${inputStyle}">`)}
-                    `;
-                case 'bloom':
-                    return `
-                        ${row('Strength', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="bloomStrength" value="${formatPPNumber(entry.bloomStrength, 1.2, 2)}" min="0" max="5" step="0.05" style="${inputStyle}">`)}
-                        ${row('Radius', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="bloomRadius" value="${formatPPNumber(entry.bloomRadius, 0.2, 2)}" min="0" max="1" step="0.01" style="${inputStyle}">`)}
-                        ${row('Threshold', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="bloomThreshold" value="${formatPPNumber(entry.bloomThreshold, 0.85, 2)}" min="0" max="1" step="0.01" style="${inputStyle}">`)}
-                    `;
-                case 'outline':
-                    return `
-                        ${row('Color', `<input type="color" class="scene-pp-field" data-pp-index="${index}" data-pp-field="outlineColor" value="${toColorHex(entry.outlineColor, '#ffffff')}" style="width:100%; height:24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">`)}
-                        ${row('Strength', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="outlineStrength" value="${formatPPNumber(entry.outlineStrength, 3.0, 2)}" min="0" max="20" step="0.1" style="${inputStyle}">`)}
-                        ${row('Thickness', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="outlineThickness" value="${formatPPNumber(entry.outlineThickness, 1.0, 2)}" min="0" max="8" step="0.1" style="${inputStyle}">`)}
-                        ${row('Pulse Speed', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="outlinePulseSpeed" value="${formatPPNumber(entry.outlinePulseSpeed, 0.0, 2)}" min="0" max="10" step="0.1" style="${inputStyle}">`)}
-                        <div style="display:grid; grid-template-columns: 106px minmax(0, 1fr); gap:8px; align-items:start;">
-                            <label style="font-size:11px; color:var(--editor-text-soft); margin-top:4px;">Object Names</label>
-                            <textarea class="scene-pp-field" data-pp-index="${index}" data-pp-field="outlineObjects" rows="2" style="${inputStyle} resize:vertical; min-height:44px;" placeholder="Player, Enemy01">${escapeInspectorHtml(entry.outlineObjects || '')}</textarea>
-                        </div>
-                    `;
-                case 'monochrome':
-                    return `
-                        ${row('Strength', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="monochromeStrength" value="${formatPPNumber(entry.monochromeStrength, 1.0, 2)}" min="0" max="1" step="0.01" style="${inputStyle}">`)}
-                    `;
-                case 'solid color':
-                    return `
-                        ${row('Color', `<input type="color" class="scene-pp-field" data-pp-index="${index}" data-pp-field="solidColor" value="${toColorHex(entry.solidColor, '#ff8800')}" style="width:100%; height:24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">`)}
-                        ${row('Opacity', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="solidOpacity" value="${formatPPNumber(entry.solidOpacity, 0.3, 2)}" min="0" max="1" step="0.01" style="${inputStyle}">`)}
-                    `;
-                case 'invert color':
-                    return `
-                        ${row('Strength', `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="invertStrength" value="${formatPPNumber(entry.invertStrength, 1.0, 2)}" min="0" max="1" step="0.01" style="${inputStyle}">`)}
-                    `;
-                default:
-                    return '';
-            }
+            const buildFieldHtml = (field) => {
+                if (!field || !field.key) return '';
+                const fieldKey = String(field.key);
+                const type = String(field.type || 'text').toLowerCase();
+                const rawValue = entry[fieldKey];
+                if (type === 'number') {
+                    const fallback = (definition.defaults && definition.defaults[fieldKey] !== undefined) ? definition.defaults[fieldKey] : 0;
+                    const decimals = Number.isFinite(Number(field.decimals)) ? Number(field.decimals) : 2;
+                    const minAttr = field.min !== undefined ? ` min="${field.min}"` : '';
+                    const maxAttr = field.max !== undefined ? ` max="${field.max}"` : '';
+                    const stepAttr = field.step !== undefined ? ` step="${field.step}"` : ' step="0.01"';
+                    return `<input type="number" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${formatPPNumber(rawValue, fallback, decimals)}"${minAttr}${maxAttr}${stepAttr} style="${inputStyle}">`;
+                }
+                if (type === 'color') {
+                    const fallbackColor = (definition.defaults && definition.defaults[fieldKey] !== undefined) ? definition.defaults[fieldKey] : '#ffffff';
+                    return `<input type="color" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${toColorHex(rawValue, fallbackColor)}" style="width:100%; height:24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">`;
+                }
+                if (type === 'textarea') {
+                    const rows = Number(field.rows) > 0 ? Number(field.rows) : 2;
+                    const placeholder = field.placeholder ? ` placeholder="${escapeInspectorHtml(field.placeholder)}"` : '';
+                    return `<textarea class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" rows="${rows}" style="${inputStyle} resize:vertical; min-height:44px;"${placeholder}>${escapeInspectorHtml(rawValue || '')}</textarea>`;
+                }
+                if (type === 'checkbox' || type === 'boolean') {
+                    return `<input type="checkbox" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" ${rawValue ? 'checked' : ''}>`;
+                }
+                const placeholder = field.placeholder ? ` placeholder="${escapeInspectorHtml(field.placeholder)}"` : '';
+                const textInput = `<input type="text" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${escapeInspectorHtml(rawValue || '')}" style="${inputStyle}"${placeholder}>`;
+                if (field.picker) {
+                    return `<div style="display:flex; gap:6px; align-items:center;">
+                        <div style="flex:1; min-width:0;">${textInput}</div>
+                        <button type="button" class="gc-btn-small scene-pp-browse" data-pp-index="${index}" data-pp-field="${fieldKey}" data-pp-picker="${escapeInspectorHtml(field.picker)}" style="padding:2px 8px; font-size:10px; white-space:nowrap;">Browse...</button>
+                    </div>`;
+                }
+                return textInput;
+            };
+            return definition.fields.map((field) => row(field.label || field.key, buildFieldHtml(field), String(field.type || '').toLowerCase() === 'textarea' ? 'start' : 'center')).join('');
         };
         const postProcessRows = postProcessStack.length > 0
             ? postProcessStack.map((entry, index) => `
@@ -319,6 +316,9 @@ export function createSceneInspectorController(options = {}) {
         const scenePath = scenePathOverride || getCurrentScenePath() || null;
         const cameras = getCamerasInScene();
         const engine = getEngine();
+        const postProcessDefinitions = (engine && typeof engine.getPostProcessEffectDefinitions === 'function')
+            ? engine.getPostProcessEffectDefinitions()
+            : [];
         const dropdown = document.getElementById('scene-initial-camera-select');
 
         if (dropdown) {
@@ -559,27 +559,12 @@ export function createSceneInspectorController(options = {}) {
             };
         }
 
-        const buildDefaultPostProcessEntry = (effect = 'ambient occlusion') => ({
-            effect,
-            enabled: true,
-            aoRadius: 4.0,
-            aoIntensity: 1.0,
-            aoDistanceFalloff: 1.0,
-            vignetteOffset: 1.2,
-            vignetteDarkness: 1.2,
-            bloomStrength: 1.2,
-            bloomRadius: 0.2,
-            bloomThreshold: 0.85,
-            outlineColor: '#ffffff',
-            outlineStrength: 3.0,
-            outlineThickness: 1.0,
-            outlinePulseSpeed: 0.0,
-            outlineObjects: '',
-            monochromeStrength: 1.0,
-            solidColor: '#ff8800',
-            solidOpacity: 0.3,
-            invertStrength: 1.0
-        });
+        const buildDefaultPostProcessEntry = (effect = 'ambient occlusion') => {
+            if (engine && typeof engine.createDefaultScenePostProcessEntry === 'function') {
+                return engine.createDefaultScenePostProcessEntry(effect);
+            }
+            return { effect, enabled: true };
+        };
 
         const getScenePostProcessStack = () => {
             if (!engine || typeof engine.getScenePostProcessStack !== 'function') return [];
@@ -615,22 +600,50 @@ export function createSceneInspectorController(options = {}) {
             };
         });
 
-        const postProcessNumericFields = new Set([
-            'aoRadius',
-            'aoIntensity',
-            'aoDistanceFalloff',
-            'vignetteOffset',
-            'vignetteDarkness',
-            'bloomStrength',
-            'bloomRadius',
-            'bloomThreshold',
-            'outlineStrength',
-            'outlineThickness',
-            'outlinePulseSpeed',
-            'monochromeStrength',
-            'solidOpacity',
-            'invertStrength'
-        ]);
+        const postProcessBrowseButtons = document.querySelectorAll('.scene-pp-browse');
+        postProcessBrowseButtons.forEach((button) => {
+            button.onclick = () => {
+                const index = parseInt(button.dataset.ppIndex, 10);
+                const field = String(button.dataset.ppField || '');
+                const pickerKind = String(button.dataset.ppPicker || '').toLowerCase();
+                if (Number.isNaN(index) || !field) return;
+
+                const stack = getScenePostProcessStack();
+                if (index < 0 || index >= stack.length) return;
+
+                const currentPath = String(stack[index][field] || '').trim();
+                let startPath = getProjectRoot() || 'C:/';
+                if (currentPath) {
+                    const normalizedCurrentPath = normalizePath(currentPath);
+                    const isAbsolute = /^[A-Za-z]:\//.test(normalizedCurrentPath) || normalizedCurrentPath.startsWith('//');
+                    if (isAbsolute) {
+                        startPath = normalizedCurrentPath;
+                    } else if (engine && typeof engine.absolutizePath === 'function') {
+                        startPath = normalizePath(engine.absolutizePath(normalizedCurrentPath));
+                    }
+                }
+
+                const allowedExtensions = pickerKind === 'vertex'
+                    ? ['.vert', '.vs', '.glsl', '.txt']
+                    : ['.frag', '.fs', '.glsl', '.txt'];
+                showPicker('Select Shader File', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    const normalized = normalizePath(pickedPath).trim();
+                    const relativized = normalized ? relativizePath(normalized) : '';
+                    stack[index][field] = normalizePath(relativized || normalized);
+                    applyScenePostProcessStack(stack, true);
+                }, allowedExtensions);
+            };
+        });
+
+        const postProcessFieldTypeMap = new Map();
+        postProcessDefinitions.forEach((definition) => {
+            if (!definition || !Array.isArray(definition.fields)) return;
+            definition.fields.forEach((field) => {
+                if (!field || !field.key) return;
+                postProcessFieldTypeMap.set(String(field.key), String(field.type || 'text').toLowerCase());
+            });
+        });
 
         const handlePostProcessFieldUpdate = (target, rerenderOnChange = false) => {
             if (!target || !target.dataset) return;
@@ -654,16 +667,16 @@ export function createSceneInspectorController(options = {}) {
 
             if (field === 'enabled') {
                 entry.enabled = !!target.checked;
-            } else if (postProcessNumericFields.has(field)) {
+            } else if (postProcessFieldTypeMap.get(field) === 'number') {
                 const value = parseFloat(target.value);
                 if (Number.isNaN(value)) return;
                 entry[field] = value;
-            } else if (field === 'outlineObjects') {
-                entry.outlineObjects = String(target.value || '');
-            } else if (field === 'outlineColor' || field === 'solidColor') {
+            } else if (postProcessFieldTypeMap.get(field) === 'color') {
                 entry[field] = String(target.value || '');
+            } else if (postProcessFieldTypeMap.get(field) === 'checkbox' || postProcessFieldTypeMap.get(field) === 'boolean') {
+                entry[field] = !!target.checked;
             } else {
-                entry[field] = target.value;
+                entry[field] = String(target.value || '');
             }
 
             stack[index] = entry;

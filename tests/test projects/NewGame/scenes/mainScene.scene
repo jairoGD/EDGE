@@ -23,7 +23,14 @@
     "depth": 25,
     "minimumIntensity": 0
   },
-  "scenePostProcessStack": [],
+  "scenePostProcessStack": [
+    {
+      "effect": "monochrome",
+      "enabled": true,
+      "monochromeStrength": 1,
+      "outlineObjectNames": []
+    }
+  ],
   "objects": [
     {
       "name": "bloco",
@@ -246,9 +253,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 46.77806925660283,
-      "shadowNear": 138.0029291015326,
-      "shadowFar": 314.9254503210057,
+      "shadowSize": 44.01520976894197,
+      "shadowNear": 137.91565343360097,
+      "shadowFar": 314.8381746530741,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -1242,9 +1249,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -4.0862652263228725,
-          "y": 5.4616493943496796,
-          "z": 0.6640239019253951
+          "x": -3.685911095707426,
+          "y": 4.69821718280953,
+          "z": 0.8132974488553786
         },
         "rotation": {
           "x": 0,
