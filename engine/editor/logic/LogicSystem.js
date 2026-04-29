@@ -6554,6 +6554,7 @@ const LogicUI = {
 
     _isInputMappingPickerPort(node, port) {
         if (!node || !port) return false;
+        if (port.inputMappingPicker === true) return true;
         if (String(port.id || '') !== 'keyName') return false;
         const nodeType = String(node.type || '');
         return nodeType === 'EDGE-key' || nodeType === 'EDGE-on-input';
@@ -6568,7 +6569,7 @@ const LogicUI = {
         }
     },
 
-    _getInputMappingSuggestions(node = null) {
+    _getInputMappingSuggestions(node = null, port = null) {
         const liveGCData = (typeof window.getGCDataFromUI === 'function')
             ? window.getGCDataFromUI()
             : null;
@@ -6618,6 +6619,10 @@ const LogicUI = {
         const dedupedAxes = dedupeEntries(axisEntries);
         const allDeduped = dedupeEntries([...dedupedActions, ...dedupedAxes]);
 
+        const forcedKind = String(port && port.inputMappingKind ? port.inputMappingKind : '').trim().toLowerCase();
+        if (forcedKind === 'axis') return dedupeEntries([...dedupedAxes, ...dedupedActions]);
+        if (forcedKind === 'action') return dedupeEntries([...dedupedActions, ...dedupedAxes]);
+
         if (!node) return allDeduped;
         const stateRaw = String(node.data && node.data.state ? node.data.state : '').trim().toLowerCase();
         if (stateRaw === 'axis') {
@@ -6632,6 +6637,7 @@ const LogicUI = {
 
         const onPick = typeof options.onPick === 'function' ? options.onPick : null;
         const pickerNode = options && options.node ? options.node : null;
+        const pickerPort = options && options.port ? options.port : null;
         const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
         const currentLower = currentValue.toLowerCase();
 
@@ -6689,7 +6695,7 @@ const LogicUI = {
         const renderList = (filter = '') => {
             listContainer.innerHTML = '';
             const safeFilter = String(filter == null ? '' : filter).trim().toLowerCase();
-            const suggestions = this._getInputMappingSuggestions(pickerNode);
+            const suggestions = this._getInputMappingSuggestions(pickerNode, pickerPort);
             const filtered = suggestions.filter((entry) => {
                 const value = String(entry && entry.value ? entry.value : '').toLowerCase();
                 const kind = String(entry && entry.kind ? entry.kind : '').toLowerCase();
@@ -6859,6 +6865,7 @@ const LogicUI = {
             this._showLogicInputMappingPicker(button, {
                 currentValue: input.value,
                 node,
+                port,
                 onPick: (pickedValue) => {
                     node.data[port.id] = pickedValue;
                     input.value = pickedValue;
@@ -6874,6 +6881,7 @@ const LogicUI = {
 
     _isTagPickerPort(node, port) {
         if (!node || !port) return false;
+        if (port.tagPicker === true) return true;
         if (String(port.id || '') !== 'tag') return false;
         const nodeType = String(node.type || '');
         return (

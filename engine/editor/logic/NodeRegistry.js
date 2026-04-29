@@ -2749,8 +2749,8 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Player', type: 'object', description: 'The Player Character to move' },
-                    { id: 'horizontal', label: 'Horiz. Axis', type: 'object', inline: true, description: 'Raw String Input (e.g Horizontal) or Float Link' },
-                    { id: 'vertical', label: 'Vert. Axis', type: 'object', inline: true, description: 'Raw String Input (e.g Vertical) or Float Link' },
+                    { id: 'horizontal', label: 'Horiz. Axis', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Raw String Input (e.g Horizontal) or Float Link' },
+                    { id: 'vertical', label: 'Vert. Axis', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Raw String Input (e.g Vertical) or Float Link' },
                     { id: 'moveSpeed', label: 'Move Speed', type: 'float', inline: true, defaultValue: 5.0, description: 'Movement Velocity' },
                     { id: 'relativeBy', label: 'Relative By', type: 'object', description: 'Optional: Object to make movement relative to (e.g Camera). Use \"@camera\" for active camera.' },
                     { id: 'forwardAxis', label: 'Forward Axis', type: 'select', inline: true, options: ['+Z', '-Z', '+X', '-X', '+Y', '-Y'], description: 'Mesh default facing direction' },
@@ -2814,8 +2814,8 @@ export class NodeRegistry {
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Camera', type: 'object', description: 'The Scene Camera Object to control' },
                     { id: 'player', label: 'Player', type: 'object', description: 'The Player Character/Target to orbit around' },
-                    { id: 'axisX', label: 'Axis X', type: 'object', inline: true, description: 'Raw String Input Name (e.g Mouse X) or Float Logic Link' },
-                    { id: 'axisY', label: 'Axis Y', type: 'object', inline: true, description: 'Raw String Input Name (e.g Mouse Y) or Float Logic Link' },
+                    { id: 'axisX', label: 'Axis X', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Raw String Input Name (e.g Mouse X) or Float Logic Link' },
+                    { id: 'axisY', label: 'Axis Y', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Raw String Input Name (e.g Mouse Y) or Float Logic Link' },
                     { id: 'minDist', label: 'Min Dist', type: 'float', inline: true, defaultValue: 2.0, description: 'Absolute Minimum Cam Distance allowed' },
                     { id: 'maxDist', label: 'Max Dist', type: 'float', inline: true, defaultValue: 10.0, description: 'Absolute Maximum Cam Distance allowed' },
                     { id: 'baseDist', label: 'Base Distance', type: 'float', inline: true, defaultValue: 5.0, description: 'Dynamic Zoom Parameter (Can be overwritten by Links)' },
@@ -2825,7 +2825,7 @@ export class NodeRegistry {
                     { id: 'camOffset', label: 'Cam offset adjust', type: 'vec2', inline: true, defaultValue: { x: 0, y: 0 }, axisLabels: { x: 'H', y: 'V' }, description: 'Framing offset relative to camera axes (H = horizontal, V = vertical)' },
                     { id: 'invX', label: 'Invert X', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Horizontal Look Direction' },
                     { id: 'invY', label: 'Invert Y', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Vertical Look Direction' },
-                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, defaultValue: '', description: 'Collision Tag for raycast Anti-Clipping (e.g Use \"static\" to collide against all map terrain)' }
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision Tag for raycast Anti-Clipping (e.g Use \"static\" to collide against all map terrain)' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
