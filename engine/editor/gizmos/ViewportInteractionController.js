@@ -19,6 +19,8 @@ export function createViewportInteractionController(options = {}) {
 
     const SetTransformCommand = options.SetTransformCommand || globalThis.SetTransformCommand;
     const CompositeCommand = options.CompositeCommand || globalThis.CompositeCommand;
+    const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
+    const CONTEXT_ACTION_HIDE_EVENT = 'editor-context-action-hide';
 
     const window = windowRef;
     const document = documentRef;
@@ -66,6 +68,21 @@ export function createViewportInteractionController(options = {}) {
             return consumed;
         }
 
+        function emitContextActionShow(detail = {}) {
+            if (typeof window.dispatchEvent !== 'function') return;
+            window.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, { detail }));
+        }
+
+        function emitContextActionHide(detail = {}) {
+            if (typeof window.dispatchEvent !== 'function') return;
+            window.dispatchEvent(new CustomEvent(CONTEXT_ACTION_HIDE_EVENT, { detail }));
+        }
+
+        function markSnapActionApplied() {
+            if (!window.dragContextAction) return;
+            window.dragContextAction.snapApplied = true;
+        }
+
         window.addEventListener('mousedown', (event) => {
             // Only trigger on canvas
             const canvas = document.querySelector('#gl-canvas');
@@ -101,6 +118,10 @@ export function createViewportInteractionController(options = {}) {
                                 }));
                             }
                         }
+                        window.dragContextAction = {
+                            mode: window.currentMode,
+                            snapApplied: false
+                        };
 
                         // Drag snap context
                         if (window.activeGizmo.target) {
@@ -186,6 +207,7 @@ export function createViewportInteractionController(options = {}) {
                     }
                 }
 
+                emitContextActionHide({ reason: 'viewport-empty-click' });
                 if (!event.shiftKey) {
                     clearObjectAndAssetSelection(true);
                 }
@@ -299,11 +321,14 @@ export function createViewportInteractionController(options = {}) {
             if (!raycaster.ray.intersectPlane(window.dragPlane, window.intersectionPoint)) return;
 
             const snapEnabled = isSnapEnabled(event);
-            const moveSnapStep = 1;
-            const rotateSnapStep = Math.PI / 4;
-            const scaleSnapStep = 1;
-            const moveSnapResponsiveness = 1;
-            const scaleSnapResponsiveness = 1;
+            const snapSettings = (typeof window.getSnapSettings === 'function'
+                ? (window.getSnapSettings() || {})
+                : (window.snapSettings || {}));
+            const moveSnapStep = Math.max(1e-6, Number(snapSettings.moveStep) || 1);
+            const rotateSnapStep = Math.max(1e-6, Number(snapSettings.rotateStep) || (Math.PI / 4));
+            const scaleSnapStep = Math.max(1e-6, Number(snapSettings.scaleStep) || 1);
+            const moveSnapResponsiveness = Math.max(1, Number(snapSettings.moveResponsiveness) || 1);
+            const scaleSnapResponsiveness = Math.max(1, Number(snapSettings.scaleResponsiveness) || 1);
 
             window.worldDelta.subVectors(window.intersectionPoint, window.previousPoint);
             window.previousPoint.copy(window.intersectionPoint);
@@ -383,6 +408,7 @@ export function createViewportInteractionController(options = {}) {
                     }
 
                     if (Math.abs(rotX) < 1e-8 && Math.abs(rotY) < 1e-8) return;
+                    if (snapEnabled) markSnapActionApplied();
 
                     // Apply to target (or MultiSelectionProxy)
                     window.activeGizmo.target.rotateOnWorldAxis(camUp, rotX);
@@ -461,6 +487,7 @@ export function createViewportInteractionController(options = {}) {
                 }
 
                 if (Math.abs(rotationAmount) < 1e-8) return;
+                if (snapEnabled) markSnapActionApplied();
 
                 window.activeGizmo.target.rotateOnWorldAxis(window.axisVector.normalize(), rotationAmount);
 
@@ -525,6 +552,7 @@ export function createViewportInteractionController(options = {}) {
                                 axisDir.normalize();
                                 const rawAmount = moveVector.dot(axisDir);
                                 const snappedAmount = consumeSnapDelta(moveSnap, 'axis', rawAmount, moveSnapStep, moveSnapResponsiveness);
+                                if (Math.abs(snappedAmount) > 1e-8) markSnapActionApplied();
                                 moveVector = axisDir.multiplyScalar(snappedAmount);
                             } else {
                                 moveVector.set(0, 0, 0);
@@ -533,11 +561,17 @@ export function createViewportInteractionController(options = {}) {
                             const snappedX = consumeSnapDelta(moveSnap, 'x', moveVector.x, moveSnapStep, moveSnapResponsiveness);
                             const snappedY = consumeSnapDelta(moveSnap, 'y', moveVector.y, moveSnapStep, moveSnapResponsiveness);
                             const snappedZ = consumeSnapDelta(moveSnap, 'z', moveVector.z, moveSnapStep, moveSnapResponsiveness);
+                            if (Math.abs(snappedX) > 1e-8 || Math.abs(snappedY) > 1e-8 || Math.abs(snappedZ) > 1e-8) {
+                                markSnapActionApplied();
+                            }
                             moveVector.set(snappedX, snappedY, snappedZ);
                         } else if (window.selectedAxis === 'XYZ') {
                             const snappedX = consumeSnapDelta(moveSnap, 'x', moveVector.x, moveSnapStep, moveSnapResponsiveness);
                             const snappedY = consumeSnapDelta(moveSnap, 'y', moveVector.y, moveSnapStep, moveSnapResponsiveness);
                             const snappedZ = consumeSnapDelta(moveSnap, 'z', moveVector.z, moveSnapStep, moveSnapResponsiveness);
+                            if (Math.abs(snappedX) > 1e-8 || Math.abs(snappedY) > 1e-8 || Math.abs(snappedZ) > 1e-8) {
+                                markSnapActionApplied();
+                            }
                             moveVector.set(snappedX, snappedY, snappedZ);
                         }
                     }
@@ -572,20 +606,25 @@ export function createViewportInteractionController(options = {}) {
                         if (window.selectedAxis === 'XYZ') {
                             // UNIFORM SCALE
                             const uniformAmount = consumeSnapDelta(scaleSnap, 'uniform', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(uniformAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.addScalar(uniformAmount);
                         } else if (window.selectedAxis === 'XZ') {
                             // XZ PLANE SCALE
                             const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.x += axisAmount;
                             window.activeGizmo.target.scale.z += axisAmount;
                         } else if (window.selectedAxis === 'X') {
                             const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.x += axisAmount;
                         } else if (window.selectedAxis === 'Y') {
                             const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.y += axisAmount;
                         } else if (window.selectedAxis === 'Z') {
                             const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.z += axisAmount;
                         }
                     } else {
@@ -732,6 +771,17 @@ export function createViewportInteractionController(options = {}) {
                 window.dragSnapRotation = null;
                 window.dragSnapMoveAccum = null;
                 window.dragSnapScaleAccum = null;
+                if (window.dragContextAction && window.dragContextAction.snapApplied) {
+                    const snapSettings = (typeof window.getSnapSettings === 'function')
+                        ? (window.getSnapSettings() || null)
+                        : (window.snapSettings || null);
+                    emitContextActionShow({
+                        action: 'snap',
+                        mode: window.dragContextAction.mode,
+                        settings: snapSettings
+                    });
+                }
+                window.dragContextAction = null;
 
                 // Final Inspector refresh after manipulation ends
                 if (window.refreshInspector) window.refreshInspector();

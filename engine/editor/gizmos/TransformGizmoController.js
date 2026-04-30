@@ -3,6 +3,8 @@ import { RotationGizmo } from './RotationGizmo.js?v=4';
 import { ScaleGizmo } from './ScaleGizmo.js?v=4';
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
+
 const WINDOW_STATE_KEYS = [
     'activeGizmo',
     'positionGizmo',
@@ -19,7 +21,8 @@ const WINDOW_STATE_KEYS = [
     'worldDelta',
     'axisVector',
     'multiSelectionProxy',
-    'isSnapEnabled'
+    'isSnapEnabled',
+    'snapSettings'
 ];
 
 function ensureWindowStateProxy(windowRef, state, key) {
@@ -40,6 +43,24 @@ function ensureWindowStateProxy(windowRef, state, key) {
 
 function ensureWindowStateProxies(windowRef, state) {
     WINDOW_STATE_KEYS.forEach((key) => ensureWindowStateProxy(windowRef, state, key));
+}
+
+function sanitizePositive(value, fallback, min = 1e-6) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.max(min, numeric);
+}
+
+function normalizeSnapSettings(current = {}, patch = {}) {
+    const base = current && typeof current === 'object' ? current : {};
+    const next = patch && typeof patch === 'object' ? patch : {};
+    return {
+        moveStep: sanitizePositive(next.moveStep, sanitizePositive(base.moveStep, 1)),
+        rotateStep: sanitizePositive(next.rotateStep, sanitizePositive(base.rotateStep, Math.PI / 4)),
+        scaleStep: sanitizePositive(next.scaleStep, sanitizePositive(base.scaleStep, 1)),
+        moveResponsiveness: sanitizePositive(next.moveResponsiveness, sanitizePositive(base.moveResponsiveness, 1)),
+        scaleResponsiveness: sanitizePositive(next.scaleResponsiveness, sanitizePositive(base.scaleResponsiveness, 1))
+    };
 }
 
 export function createTransformGizmoController(options = {}) {
@@ -66,7 +87,8 @@ export function createTransformGizmoController(options = {}) {
         worldDelta: new THREERef.Vector3(),
         axisVector: new THREERef.Vector3(),
         multiSelectionProxy: null,
-        isSnapEnabled: false
+        isSnapEnabled: false,
+        snapSettings: normalizeSnapSettings()
     };
 
     ensureWindowStateProxies(windowRef, state);
@@ -217,6 +239,9 @@ export function createTransformGizmoController(options = {}) {
 
         refreshTransformToolbarButtons();
         updateGizmoVisibility();
+        if (typeof windowRef.dispatchEvent === 'function') {
+            windowRef.dispatchEvent(new CustomEvent('editor-transform-mode-changed', { detail: { mode } }));
+        }
     }
 
     function toggleLocal() {
@@ -229,6 +254,24 @@ export function createTransformGizmoController(options = {}) {
         if (typeof forceEnabled === 'boolean') state.isSnapEnabled = forceEnabled;
         else state.isSnapEnabled = !state.isSnapEnabled;
         refreshTransformToolbarButtons();
+        if (state.isSnapEnabled && typeof windowRef.dispatchEvent === 'function') {
+            windowRef.dispatchEvent(new CustomEvent(CONTEXT_ACTION_SHOW_EVENT, {
+                detail: {
+                    action: 'snap',
+                    mode: state.currentMode,
+                    settings: getSnapSettings()
+                }
+            }));
+        }
+    }
+
+    function getSnapSettings() {
+        return { ...state.snapSettings };
+    }
+
+    function updateSnapSettings(partial = {}) {
+        state.snapSettings = normalizeSnapSettings(state.snapSettings, partial);
+        return getSnapSettings();
     }
 
     function wrapEngineUpdate(engine) {
@@ -273,6 +316,8 @@ export function createTransformGizmoController(options = {}) {
         windowRef.setMode = setMode;
         windowRef.toggleLocal = toggleLocal;
         windowRef.toggleSnap = toggleSnap;
+        windowRef.getSnapSettings = getSnapSettings;
+        windowRef.updateSnapSettings = updateSnapSettings;
         windowRef.updateGizmoVisibility = updateGizmoVisibility;
         windowRef.initGizmos = initGizmos;
         return controller;
@@ -315,6 +360,8 @@ export function createTransformGizmoController(options = {}) {
         setMode,
         toggleLocal,
         toggleSnap,
+        getSnapSettings,
+        updateSnapSettings,
         updateGizmoVisibility,
         updateGizmoWithTarget,
         updateGizmoForMultiSelection

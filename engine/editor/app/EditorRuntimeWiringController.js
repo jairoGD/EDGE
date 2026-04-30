@@ -1,5 +1,5 @@
-﻿import { createEditorStartupInteractionBootstrapController } from './EditorStartupInteractionBootstrapController.js?v=2';
-import { getEditorStartupInteractionBootstrapDependencies } from './EditorStartupInteractionBootstrapDependencies.js?v=26';
+import { createEditorStartupInteractionBootstrapController } from './EditorStartupInteractionBootstrapController.js?v=3';
+import { getEditorStartupInteractionBootstrapDependencies } from './EditorStartupInteractionBootstrapDependencies.js?v=29';
 
 export function wireEditorRuntimeStartup({
     THREE,
@@ -70,3 +70,4 @@ export function wireEditorRuntimeStartup({
         lineThreshold: 0.05
     });
 }
+

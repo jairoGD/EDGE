@@ -4,11 +4,12 @@ import { createPrefabEditModeController } from '../prefabs/PrefabEditModeControl
 import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=26';
 import { createAssetSidebarController } from '../assets/AssetSidebarController.js?v=12';
-import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=2';
+import { createEditorInteractionBootstrapController } from './EditorInteractionBootstrapController.js?v=3';
 import { createPilotCameraController } from '../camera/PilotCameraController.js?v=2';
 import { createRaycastController } from '../selection/RaycastController.js?v=1';
 import { createEditorHotkeysController } from '../input/EditorHotkeysController.js?v=4';
-import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=3';
+import { createViewportInteractionController } from '../gizmos/ViewportInteractionController.js?v=4';
+import { createContextActionPanelController } from '../ui/ContextActionPanelController.js?v=3';
 import {
     DeleteObjectCommand,
     CompositeCommand,
@@ -29,6 +30,7 @@ export function getEditorStartupInteractionBootstrapDependencies() {
         createRaycastController,
         createEditorHotkeysController,
         createViewportInteractionController,
+        createContextActionPanelController,
         DeleteObjectCommand,
         CompositeCommand,
         DuplicateObjectCommand,

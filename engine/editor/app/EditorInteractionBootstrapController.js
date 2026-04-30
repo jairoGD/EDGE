@@ -11,6 +11,7 @@ export function createEditorInteractionBootstrapController(options = {}) {
     const createRaycastControllerRef = options.createRaycastController || null;
     const createEditorHotkeysControllerRef = options.createEditorHotkeysController || null;
     const createViewportInteractionControllerRef = options.createViewportInteractionController || null;
+    const createContextActionPanelControllerRef = options.createContextActionPanelController || null;
 
     if (!createPilotCameraControllerRef
         || !createRaycastControllerRef
@@ -111,11 +112,26 @@ export function createEditorInteractionBootstrapController(options = {}) {
         CompositeCommand
     });
 
+    const contextActionPanelController = createContextActionPanelControllerRef
+        ? createContextActionPanelControllerRef({
+            windowRef: windowRef,
+            documentRef: documentRef,
+            getViewportHost: () => documentRef.getElementById('panel-viewport-container'),
+            getSnapSettings: () => (typeof windowRef.getSnapSettings === 'function'
+                ? windowRef.getSnapSettings()
+                : (windowRef.snapSettings || null)),
+            updateSnapSettings: (partial) => (typeof windowRef.updateSnapSettings === 'function'
+                ? windowRef.updateSnapSettings(partial)
+                : null)
+        })
+        : null;
+
     if (typeof windowRef.initMarquee === 'function') {
         windowRef.initMarquee();
     }
 
     const controller = {
+        contextActionPanelController,
         raycastController,
         raycaster,
         getMouseRay: (event) => getMouseRay(event)
