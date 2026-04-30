@@ -2177,6 +2177,39 @@ export class NodeRegistry {
                     { id: 'output', label: 'Widget', type: 'object' }
                 ]
             },
+            'EDGE-gui-world-position': {
+                type: 'EDGE-gui-world-position',
+                title: 'GUI WORLD POSITION',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    {
+                        id: 'usePerspective',
+                        label: 'Perspective',
+                        type: 'toggle',
+                        inline: true,
+                        description:"Parallax adjust for perspective mode.",
+                        rerenderOnChange: true,
+                        defaultValue: false
+                    },
+                    {
+                        id: 'perspectiveDistance',
+                        label: 'Depth',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 10,
+                        min: 0.001,
+                        description:"Distance from the camera",
+                        visibleFor: { field: 'usePerspective', values: [true] }
+                    }
+                ],
+                outputs: [
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'mouse', label: 'Mouse', type: 'vec2' }
+                ]
+            },
             'EDGE-set-widget-text': {
                 type: 'EDGE-set-widget-text',
                 title: 'SET WIDGET TEXT',

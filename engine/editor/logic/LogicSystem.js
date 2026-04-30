@@ -6306,6 +6306,9 @@ const LogicUI = {
             input.checked = !input.checked;
             node.data[port.id] = input.checked;
             this.notifyNodeDataChanged(node);
+            if (port.rerenderOnChange === true && window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                window.logicSystemInstance.reRenderNode(node);
+            }
         });
 
         clickTarget.appendChild(input);
