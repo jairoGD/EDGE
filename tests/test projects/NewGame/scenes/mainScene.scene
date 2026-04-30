@@ -48,14 +48,14 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -5.405169819387384,
+          "x": 5.208347465296114,
           "y": 2.808382070854563,
-          "z": -4.482487208881427
+          "z": 0.6289887286395608
         },
         "rotation": {
           "x": 0.3621394567710083,
           "y": 0.2019729916259042,
-          "z": 0.7819674418414292
+          "z": 0.7819674418414289
         },
         "scale": {
           "x": 1.9372171548188042,
@@ -94,7 +94,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [
         {
@@ -183,7 +184,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -214,9 +216,9 @@
       "vars": [],
       "transform": {
         "position": {
-          "x": -3.4984875274360356,
+          "x": -2.5540877501738883,
           "y": 3.3256861170061764,
-          "z": 5.292417769642009
+          "z": 6.000752813519313
         },
         "rotation": {
           "x": 3.061581686622421,
@@ -244,9 +246,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 23.842890469858464,
-      "shadowNear": 162.60728111190846,
-      "shadowFar": 292.5234732660021,
+      "shadowSize": 46.58752722297105,
+      "shadowNear": 138.19032529060212,
+      "shadowFar": 315.11284651007526,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -302,9 +304,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.7384849207498685,
+          "x": -3.096458638818891,
           "y": 2.495742737238588,
-          "z": 2.289622773830252
+          "z": 6.362420359911351
         },
         "rotation": {
           "x": 0,
@@ -320,7 +322,7 @@
       "physics": {
         "type": "CHARACTER",
         "triggerDetectionEnabled": true,
-        "mass": 1,
+        "mass": 5,
         "friction": 0.5,
         "restitution": 5,
         "linearDamping": 6,
@@ -348,7 +350,8 @@
         },
         "fallSpeed": 60,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [
         {
@@ -394,9 +397,9 @@
           "z": 0
         },
         "scale": {
-          "x": 20.938632416270927,
+          "x": 48.495991487324105,
           "y": 0.6044253154904251,
-          "z": 20.177817188186317
+          "z": 32.08497754358757
         }
       },
       "physics": {
@@ -430,7 +433,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [
@@ -462,9 +466,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -11.35206274576452,
-          "y": 1.5174863396684977,
-          "z": 2.75970083281205
+          "x": -2.490277966455338,
+          "y": 2.624266164789139,
+          "z": 0.519930862067171
         },
         "rotation": {
           "x": 0,
@@ -473,15 +477,15 @@
         },
         "scale": {
           "x": 6.120867921572852,
-          "y": 0.76633384298355,
+          "y": 2.6617704062342957,
           "z": 4.81216390111263
         }
       },
       "physics": {
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 0,
+        "mass": 5,
+        "friction": 2,
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
@@ -508,7 +512,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [
         {
@@ -544,12 +549,12 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.821841017269202,
-          "y": -0.469906383492096,
-          "z": -7.353136861576914
+          "x": 5.65548663373775,
+          "y": 1.6697359279129156,
+          "z": -8.668961493923543
         },
         "rotation": {
-          "x": 0.2994965458188717,
+          "x": 0,
           "y": 0,
           "z": 0
         },
@@ -563,7 +568,7 @@
         "type": "STATIC",
         "triggerDetectionEnabled": false,
         "mass": 1,
-        "friction": 0,
+        "friction": 0.2,
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
@@ -590,10 +595,13 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [],
+      "tags": [
+        "obstacle"
+      ],
       "vars": [],
       "children": []
     },
@@ -666,7 +674,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -742,7 +751,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -791,7 +801,7 @@
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
         "mass": 1,
-        "friction": 0,
+        "friction": 1,
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
@@ -818,7 +828,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -894,7 +905,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -970,7 +982,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -1046,7 +1059,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -1122,7 +1136,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -1136,7 +1151,7 @@
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Cylinder.model",
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
@@ -1152,9 +1167,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 4.205254822199328,
+          "x": 4.677959054006451,
           "y": 1.5257062561714276,
-          "z": 3.3979605657294556
+          "z": 2.0821359333828258
         },
         "rotation": {
           "x": 0,
@@ -1164,18 +1179,18 @@
         "scale": {
           "x": 6.120867921572852,
           "y": 0.76633384298355,
-          "z": 6.02731894036046
+          "z": 2.6098618985553923
         }
       },
       "physics": {
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
         "mass": 1,
-        "friction": 0,
+        "friction": 3,
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "CYLINDER",
+        "colliderType": "BOX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
@@ -1198,7 +1213,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],
@@ -1228,14 +1244,14 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.8410900995123782,
-          "y": 2.808382070854563,
-          "z": -5.612266419256714
+          "x": -3.685911095707426,
+          "y": 4.69821718280953,
+          "z": 0.8132974488553786
         },
         "rotation": {
-          "x": 0.5682152090014048,
-          "y": -0.8698184265446482,
-          "z": 1.311751251963455
+          "x": 0,
+          "y": 0,
+          "z": 0
         },
         "scale": {
           "x": 1.9372171548188042,
@@ -1246,7 +1262,7 @@
       "physics": {
         "type": "DYNAMIC",
         "triggerDetectionEnabled": false,
-        "mass": 300,
+        "mass": 1,
         "friction": 0.5,
         "restitution": 0,
         "linearDamping": 0.04,
@@ -1274,7 +1290,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [
         {
@@ -1315,9 +1332,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.5878823672048608,
-          "y": 2.028426789931248,
-          "z": -2.179392791240458
+          "x": 3.4514274707719856,
+          "y": 2.3489695638847783,
+          "z": 2.5944037846880996
         },
         "rotation": {
           "x": 0,
@@ -1361,7 +1378,8 @@
         },
         "fallSpeed": 15,
         "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
       "tags": [],

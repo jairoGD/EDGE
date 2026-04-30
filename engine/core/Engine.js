@@ -32,6 +32,15 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js';
+import {
+    createDefaultPostProcessConfig,
+    getPostProcessEffectCatalog,
+    getPostProcessEffectDescriptor,
+    normalizePostProcessEffect,
+    normalizePostProcessNameList,
+    normalizeScenePostProcessEntry
+} from './postprocess/PostProcessRegistry.js';
 import {
     MAX_LAYER_RAMP_COLOR_COUNT,
     flattenTextureLayerTree,
@@ -41,27 +50,7 @@ import {
 
 const GIZMO_LAYER = 1;
 
-const DEFAULT_POST_PROCESS_CONFIG = {
-    effect: 'none',
-    enabled: true,
-    aoRadius: 4.0,
-    aoIntensity: 1.0,
-    aoDistanceFalloff: 1.0,
-    vignetteOffset: 1.2,
-    vignetteDarkness: 1.2,
-    bloomStrength: 1.2,
-    bloomRadius: 0.2,
-    bloomThreshold: 0.85,
-    outlineColor: '#ffffff',
-    outlineStrength: 3.0,
-    outlineThickness: 1.0,
-    outlinePulseSpeed: 0.0,
-    outlineObjectNames: [],
-    monochromeStrength: 1.0,
-    solidColor: '#ff8800',
-    solidOpacity: 0.3,
-    invertStrength: 1.0
-};
+const DEFAULT_POST_PROCESS_CONFIG = createDefaultPostProcessConfig();
 
 export class Engine {
     constructor(canvas, isEditorMode = false, options = {}) {
@@ -188,9 +177,13 @@ export class Engine {
         this.postProcessGTAOPass = null;
         this.postProcessGTAOPostPass = null;
         this.postProcessAODepthTarget = null;
+        this.postProcessAODepthTargetsBySlot = new Map();
+        this.postProcessNormalTarget = null;
+        this.postProcessNormalOverrideMaterial = null;
         this.layerDepthFactorTarget = null;
         this.layerSceneColorTarget = null;
         this.postProcessOutlinePass = null;
+        this.postProcessToonLinePass = null;
         this.postProcessMonochromePass = null;
         this.postProcessSolidColorPass = null;
         this.postProcessInvertPass = null;
@@ -428,6 +421,9 @@ export class Engine {
                 go._kccJumpCount = 0;
                 if (!go._kccDesiredVelocity) go._kccDesiredVelocity = new THREE.Vector3();
                 else go._kccDesiredVelocity.set(0, 0, 0);
+                if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
+                else go._kccPlanarVelocity.set(0, 0, 0);
+                go._kccSurfaceFriction = 1.0;
                 if (!go._kccExternalDisplacement) go._kccExternalDisplacement = new THREE.Vector3();
                 else go._kccExternalDisplacement.set(0, 0, 0);
                 if (!go._kccForcedDisplacement) go._kccForcedDisplacement = new THREE.Vector3();
@@ -1313,10 +1309,52 @@ export class Engine {
                 if (!collider) return;
 
                 const desiredVelocity = go._kccDesiredVelocity || new THREE.Vector3();
+                const desiredTargetVelX = Number(desiredVelocity.x) || 0;
+                const desiredTargetVelZ = Number(desiredVelocity.z) || 0;
+                if (!go._kccPlanarVelocity) go._kccPlanarVelocity = new THREE.Vector3();
+                const planarVelocity = go._kccPlanarVelocity;
+                const hasMoveInput = (Math.abs(desiredTargetVelX) > 0.0001) || (Math.abs(desiredTargetVelZ) > 0.0001);
+                const hasGroundSupport = !!(go._hadKccGrounded && go._hadPlatformContact && go._standingOn);
+
+                let supportFriction = Number(go.friction);
+                if (hasGroundSupport) {
+                    supportFriction = Number(go._standingOn && go._standingOn.friction);
+                }
+                if (!Number.isFinite(supportFriction)) supportFriction = 1.0;
+                const characterFrictionScaleRaw = Number(go.characterSurfaceFrictionScale);
+                const characterFrictionScale = Number.isFinite(characterFrictionScaleRaw)
+                    ? Math.max(0, characterFrictionScaleRaw)
+                    : 1.0;
+                supportFriction *= characterFrictionScale;
+                supportFriction = Math.max(0, Math.min(1, supportFriction));
+                go._kccSurfaceFriction = supportFriction;
+
+                if (hasGroundSupport) {
+                    // Surface traction model:
+                    // high friction -> quick response + quick stop
+                    // low friction -> slippery inertia
+                    const accelRate = 2.0 + (28.0 * supportFriction);
+                    const decelRate = 0.05 + (22.0 * supportFriction);
+                    const responseRate = hasMoveInput ? accelRate : decelRate;
+                    const blend = 1.0 - Math.exp(-responseRate * deltaTime);
+                    planarVelocity.x += (desiredTargetVelX - planarVelocity.x) * blend;
+                    planarVelocity.z += (desiredTargetVelZ - planarVelocity.z) * blend;
+
+                    // Tiny residual drag on pure ice to avoid infinite drift from numeric residue.
+                    if (!hasMoveInput && supportFriction < 0.02) {
+                        const tinyDrag = Math.max(0, 1 - (deltaTime * 0.015));
+                        planarVelocity.x *= tinyDrag;
+                        planarVelocity.z *= tinyDrag;
+                    }
+                } else {
+                    // Keep previous behavior when airborne/unresolved support.
+                    planarVelocity.set(desiredTargetVelX, 0, desiredTargetVelZ);
+                }
+
                 const desiredMove = new THREE.Vector3(
-                    (Number(desiredVelocity.x) || 0) * deltaTime,
+                    planarVelocity.x * deltaTime,
                     0,
-                    (Number(desiredVelocity.z) || 0) * deltaTime
+                    planarVelocity.z * deltaTime
                 );
                 if (!Number.isFinite(go._kccGroundGraceTime)) go._kccGroundGraceTime = 0;
 
@@ -3649,50 +3687,42 @@ export class Engine {
     // --- POST PROCESSING ---
 
     _normalizePostProcessEffect(effect) {
-        const normalized = String(effect || 'none').trim().toLowerCase();
-        switch (normalized) {
-            case 'ao':
-            case 'ambient occlusion':
-                return 'ambient occlusion';
-            case 'vignette':
-            case 'vinheta':
-                return 'vinheta';
-            case 'bloom':
-                return 'bloom';
-            case 'outline':
-                return 'outline';
-            case 'monochrome':
-            case 'grayscale':
-                return 'monochrome';
-            case 'solid':
-            case 'solid color':
-            case 'color':
-                return 'solid color';
-            case 'invert':
-            case 'invert color':
-                return 'invert color';
-            default:
-                return 'none';
-        }
+        return normalizePostProcessEffect(effect);
     }
 
     _normalizePostProcessNameList(listValue) {
-        if (Array.isArray(listValue)) {
-            return listValue
-                .map((name) => String(name || '').trim())
-                .filter((name) => name.length > 0);
-        }
+        return normalizePostProcessNameList(listValue);
+    }
 
-        if (typeof listValue === 'string') {
-            return listValue
-                .split(/[\n,;]+/)
-                .map((name) => name.trim())
-                .filter((name) => name.length > 0);
-        }
+    getPostProcessEffectDefinitions() {
+        return getPostProcessEffectCatalog().map((effect) => ({
+            id: effect.id,
+            label: effect.label || effect.id,
+            fields: Array.isArray(effect.fields) ? effect.fields.map((field) => ({ ...field })) : [],
+            defaults: effect && effect.defaults && typeof effect.defaults === 'object'
+                ? { ...effect.defaults }
+                : {}
+        }));
+    }
 
-        if (listValue == null) return [];
-        const single = String(listValue).trim();
-        return single ? [single] : [];
+    createDefaultScenePostProcessEntry(effect = 'ambient occlusion') {
+        const normalizedEffect = this._normalizePostProcessEffect(effect || 'ambient occlusion');
+        const descriptor = getPostProcessEffectDescriptor(normalizedEffect)
+            || getPostProcessEffectDescriptor('ambient occlusion');
+        const entry = {
+            effect: descriptor ? descriptor.id : 'ambient occlusion',
+            enabled: true
+        };
+        if (descriptor && descriptor.defaults && typeof descriptor.defaults === 'object') {
+            Object.assign(entry, descriptor.defaults);
+        }
+        if (entry.outlineObjectNames && !Array.isArray(entry.outlineObjectNames)) {
+            entry.outlineObjectNames = this._normalizePostProcessNameList(entry.outlineObjectNames);
+        }
+        if (Array.isArray(entry.outlineObjectNames) && typeof entry.outlineObjects !== 'string') {
+            entry.outlineObjects = entry.outlineObjectNames.join(', ');
+        }
+        return entry;
     }
 
     _getPostProcessViewportSize() {
@@ -3743,41 +3773,131 @@ export class Engine {
         this._ensurePostProcessComposerDepthTarget(this.postProcessComposer.renderTarget2, width, height);
     }
 
-    _ensurePostProcessAODepthTarget() {
-        const { width, height } = this._getPostProcessViewportSize();
+    _ensurePostProcessAODepthTarget(slot = 'default', renderScale = 1) {
+        const viewportSize = this._getPostProcessViewportSize();
+        const normalizedScale = THREE.MathUtils.clamp(Number(renderScale) || 1, 0.25, 1);
+        const width = Math.max(1, Math.floor(viewportSize.width * normalizedScale));
+        const height = Math.max(1, Math.floor(viewportSize.height * normalizedScale));
+        const normalizedSlot = String(slot || 'default').trim().toLowerCase() || 'default';
+        if (!this.postProcessAODepthTargetsBySlot) {
+            this.postProcessAODepthTargetsBySlot = new Map();
+        }
 
-        if (!this.postProcessAODepthTarget) {
-            this.postProcessAODepthTarget = new THREE.WebGLRenderTarget(width, height, {
+        let depthTarget = this.postProcessAODepthTargetsBySlot.get(normalizedSlot) || null;
+        if (!depthTarget) {
+            depthTarget = new THREE.WebGLRenderTarget(width, height, {
                 minFilter: THREE.NearestFilter,
                 magFilter: THREE.NearestFilter,
                 format: THREE.RGBAFormat,
                 depthBuffer: true,
                 stencilBuffer: false
             });
-            this.postProcessAODepthTarget.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
-            if (this.postProcessAODepthTarget.depthTexture) {
-                this.postProcessAODepthTarget.depthTexture.format = THREE.DepthFormat;
-                this.postProcessAODepthTarget.depthTexture.type = THREE.UnsignedIntType;
+            depthTarget.depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+            if (depthTarget.depthTexture) {
+                depthTarget.depthTexture.format = THREE.DepthFormat;
+                depthTarget.depthTexture.type = THREE.UnsignedIntType;
             }
+            this.postProcessAODepthTargetsBySlot.set(normalizedSlot, depthTarget);
+            if (normalizedSlot === 'default') this.postProcessAODepthTarget = depthTarget;
         }
 
-        if (typeof this.postProcessAODepthTarget.setSize === 'function') {
-            this.postProcessAODepthTarget.setSize(width, height);
+        if (typeof depthTarget.setSize === 'function') {
+            depthTarget.setSize(width, height);
         }
 
-        if (this.postProcessAODepthTarget.depthTexture && this.postProcessAODepthTarget.depthTexture.image) {
-            this.postProcessAODepthTarget.depthTexture.image.width = width;
-            this.postProcessAODepthTarget.depthTexture.image.height = height;
-            this.postProcessAODepthTarget.depthTexture.needsUpdate = true;
+        if (depthTarget.depthTexture && depthTarget.depthTexture.image) {
+            depthTarget.depthTexture.image.width = width;
+            depthTarget.depthTexture.image.height = height;
+            depthTarget.depthTexture.needsUpdate = true;
         }
 
-        return this.postProcessAODepthTarget;
+        return depthTarget;
     }
 
-    _renderPostProcessAODepthTexture() {
+    _normalizePostProcessMaterialFilterNames(materialNames) {
+        if (Array.isArray(materialNames)) {
+            return materialNames
+                .map((name) => String(name || '').trim().toLowerCase())
+                .filter((name) => name.length > 0);
+        }
+        if (typeof materialNames === 'string') {
+            return materialNames
+                .split(/[\n,;]+/)
+                .map((name) => name.trim().toLowerCase())
+                .filter((name) => name.length > 0);
+        }
+        return [];
+    }
+
+    _postProcessMeshMatchesMaterialFilter(mesh, materialNameSet) {
+        if (!mesh || !mesh.isMesh) return false;
+        if (!materialNameSet || materialNameSet.size === 0) return true;
+        const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (let i = 0; i < materialList.length; i++) {
+            const material = materialList[i];
+            if (!material) continue;
+            const materialName = String(material.name || '').trim().toLowerCase();
+            if (materialName && materialNameSet.has(materialName)) return true;
+        }
+        return false;
+    }
+
+    _collectPostProcessHiddenNodes(options = {}) {
+        const hiddenNodes = [];
+        const excludeHelpers = options.excludeHelpers !== false;
+        const onlyMeshes = options.onlyMeshes === true;
+        const materialNameList = this._normalizePostProcessMaterialFilterNames(options.materialNames);
+        const materialNameSet = materialNameList.length > 0 ? new Set(materialNameList) : null;
+
+        if (!this.scene || typeof this.scene.traverse !== 'function') return hiddenNodes;
+
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true) return;
+            const isHelperNode = !!(node.userData && node.userData.isHelper);
+            if (excludeHelpers && isHelperNode) {
+                hiddenNodes.push(node);
+                node.visible = false;
+                return;
+            }
+            if (onlyMeshes && !node.isMesh) {
+                const isNonMeshRenderable = !!(
+                    node.isLine
+                    || node.isLineSegments
+                    || node.isLineLoop
+                    || node.isPoints
+                    || node.isSprite
+                );
+                if (isNonMeshRenderable) {
+                    hiddenNodes.push(node);
+                    node.visible = false;
+                }
+                return;
+            }
+            if (materialNameSet && node.isMesh) {
+                if (!this._postProcessMeshMatchesMaterialFilter(node, materialNameSet)) {
+                    hiddenNodes.push(node);
+                    node.visible = false;
+                }
+            }
+        });
+
+        return hiddenNodes;
+    }
+
+    _restorePostProcessHiddenNodes(hiddenNodes = []) {
+        for (let i = 0; i < hiddenNodes.length; i++) {
+            const node = hiddenNodes[i];
+            if (!node) continue;
+            node.visible = true;
+        }
+    }
+
+    _renderPostProcessAODepthTexture(options = {}) {
         if (!this.renderer || !this.scene || !this.camera) return null;
 
-        const depthTarget = this._ensurePostProcessAODepthTarget();
+        const depthSlot = String(options && options.depthSlot ? options.depthSlot : 'default');
+        const renderScale = options && options.renderScale !== undefined ? options.renderScale : 1;
+        const depthTarget = this._ensurePostProcessAODepthTarget(depthSlot, renderScale);
         if (!depthTarget || !depthTarget.depthTexture) return null;
 
         const previousTarget = typeof this.renderer.getRenderTarget === 'function'
@@ -3785,17 +3905,103 @@ export class Engine {
             : null;
         const previousAutoClear = this.renderer.autoClear;
         const previousBackground = this.scene.background;
+        const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
+        const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
+        const hiddenNodes = this._collectPostProcessHiddenNodes(options);
 
-        this.scene.background = null;
-        this.renderer.autoClear = true;
-        this.renderer.setRenderTarget(depthTarget);
-        this.renderer.clear(true, true, true);
-        this.renderer.render(this.scene, this.camera);
-        this.renderer.setRenderTarget(previousTarget || null);
-        this.renderer.autoClear = previousAutoClear;
-        this.scene.background = previousBackground;
+        try {
+            this.scene.background = null;
+            this.renderer.autoClear = true;
+            if (this.renderer && this.renderer.shadowMap) {
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = false;
+            }
+            this.renderer.setRenderTarget(depthTarget);
+            this.renderer.clear(true, true, true);
+            this.renderer.render(this.scene, this.camera);
+        } finally {
+            this.renderer.setRenderTarget(previousTarget || null);
+            this.renderer.autoClear = previousAutoClear;
+            this.scene.background = previousBackground;
+            if (this.renderer && this.renderer.shadowMap) {
+                if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
+                if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
+            }
+            this._restorePostProcessHiddenNodes(hiddenNodes);
+        }
 
         return depthTarget.depthTexture;
+    }
+
+    _ensurePostProcessNormalTarget(renderScale = 1) {
+        const viewportSize = this._getPostProcessViewportSize();
+        const normalizedScale = THREE.MathUtils.clamp(Number(renderScale) || 1, 0.25, 1);
+        const width = Math.max(1, Math.floor(viewportSize.width * normalizedScale));
+        const height = Math.max(1, Math.floor(viewportSize.height * normalizedScale));
+        if (!this.postProcessNormalTarget) {
+            this.postProcessNormalTarget = new THREE.WebGLRenderTarget(width, height, {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                format: THREE.RGBAFormat,
+                depthBuffer: true,
+                stencilBuffer: false
+            });
+        }
+
+        if (typeof this.postProcessNormalTarget.setSize === 'function') {
+            this.postProcessNormalTarget.setSize(width, height);
+        }
+
+        if (!this.postProcessNormalOverrideMaterial) {
+            this.postProcessNormalOverrideMaterial = new THREE.MeshNormalMaterial();
+            this.postProcessNormalOverrideMaterial.side = THREE.DoubleSide;
+            this.postProcessNormalOverrideMaterial.blending = THREE.NoBlending;
+        }
+
+        return this.postProcessNormalTarget;
+    }
+
+    _renderPostProcessNormalTexture(options = {}) {
+        if (!this.renderer || !this.scene || !this.camera) return null;
+
+        const renderScale = options && options.renderScale !== undefined ? options.renderScale : 1;
+        const normalTarget = this._ensurePostProcessNormalTarget(renderScale);
+        if (!normalTarget || !normalTarget.texture) return null;
+
+        const previousTarget = typeof this.renderer.getRenderTarget === 'function'
+            ? this.renderer.getRenderTarget()
+            : null;
+        const previousAutoClear = this.renderer.autoClear;
+        const previousBackground = this.scene.background;
+        const previousOverrideMaterial = this.scene.overrideMaterial;
+        const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
+        const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
+        const hiddenNodes = this._collectPostProcessHiddenNodes(options);
+
+        try {
+            this.scene.background = null;
+            this.scene.overrideMaterial = this.postProcessNormalOverrideMaterial || null;
+            this.renderer.autoClear = true;
+            if (this.renderer && this.renderer.shadowMap) {
+                this.renderer.shadowMap.autoUpdate = false;
+                this.renderer.shadowMap.needsUpdate = false;
+            }
+            this.renderer.setRenderTarget(normalTarget);
+            this.renderer.clear(true, true, true);
+            this.renderer.render(this.scene, this.camera);
+        } finally {
+            this.renderer.setRenderTarget(previousTarget || null);
+            this.renderer.autoClear = previousAutoClear;
+            this.scene.background = previousBackground;
+            this.scene.overrideMaterial = previousOverrideMaterial || null;
+            if (this.renderer && this.renderer.shadowMap) {
+                if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
+                if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
+            }
+            this._restorePostProcessHiddenNodes(hiddenNodes);
+        }
+
+        return normalTarget.texture;
     }
 
     _getLayerDepthFactorViewportSize() {
@@ -4231,16 +4437,19 @@ export class Engine {
     }
 
     _syncPostProcessEffectPasses() {
-        const orderedEffects = [];
-
-        if (this.postProcessConfigByEffect.has('ambient occlusion')) {
-            orderedEffects.push('ambient occlusion');
-        }
-
-        this.postProcessConfigByEffect.forEach((_cfg, effect) => {
-            if (effect === 'ambient occlusion') return;
-            orderedEffects.push(effect);
+        const orderLookup = new Map();
+        getPostProcessEffectCatalog().forEach((descriptor, index) => {
+            if (!descriptor || !descriptor.id) return;
+            orderLookup.set(String(descriptor.id).toLowerCase(), index);
         });
+
+        const orderedEffects = [...this.postProcessConfigByEffect.keys()]
+            .sort((a, b) => {
+                const ai = orderLookup.has(a) ? orderLookup.get(a) : Number.MAX_SAFE_INTEGER;
+                const bi = orderLookup.has(b) ? orderLookup.get(b) : Number.MAX_SAFE_INTEGER;
+                if (ai !== bi) return ai - bi;
+                return String(a).localeCompare(String(b));
+            });
 
         const passes = [];
         this.postProcessPassByEffect.clear();
@@ -4501,168 +4710,60 @@ export class Engine {
     }
 
     _applyPostProcessPassConfig(effect, configOverride = null) {
+        const descriptor = getPostProcessEffectDescriptor(effect);
+        if (!descriptor || typeof descriptor.apply !== 'function') return null;
+
         const config = configOverride || this.postProcessConfig || DEFAULT_POST_PROCESS_CONFIG;
-        const { width, height } = this._getPostProcessViewportSize();
-        const asNumber = (value, fallback) => {
-            const num = Number(value);
-            return Number.isFinite(num) ? num : fallback;
-        };
-        const asColor = (value, fallback) => {
-            const candidate = value == null ? fallback : value;
-            try {
-                return new THREE.Color(candidate);
-            } catch (_error) {
-                return new THREE.Color(fallback);
+        const runtime = {
+            THREE,
+            ShaderPass,
+            UnrealBloomPass,
+            N8AOPass,
+            OutlinePass,
+            shaders: {
+                vignette: VIGNETTE_POST_SHADER,
+                monochrome: MONOCHROME_POST_SHADER,
+                invertColor: INVERT_POST_SHADER,
+                solidColor: SOLID_COLOR_POST_SHADER,
+                toonLine: TOON_LINE_POST_SHADER
             }
         };
 
-        let pass = null;
         try {
-            switch (effect) {
-                case 'ambient occlusion': {
-                    const aoIntensity = Math.max(0, asNumber(config.aoIntensity, DEFAULT_POST_PROCESS_CONFIG.aoIntensity));
-                    const aoRadius = Math.max(0.01, asNumber(config.aoRadius, DEFAULT_POST_PROCESS_CONFIG.aoRadius));
-                    const legacyMinDistance = Math.max(0, asNumber(config.aoMinDistance, 0.0));
-                    const legacyMaxDistance = Math.max(0.0001, asNumber(config.aoMaxDistance, 1.0));
-                    const aoDistanceFalloff = Math.max(
-                        0.01,
-                        asNumber(
-                            config.aoDistanceFalloff,
-                            Math.max(0.01, legacyMaxDistance - legacyMinDistance)
-                        )
-                    );
-
-                    if (!this.postProcessGTAOPass) {
-                        this.postProcessGTAOPass = new N8AOPass(this.scene, this.camera, width, height);
-                    }
-                    pass = this.postProcessGTAOPass;
-
-                    if ('scene' in pass) pass.scene = this.scene;
-                    if ('camera' in pass) pass.camera = this.camera;
-                    if (typeof pass.setSize === 'function') pass.setSize(width, height);
-                    if ('clear' in pass) pass.clear = true;
-
-                    if (!pass.__EDGEN8AOQualityInit && typeof pass.setQualityMode === 'function') {
-                        pass.setQualityMode('Performance');
-                        pass.__EDGEN8AOQualityInit = true;
-                    }
-
-                    if (pass.configuration) {
-                        // OutputPass handles final output conversion in our pipeline.
-                        pass.configuration.gammaCorrection = false;
-                        pass.configuration.screenSpaceRadius = false;
-                        pass.configuration.aoRadius = aoRadius;
-                        pass.configuration.intensity = aoIntensity;
-                        pass.configuration.distanceFalloff = aoDistanceFalloff;
-                        pass.configuration.denoiseIterations = 1;
-                        pass.configuration.halfRes = true;
-                        pass.configuration.depthAwareUpsampling = true;
-                        pass.configuration.renderMode = 0;
-                    }
-                    if (pass.configuration && pass instanceof N8AOPass) {
-                        // N8AOPass path renders scene beauty internally.
-                        pass.configuration.autoRenderBeauty = true;
-                    }
-
-                    if (!pass.__EDGEN8AOTransparencyInit) {
-                        if (typeof pass.detectTransparency === 'function') pass.detectTransparency();
-                        if ('autoDetectTransparency' in pass) pass.autoDetectTransparency = false;
-                        pass.__EDGEN8AOTransparencyInit = true;
-                    }
-
-                    if (typeof pass.setDisplayMode === 'function') {
-                        pass.setDisplayMode('Combined');
-                    }
-                    break;
-                }
-                case 'vinheta': {
-                    if (!this.postProcessVignettePass) {
-                        this.postProcessVignettePass = new ShaderPass(VIGNETTE_POST_SHADER);
-                    }
-                    pass = this.postProcessVignettePass;
-                    if (pass.uniforms && pass.uniforms.offset) {
-                        pass.uniforms.offset.value = asNumber(config.vignetteOffset, DEFAULT_POST_PROCESS_CONFIG.vignetteOffset);
-                    }
-                    if (pass.uniforms && pass.uniforms.darkness) {
-                        pass.uniforms.darkness.value = asNumber(config.vignetteDarkness, DEFAULT_POST_PROCESS_CONFIG.vignetteDarkness);
-                    }
-                    break;
-                }
-                case 'bloom': {
-                    if (!this.postProcessBloomPass) {
-                        this.postProcessBloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 1.2, 0.2, 0.85);
-                    }
-                    pass = this.postProcessBloomPass;
-                    if (typeof pass.setSize === 'function') pass.setSize(width, height);
-                    if ('strength' in pass) pass.strength = asNumber(config.bloomStrength, DEFAULT_POST_PROCESS_CONFIG.bloomStrength);
-                    if ('radius' in pass) pass.radius = asNumber(config.bloomRadius, DEFAULT_POST_PROCESS_CONFIG.bloomRadius);
-                    if ('threshold' in pass) pass.threshold = asNumber(config.bloomThreshold, DEFAULT_POST_PROCESS_CONFIG.bloomThreshold);
-                    break;
-                }
-                case 'outline': {
-                    if (!this.postProcessOutlinePass) {
-                        this.postProcessOutlinePass = new OutlinePass(new THREE.Vector2(width, height), this.scene, this.camera);
-                    }
-                    pass = this.postProcessOutlinePass;
-                    if ('renderScene' in pass) pass.renderScene = this.scene;
-                    if ('renderCamera' in pass) pass.renderCamera = this.camera;
-                    if (typeof pass.setSize === 'function') pass.setSize(width, height);
-                    if ('edgeStrength' in pass) pass.edgeStrength = asNumber(config.outlineStrength, DEFAULT_POST_PROCESS_CONFIG.outlineStrength);
-                    if ('edgeThickness' in pass) pass.edgeThickness = asNumber(config.outlineThickness, DEFAULT_POST_PROCESS_CONFIG.outlineThickness);
-                    if ('pulsePeriod' in pass) pass.pulsePeriod = asNumber(config.outlinePulseSpeed, DEFAULT_POST_PROCESS_CONFIG.outlinePulseSpeed);
-                    const outlineColor = asColor(config.outlineColor, DEFAULT_POST_PROCESS_CONFIG.outlineColor);
-                    if (pass.visibleEdgeColor && typeof pass.visibleEdgeColor.copy === 'function') {
-                        pass.visibleEdgeColor.copy(outlineColor);
-                    }
-                    if (pass.hiddenEdgeColor && typeof pass.hiddenEdgeColor.copy === 'function') {
-                        pass.hiddenEdgeColor.copy(outlineColor);
-                    }
-                    this._refreshOutlineSelection();
-                    break;
-                }
-                case 'monochrome': {
-                    if (!this.postProcessMonochromePass) {
-                        this.postProcessMonochromePass = new ShaderPass(MONOCHROME_POST_SHADER);
-                    }
-                    pass = this.postProcessMonochromePass;
-                    if (pass.uniforms && pass.uniforms.strength) {
-                        pass.uniforms.strength.value = asNumber(config.monochromeStrength, DEFAULT_POST_PROCESS_CONFIG.monochromeStrength);
-                    }
-                    break;
-                }
-                case 'solid color': {
-                    if (!this.postProcessSolidColorPass) {
-                        this.postProcessSolidColorPass = new ShaderPass(SOLID_COLOR_POST_SHADER);
-                    }
-                    pass = this.postProcessSolidColorPass;
-                    if (pass.uniforms && pass.uniforms.filterColor && pass.uniforms.filterColor.value) {
-                        pass.uniforms.filterColor.value.copy(asColor(config.solidColor, DEFAULT_POST_PROCESS_CONFIG.solidColor));
-                    }
-                    if (pass.uniforms && pass.uniforms.opacity) {
-                        pass.uniforms.opacity.value = asNumber(config.solidOpacity, DEFAULT_POST_PROCESS_CONFIG.solidOpacity);
-                    }
-                    break;
-                }
-                case 'invert color': {
-                    if (!this.postProcessInvertPass) {
-                        this.postProcessInvertPass = new ShaderPass(INVERT_POST_SHADER);
-                    }
-                    pass = this.postProcessInvertPass;
-                    if (pass.uniforms && pass.uniforms.strength) {
-                        pass.uniforms.strength.value = asNumber(config.invertStrength, DEFAULT_POST_PROCESS_CONFIG.invertStrength);
-                    }
-                    break;
-                }
-                default:
-                    pass = null;
-                    break;
-            }
+            return descriptor.apply(this, config, runtime) || null;
         } catch (error) {
-            pass = null;
             console.error('[EDGE] Failed to configure post process pass:', error);
+            return null;
         }
+    }
 
-        return pass;
+    _updatePostProcessPerFrame() {
+        if (!this.postProcessConfigByEffect || this.postProcessConfigByEffect.size === 0) return;
+
+        const runtime = {
+            THREE,
+            ShaderPass,
+            UnrealBloomPass,
+            N8AOPass,
+            OutlinePass,
+            shaders: {
+                vignette: VIGNETTE_POST_SHADER,
+                monochrome: MONOCHROME_POST_SHADER,
+                invertColor: INVERT_POST_SHADER,
+                solidColor: SOLID_COLOR_POST_SHADER,
+                toonLine: TOON_LINE_POST_SHADER
+            }
+        };
+
+        this.postProcessConfigByEffect.forEach((cfg, effectId) => {
+            const descriptor = getPostProcessEffectDescriptor(effectId);
+            if (!descriptor || typeof descriptor.updatePerFrame !== 'function') return;
+            try {
+                descriptor.updatePerFrame(this, cfg || {}, runtime);
+            } catch (error) {
+                console.error('[EDGE] Failed to update post process effect frame state:', error);
+            }
+        });
     }
 
     setPostProcessConfig(config = {}) {
@@ -4730,49 +4831,7 @@ export class Engine {
     }
 
     _normalizeScenePostProcessEntry(entry, fallbackEffect = 'ambient occlusion') {
-        const source = (entry && typeof entry === 'object') ? entry : {};
-        const effect = this._normalizePostProcessEffect(source.effect || source.filter || fallbackEffect);
-        if (effect === 'none') return null;
-
-        const asNumber = (value, fallback, min = -Infinity, max = Infinity) => {
-            const n = Number(value);
-            if (!Number.isFinite(n)) return fallback;
-            return Math.min(max, Math.max(min, n));
-        };
-        const asColor = (value, fallback) => {
-            try {
-                return `#${new THREE.Color(value ?? fallback).getHexString()}`;
-            } catch (_error) {
-                return `#${new THREE.Color(fallback).getHexString()}`;
-            }
-        };
-        const outlineObjectNames = this._normalizePostProcessNameList(
-            source.outlineObjectNames !== undefined ? source.outlineObjectNames : source.outlineObjects
-        );
-
-        return {
-            effect,
-            enabled: source.enabled === undefined ? true : !!source.enabled,
-            aoRadius: asNumber(source.aoRadius, DEFAULT_POST_PROCESS_CONFIG.aoRadius, 0.1, 32),
-            aoIntensity: asNumber(source.aoIntensity, DEFAULT_POST_PROCESS_CONFIG.aoIntensity, 0, 5),
-            aoDistanceFalloff: asNumber(source.aoDistanceFalloff, DEFAULT_POST_PROCESS_CONFIG.aoDistanceFalloff, 0.01, 10),
-            vignetteOffset: asNumber(source.vignetteOffset, DEFAULT_POST_PROCESS_CONFIG.vignetteOffset, 0.1, 4),
-            vignetteDarkness: asNumber(source.vignetteDarkness, DEFAULT_POST_PROCESS_CONFIG.vignetteDarkness, 0, 3),
-            bloomStrength: asNumber(source.bloomStrength, DEFAULT_POST_PROCESS_CONFIG.bloomStrength, 0, 5),
-            bloomRadius: asNumber(source.bloomRadius, DEFAULT_POST_PROCESS_CONFIG.bloomRadius, 0, 1),
-            bloomThreshold: asNumber(source.bloomThreshold, DEFAULT_POST_PROCESS_CONFIG.bloomThreshold, 0, 1),
-            outlineColor: asColor(source.outlineColor, DEFAULT_POST_PROCESS_CONFIG.outlineColor),
-            outlineStrength: asNumber(source.outlineStrength, DEFAULT_POST_PROCESS_CONFIG.outlineStrength, 0, 20),
-            outlineThickness: asNumber(source.outlineThickness, DEFAULT_POST_PROCESS_CONFIG.outlineThickness, 0, 8),
-            outlinePulseSpeed: asNumber(source.outlinePulseSpeed, DEFAULT_POST_PROCESS_CONFIG.outlinePulseSpeed, 0, 10),
-            outlineObjectNames,
-            // Keep a user-editable string form for inspector input fields.
-            outlineObjects: outlineObjectNames.join(', '),
-            monochromeStrength: asNumber(source.monochromeStrength, DEFAULT_POST_PROCESS_CONFIG.monochromeStrength, 0, 1),
-            solidColor: asColor(source.solidColor, DEFAULT_POST_PROCESS_CONFIG.solidColor),
-            solidOpacity: asNumber(source.solidOpacity, DEFAULT_POST_PROCESS_CONFIG.solidOpacity, 0, 1),
-            invertStrength: asNumber(source.invertStrength, DEFAULT_POST_PROCESS_CONFIG.invertStrength, 0, 1)
-        };
+        return normalizeScenePostProcessEntry(entry, fallbackEffect);
     }
 
     _cloneScenePostProcessStack(stack = this.scenePostProcessStack) {
@@ -4913,6 +4972,7 @@ export class Engine {
             if ('renderCamera' in aoPass) aoPass.renderCamera = this.camera;
         }
 
+        this._updatePostProcessPerFrame();
         this.postProcessComposer.render();
     }
     render() {

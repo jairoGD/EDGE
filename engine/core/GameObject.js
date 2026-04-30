@@ -36,6 +36,7 @@ export class GameObject {
         // Rotation Lock (Dynamic for Characters)
         this._rotationLockYRequested = false;
         this._kccDesiredVelocity = new THREE.Vector3();
+        this._kccPlanarVelocity = new THREE.Vector3();
         this._kccVerticalVelocity = 0;
         this._kccGrounded = false;
         this._kccJumpQueued = false;
@@ -47,6 +48,7 @@ export class GameObject {
         this._kccExternalDisplacement = new THREE.Vector3();
         this._kccForcedDisplacement = new THREE.Vector3();
         this._kccLastCorrectedMove = new THREE.Vector3();
+        this._kccSurfaceFriction = 1.0;
         this._contactMotionPrevPos = null;
         this._contactMotionPrevQuat = null;
         this._contactMotionCurrPos = new THREE.Vector3();
@@ -65,13 +67,14 @@ export class GameObject {
         this.physicsType = 'NONE'; // NONE, STATIC, DYNAMIC, CHARACTER, TRIGGER
         this.triggerDetectionEnabled = false;
         this.mass = 1;
-        this.friction = 0.5;
+        this.friction = 1.0;
         this.restitution = 0.0; // Bounciness
         this.linearDamping = 0.04; // Fall speed / air resistance
         this.angularDamping = 0.1;
         this.fallSpeed = 15.0; // Artificial gravity for kinetic jumps/falls
         this.characterStepHeight = 0.35; // KCC auto-step max height
         this.characterMaxSlopeAngleDeg = 60; // KCC max climb slope angle
+        this.characterSurfaceFrictionScale = 1.0; // Relative ground friction multiplier for CHARACTER movement
         this._vVel = 0; // Vertical velocity for custom gravity
         this.colliderType = 'BOX'; // BOX, SPHERE, CAPSULE, CYLINDER, CONVEX, MESH
         this.colliderOffset = new THREE.Vector3(0, 0, 0);
@@ -863,7 +866,7 @@ export class GameObject {
         if (clDesc) {
             // Respect per-object friction for all body types, including CHARACTER.
             // Forcing near-zero friction on characters causes noticeable sliding.
-            const friction = this.friction !== undefined ? this.friction : 0.5;
+            const friction = this.friction !== undefined ? this.friction : 1.0;
             clDesc.setFriction(friction);
             clDesc.setRestitution(this.restitution !== undefined ? this.restitution : 0);
             clDesc.setSensor(this.physicsType === 'TRIGGER');
@@ -1042,11 +1045,23 @@ export class GameObject {
             physicsPos.add(offset);
         }
 
+        const engine = (typeof window !== 'undefined' && window.EDGE && window.EDGE.engine)
+            ? window.EDGE.engine
+            : null;
+        const isPlaying = !!(engine && engine.isPlaying);
+
         if (this.physicsType === 'CHARACTER' && typeof this.body.setNextKinematicTranslation === 'function') {
-            this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
-            if (typeof this.body.setNextKinematicRotation === 'function') {
-                this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+            // In Play mode, keep Rapier's kinematic pipeline (next-step transform).
+            // In Editor mode, apply immediately so debug colliders follow gizmo/object moves without waiting for a step.
+            if (isPlaying) {
+                this.body.setNextKinematicTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z });
+                if (typeof this.body.setNextKinematicRotation === 'function') {
+                    this.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+                } else {
+                    this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
+                }
             } else {
+                this.body.setTranslation({ x: physicsPos.x, y: physicsPos.y, z: physicsPos.z }, true);
                 this.body.setRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w }, true);
             }
         } else {
@@ -1132,7 +1147,8 @@ export class GameObject {
                 angularFactor: { x: this.angularFactor.x, y: this.angularFactor.y, z: this.angularFactor.z },
                 fallSpeed: this.fallSpeed,
                 characterStepHeight: this.characterStepHeight,
-                characterMaxSlopeAngleDeg: this.characterMaxSlopeAngleDeg
+                characterMaxSlopeAngleDeg: this.characterMaxSlopeAngleDeg,
+                characterSurfaceFrictionScale: this.characterSurfaceFrictionScale
             },
             scripts: this.scripts.map(s => ({ path: s.path, enabled: s.enabled, state: s.state })),
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
@@ -1213,6 +1229,7 @@ export class GameObject {
             if (p.fallSpeed !== undefined) this.fallSpeed = p.fallSpeed;
             if (p.characterStepHeight !== undefined) this.characterStepHeight = p.characterStepHeight;
             if (p.characterMaxSlopeAngleDeg !== undefined) this.characterMaxSlopeAngleDeg = p.characterMaxSlopeAngleDeg;
+            if (p.characterSurfaceFrictionScale !== undefined) this.characterSurfaceFrictionScale = p.characterSurfaceFrictionScale;
         } else {
             // DEPRECATED FALLBACK: Old format had them at root
             if (data.linearFactor) this.linearFactor.set(data.linearFactor.x, data.linearFactor.y, data.linearFactor.z);
