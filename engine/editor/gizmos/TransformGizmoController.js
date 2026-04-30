@@ -18,7 +18,8 @@ const WINDOW_STATE_KEYS = [
     'previousPoint',
     'worldDelta',
     'axisVector',
-    'multiSelectionProxy'
+    'multiSelectionProxy',
+    'isSnapEnabled'
 ];
 
 function ensureWindowStateProxy(windowRef, state, key) {
@@ -64,7 +65,8 @@ export function createTransformGizmoController(options = {}) {
         previousPoint: new THREERef.Vector3(),
         worldDelta: new THREERef.Vector3(),
         axisVector: new THREERef.Vector3(),
-        multiSelectionProxy: null
+        multiSelectionProxy: null,
+        isSnapEnabled: false
     };
 
     ensureWindowStateProxies(windowRef, state);
@@ -85,6 +87,12 @@ export function createTransformGizmoController(options = {}) {
             documentRef.getElementById('btn-scale')
         ];
         buttons.forEach((button) => button && button.classList.remove('active'));
+
+        const snapButton = documentRef.getElementById('btn-snap');
+        if (snapButton) {
+            if (state.isSnapEnabled) snapButton.classList.add('active');
+            else snapButton.classList.remove('active');
+        }
 
         if (!Array.isArray(getSelectedUUIDs()) || getSelectedUUIDs().length === 0) return;
 
@@ -217,6 +225,12 @@ export function createTransformGizmoController(options = {}) {
         updateGizmoVisibility();
     }
 
+    function toggleSnap(forceEnabled = null) {
+        if (typeof forceEnabled === 'boolean') state.isSnapEnabled = forceEnabled;
+        else state.isSnapEnabled = !state.isSnapEnabled;
+        refreshTransformToolbarButtons();
+    }
+
     function wrapEngineUpdate(engine) {
         if (!engine || engine.__transformGizmoUpdateWrapped) return;
 
@@ -258,6 +272,7 @@ export function createTransformGizmoController(options = {}) {
         windowRef.refreshTransformToolbarButtons = refreshTransformToolbarButtons;
         windowRef.setMode = setMode;
         windowRef.toggleLocal = toggleLocal;
+        windowRef.toggleSnap = toggleSnap;
         windowRef.updateGizmoVisibility = updateGizmoVisibility;
         windowRef.initGizmos = initGizmos;
         return controller;
@@ -299,6 +314,7 @@ export function createTransformGizmoController(options = {}) {
         refreshTransformToolbarButtons,
         setMode,
         toggleLocal,
+        toggleSnap,
         updateGizmoVisibility,
         updateGizmoWithTarget,
         updateGizmoForMultiSelection

@@ -43,6 +43,29 @@ export function createViewportInteractionController(options = {}) {
             }
         }
 
+        function isSnapEnabled(event) {
+            return !!window.isSnapEnabled || !!(event && event.shiftKey);
+        }
+
+        function consumeSnapDelta(state, key, rawDelta, step, responsiveness = 1) {
+            if (!state) return 0;
+            const safeStep = Math.max(1e-6, Number(step) || 1);
+            const gain = Math.max(1, Number(responsiveness) || 1);
+            const nextAccum = (Number(state[key]) || 0) + (Number(rawDelta) || 0) * gain;
+            const steps = nextAccum > 0
+                ? Math.floor(nextAccum / safeStep)
+                : Math.ceil(nextAccum / safeStep);
+
+            if (steps === 0) {
+                state[key] = nextAccum;
+                return 0;
+            }
+
+            const consumed = steps * safeStep;
+            state[key] = nextAccum - consumed;
+            return consumed;
+        }
+
         window.addEventListener('mousedown', (event) => {
             // Only trigger on canvas
             const canvas = document.querySelector('#gl-canvas');
@@ -78,6 +101,27 @@ export function createViewportInteractionController(options = {}) {
                                 }));
                             }
                         }
+
+                        // Drag snap context
+                        if (window.activeGizmo.target) {
+                            window.dragStartTargetPosition = window.activeGizmo.target.position.clone();
+                            window.dragStartTargetScale = window.activeGizmo.target.scale.clone();
+                            window.dragSnapMoveAccum = { axis: 0, x: 0, y: 0, z: 0 };
+                            window.dragSnapScaleAccum = { axis: 0, x: 0, y: 0, z: 0, uniform: 0 };
+                        } else {
+                            window.dragStartTargetPosition = null;
+                            window.dragStartTargetScale = null;
+                            window.dragSnapMoveAccum = null;
+                            window.dragSnapScaleAccum = null;
+                        }
+                        window.dragSnapRotation = {
+                            singleAccum: 0,
+                            singleApplied: 0,
+                            xyzAccumX: 0,
+                            xyzAccumY: 0,
+                            xyzAppliedX: 0,
+                            xyzAppliedY: 0
+                        };
 
                         if (window.selectedAxis === 'XZ') {
                             const planeNormal = new THREE.Vector3(0, 1, 0);
@@ -254,6 +298,13 @@ export function createViewportInteractionController(options = {}) {
             // ... Existing Drag Logic ...
             if (!raycaster.ray.intersectPlane(window.dragPlane, window.intersectionPoint)) return;
 
+            const snapEnabled = isSnapEnabled(event);
+            const moveSnapStep = 1;
+            const rotateSnapStep = Math.PI / 4;
+            const scaleSnapStep = 1;
+            const moveSnapResponsiveness = 1;
+            const scaleSnapResponsiveness = 1;
+
             window.worldDelta.subVectors(window.intersectionPoint, window.previousPoint);
             window.previousPoint.copy(window.intersectionPoint);
 
@@ -306,8 +357,32 @@ export function createViewportInteractionController(options = {}) {
                     const camRight = new THREE.Vector3().crossVectors(camDir, camUp).normalize();
 
                     const sensitivity = 0.005;
-                    const rotX = event.movementX * sensitivity;
-                    const rotY = event.movementY * sensitivity;
+                    let rotX = event.movementX * sensitivity;
+                    let rotY = event.movementY * sensitivity;
+
+                    if (snapEnabled) {
+                        if (!window.dragSnapRotation) {
+                            window.dragSnapRotation = {
+                                singleAccum: 0,
+                                singleApplied: 0,
+                                xyzAccumX: 0,
+                                xyzAccumY: 0,
+                                xyzAppliedX: 0,
+                                xyzAppliedY: 0
+                            };
+                        }
+                        const snapState = window.dragSnapRotation;
+                        snapState.xyzAccumX += rotX;
+                        snapState.xyzAccumY += rotY;
+                        const snappedX = Math.round(snapState.xyzAccumX / rotateSnapStep) * rotateSnapStep;
+                        const snappedY = Math.round(snapState.xyzAccumY / rotateSnapStep) * rotateSnapStep;
+                        rotX = snappedX - snapState.xyzAppliedX;
+                        rotY = snappedY - snapState.xyzAppliedY;
+                        snapState.xyzAppliedX = snappedX;
+                        snapState.xyzAppliedY = snappedY;
+                    }
+
+                    if (Math.abs(rotX) < 1e-8 && Math.abs(rotY) < 1e-8) return;
 
                     // Apply to target (or MultiSelectionProxy)
                     window.activeGizmo.target.rotateOnWorldAxis(camUp, rotX);
@@ -367,6 +442,26 @@ export function createViewportInteractionController(options = {}) {
                     window.lastRotationAngle = currentAngle;
                 }
 
+                if (snapEnabled) {
+                    if (!window.dragSnapRotation) {
+                        window.dragSnapRotation = {
+                            singleAccum: 0,
+                            singleApplied: 0,
+                            xyzAccumX: 0,
+                            xyzAccumY: 0,
+                            xyzAppliedX: 0,
+                            xyzAppliedY: 0
+                        };
+                    }
+                    const snapState = window.dragSnapRotation;
+                    snapState.singleAccum += rotationAmount;
+                    const snapped = Math.round(snapState.singleAccum / rotateSnapStep) * rotateSnapStep;
+                    rotationAmount = snapped - snapState.singleApplied;
+                    snapState.singleApplied = snapped;
+                }
+
+                if (Math.abs(rotationAmount) < 1e-8) return;
+
                 window.activeGizmo.target.rotateOnWorldAxis(window.axisVector.normalize(), rotationAmount);
 
                 // Multi-selection Propagator - Rotation
@@ -400,6 +495,7 @@ export function createViewportInteractionController(options = {}) {
                 // const moveAmount = window.worldDelta.dot(window.axisVector.normalize());
 
                 if (window.currentMode === 'translate') {
+                    const previousTargetPosition = window.activeGizmo.target.position.clone();
                     let moveVector;
                     if (window.selectedAxis === 'XYZ') {
                         // SCREEN-SPACE PAN: Use full 3D world delta
@@ -418,15 +514,45 @@ export function createViewportInteractionController(options = {}) {
                         moveVector = window.axisVector.clone().multiplyScalar(moveAmount);
                     }
 
+                    if (snapEnabled) {
+                        if (!window.dragSnapMoveAccum) {
+                            window.dragSnapMoveAccum = { axis: 0, x: 0, y: 0, z: 0 };
+                        }
+                        const moveSnap = window.dragSnapMoveAccum;
+                        if (window.selectedAxis === 'X' || window.selectedAxis === 'Y' || window.selectedAxis === 'Z') {
+                            const axisDir = window.axisVector.clone();
+                            if (axisDir.lengthSq() > 1e-8) {
+                                axisDir.normalize();
+                                const rawAmount = moveVector.dot(axisDir);
+                                const snappedAmount = consumeSnapDelta(moveSnap, 'axis', rawAmount, moveSnapStep, moveSnapResponsiveness);
+                                moveVector = axisDir.multiplyScalar(snappedAmount);
+                            } else {
+                                moveVector.set(0, 0, 0);
+                            }
+                        } else if (window.selectedAxis === 'XZ') {
+                            const snappedX = consumeSnapDelta(moveSnap, 'x', moveVector.x, moveSnapStep, moveSnapResponsiveness);
+                            const snappedY = consumeSnapDelta(moveSnap, 'y', moveVector.y, moveSnapStep, moveSnapResponsiveness);
+                            const snappedZ = consumeSnapDelta(moveSnap, 'z', moveVector.z, moveSnapStep, moveSnapResponsiveness);
+                            moveVector.set(snappedX, snappedY, snappedZ);
+                        } else if (window.selectedAxis === 'XYZ') {
+                            const snappedX = consumeSnapDelta(moveSnap, 'x', moveVector.x, moveSnapStep, moveSnapResponsiveness);
+                            const snappedY = consumeSnapDelta(moveSnap, 'y', moveVector.y, moveSnapStep, moveSnapResponsiveness);
+                            const snappedZ = consumeSnapDelta(moveSnap, 'z', moveVector.z, moveSnapStep, moveSnapResponsiveness);
+                            moveVector.set(snappedX, snappedY, snappedZ);
+                        }
+                    }
+
                     window.activeGizmo.target.position.add(moveVector);
+
+                    const appliedMoveVector = window.activeGizmo.target.position.clone().sub(previousTargetPosition);
 
                     // Multi-selection Propagator - Translate
                     if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
                         const selected = getSelectedObjects();
                         selected.forEach(go => {
                             if (go.mesh) {
-                                // Apply the same moveVector to all selected objects
-                                go.mesh.position.add(moveVector);
+                                // Apply the same final movement (after snapping) to all selected objects
+                                go.mesh.position.add(appliedMoveVector);
                             }
                         });
                     }
@@ -438,19 +564,45 @@ export function createViewportInteractionController(options = {}) {
                     // Re-calculate moveAmount for scaling
                     const moveAmount = window.worldDelta.dot(window.axisVector.normalize());
 
-                    if (window.selectedAxis === 'XYZ') {
-                        // UNIFORM SCALE
-                        // Use X movement or dot product for amount
-                        const uniformAmount = moveAmount; // Already calculated from dot product
-                        window.activeGizmo.target.scale.addScalar(uniformAmount);
-                    } else if (window.selectedAxis === 'XZ') {
-                        // XZ PLANE SCALE
-                        window.activeGizmo.target.scale.x += moveAmount;
-                        window.activeGizmo.target.scale.z += moveAmount;
+                    if (snapEnabled) {
+                        if (!window.dragSnapScaleAccum) {
+                            window.dragSnapScaleAccum = { axis: 0, x: 0, y: 0, z: 0, uniform: 0 };
+                        }
+                        const scaleSnap = window.dragSnapScaleAccum;
+                        if (window.selectedAxis === 'XYZ') {
+                            // UNIFORM SCALE
+                            const uniformAmount = consumeSnapDelta(scaleSnap, 'uniform', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            window.activeGizmo.target.scale.addScalar(uniformAmount);
+                        } else if (window.selectedAxis === 'XZ') {
+                            // XZ PLANE SCALE
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            window.activeGizmo.target.scale.x += axisAmount;
+                            window.activeGizmo.target.scale.z += axisAmount;
+                        } else if (window.selectedAxis === 'X') {
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            window.activeGizmo.target.scale.x += axisAmount;
+                        } else if (window.selectedAxis === 'Y') {
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            window.activeGizmo.target.scale.y += axisAmount;
+                        } else if (window.selectedAxis === 'Z') {
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            window.activeGizmo.target.scale.z += axisAmount;
+                        }
                     } else {
-                        if (window.selectedAxis === 'X') window.activeGizmo.target.scale.x += moveAmount;
-                        if (window.selectedAxis === 'Y') window.activeGizmo.target.scale.y += moveAmount;
-                        if (window.selectedAxis === 'Z') window.activeGizmo.target.scale.z += moveAmount;
+                        if (window.selectedAxis === 'XYZ') {
+                            // UNIFORM SCALE
+                            // Use X movement or dot product for amount
+                            const uniformAmount = moveAmount; // Already calculated from dot product
+                            window.activeGizmo.target.scale.addScalar(uniformAmount);
+                        } else if (window.selectedAxis === 'XZ') {
+                            // XZ PLANE SCALE
+                            window.activeGizmo.target.scale.x += moveAmount;
+                            window.activeGizmo.target.scale.z += moveAmount;
+                        } else {
+                            if (window.selectedAxis === 'X') window.activeGizmo.target.scale.x += moveAmount;
+                            if (window.selectedAxis === 'Y') window.activeGizmo.target.scale.y += moveAmount;
+                            if (window.selectedAxis === 'Z') window.activeGizmo.target.scale.z += moveAmount;
+                        }
                     }
 
                     // Multi-selection Propagator - Scale
@@ -575,6 +727,11 @@ export function createViewportInteractionController(options = {}) {
                 }
 
                 window.startTransform = null;
+                window.dragStartTargetPosition = null;
+                window.dragStartTargetScale = null;
+                window.dragSnapRotation = null;
+                window.dragSnapMoveAccum = null;
+                window.dragSnapScaleAccum = null;
 
                 // Final Inspector refresh after manipulation ends
                 if (window.refreshInspector) window.refreshInspector();

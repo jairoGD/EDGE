@@ -574,6 +574,26 @@
                         "state": "pressed",
                         "keyName": "jump"
                     }
+                },
+                {
+                    "id": "node_ido3lf70u",
+                    "type": "EDGE-set-state",
+                    "x": 38.95724844053365,
+                    "y": 1194.4272999121215,
+                    "data": {
+                        "state": "attack1"
+                    }
+                },
+                {
+                    "id": "node_8wihhdsbt",
+                    "type": "EDGE-on-input",
+                    "x": -228.4226748156168,
+                    "y": 1177.256423915221,
+                    "data": {
+                        "level": false,
+                        "state": "pressed",
+                        "keyName": "attack"
+                    }
                 }
             ],
             "links": [
@@ -743,6 +763,13 @@
                     "sNode": "node_tasrqk4gp",
                     "sPort": "dyn_3",
                     "tNode": "node_r282g5gwv",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_zk13b1q1z",
+                    "sNode": "node_8wihhdsbt",
+                    "sPort": "execOut",
+                    "tNode": "node_ido3lf70u",
                     "tPort": "execIn"
                 }
             ],
@@ -1312,8 +1339,8 @@
     "activeStateId": "state_b85jf1s96",
     "startupStateId": "state_1777091344924",
     "transform": {
-        "x": -1067.39622365794,
-        "y": -21.67223430884627,
-        "zoom": 0.8689931392100749
+        "x": 188.46687558256153,
+        "y": -7.879872924561312,
+        "zoom": 0.22883305333156695
     }
 }
