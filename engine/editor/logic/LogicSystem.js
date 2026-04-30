@@ -1841,6 +1841,7 @@ export class LogicSystem {
                 if (this.selectedNodes.length > 0) {
                     this.duplicateSelectedNodes();
                     e.preventDefault();
+                    e.stopPropagation();
                 }
             }
         });

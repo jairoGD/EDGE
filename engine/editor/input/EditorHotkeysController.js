@@ -342,6 +342,17 @@ export function createEditorHotkeysController(options = {}) {
         const key = String(event.key || '').toLowerCase();
         if (!(event.shiftKey && key === 'd')) return false;
 
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr && layoutMgr.hoveredPanel ? String(layoutMgr.hoveredPanel.type || '').toLowerCase() : '';
+        if (hoveredType === 'logiceditor' || hoveredType === 'scripteditor') return false;
+
+        const logicSystem = windowRef.logicSystemInstance || null;
+        const logicContainer = logicSystem && logicSystem.container ? logicSystem.container : null;
+        const activeElement = documentRef.activeElement || null;
+        if (logicContainer && activeElement && typeof logicContainer.contains === 'function' && logicContainer.contains(activeElement)) {
+            return false;
+        }
+
         event.preventDefault();
         const selectedUUID = getSingleSelectedUUID();
         const engine = getEngine();
