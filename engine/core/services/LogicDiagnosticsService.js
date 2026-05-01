@@ -12,6 +12,12 @@ export class LogicDiagnosticsService {
         return value ? String(value) : '';
     }
 
+    _getCurrentLogicName() {
+        const fn = this.adapters.getCurrentLogicName;
+        const value = typeof fn === 'function' ? fn() : '';
+        return value ? String(value) : '';
+    }
+
     _getCurrentObjectName() {
         const fn = this.adapters.getCurrentObjectName;
         const value = typeof fn === 'function' ? fn() : '';
@@ -62,6 +68,7 @@ export class LogicDiagnosticsService {
                         diagnosticId: entry && entry.diagnosticId ? String(entry.diagnosticId) : '',
                         diagnosticKey: entry && entry.diagnosticKey ? String(entry.diagnosticKey) : '',
                         objectName: entry && entry.objectName ? String(entry.objectName) : '',
+                        logicName: entry && entry.logicName ? String(entry.logicName) : '',
                         scriptPath: entry && entry.scriptPath ? String(entry.scriptPath) : '',
                         nodeLabel: entry && entry.nodeLabel ? String(entry.nodeLabel) : '',
                         details: entry && entry.details ? String(entry.details) : ''
@@ -85,6 +92,7 @@ export class LogicDiagnosticsService {
                 diagnosticId: entry && entry.diagnosticId ? String(entry.diagnosticId) : '',
                 diagnosticKey: entry && entry.diagnosticKey ? String(entry.diagnosticKey) : '',
                 objectName: entry && entry.objectName ? String(entry.objectName) : '',
+                logicName: entry && entry.logicName ? String(entry.logicName) : '',
                 scriptPath: entry && entry.scriptPath ? String(entry.scriptPath) : '',
                 nodeLabel: entry && entry.nodeLabel ? String(entry.nodeLabel) : '',
                 details: entry && entry.details ? String(entry.details) : '',
@@ -109,6 +117,7 @@ export class LogicDiagnosticsService {
             diagnosticId: entry && entry.diagnosticId ? String(entry.diagnosticId) : '',
             diagnosticKey: entry && entry.diagnosticKey ? String(entry.diagnosticKey) : '',
             objectName: entry && entry.objectName ? String(entry.objectName) : '',
+            logicName: entry && entry.logicName ? String(entry.logicName) : '',
             scriptPath: entry && entry.scriptPath ? String(entry.scriptPath) : '',
             nodeLabel: entry && entry.nodeLabel ? String(entry.nodeLabel) : '',
             details: entry && entry.details ? String(entry.details) : ''
@@ -134,6 +143,7 @@ export class LogicDiagnosticsService {
         const message = args.map((value) => this.stringifyDiagnosticValue(value)).filter(Boolean).join(' ');
         const details = meta.details ? String(meta.details) : '';
         const scriptPath = meta.scriptPath || this._getCurrentScriptPath();
+        const logicName = meta.logicName || this._getCurrentLogicName();
         const objectName = meta.objectName || this._getCurrentObjectName();
 
         this.pushEditorConsoleEntry({
@@ -143,6 +153,7 @@ export class LogicDiagnosticsService {
             diagnosticId: meta.diagnosticId || '',
             diagnosticKey: meta.diagnosticKey || '',
             details,
+            logicName,
             scriptPath,
             objectName,
             nodeLabel: meta.nodeLabel || ''
@@ -189,6 +200,7 @@ export class LogicDiagnosticsService {
             diagnosticId: diagnostic.id,
             diagnosticKey: diagnostic.signature,
             details,
+            logicName: meta.logicName || this._getCurrentLogicName(),
             scriptPath: meta.scriptPath || this._getCurrentScriptPath(),
             objectName: meta.objectName || this._getCurrentObjectName(),
             nodeLabel: meta.nodeLabel || ''

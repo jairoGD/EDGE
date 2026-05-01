@@ -130,12 +130,35 @@ export class LogicRunner {
                     ? String(this.context.script.path)
                     : ''
             ),
+            getCurrentLogicName: () => this._getCurrentLogicName(),
             getCurrentObjectName: () => (
                 this.gameObject && this.gameObject.name
                     ? String(this.gameObject.name)
                     : ''
             )
         });
+    }
+
+    _getCurrentLogicName() {
+        const script = this.context && this.context.script ? this.context.script : null;
+        if (!script) return '';
+
+        const rawPath = script.path ? String(script.path).replace(/\\/g, '/').trim() : '';
+        const baseName = rawPath ? rawPath.split('/').filter(Boolean).pop() : '';
+
+        let slotLabel = '';
+        const ownerScripts = this.gameObject && Array.isArray(this.gameObject.scripts) ? this.gameObject.scripts : null;
+        if (ownerScripts) {
+            const slotIndex = ownerScripts.findIndex((entry) => entry === script);
+            if (slotIndex >= 0) slotLabel = `#${slotIndex + 1}`;
+        }
+
+        if (baseName && slotLabel) return `${baseName} ${slotLabel}`;
+        if (baseName) return baseName;
+        if (rawPath && slotLabel) return `${rawPath} ${slotLabel}`;
+        if (rawPath) return rawPath;
+        if (slotLabel) return `logic ${slotLabel}`;
+        return '';
     }
 
     _getEditorBridgeChannelName() {

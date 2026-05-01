@@ -108,6 +108,7 @@ function getEditorConsoleEntryKey(entry) {
         entry.source,
         entry.message,
         entry.objectName,
+        entry.logicName,
         entry.scriptPath,
         entry.nodeLabel,
         entry.details
@@ -157,6 +158,54 @@ function formatEditorConsoleValue(value) {
     return String(value);
 }
 
+function getEditorConsoleEntryCopyText(entry) {
+    const levelText = entry.level === 'error' ? 'ERROR' : 'WARN';
+    const count = Math.max(1, Number(entry.count) || 1);
+    const lines = [
+        `[${levelText}] ${entry.source || 'Runtime'} ${new Date(entry.time).toLocaleTimeString()} x${count}`,
+        entry.message || ''
+    ];
+
+    if (entry.nodeLabel) lines.push(`Node: ${entry.nodeLabel}`);
+    if (entry.objectName) lines.push(`Object: ${entry.objectName}`);
+    if (entry.logicName) lines.push(`Logic: ${entry.logicName}`);
+    if (entry.scriptPath) lines.push(`Logic Path: ${entry.scriptPath}`);
+    if (entry.details) lines.push(`Details: ${entry.details}`);
+    return lines.filter(Boolean).join('\n');
+}
+
+async function copyEditorConsoleText(text) {
+    const value = String(text || '').trim();
+    if (!value) return false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(value);
+            return true;
+        } catch (_error) {
+            // Fallback below.
+        }
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-10000px';
+    textarea.style.left = '-10000px';
+    document.body.appendChild(textarea);
+    textarea.select();
+
+    let copied = false;
+    try {
+        copied = document.execCommand('copy');
+    } catch (_error) {
+        copied = false;
+    }
+    document.body.removeChild(textarea);
+    return copied;
+}
+
 function pushEditorConsoleEntry(entry) {
     const store = ensureEditorConsoleStore();
     if (!store || !entry) return;
@@ -169,6 +218,7 @@ function pushEditorConsoleEntry(entry) {
         diagnosticId: entry.diagnosticId ? String(entry.diagnosticId) : '',
         diagnosticKey: entry.diagnosticKey ? String(entry.diagnosticKey) : '',
         objectName: entry.objectName ? String(entry.objectName) : '',
+        logicName: entry.logicName ? String(entry.logicName) : '',
         scriptPath: entry.scriptPath ? String(entry.scriptPath) : '',
         nodeLabel: entry.nodeLabel ? String(entry.nodeLabel) : '',
         details: entry.details ? String(entry.details) : '',
@@ -283,6 +333,27 @@ function createConsolePanel(panel) {
             countBadge.className = 'editor-console-count-badge';
             meta.appendChild(countBadge);
 
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'editor-console-copy-btn';
+            copyBtn.title = 'Copy warning/error';
+            copyBtn.setAttribute('aria-label', 'Copy warning/error');
+            copyBtn.onclick = async (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const copied = await copyEditorConsoleText(getEditorConsoleEntryCopyText(entry));
+                copyBtn.classList.toggle('is-copied', copied);
+                copyBtn.title = copied ? 'Copied' : 'Copy failed';
+                window.setTimeout(() => {
+                    copyBtn.classList.remove('is-copied');
+                    copyBtn.title = 'Copy warning/error';
+                }, 1200);
+            };
+            const copyIcon = document.createElement('span');
+            copyIcon.className = 'editor-console-copy-icon';
+            copyBtn.appendChild(copyIcon);
+            meta.appendChild(copyBtn);
+
             row.appendChild(meta);
 
             const message = document.createElement('div');
@@ -293,7 +364,8 @@ function createConsolePanel(panel) {
             const details = [
                 entry.nodeLabel ? `Node: ${entry.nodeLabel}` : '',
                 entry.objectName ? `Object: ${entry.objectName}` : '',
-                entry.scriptPath ? `Logic: ${entry.scriptPath}` : ''
+                entry.logicName ? `Logic: ${entry.logicName}` : '',
+                entry.scriptPath ? `Logic Path: ${entry.scriptPath}` : ''
             ].filter(Boolean);
 
             if (details.length) {
