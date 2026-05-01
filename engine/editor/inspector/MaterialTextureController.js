@@ -27,8 +27,13 @@ export function createMaterialTextureController(options = {}) {
         }
         if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
     };
+    const saveMaterial = async (...args) => {
+        if (typeof options.saveMaterial === 'function') return options.saveMaterial(...args);
+        if (typeof windowRef.saveMaterial === 'function') return windowRef.saveMaterial(...args);
+        return undefined;
+    };
 
-    function uiSetMaterialTexture(matPath, prop, texturePath = null) {
+    async function uiSetMaterialTexture(matPath, prop, texturePath = null) {
         const engine = getEngine();
         if (!engine || !engine.materialCache) return;
 
@@ -86,6 +91,13 @@ export function createMaterialTextureController(options = {}) {
         material._unsaved = true;
         refreshInspector();
         markSceneDirty();
+
+        try {
+            await saveMaterial(matPath, material, true);
+            material._unsaved = false;
+        } catch (error) {
+            console.warn('[MaterialTexture] Failed to auto-save material texture change:', error);
+        }
     }
 
     const controller = {

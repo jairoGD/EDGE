@@ -417,6 +417,7 @@ export function createInspectorBootstrapController(options = {}) {
         THREE,
         getEngine: () => getEngine(),
         relativizePath: (...args) => relativizePath(...args),
+        saveMaterial: (...args) => windowRef.saveMaterial(...args),
         refreshInspector: (...args) => refreshInspector(...args),
         markSceneDirty: (...args) => markSceneDirty(...args)
     });

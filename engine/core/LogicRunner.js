@@ -4878,6 +4878,104 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         };
     }
 
+    _extractReplaceMeshModelSlotReferences(modelData) {
+        if (!modelData || typeof modelData !== 'object') return null;
+        const persisted = modelData.edgeMaterialSlots;
+        if (!persisted) return null;
+
+        const rawPaths = Array.isArray(persisted)
+            ? persisted
+            : (Array.isArray(persisted.slotPaths) ? persisted.slotPaths : []);
+        if (rawPaths.length === 0) return null;
+
+        const slotPaths = rawPaths.map((entry) => {
+            if (typeof entry !== 'string') return null;
+            const trimmed = entry.trim();
+            return trimmed ? trimmed.replace(/\\/g, '/') : null;
+        });
+
+        const rawNames = Array.isArray(persisted.slotNames) ? persisted.slotNames : [];
+        const slotNames = (rawNames.length === slotPaths.length && rawNames.every((entry) => typeof entry === 'string' && entry.trim()))
+            ? rawNames.map((entry) => entry.trim())
+            : [];
+
+        return { slotPaths, slotNames };
+    }
+
+    _collectReplaceMeshModelMaterialNames(model) {
+        const discoveredNames = [];
+        if (!model || typeof model.traverse !== 'function') return discoveredNames;
+
+        model.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            mats.forEach((mat) => {
+                const name = String((mat && mat.name) || 'DefaultMaterial');
+                if (!discoveredNames.includes(name)) discoveredNames.push(name);
+            });
+        });
+
+        return discoveredNames;
+    }
+
+    _buildReplaceMeshConventionSlotReferences(model, modelAbsolutePath) {
+        const materialNames = this._collectReplaceMeshModelMaterialNames(model);
+        if (!Array.isArray(materialNames) || materialNames.length === 0) return null;
+
+        const normalizedPath = String(modelAbsolutePath || '').replace(/\\/g, '/');
+        const fileName = normalizedPath.split('/').pop() || '';
+        const modelName = fileName.toLowerCase().endsWith('.model')
+            ? fileName.slice(0, -6)
+            : fileName;
+        if (!modelName) return null;
+
+        return {
+            slotPaths: materialNames.map((materialName) => `materials/${modelName}_${materialName}.mat`),
+            slotNames: materialNames
+        };
+    }
+
+    async _applyReplaceMeshModelSlotReferences(model, slotRefs) {
+        if (!model || !slotRefs || !Array.isArray(slotRefs.slotPaths) || slotRefs.slotPaths.length === 0) return;
+        if (!this.engine || typeof this.engine.loadMaterial !== 'function') return;
+
+        const discoveredNames = this._collectReplaceMeshModelMaterialNames(model);
+
+        const slotNames = (Array.isArray(slotRefs.slotNames) && slotRefs.slotNames.length === slotRefs.slotPaths.length)
+            ? slotRefs.slotNames
+            : discoveredNames;
+        const slotPaths = slotRefs.slotPaths;
+        const materialBySlotIndex = new Map();
+
+        const loadJobs = slotPaths.map(async (slotPath, slotIndex) => {
+            if (!slotPath) return;
+            const loadedMaterial = await this.engine.loadMaterial(slotPath).catch(() => null);
+            if (!loadedMaterial) return;
+            materialBySlotIndex.set(slotIndex, loadedMaterial);
+        });
+        await Promise.all(loadJobs);
+
+        model.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const isMulti = Array.isArray(node.material);
+            const mats = isMulti ? node.material : [node.material];
+            const nextMats = mats.slice();
+
+            mats.forEach((meshMat, materialIndex) => {
+                const meshMatName = String((meshMat && meshMat.name) || 'DefaultMaterial');
+                let slotIndex = slotNames.indexOf(meshMatName);
+                if (slotIndex < 0 && slotPaths.length === mats.length) slotIndex = materialIndex;
+                if (slotIndex < 0) return;
+
+                const loadedMaterial = materialBySlotIndex.get(slotIndex);
+                if (!loadedMaterial) return;
+                nextMats[materialIndex] = loadedMaterial;
+            });
+
+            node.material = isMulti ? nextMats : nextMats[0];
+        });
+    }
+
     async _loadModelAssetForReplaceMesh(modelRef) {
         const resolved = this._resolveModelAssetPath(modelRef);
         if (!resolved) return null;
@@ -4904,6 +5002,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             const modelData = await response.json();
             const loader = new THREE.ObjectLoader();
             const model = loader.parse(modelData);
+            const slotRefs = this._extractReplaceMeshModelSlotReferences(modelData)
+                || this._buildReplaceMeshConventionSlotReferences(model, resolved.absolute);
+            if (slotRefs) {
+                await this._applyReplaceMeshModelSlotReferences(model, slotRefs);
+                model.userData = model.userData || {};
+                model.userData.__EDGESlotRefs = slotRefs;
+            }
             if (this.engine && this.engine.assetCache) this.engine.assetCache.set(cacheKey, model);
             return model;
         })().finally(() => {
@@ -4936,10 +5041,22 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _cloneMaterialSet(materialRef) {
+        const cloneWithRuntimeRebuild = (material) => {
+            if (!material || typeof material.clone !== 'function') return material;
+            const cloned = material.clone();
+            if (this.engine && typeof this.engine.rebuildMaterialLayers === 'function') {
+                const hasLayerTree = !!(cloned.userData && Array.isArray(cloned.userData.textureLayers) && cloned.userData.textureLayers.length > 0);
+                if (hasLayerTree) {
+                    this.engine.rebuildMaterialLayers(cloned);
+                }
+            }
+            return cloned;
+        };
+
         if (Array.isArray(materialRef)) {
-            return materialRef.map((mat) => ((mat && typeof mat.clone === 'function') ? mat.clone() : mat));
+            return materialRef.map((mat) => cloneWithRuntimeRebuild(mat));
         }
-        if (materialRef && typeof materialRef.clone === 'function') return materialRef.clone();
+        if (materialRef && typeof materialRef.clone === 'function') return cloneWithRuntimeRebuild(materialRef);
         return materialRef;
     }
 

@@ -27,6 +27,93 @@ export function createMaterialSlotController(options = {}) {
         return engine && engine.gameObjects ? engine.gameObjects.find((g) => g.uuid === uuid) : null;
     }
 
+    function normalizeProjectMaterialPath(rawPath, engine) {
+        if (typeof rawPath !== 'string') return null;
+        let normalized = rawPath.trim().replace(/\\/g, '/');
+        if (!normalized) return null;
+
+        const projectRoot = String((windowRef.projectRoot || engine.projectRoot || '')).replace(/\\/g, '/').replace(/\/$/, '');
+        const lower = normalized.toLowerCase();
+        const rootLower = projectRoot.toLowerCase();
+
+        if (projectRoot && (lower === rootLower || lower.startsWith(rootLower + '/'))) {
+            normalized = normalized.slice(projectRoot.length).replace(/^\/+/, '');
+        } else {
+            normalized = normalized.replace(/^\.\/+/, '');
+            if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('//')) {
+                normalized = normalized.replace(/^\/+/, '');
+            }
+        }
+
+        return normalized || null;
+    }
+
+    async function persistModelMaterialSlotReferences(go, engine) {
+        if (!go || !engine || !go.meshPath) return;
+
+        const normalizedMeshPath = String(go.meshPath).replace(/\\/g, '/').trim();
+        if (!normalizedMeshPath.toLowerCase().endsWith('.model')) return;
+
+        // Engine resources are shared editor assets and should not be rewritten by project edits.
+        if (normalizedMeshPath.startsWith('engine/') || normalizedMeshPath.includes('/engine/')) return;
+
+        const absoluteModelPath = engine.absolutizePath(normalizedMeshPath);
+        if (!absoluteModelPath) return;
+
+        const readResponse = await windowRef.fetch(`/fs/read?path=${encodeURIComponent(absoluteModelPath)}&t=${Date.now()}`);
+        if (!readResponse.ok) {
+            throw new Error(`Failed to read model file (${readResponse.status})`);
+        }
+
+        const modelData = await readResponse.json();
+        const slotPaths = Array.isArray(go.materialSlots)
+            ? go.materialSlots.map((slotPath) => normalizeProjectMaterialPath(slotPath, engine))
+            : [];
+        const slotNames = Array.isArray(go.materialSlotNames)
+            ? go.materialSlotNames.map((name) => (typeof name === 'string' ? name : null))
+            : [];
+
+        const slotCount = Math.max(slotPaths.length, slotNames.length);
+        const persistedSlotPaths = [];
+        for (let i = 0; i < slotCount; i++) {
+            persistedSlotPaths.push(slotPaths[i] ?? null);
+        }
+        const hasCompleteSlotNames = slotCount > 0 && slotNames.length >= slotCount && slotNames.slice(0, slotCount).every((name) => typeof name === 'string' && name.trim());
+        const persistedSlotNames = hasCompleteSlotNames
+            ? slotNames.slice(0, slotCount).map((name) => name.trim())
+            : [];
+
+        if (slotCount > 0) {
+            modelData.edgeMaterialSlots = {
+                version: 1,
+                slotPaths: persistedSlotPaths,
+                slotNames: persistedSlotNames
+            };
+        } else if (modelData.edgeMaterialSlots) {
+            delete modelData.edgeMaterialSlots;
+        }
+
+        const saveResponse = await windowRef.fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                path: absoluteModelPath,
+                content: JSON.stringify(modelData, null, 2)
+            })
+        });
+
+        if (!saveResponse.ok) {
+            throw new Error(`Failed to save model file (${saveResponse.status})`);
+        }
+
+        if (engine.materialDiscoveryCache && typeof engine.materialDiscoveryCache.set === 'function') {
+            engine.materialDiscoveryCache.set(absoluteModelPath, {
+                slots: [...persistedSlotPaths],
+                names: [...persistedSlotNames]
+            });
+        }
+    }
+
     function uiSelectMaterialSlot(uuid, index) {
         const go = getGameObject(uuid);
         if (!go) return;
@@ -49,6 +136,12 @@ export function createMaterialSlotController(options = {}) {
         if (!go.materialSlots) go.materialSlots = [];
         while (go.materialSlots.length <= slotIndex) go.materialSlots.push(null);
         go.materialSlots[slotIndex] = matPath;
+
+        try {
+            await persistModelMaterialSlotReferences(go, engine);
+        } catch (error) {
+            console.warn('[MaterialSlots] Failed to persist slot references into model:', error);
+        }
 
         if (go.mesh) {
             go.mesh.traverse((node) => {

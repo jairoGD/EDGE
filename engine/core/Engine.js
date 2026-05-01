@@ -281,7 +281,8 @@ export class Engine {
         this.assetCache = new Map();    // Path -> Loaded Asset (FBX/GLTF)
         this.pendingLoads = new Map();  // Path -> Promise (deduplication)
         this.pendingMaterials = new Map(); // Path -> Promise (material deduplication)
-        this.materialDiscoveryCache = new Map(); // Path -> Promise (discovery deduplication)
+        this.materialDiscoveryCache = new Map(); // Path -> { slots, names } for .model slot discovery
+        this.companionMaterialLoadCache = new Map(); // Path -> Promise<Array<{ file, material }>>
         this.activeMeshOperations = new Set(); // Track active mesh loading promises
         this.showFPS = false;
         this.fps = 0;
@@ -7140,8 +7141,10 @@ export class Engine {
                 // RESTORE MATERIAL SLOTS if empty (from discovery cache)
                 if ((!gameObject.materialSlots || gameObject.materialSlots.length === 0) && this.materialDiscoveryCache.has(absolutePath)) {
                     const cached = this.materialDiscoveryCache.get(absolutePath);
-                    gameObject.materialSlots = [...cached.slots];
-                    gameObject.materialSlotNames = [...cached.names];
+                    if (cached && Array.isArray(cached.slots) && Array.isArray(cached.names)) {
+                        gameObject.materialSlots = [...cached.slots];
+                        gameObject.materialSlotNames = [...cached.names];
+                    }
                 }
 
                 const clone = SkeletonUtils.clone(cachedModel);
@@ -7198,6 +7201,11 @@ export class Engine {
                     const response = await fetch(url);
                     if (!response.ok) throw new Error(`HTTP ${response.status} loading .model`);
                     const modelData = await response.json();
+                    const persistedSlots = this._extractModelSlotReferences(modelData);
+                    if (persistedSlots) {
+                        foundSlots = [...persistedSlots.slots];
+                        foundSlotNames = [...persistedSlots.names];
+                    }
 
                     const loader = new THREE.ObjectLoader();
                     const model = loader.parse(modelData);
@@ -7389,13 +7397,42 @@ export class Engine {
     // --- MESH & MATERIAL LOADING ---
 
 
+    _extractModelSlotReferences(modelData) {
+        if (!modelData || typeof modelData !== 'object') return null;
+
+        const persisted = modelData.edgeMaterialSlots;
+        if (!persisted) return null;
+
+        const rawPaths = Array.isArray(persisted)
+            ? persisted
+            : (Array.isArray(persisted.slotPaths) ? persisted.slotPaths : []);
+        if (rawPaths.length === 0) return null;
+
+        const normalizedPaths = rawPaths.map((entry) => {
+            if (typeof entry !== 'string') return null;
+            const trimmed = entry.trim();
+            return trimmed ? trimmed.replace(/\\/g, '/') : null;
+        });
+
+        const rawNames = Array.isArray(persisted.slotNames) ? persisted.slotNames : [];
+        const normalizedNames = (rawNames.length === normalizedPaths.length && rawNames.every((entry) => typeof entry === 'string' && entry.trim()))
+            ? rawNames.map((entry) => entry.trim())
+            : [];
+
+        return {
+            slots: normalizedPaths,
+            names: normalizedNames
+        };
+    }
+
+
     // --- MATERIAL DISCOVERY HELPER ---
     async ensureCompanionMaterialsLoaded(modelPath) {
         if (!modelPath) return Promise.resolve([]);
 
         // CHECK CACHE (Deduplication)
-        if (this.materialDiscoveryCache.has(modelPath)) {
-            return this.materialDiscoveryCache.get(modelPath);
+        if (this.companionMaterialLoadCache.has(modelPath)) {
+            return this.companionMaterialLoadCache.get(modelPath);
         }
 
         const discoveryPromise = (async () => {
@@ -7455,7 +7492,7 @@ export class Engine {
             }
         })();
 
-        this.materialDiscoveryCache.set(modelPath, discoveryPromise);
+        this.companionMaterialLoadCache.set(modelPath, discoveryPromise);
         return discoveryPromise;
     }
 
@@ -11915,11 +11952,22 @@ export class Engine {
                 }
                 const normalizeAssetPath = (value) => String(value).replace(/\\/g, '/');
                 const isAssetPath = (value) => typeof value === 'string' && value.length > 0 && (value.includes('/') || value.includes('\\') || /\.[a-z0-9]+$/i.test(value));
+                const standardTexturePathProps = [
+                    'map',
+                    'normalMap',
+                    'roughnessMap',
+                    'metalnessMap',
+                    'emissiveMap',
+                    'aoMap',
+                    'alphaMap',
+                    'lightMap',
+                    'bumpMap'
+                ];
                 const savedStandardTexturePaths = (json.userData && typeof json.userData.standardTexturePaths === 'object' && json.userData.standardTexturePaths)
                     ? json.userData.standardTexturePaths
                     : {};
                 const resolvedStandardTexturePaths = {};
-                ['roughnessMap', 'metalnessMap'].forEach((prop) => {
+                standardTexturePathProps.forEach((prop) => {
                     const rootValue = isAssetPath(json[prop]) ? normalizeAssetPath(json[prop]) : null;
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
                     if (rootValue || savedValue) {
@@ -11957,22 +12005,28 @@ export class Engine {
                     if (resolvedStandardTexturePaths.roughnessMap) json.roughnessMap = resolvedStandardTexturePaths.roughnessMap;
                     if (resolvedStandardTexturePaths.metalnessMap) json.metalnessMap = resolvedStandardTexturePaths.metalnessMap;
                 }
+                standardTexturePathProps.forEach((prop) => {
+                    if (resolvedStandardTexturePaths[prop]) {
+                        json[prop] = resolvedStandardTexturePaths[prop];
+                    }
+                });
+                standardTexturePathProps.forEach((prop) => {
+                    if (json[prop] && !isAssetPath(json[prop])) {
+                        delete json[prop];
+                    }
+                });
 
                 // Inject textures into loader for standard properties (map, normalMap, etc.)
                 const textures = {};
-                if (json.map) {
-                    const tex = loadTexture(json.map);
-                    setColorTexture(tex);
-                    textures[json.map] = tex;
-                }
-                if (json.normalMap) textures[json.normalMap] = loadTexture(json.normalMap);
-                if (json.roughnessMap) textures[json.roughnessMap] = loadTexture(json.roughnessMap);
-                if (json.metalnessMap) textures[json.metalnessMap] = loadTexture(json.metalnessMap);
-                if (json.emissiveMap) {
-                    const tex = loadTexture(json.emissiveMap);
-                    setColorTexture(tex);
-                    textures[json.emissiveMap] = tex;
-                }
+                const colorTextureProps = new Set(['map', 'emissiveMap']);
+                standardTexturePathProps.forEach((prop) => {
+                    const texturePath = json[prop];
+                    if (!texturePath || !isAssetPath(texturePath)) return;
+                    const tex = loadTexture(texturePath);
+                    if (!tex) return;
+                    if (colorTextureProps.has(prop)) setColorTexture(tex);
+                    textures[texturePath] = tex;
+                });
                 loader.setTextures(textures);
 
                 // Strip properties incompatible with the target material type before parsing.
@@ -12034,7 +12088,7 @@ export class Engine {
                 }
 
                 const normalizedStandardTexturePaths = {};
-                ['roughnessMap', 'metalnessMap'].forEach((prop) => {
+                standardTexturePathProps.forEach((prop) => {
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
                     const resolvedValue = resolvedStandardTexturePaths[prop] || null;
                     const nextValue = resolvedValue || savedValue;

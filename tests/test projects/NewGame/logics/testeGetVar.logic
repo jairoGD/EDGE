@@ -1,10 +1,34 @@
 {
-  "last_node_id": 0,
-  "last_link_id": 0,
-  "nodes": [],
-  "links": [],
-  "groups": [],
-  "config": {},
-  "extra": {},
-  "version": 0.4
+    "states": [
+        {
+            "id": "state_1777652493781",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_bjs0c5nqg",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_k0pq5dd5u",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                }
+            ],
+            "links": [],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1777652493781",
+    "startupStateId": null,
+    "transform": {
+        "x": 229.8455055158758,
+        "y": 79.13698702957294,
+        "zoom": 0.31863081771035767
+    }
 }

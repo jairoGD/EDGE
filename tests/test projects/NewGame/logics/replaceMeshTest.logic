@@ -1,0 +1,76 @@
+{
+    "states": [
+        {
+            "id": "state_1777650326026",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_2bw0c2qxs",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_5kz1o47vf",
+                    "type": "EDGE-update",
+                    "x": 23.908000000000015,
+                    "y": 338.7269999999999,
+                    "data": {}
+                },
+                {
+                    "id": "node_lwiyb3g80",
+                    "type": "EDGE-play-action",
+                    "x": 366.8474633789062,
+                    "y": 370.7770877929687,
+                    "data": {
+                        "speed": 1,
+                        "loop": true,
+                        "blendIn": 0.2,
+                        "blendOut": 0.2,
+                        "mode": "Replace",
+                        "interruptMode": false,
+                        "influence": 1,
+                        "actionName": "rose_florAnim"
+                    }
+                },
+                {
+                    "id": "node_utzyolffh",
+                    "type": "EDGE-replace-mesh",
+                    "x": 451.4357403051757,
+                    "y": 69.01266084861774,
+                    "data": {
+                        "targetMesh": "flor",
+                        "srcMesh": "flor001",
+                        "srcModel": "/models/rose.model"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_2ta7vkb1i",
+                    "sNode": "node_2bw0c2qxs",
+                    "sPort": "execOut",
+                    "tNode": "node_utzyolffh",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_f8px63jm4",
+                    "sNode": "node_5kz1o47vf",
+                    "sPort": "execOut",
+                    "tNode": "node_lwiyb3g80",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1777650326026",
+    "startupStateId": null,
+    "transform": {
+        "x": -82.58364427485719,
+        "y": 18.4446817188512,
+        "zoom": 1.0000000000000029
+    }
+}

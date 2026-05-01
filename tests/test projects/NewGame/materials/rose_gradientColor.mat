@@ -1,0 +1,58 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "487b72da-496b-43bb-b8b6-72b9874d85b2",
+  "type": "MeshStandardMaterial",
+  "name": "gradientColor",
+  "color": 16777215,
+  "roughness": 0.5,
+  "metalness": 0,
+  "emissive": 0,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "envMapIntensity": 1,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false,
+    "textureLayers": [
+      {
+        "name": "Base Color",
+        "path": "textures/rose_Clipboard_1.png",
+        "sourceType": 0,
+        "blendMode": 0,
+        "opacity": 1,
+        "useAlpha": true
+      }
+    ],
+    "importedTextureLayers": true,
+    "importedTextureLayersVersion": 2
+  },
+  "textureLayerTree": [
+    {
+      "name": "Base Color",
+      "path": "textures/rose_Clipboard_1.png",
+      "sourceType": 0,
+      "blendMode": 0,
+      "opacity": 1,
+      "useAlpha": true
+    }
+  ],
+  "textureLayers": [
+    {
+      "name": "Base Color",
+      "path": "textures/rose_Clipboard_1.png",
+      "sourceType": 0,
+      "blendMode": 0,
+      "opacity": 1,
+      "useAlpha": true
+    }
+  ]
+}
