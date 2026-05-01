@@ -5654,16 +5654,20 @@ export class LogicSystem {
 
         const defaultName = this._getUniqueGroupName('New Group');
         let groupName = defaultName;
+        let namePromptCancelled = false;
         if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
             try {
                 const typedName = await window.EditorModal.prompt('Create Node Group', defaultName);
-                if (typedName !== null && typedName !== undefined && String(typedName).trim()) {
+                if (typedName === null || typedName === undefined) {
+                    namePromptCancelled = true;
+                } else if (String(typedName).trim()) {
                     groupName = String(typedName).trim();
                 }
             } catch (_error) {
                 // ignore modal failures and keep default
             }
         }
+        if (namePromptCancelled) return null;
         groupName = this._getUniqueGroupName(groupName);
 
         const beforeSnapshot = (this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
