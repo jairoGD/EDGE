@@ -37,6 +37,7 @@ export function createEditorStartupBootstrapController(options = {}) {
 
     if (typeof windowRef.setMode !== 'function') windowRef.setMode = () => { };
     if (typeof windowRef.toggleLocal !== 'function') windowRef.toggleLocal = () => { };
+    if (typeof windowRef.toggleSnap !== 'function') windowRef.toggleSnap = () => { };
     if (typeof windowRef.loadDirectory !== 'function') windowRef.loadDirectory = () => { };
 
     windowRef.projectRoot = null;

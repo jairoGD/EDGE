@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export class GuiNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -40,6 +42,163 @@ export class GuiNodeExecutionService {
         const widgetRef = this._resolveWidgetRef(node, runtime);
         const data = this._ensureNodeData(node);
         data.text = edge ? edge.getWidgetText(widgetRef) : '';
+        return { handled: true, stop: false };
+    }
+
+    _resolveWidgetWorldConversionInput(node, runtime) {
+        return runtime.resolveWidgetRef(
+            runtime.resolveData(node, 'widget'),
+            runtime.resolveData(node, 'widgetId')
+        );
+    }
+
+    _getWidgetViewportPoint(widgetRef) {
+        const manager = this.engine?.guiManager;
+        if (!manager) return null;
+
+        const record = typeof manager.resolveWidgetRecord === 'function'
+            ? manager.resolveWidgetRecord(widgetRef)
+            : null;
+
+        if (record?.element && typeof record.element.getBoundingClientRect === 'function') {
+            const rect = record.element.getBoundingClientRect();
+            const containerRect = typeof manager.getRuntimeContainerRect === 'function'
+                ? manager.getRuntimeContainerRect()
+                : null;
+            const left = Number(containerRect?.left) || 0;
+            const top = Number(containerRect?.top) || 0;
+            return {
+                x: (Number(rect.left) || 0) - left + (Number(rect.width) || 0) * 0.5,
+                y: (Number(rect.top) || 0) - top + (Number(rect.height) || 0) * 0.5
+            };
+        }
+
+        if (typeof manager.getWidgetValue === 'function') {
+            const x = Number(manager.getWidgetValue(widgetRef, 'Position X')) || 0;
+            const y = Number(manager.getWidgetValue(widgetRef, 'Position Y')) || 0;
+            const width = Number(manager.getWidgetValue(widgetRef, 'Width')) || 0;
+            const height = Number(manager.getWidgetValue(widgetRef, 'Height')) || 0;
+            return {
+                x: x + width * 0.5,
+                y: y + height * 0.5
+            };
+        }
+
+        return null;
+    }
+
+    _getGuiContainerSize() {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.getRuntimeContainerRect === 'function') {
+            const rect = manager.getRuntimeContainerRect();
+            return {
+                width: Math.max(1, Number(rect?.width) || 1),
+                height: Math.max(1, Number(rect?.height) || 1)
+            };
+        }
+
+        const canvas = this.engine?.canvas || this.engine?.renderer?.domElement || null;
+        if (canvas && typeof canvas.getBoundingClientRect === 'function') {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                width: Math.max(1, Number(rect.width) || Number(canvas.clientWidth) || 1),
+                height: Math.max(1, Number(rect.height) || Number(canvas.clientHeight) || 1)
+            };
+        }
+
+        return {
+            width: Math.max(1, Number(globalThis.innerWidth) || 1),
+            height: Math.max(1, Number(globalThis.innerHeight) || 1)
+        };
+    }
+
+    _getGuiPointNdc(guiPoint) {
+        const { width, height } = this._getGuiContainerSize();
+        return {
+            ndcX: ((Number(guiPoint?.x) || 0) / width) * 2 - 1,
+            ndcY: -(((Number(guiPoint?.y) || 0) / height) * 2 - 1)
+        };
+    }
+
+    _projectGuiPointToWorld(guiPoint, options = {}) {
+        const camera = this.engine?.camera;
+        if (!camera || !guiPoint || typeof camera.updateMatrixWorld !== 'function') {
+            return { x: 0, y: 0, z: 0 };
+        }
+
+        camera.updateMatrixWorld(true);
+
+        const { ndcX, ndcY } = this._getGuiPointNdc(guiPoint);
+        const depthRaw = Number(options.perspectiveDistance);
+        const usePerspective = !!options.usePerspective && camera.isPerspectiveCamera === true;
+        const defaultDepth = usePerspective ? 10 : 1;
+        const depth = Number.isFinite(depthRaw) && depthRaw > 0 ? depthRaw : defaultDepth;
+
+        const raycaster = this._guiWorldPlaneRaycaster || (this._guiWorldPlaneRaycaster = new THREE.Raycaster());
+        raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
+        const ray = raycaster.ray;
+
+        let world;
+        if (usePerspective) {
+            // In perspective mode, depth is an explicit distance from camera along the view ray.
+            world = ray.origin.clone().add(ray.direction.clone().multiplyScalar(depth));
+        } else {
+            // In non-perspective mode, keep camera-aligned plane projection behavior.
+            const cameraOrigin = new THREE.Vector3();
+            camera.getWorldPosition(cameraOrigin);
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            if (forward.lengthSq() <= 1e-8) forward.set(0, 0, -1);
+            forward.normalize();
+
+            const planePoint = cameraOrigin.clone().add(forward.clone().multiplyScalar(depth));
+            const denominator = ray.direction.dot(forward);
+            const epsilon = 1e-6;
+            let t = depth;
+            if (Math.abs(denominator) > epsilon) {
+                t = planePoint.clone().sub(ray.origin).dot(forward) / denominator;
+                if (!Number.isFinite(t) || t <= epsilon) t = depth;
+            }
+            world = ray.origin.clone().add(ray.direction.clone().multiplyScalar(t));
+        }
+
+        return {
+            x: Number(world.x) || 0,
+            y: Number(world.y) || 0,
+            z: Number(world.z) || 0
+        };
+    }
+
+    _getMouseViewportPoint() {
+        const mouse = this.engine?.input?.mouse;
+        if (!mouse) return null;
+        return {
+            x: Number(mouse.x) || 0,
+            y: Number(mouse.y) || 0
+        };
+    }
+
+    _handleGuiWorldPosition(node, runtime) {
+        const widgetRef = this._resolveWidgetWorldConversionInput(node, runtime);
+        const widgetPoint = this._getWidgetViewportPoint(widgetRef);
+        const mousePoint = this._getMouseViewportPoint();
+        const usePerspective = !!runtime.resolveData(node, 'usePerspective');
+        const perspectiveDistance = Number(runtime.resolveData(node, 'perspectiveDistance'));
+        const conversionOptions = {
+            usePerspective,
+            perspectiveDistance
+        };
+        const widgetWorld = this._projectGuiPointToWorld(widgetPoint, conversionOptions);
+        const mouseWorld = this._projectGuiPointToWorld(mousePoint, conversionOptions);
+        const data = this._ensureNodeData(node);
+        data.position = {
+            x: Number(widgetWorld.x) || 0,
+            y: Number(widgetWorld.y) || 0
+        };
+        data.mouse = {
+            x: Number(mouseWorld.x) || 0,
+            y: Number(mouseWorld.y) || 0
+        };
         return { handled: true, stop: false };
     }
 
@@ -365,6 +524,7 @@ export class GuiNodeExecutionService {
         if (node.type === 'EDGE-gui-switch') return this._handleGuiSwitch(node, runtime);
         if (node.type === 'EDGE-gui-slider') return this._handleGuiSlider(node, runtime);
         if (node.type === 'EDGE-gui-grid-layout') return this._handleGuiGridLayout(node, runtime);
+        if (node.type === 'EDGE-gui-world-position') return this._handleGuiWorldPosition(node, runtime);
         if (node.type === 'EDGE-manage-interface') return this._handleManageInterface(node, runtime);
 
         return { handled: false, stop: false };

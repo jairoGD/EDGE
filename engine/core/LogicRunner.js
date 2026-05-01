@@ -4,7 +4,7 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=3';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=1';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=5';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=2';
@@ -37,6 +37,7 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-gui-switch',
     'EDGE-gui-slider',
     'EDGE-gui-grid-layout',
+    'EDGE-gui-world-position',
     'EDGE-manage-interface',
     'EDGE-set-cursor-visible',
     'EDGE-set-cursor',
@@ -3494,6 +3495,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-gui-switch',
                         'EDGE-gui-slider',
                         'EDGE-gui-grid-layout',
+                        'EDGE-gui-world-position',
                         'EDGE-get-distance', 'EDGE-lerp-float', 'EDGE-lerp-vector',
                         'EDGE-random-int', 'EDGE-random-float', 'EDGE-normalize-vector',
                         'EDGE-vector-length', 'EDGE-dot-product', 'EDGE-get-active-camera',

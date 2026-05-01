@@ -23,7 +23,27 @@
     "depth": 25,
     "minimumIntensity": 0
   },
-  "scenePostProcessStack": [],
+  "scenePostProcessStack": [
+    {
+      "effect": "toon line",
+      "enabled": true,
+      "toonLineStrength": 1,
+      "toonLineThickness": 1,
+      "toonLineColor": "#000000",
+      "toonLineNormalSensitivity": 2,
+      "toonLineDepthSensitivity": 1.5,
+      "toonLineBufferScale": 1,
+      "toonLineSampleQuality": 2,
+      "toonLineMixAmount": 1,
+      "toonLineInvert": false,
+      "toonLineRespectOcclusion": true,
+      "toonLineMaterialNames": "TX",
+      "toonLineMaterialNameList": [
+        "TX"
+      ],
+      "outlineObjectNames": []
+    }
+  ],
   "objects": [
     {
       "name": "bloco",
@@ -246,9 +266,9 @@
       "shadowBias": -0.0001,
       "shadowRadius": 4,
       "shadowResolution": 1024,
-      "shadowSize": 46.58752722297105,
-      "shadowNear": 138.19032529060212,
-      "shadowFar": 315.11284651007526,
+      "shadowSize": 43.63412570167841,
+      "shadowNear": 137.2281699459779,
+      "shadowFar": 314.150691165451,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -304,9 +324,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.096458638818891,
+          "x": -3.8031902103310733,
           "y": 2.495742737238588,
-          "z": 6.362420359911351
+          "z": 6.464775349600855
         },
         "rotation": {
           "x": 0,
@@ -1333,7 +1353,7 @@
       "transform": {
         "position": {
           "x": 3.4514274707719856,
-          "y": 2.3489695638847783,
+          "y": 2.112389858462696,
           "z": 2.5944037846880996
         },
         "rotation": {

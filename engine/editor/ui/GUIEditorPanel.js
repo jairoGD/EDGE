@@ -596,10 +596,29 @@ function isTextEditingTarget(target) {
 
 function getGameControllerViewportSize() {
     const panel = document.getElementById('panel-gamecontroller-container');
-    const widthInput = panel?.querySelector('#gc-window-width') || document.getElementById('gc-window-width');
-    const heightInput = panel?.querySelector('#gc-window-height') || document.getElementById('gc-window-height');
-    const width = Math.max(1, Number(widthInput?.value || window.gcData?.windowWidth || 1280) || 1280);
-    const height = Math.max(1, Number(heightInput?.value || window.gcData?.windowHeight || 720) || 720);
+    const readViewportValue = (inputId, gcDataKey, fallback) => {
+        const panelValue = Number(panel?.querySelector(`#${inputId}`)?.value);
+        if (Number.isFinite(panelValue) && panelValue > 0) {
+            return panelValue;
+        }
+
+        const gcDataValue = Number(window.gcData?.[gcDataKey]);
+        if (Number.isFinite(gcDataValue) && gcDataValue > 0) {
+            return gcDataValue;
+        }
+
+        const visibleInput = Array.from(document.querySelectorAll(`#${inputId}`))
+            .find((input) => !input.closest('.gc-template-hidden'));
+        const visibleValue = Number(visibleInput?.value);
+        if (Number.isFinite(visibleValue) && visibleValue > 0) {
+            return visibleValue;
+        }
+
+        return fallback;
+    };
+
+    const width = Math.max(1, readViewportValue('gc-window-width', 'windowWidth', 1280));
+    const height = Math.max(1, readViewportValue('gc-window-height', 'windowHeight', 720));
     return { width, height };
 }
 
