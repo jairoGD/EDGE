@@ -5,11 +5,26 @@ function buildDefaultGCData() {
         initialScene: 'scenes/mainScene.scene',
         globalLogicPath: '',
         useInterfaceMipmaps: true,
+        projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
         globalVars: [],
         actions: [],
         axes: [],
         axis2: []
     };
+}
+
+function normalizeProjectTags(tags) {
+    const fallback = ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'];
+    if (!Array.isArray(tags)) return [...fallback];
+    const unique = [];
+    const seen = new Set();
+    tags.forEach((entry) => {
+        const text = String(entry || '').trim();
+        if (!text || seen.has(text)) return;
+        seen.add(text);
+        unique.push(text);
+    });
+    return unique.length > 0 ? unique : [...fallback];
 }
 
 function normalizeGlobalVariable(variable) {
@@ -121,6 +136,7 @@ export function createGameControllerDataController(options = {}) {
         return {
             ...buildDefaultGCData(),
             ...(data || {}),
+            projectTags: normalizeProjectTags(data && data.projectTags),
             globalVars: normalizedGlobalVars
         };
     }
@@ -137,6 +153,11 @@ export function createGameControllerDataController(options = {}) {
             windowHeight: 720
         };
         setGCData(merged);
+        if (typeof windowRef.reloadProjectTagsForCurrentProject === 'function') {
+            windowRef.reloadProjectTagsForCurrentProject();
+        } else {
+            windowRef.projectTags = normalizeProjectTags((windowRef.gcData || {}).projectTags);
+        }
         refreshProjectGUIViewport(false);
 
         const panel = documentRef.getElementById('panel-gamecontroller-container');
@@ -149,8 +170,18 @@ export function createGameControllerDataController(options = {}) {
 
         const silentToast = options === true || !!options.silentToast;
 
-        const data = ensureGCDataShape(getGCDataFromUI());
+        const baseData = ensureGCDataShape(windowRef.gcData || {});
+        const uiData = ensureGCDataShape(getGCDataFromUI());
+        const mergedData = {
+            ...baseData,
+            ...uiData
+        };
+        if (Array.isArray(windowRef.projectTags) && windowRef.projectTags.length > 0) {
+            mergedData.projectTags = normalizeProjectTags(windowRef.projectTags);
+        }
+        const data = ensureGCDataShape(mergedData);
         setGCData(data);
+        windowRef.projectTags = normalizeProjectTags(data.projectTags);
         syncInputConfigs();
         await applyGlobalLogicConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
 
@@ -202,8 +233,13 @@ export function createGameControllerDataController(options = {}) {
         try {
             const res = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(path));
             if (res.ok) {
-                const data = await res.json();
+                const data = ensureGCDataShape(await res.json());
                 setGCData(data);
+                if (typeof windowRef.reloadProjectTagsForCurrentProject === 'function') {
+                    windowRef.reloadProjectTagsForCurrentProject();
+                } else {
+                    windowRef.projectTags = normalizeProjectTags(data.projectTags);
+                }
                 refreshProjectGUIViewport(false);
                 applyRenderingConfigToEngine(data);
                 await applyGlobalLogicConfigToEngine(data, { forceReload: false });

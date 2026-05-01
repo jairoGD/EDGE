@@ -2,6 +2,14 @@
   "initialScene": "scenes/mainScene.scene",
   "globalLogicPath": "logics/global.logic",
   "useInterfaceMipmaps": true,
+  "projectTags": [
+    "Untagged",
+    "Player",
+    "Enemy",
+    "Projectile",
+    "Obstacle",
+    "obstacle"
+  ],
   "globalVars": [],
   "actions": [
     {

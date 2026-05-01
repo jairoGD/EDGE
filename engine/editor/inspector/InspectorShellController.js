@@ -31,13 +31,26 @@ function getProjectTagsStorageKey(projectRoot) {
     return `${PROJECT_TAGS_STORAGE_KEY_PREFIX}${projectId || '__no_project__'}`;
 }
 
+function normalizeProjectTags(tags) {
+    if (!Array.isArray(tags)) return [...DEFAULT_PROJECT_TAGS];
+    const unique = [];
+    const seen = new Set();
+    tags.forEach((entry) => {
+        const text = String(entry || '').trim();
+        if (!text || seen.has(text)) return;
+        seen.add(text);
+        unique.push(text);
+    });
+    return unique.length > 0 ? unique : [...DEFAULT_PROJECT_TAGS];
+}
+
 function loadProjectTags(storage, storageKey) {
     try {
         const raw = storage && typeof storage.getItem === 'function'
             ? storage.getItem(storageKey)
             : null;
         const parsed = raw ? JSON.parse(raw) : null;
-        return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_PROJECT_TAGS];
+        return normalizeProjectTags(parsed);
     } catch (error) {
         return [...DEFAULT_PROJECT_TAGS];
     }
@@ -95,10 +108,33 @@ export function createInspectorShellController(options = {}) {
         return getProjectTagsStorageKey(windowRef.projectRoot || '');
     }
 
+    function getProjectTagsFromGCData() {
+        const gcData = windowRef.gcData;
+        if (!gcData || typeof gcData !== 'object') return null;
+        if (!Array.isArray(gcData.projectTags) || gcData.projectTags.length === 0) return null;
+        return normalizeProjectTags(gcData.projectTags);
+    }
+
+    function setProjectTagsToGCData(tags) {
+        const normalized = normalizeProjectTags(tags);
+        if (!windowRef.gcData || typeof windowRef.gcData !== 'object') {
+            windowRef.gcData = {};
+        }
+        windowRef.gcData.projectTags = [...normalized];
+        return normalized;
+    }
+
     function reloadProjectTagsForCurrentProject() {
         const storageKey = getActiveProjectTagsStorageKey();
         windowRef.__projectTagsStorageKey = storageKey;
+        const gcTags = getProjectTagsFromGCData();
+        if (gcTags) {
+            windowRef.projectTags = [...gcTags];
+            saveProjectTags(storage, storageKey, windowRef.projectTags);
+            return windowRef.projectTags;
+        }
         windowRef.projectTags = loadProjectTags(storage, storageKey);
+        setProjectTagsToGCData(windowRef.projectTags);
         return windowRef.projectTags;
     }
 
@@ -155,8 +191,14 @@ export function createInspectorShellController(options = {}) {
 
     function persistProjectTags() {
         const storageKey = getActiveProjectTagsStorageKey();
+        windowRef.projectTags = normalizeProjectTags(windowRef.projectTags || []);
         windowRef.__projectTagsStorageKey = storageKey;
-        return saveProjectTags(storage, storageKey, windowRef.projectTags || []);
+        setProjectTagsToGCData(windowRef.projectTags);
+        const saved = saveProjectTags(storage, storageKey, windowRef.projectTags);
+        if (windowRef.projectRoot && typeof windowRef.saveGameControllerData === 'function') {
+            Promise.resolve(windowRef.saveGameControllerData({ silentToast: true })).catch(() => { });
+        }
+        return saved;
     }
 
     function addProjectTag(tag) {

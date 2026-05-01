@@ -5,7 +5,7 @@
   },
   "gravity": -50,
   "ambientIntensity": 2,
-  "ambientColor": "#ffffff",
+  "ambientColor": "#b0b0b0",
   "isLit": true,
   "sceneBackground": {
     "mode": "panorama",
@@ -23,27 +23,7 @@
     "depth": 25,
     "minimumIntensity": 0
   },
-  "scenePostProcessStack": [
-    {
-      "effect": "toon line",
-      "enabled": true,
-      "toonLineStrength": 1,
-      "toonLineThickness": 1,
-      "toonLineColor": "#000000",
-      "toonLineNormalSensitivity": 2,
-      "toonLineDepthSensitivity": 1.5,
-      "toonLineBufferScale": 1,
-      "toonLineSampleQuality": 2,
-      "toonLineMixAmount": 1,
-      "toonLineInvert": false,
-      "toonLineRespectOcclusion": true,
-      "toonLineMaterialNames": "TX",
-      "toonLineMaterialNameList": [
-        "TX"
-      ],
-      "outlineObjectNames": []
-    }
-  ],
+  "scenePostProcessStack": [],
   "objects": [
     {
       "name": "bloco",
@@ -259,16 +239,16 @@
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
-      "intensity": 3,
-      "color": 13481654,
+      "intensity": 10,
+      "color": 16777215,
       "enabled": true,
       "castShadow": true,
-      "shadowBias": -0.0001,
-      "shadowRadius": 4,
+      "shadowBias": -0.001,
+      "shadowRadius": 0.5,
       "shadowResolution": 1024,
-      "shadowSize": 43.63412570167841,
-      "shadowNear": 137.2281699459779,
-      "shadowFar": 314.150691165451,
+      "shadowSize": 44.58683586983732,
+      "shadowNear": 136.38245997179447,
+      "shadowFar": 313.3049811912676,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -325,7 +305,7 @@
       "transform": {
         "position": {
           "x": -3.8031902103310733,
-          "y": 2.495742737238588,
+          "y": 0.590733283167838,
           "z": 6.464775349600855
         },
         "rotation": {
@@ -542,7 +522,9 @@
           "state": {}
         }
       ],
-      "tags": [],
+      "tags": [
+        "obstacle"
+      ],
       "vars": [],
       "children": []
     },

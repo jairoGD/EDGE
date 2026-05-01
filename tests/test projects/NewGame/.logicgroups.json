@@ -152,6 +152,42 @@
                 "createdAt": 1777093480734,
                 "updatedAt": 1777212141049
             }
+        },
+        {
+            "id": "grp_1777640173005_r06kmo",
+            "name": "New Group",
+            "color": "#8e44ad",
+            "customCategory": "",
+            "inputs": [],
+            "outputs": [],
+            "nodes": [
+                {
+                    "id": "node_e0y74gidh",
+                    "type": "EDGE-get-objects-by-tag",
+                    "x": 0,
+                    "y": 0,
+                    "data": {}
+                },
+                {
+                    "id": "__group_inputs__",
+                    "type": "EDGE-group-inputs",
+                    "x": -260,
+                    "y": 0,
+                    "data": {}
+                },
+                {
+                    "id": "__group_outputs__",
+                    "type": "EDGE-group-outputs",
+                    "x": 260,
+                    "y": 0,
+                    "data": {}
+                }
+            ],
+            "links": [],
+            "meta": {
+                "createdAt": 1777640173005,
+                "updatedAt": 1777640173005
+            }
         }
     ]
 }
