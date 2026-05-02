@@ -48,6 +48,12 @@ export function createMaterialSlotController(options = {}) {
         return normalized || null;
     }
 
+    function shouldMinifyJsonAsset(path) {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model') || normalized.endsWith('.action');
+    }
+
     async function persistModelMaterialSlotReferences(go, engine) {
         if (!go || !engine || !go.meshPath) return;
 
@@ -65,7 +71,13 @@ export function createMaterialSlotController(options = {}) {
             throw new Error(`Failed to read model file (${readResponse.status})`);
         }
 
-        const modelData = await readResponse.json();
+        const modelText = await readResponse.text();
+        let modelData;
+        try {
+            modelData = JSON.parse(modelText);
+        } catch (_error) {
+            throw new Error('Model file is not valid JSON.');
+        }
         const slotPaths = Array.isArray(go.materialSlots)
             ? go.materialSlots.map((slotPath) => normalizeProjectMaterialPath(slotPath, engine))
             : [];
@@ -93,12 +105,16 @@ export function createMaterialSlotController(options = {}) {
             delete modelData.edgeMaterialSlots;
         }
 
+        const serializedModelContent = shouldMinifyJsonAsset(absoluteModelPath)
+            ? JSON.stringify(modelData)
+            : JSON.stringify(modelData, null, 2);
+
         const saveResponse = await windowRef.fetch('/api/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 path: absoluteModelPath,
-                content: JSON.stringify(modelData, null, 2)
+                content: serializedModelContent
             })
         });
 

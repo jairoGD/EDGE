@@ -54,6 +54,14 @@ export function createMaterialPersistenceController(options = {}) {
         'bumpMap'
     ];
 
+    function shouldMinifyJsonAsset(path) {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
+    }
+
     async function saveMaterial(path, providedMaterial = null, silent = false) {
         const engine = getEngine();
         if (!engine || !path) return;
@@ -149,12 +157,15 @@ export function createMaterialPersistenceController(options = {}) {
         if (!Number.isFinite(json.renderPriority)) json.renderPriority = 0;
 
         try {
+            const serializedContent = shouldMinifyJsonAsset(absPath)
+                ? JSON.stringify(json)
+                : JSON.stringify(json, null, 2);
             const res = await windowRef.fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     path: absPath,
-                    content: JSON.stringify(json, null, 2)
+                    content: serializedContent
                 })
             });
             console.log(`[SaveMaterial] Server response: ${res.status} for ${absPath}`);

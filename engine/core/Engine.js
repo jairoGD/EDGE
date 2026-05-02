@@ -9190,6 +9190,7 @@ export class Engine {
         if (!material) return;
 
         const prevLayerCount = material.userData && material.userData._layerCount;
+        const prevLayerSignature = material.userData && material.userData._layerSignature;
         const prevDepthMat = material.customDepthMaterial;
         const prevDistanceMat = material.customDistanceMaterial;
         material.userData = material.userData || {};
@@ -9206,7 +9207,17 @@ export class Engine {
                 material.uniformsNeedUpdate = true;
                 material.needsUpdate = true;
                 // Editor can be interaction-driven; force a render pass after async texture upload.
-                if (this.isEditorMode) this.updateLighting();
+                if (this.isEditorMode) {
+                    this.updateLighting();
+                    if (typeof this.render === 'function') {
+                        this.render();
+                        if (typeof requestAnimationFrame === 'function') {
+                            requestAnimationFrame(() => {
+                                if (typeof this.render === 'function') this.render();
+                            });
+                        }
+                    }
+                }
             };
             if (typeof queueMicrotask === 'function') queueMicrotask(runRefresh);
             else setTimeout(runRefresh, 0);
@@ -9291,6 +9302,18 @@ export class Engine {
         });
         const hasLayers = runtimeLayers.length > 0 && allowLayerInjection && runtimeHasRenderableColorLayer;
         layers = runtimeLayers;
+        const nextLayerSignature = Array.isArray(layers)
+            ? layers.map((layer) => {
+                if (!layer || layer.isFolder) return '';
+                const sourceType = getRuntimeSourceType(layer);
+                const blendMode = getRuntimeBlendMode(layer);
+                const mappingType = Number(layer.mappingType) || 0;
+                const path = typeof layer.path === 'string' ? layer.path.trim() : '';
+                const useAlpha = layer && layer.useAlpha ? 1 : 0;
+                return `${sourceType}:${blendMode}:${mappingType}:${useAlpha}:${path}`;
+            }).join('|')
+            : '';
+        material.userData._layerSignature = nextLayerSignature;
 
         if (!material.userData._baseRenderState) {
             material.userData._baseRenderState = {
@@ -11655,7 +11678,9 @@ export class Engine {
         const newLayerCount = Array.isArray(layers) ? layers.length : 0;
         material.userData._layerCount = newLayerCount;
 
-        if (prevLayerCount !== undefined && prevLayerCount !== newLayerCount) {
+        const layerCountChanged = prevLayerCount !== undefined && prevLayerCount !== newLayerCount;
+        const layerSignatureChanged = prevLayerSignature !== undefined && prevLayerSignature !== nextLayerSignature;
+        if (layerCountChanged || layerSignatureChanged) {
             material.dispose();
         }
         if (prevDepthMat && prevDepthMat !== material.customDepthMaterial) prevDepthMat.dispose();

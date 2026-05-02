@@ -44,6 +44,14 @@ export function createPrefabViewportDropController(options = {}) {
         return String(value || '').replace(/\\/g, '/');
     }
 
+    function shouldMinifyJsonAsset(path) {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
+    }
+
     function getFileExtension(pathValue) {
         const normalized = normalizePath(pathValue);
         if (!normalized || !normalized.includes('.')) return '';
@@ -282,7 +290,9 @@ export function createPrefabViewportDropController(options = {}) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 path: materialAbsolutePath,
-                content: JSON.stringify(materialPayload, null, 2)
+                content: shouldMinifyJsonAsset(materialAbsolutePath)
+                    ? JSON.stringify(materialPayload)
+                    : JSON.stringify(materialPayload, null, 2)
             })
         });
         if (!saveResponse.ok) {

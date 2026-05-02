@@ -17,6 +17,14 @@ export function createMaterialInspectorUIController(options = {}) {
     const window = windowRef;
     const document = documentRef;
 
+    const shouldMinifyJsonAsset = (path) => {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
+    };
+
     const createInspectorSection = (...args) => {
         if (typeof options.createInspectorSection === 'function') return options.createInspectorSection(...args);
         if (typeof windowRef.createInspectorSection === 'function') return windowRef.createInspectorSection(...args);
@@ -1315,7 +1323,12 @@ export function createMaterialInspectorUIController(options = {}) {
                 await fetch('/api/save', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ path: realAbsPath, content: JSON.stringify(originalJson, null, 2) })
+                    body: JSON.stringify({
+                        path: realAbsPath,
+                        content: shouldMinifyJsonAsset(realAbsPath)
+                            ? JSON.stringify(originalJson)
+                            : JSON.stringify(originalJson, null, 2)
+                    })
                 });
 
                 const oldMaterial = material;

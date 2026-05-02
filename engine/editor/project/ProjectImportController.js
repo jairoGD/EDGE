@@ -85,7 +85,9 @@ export function createProjectImportController(options = {}) {
     function shouldMinifyImportedAsset(filename) {
         const normalized = String(filename || '').trim().toLowerCase();
         if (!normalized) return false;
-        return normalized.endsWith('.model') || normalized.endsWith('.action');
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
     }
 
     async function saveAsset(filename, data) {
