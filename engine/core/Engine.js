@@ -404,6 +404,7 @@ export class Engine {
         if (!this.isPlaying) {
             await this.expandPrefabs();
             this.syncInputConfigs(); // Sync once before playing
+            await this._ensureRuntimeGUIReadyForPlay();
             await this._prepareGlobalLogicForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
             this._syncRuntimePhysicsStateBeforePlay();
@@ -459,6 +460,16 @@ export class Engine {
         this.updateLighting(); // Apply visibility changes
         this._syncEditorPointerLockState();
         this.loop.start();
+    }
+
+    async _ensureRuntimeGUIReadyForPlay() {
+        if (!this.guiManager || typeof this.guiManager.loadProjectGUI !== 'function') return null;
+        const runtimeProjectRoot = String(
+            this.projectRoot
+            || (typeof window !== 'undefined' ? window.projectRoot : '')
+            || ''
+        ).trim();
+        return this.guiManager.loadProjectGUI(runtimeProjectRoot);
     }
 
     _syncRuntimePhysicsStateBeforePlay() {
@@ -12844,7 +12855,9 @@ export class Engine {
 
     _startGlobalLogicRuntime() {
         if (!this.globalLogicHost || !this.globalLogicRuntime) return false;
-        return this._tryStartScript(this.globalLogicHost, this.globalLogicRuntime);
+        const runtimeScript = this.globalLogicRuntime;
+        if (!this.isPlaying) return false;
+        return this._tryStartScript(this.globalLogicHost, runtimeScript);
     }
 
     async configureGlobalLogicFromGameControllerData(data = null, options = {}) {
@@ -12853,6 +12866,7 @@ export class Engine {
 
         if (!this.isPlaying) return null;
 
+        await this._ensureRuntimeGUIReadyForPlay();
         const runtime = await this._prepareGlobalLogicForPlay(options.forceReload === true, data);
         if (runtime) this._startGlobalLogicRuntime();
         return runtime;

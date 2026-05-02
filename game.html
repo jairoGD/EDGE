@@ -207,7 +207,6 @@
                 // FINALLY: Start the game loop
                 // engine.isPlaying = true; // Handled by engine.start()
                 await engine.start();
-                if (engine.guiManager) await engine.guiManager.loadProjectGUI(projectRoot);
 
                 // Hide loading
                 document.getElementById('loading').style.display = 'none';

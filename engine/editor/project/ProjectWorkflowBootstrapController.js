@@ -1190,7 +1190,6 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 }
 
                 await engine.start();
-                if (engine.guiManager) await engine.guiManager.loadProjectGUI(projectRoot);
 
                 const loadingEl = document.getElementById('loading');
                 if (loadingEl) loadingEl.style.display = 'none';
