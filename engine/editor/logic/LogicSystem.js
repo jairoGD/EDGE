@@ -1,5 +1,6 @@
-import { NodeRegistry } from './NodeRegistry.js?v=74';
+import { NodeRegistry } from './NodeRegistry.js?v=75';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
@@ -6334,6 +6335,7 @@ const LogicUI = {
             else if (effectivePortType === 'select') container = this.createDropdownField(node, port);
             else if (this._isInputMappingPickerPort(node, port)) container = this.createInputMappingField(node, port);
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
+            else if (this._isGuiWidgetIdPickerPort(node, port)) container = this.createGuiWidgetIdField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
@@ -7229,6 +7231,286 @@ const LogicUI = {
             nodeType === 'EDGE-get-object-by-tag' ||
             nodeType === 'EDGE-get-objects-by-tag'
         );
+    },
+
+    _isGuiWidgetIdPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.guiWidgetIdPicker === true) return true;
+
+        const portId = String(port.id || '').trim();
+        return portId === 'widgetId' || portId === 'logicName';
+    },
+
+    _getGuiWidgetIdSuggestions() {
+        let editor = null;
+        try {
+            editor = getProjectGUIEditorSingleton();
+        } catch (_error) {
+            editor = null;
+        }
+
+        const interfaces = Array.isArray(editor && editor.asset && editor.asset.interfaces)
+            ? editor.asset.interfaces
+            : [];
+        const result = [];
+        const seen = new Set();
+
+        interfaces.forEach((guiInterface) => {
+            const interfaceName = String(guiInterface && guiInterface.name != null ? guiInterface.name : '').trim();
+            const widgets = Array.isArray(guiInterface && guiInterface.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widget) => {
+                const value = String(widget && widget.logicName != null ? widget.logicName : '').trim();
+                if (!value) return;
+                const dedupeKey = value.toLowerCase();
+                if (seen.has(dedupeKey)) return;
+                seen.add(dedupeKey);
+
+                const widgetName = String(widget && widget.name != null ? widget.name : '').trim();
+                let originLabel = '';
+                if (interfaceName && widgetName) originLabel = `${interfaceName} / ${widgetName}`;
+                else if (interfaceName) originLabel = interfaceName;
+                else if (widgetName) originLabel = widgetName;
+
+                result.push({ value, originLabel });
+            });
+        });
+
+        result.sort((a, b) => String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' }));
+        return result;
+    },
+
+    _closeLogicGuiWidgetIdPickerMenu() {
+        const existingMenu = document.getElementById('logic-gui-widget-id-picker-menu');
+        if (existingMenu) existingMenu.remove();
+        if (window.__logicGuiWidgetIdPickerCloseHandler) {
+            window.removeEventListener('mousedown', window.__logicGuiWidgetIdPickerCloseHandler);
+            window.__logicGuiWidgetIdPickerCloseHandler = null;
+        }
+    },
+
+    _showLogicGuiWidgetIdPicker(anchorElement, options = {}) {
+        this._closeLogicGuiWidgetIdPickerMenu();
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+
+        const menu = document.createElement('div');
+        menu.id = 'logic-gui-widget-id-picker-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '320px',
+            overflowY: 'auto',
+            minWidth: '260px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = 'Search widget ID...';
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicGuiWidgetIdPickerMenu();
+        const commitValue = (value) => {
+            const safe = String(value == null ? '' : value).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            const safeFilter = String(filter == null ? '' : filter).trim().toLowerCase();
+            const suggestions = this._getGuiWidgetIdSuggestions();
+            const filtered = suggestions.filter((entry) => {
+                if (!safeFilter) return true;
+                const value = String(entry && entry.value ? entry.value : '').toLowerCase();
+                const origin = String(entry && entry.originLabel ? entry.originLabel : '').toLowerCase();
+                return value.includes(safeFilter) || origin.includes(safeFilter);
+            });
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = 'No widget IDs found.';
+                listContainer.appendChild(emptyDiv);
+                return;
+            }
+
+            filtered.forEach((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').trim();
+                if (!value) return;
+                const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent',
+                    borderBottom: '1px solid rgba(255,255,255,0.04)'
+                });
+
+                const nameLine = document.createElement('div');
+                nameLine.textContent = value;
+                nameLine.style.fontSize = '12px';
+                nameLine.style.lineHeight = '1.2';
+                nameLine.style.wordBreak = 'break-word';
+                itemDiv.appendChild(nameLine);
+
+                if (originLabel) {
+                    const originLine = document.createElement('div');
+                    originLine.textContent = originLabel;
+                    originLine.style.fontSize = '10px';
+                    originLine.style.lineHeight = '1.2';
+                    originLine.style.color = '#8f8f8f';
+                    originLine.style.marginTop = '2px';
+                    originLine.style.wordBreak = 'break-word';
+                    itemDiv.appendChild(originLine);
+                }
+
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitValue(value);
+                };
+                listContainer.appendChild(itemDiv);
+            });
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const typed = String(searchInput.value || '').trim();
+                if (typed) commitValue(typed);
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 320 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('');
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window.__logicGuiWidgetIdPickerCloseHandler = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+        }, 10);
+    },
+
+    createGuiWidgetIdField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'Widget ID';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicGuiWidgetIdPicker(button, {
+                currentValue: input.value,
+                onPick: (pickedValue) => {
+                    node.data[port.id] = pickedValue;
+                    input.value = pickedValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
     },
 
     _getProjectTagSuggestions() {
