@@ -52,7 +52,7 @@ export class LogicSystem {
 
         // Performance state
         this.rafId = null;
-        this.mouseState = { clientX: 0, clientY: 0, needsUpdate: false };
+        this.mouseState = { clientX: 0, clientY: 0, shiftKey: false, needsUpdate: false };
         this.runtimeLinkHighlights = new Map();
         this._runtimeHighlightSweepCursor = 0;
         this._runtimeTracePulseMs = 220;
@@ -173,7 +173,7 @@ export class LogicSystem {
                 const bounds = this._getNodeBounds(node);
                 const inBox = bounds.x < x + w && bounds.x + bounds.width > x && bounds.y < y + h && bounds.y + bounds.height > y;
                 if (inBox) this.selectNode(node, true);
-                else if (!this.mouseState.ctrlKey) this.deselectNode(node);
+                else if (!this.mouseState.shiftKey) this.deselectNode(node);
             });
         } else if (this.isPanning) {
             const dx = e.clientX - this.lastMousePos.x;
@@ -1457,8 +1457,7 @@ export class LogicSystem {
             activeStateId: this.activeStateId,
             startupStateId: this.startupStateId,
             viewContext: this._cloneValue(this.viewContext || { mode: 'state', stateId: null, groupId: null, groupNodeId: null }),
-            groupLibrary: this._cloneValue(this.groupLibrary || this._createDefaultGroupLibrary()),
-            transform: this._cloneValue(this.transform || { x: 0, y: 0, zoom: 1 })
+            groupLibrary: this._cloneValue(this.groupLibrary || this._createDefaultGroupLibrary())
         };
 
         const graphSnapshot = this._cloneValue(this._serializeActiveGraph());
@@ -1496,13 +1495,6 @@ export class LogicSystem {
 
             this.activeStateId = safe.activeStateId || (this.states[0] ? this.states[0].id : null);
             this.startupStateId = safe.startupStateId || null;
-
-            const nextTransform = safe.transform || {};
-            this.transform = {
-                x: Number(nextTransform.x) || 0,
-                y: Number(nextTransform.y) || 0,
-                zoom: Math.max(0.1, Math.min(3, Number(nextTransform.zoom) || 1))
-            };
 
             const requestedContext = (safe.viewContext && typeof safe.viewContext === 'object')
                 ? safe.viewContext
@@ -1725,8 +1717,8 @@ export class LogicSystem {
             const currentPos = this.getRelativePos(e.clientX, e.clientY);
             this.svgRect = this.svg.getBoundingClientRect();
 
-            // 1. Panning (PRIORITY)
-            if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+            // 1. Panning (PRIORITY) - middle mouse button only.
+            if (e.button === 1) {
                 this.isPanning = true;
                 this._setGlobalTextSelectionDisabled(true);
                 this.lastMousePos = { x: e.clientX, y: e.clientY };
@@ -1743,7 +1735,7 @@ export class LogicSystem {
                 const nodeId = frameResizeHandle.getAttribute('data-node-id');
                 const frameNode = this.nodes.find((n) => n.id === nodeId && this._isFrameNode(n));
                 if (frameNode) {
-                    if (!e.ctrlKey && !this.selectedNodes.includes(frameNode)) this.clearSelection();
+                    if (!e.shiftKey && !this.selectedNodes.includes(frameNode)) this.clearSelection();
                     this.selectNode(frameNode, true);
                     this.isResizingFrame = true;
                     this._setGlobalTextSelectionDisabled(true);
@@ -1766,7 +1758,18 @@ export class LogicSystem {
                 const nodeId = rerouteDragHandle.getAttribute('data-node-id');
                 const node = this.nodes.find((n) => n.id === nodeId && this._isRerouteNode(n));
                 if (node) {
-                    this._beginNodeDrag(node, currentPos, !!e.ctrlKey);
+                    if (e.shiftKey) {
+                        e.preventDefault();
+                        this._setGlobalTextSelectionDisabled(true);
+                        if (this.selectedNodes.includes(node)) {
+                            this.deselectNode(node);
+                        } else {
+                            this.selectNode(node, true);
+                        }
+                        e.stopPropagation();
+                        return;
+                    }
+                    this._beginNodeDrag(node, currentPos, false);
                     e.stopPropagation();
                     return;
                 }
@@ -1807,7 +1810,18 @@ export class LogicSystem {
                 const nodeId = nodeGroup.getAttribute('data-id');
                 const node = this.nodes.find(n => n.id === nodeId);
                 if (node) {
-                    this._beginNodeDrag(node, currentPos, !!e.ctrlKey);
+                    if (e.shiftKey) {
+                        e.preventDefault();
+                        this._setGlobalTextSelectionDisabled(true);
+                        if (this.selectedNodes.includes(node)) {
+                            this.deselectNode(node);
+                        } else {
+                            this.selectNode(node, true);
+                        }
+                        e.stopPropagation();
+                        return;
+                    }
+                    this._beginNodeDrag(node, currentPos, false);
                     e.stopPropagation();
                     return;
                 }
@@ -1815,7 +1829,7 @@ export class LogicSystem {
 
             // 4. Background Action (Selection Box)
             if (e.button === 0) {
-                this.clearSelection();
+                if (!e.shiftKey) this.clearSelection();
                 this.isSelectionBox = true;
                 this._setGlobalTextSelectionDisabled(true);
                 this.selectionStart = currentPos;
@@ -1857,7 +1871,7 @@ export class LogicSystem {
         window.addEventListener('mousemove', (e) => {
             this.mouseState.clientX = e.clientX;
             this.mouseState.clientY = e.clientY;
-            this.mouseState.ctrlKey = e.ctrlKey;
+            this.mouseState.shiftKey = e.shiftKey;
             this.mouseState.needsUpdate = true;
         });
 

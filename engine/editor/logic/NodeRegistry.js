@@ -2965,7 +2965,7 @@ export class NodeRegistry {
             },
             'EDGE-case': {
                 type: 'EDGE-case',
-                title: 'Case',
+                title: 'CASE',
                 category: 'Flow',
                 color: '#16a085',
                 inputs: [
