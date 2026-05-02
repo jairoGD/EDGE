@@ -19,7 +19,7 @@ import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
-import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=2';
+import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=3';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
 
 const _cache = Symbol('logicCache');
@@ -1264,6 +1264,18 @@ export class LogicRunner {
         code += `    }\n`;
         code += `    return fallbackTarget;\n`;
         code += `};\n`;
+        code += `const __hasExplicitTargetValue = (targetValue) => {\n`;
+        code += `    if (targetValue === undefined || targetValue === null) return false;\n`;
+        code += `    if (typeof targetValue === "string") return targetValue.trim() !== "";\n`;
+        code += `    if (typeof targetValue === "object") {\n`;
+        code += `        if (!targetValue) return false;\n`;
+        code += `        if (targetValue.uuid) return true;\n`;
+        code += `        if (targetValue.name && typeof targetValue.name === "string") return targetValue.name.trim() !== "";\n`;
+        code += `        if (targetValue.mesh || targetValue.body) return true;\n`;
+        code += `        return false;\n`;
+        code += `    }\n`;
+        code += `    return false;\n`;
+        code += `};\n`;
         code += `const __emitLogicDiagnostic = (level, diagnosticId, params, nodeLabel, details) => {\n`;
         code += `    if (engine.logicRunner && typeof engine.logicRunner._emitLogicDiagnostic === "function") {\n`;
         code += `        engine.logicRunner._emitLogicDiagnostic(level, diagnosticId, params || {}, {\n`;
@@ -2256,7 +2268,7 @@ export class LogicRunner {
                 `;
             }
 
-            if (node.type === 'EDGE-set-state') {
+        if (node.type === 'EDGE-set-state') {
                 const state = getVal('state');
                 const target = getVal('target');
                 const logicPath = getVal('logicPath');
@@ -2328,11 +2340,7 @@ export class LogicRunner {
         const __targetRef_${nid} = ${target};
         const __targetLogicHint_${nid} = ${logicPath};
         const __hasTargetIntent_${nid} = ${hasTargetInputLink}
-            || !(
-                __targetRef_${nid} === undefined
-                || __targetRef_${nid} === null
-                || (typeof __targetRef_${nid} === "string" && String(__targetRef_${nid}).trim() === "")
-            );
+            || __hasExplicitTargetValue(__targetRef_${nid});
         const __targetObject_${nid} = __resolveTarget(__targetRef_${nid}, ${allowTargetFallback});
         if (__targetObject_${nid}) {
             const __targetScript_${nid} = __findLogicScript_${nid}(__targetObject_${nid}, __targetLogicHint_${nid});
@@ -3573,6 +3581,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return this.spawnStateNodeExecution.handleNode(node, {
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
+            hasExplicitTargetValue: (value) => this._hasExplicitTargetValue(value),
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),

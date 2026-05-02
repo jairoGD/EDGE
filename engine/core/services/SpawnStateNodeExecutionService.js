@@ -116,11 +116,22 @@ export class SpawnStateNodeExecutionService {
         const hasTargetLink = typeof runtime.hasInputLink === 'function'
             ? !!runtime.hasInputLink(node, 'target')
             : false;
-        const hasTargetValue = !(
-            targetInput === undefined
-            || targetInput === null
-            || (typeof targetInput === 'string' && String(targetInput).trim() === '')
-        );
+        const hasTargetValue = typeof runtime.hasExplicitTargetValue === 'function'
+            ? !!runtime.hasExplicitTargetValue(targetInput)
+            : (
+                typeof targetInput === 'string'
+                    ? String(targetInput).trim() !== ''
+                    : !!(
+                        targetInput
+                        && typeof targetInput === 'object'
+                        && (
+                            targetInput.uuid
+                            || (typeof targetInput.name === 'string' && String(targetInput.name).trim() !== '')
+                            || targetInput.mesh
+                            || targetInput.body
+                        )
+                    )
+            );
         const hasTargetIntent = hasTargetLink || hasTargetValue;
         const targetObject = typeof runtime.resolveTargetFromInput === 'function'
             ? runtime.resolveTargetFromInput(node, 'target', targetInput, false)
