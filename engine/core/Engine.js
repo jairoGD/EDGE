@@ -6882,16 +6882,10 @@ export class Engine {
         gameObject._isMeshLoading = true;
 
         if (!gameObject.meshPath) {
-            // If path is cleared, reset to default procedural box
-            const geometry = new THREE.BoxGeometry(1, 1, 1);
-            const material = new THREE.MeshStandardMaterial({
-                color: 0xcccccc,
-                wireframe: true,
-                name: "DefaultMaterial"
-            });
-            const mesh = new THREE.Mesh(geometry, material);
+            // If path is cleared, keep a transform-only object (no visual fallback).
+            const mesh = new THREE.Group();
+            mesh.name = gameObject.name || 'GameObject';
             mesh.userData.gameObject = gameObject;
-            mesh.userData.isPrimitive = true;
             this.replaceGameObjectMesh(gameObject, mesh); // This will call discoverMaterialSlots via replaceGameObjectMesh
             gameObject._isMeshLoading = false;
             return;
