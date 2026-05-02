@@ -648,6 +648,7 @@ export function createViewportInteractionController(options = {}) {
                     if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
                         const selected = getSelectedObjects();
                         const pivot = window.activeGizmo.target.position;
+                        const scaleIndividually = !!window.isLocal;
 
                         // Calculate ratios (avoid div by zero, default to 1)
                         const rx = (prevScale.x === 0) ? 1 : (window.activeGizmo.target.scale.x / prevScale.x);
@@ -662,6 +663,9 @@ export function createViewportInteractionController(options = {}) {
                             go.mesh.scale.x *= rx;
                             go.mesh.scale.y *= ry;
                             go.mesh.scale.z *= rz;
+
+                            // Local multi-scale: each object scales around its own origin.
+                            if (scaleIndividually) return;
 
                             // 2. Repo offset from pivot
                             const worldPos = new THREE.Vector3();
