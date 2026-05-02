@@ -7378,9 +7378,49 @@ const LogicUI = {
         return (
             nodeType === 'EDGE-get-var' ||
             nodeType === 'EDGE-set-var' ||
+            nodeType === 'EDGE-get-global-var' ||
+            nodeType === 'EDGE-set-global-var' ||
             nodeType === 'EDGE-get-object-var' ||
             nodeType === 'EDGE-set-object-var'
         );
+    },
+
+    _isGlobalVariableNode(node) {
+        if (!node) return false;
+        const nodeType = String(node.type || '');
+        return nodeType === 'EDGE-get-global-var' || nodeType === 'EDGE-set-global-var';
+    },
+
+    _getAvailableGlobalVariableSuggestions() {
+        const liveGCData = (typeof window.getGCDataFromUI === 'function')
+            ? window.getGCDataFromUI()
+            : null;
+        const gcData = (liveGCData && typeof liveGCData === 'object')
+            ? liveGCData
+            : ((window.gcData && typeof window.gcData === 'object') ? window.gcData : {});
+        const globalVars = Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
+
+        const deduped = [];
+        const seen = new Set();
+        globalVars.forEach((entry) => {
+            const safeName = String(
+                (entry && typeof entry === 'object')
+                    ? (entry.name != null ? entry.name : '')
+                    : entry
+            ).trim();
+            if (!safeName) return;
+            const key = safeName.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push({
+                value: safeName,
+                originLabel: '',
+                objectName: ''
+            });
+        });
+
+        deduped.sort((a, b) => String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' }));
+        return deduped;
     },
 
     _getCurrentLogicPathCandidates() {
@@ -7656,6 +7696,10 @@ const LogicUI = {
     },
 
     _getAvailableVariableSuggestions(node = null, targetPortId = 'target') {
+        if (this._isGlobalVariableNode(node)) {
+            return this._getAvailableGlobalVariableSuggestions();
+        }
+
         const ownerUuidSet = this._getLogicOwnerUuidSet();
         const explicitTargetVars = node
             ? this._buildVariableSuggestionEntriesFromObjects(this._getStaticTargetObjectsForVariableNode(node, targetPortId), ownerUuidSet)
