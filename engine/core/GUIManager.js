@@ -1908,6 +1908,27 @@ export class GUIManager {
         this.applyTypographyToElement(record.contentElement, record.widget, fontSize, fontWeight);
     }
 
+    normalizeWidgetTextAlign(value, fallback = 'left') {
+        const safeFallback = ['left', 'center', 'right'].includes(String(fallback || '').trim().toLowerCase())
+            ? String(fallback).trim().toLowerCase()
+            : 'left';
+        const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        if (!raw) return safeFallback;
+        if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
+        if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
+        return ['left', 'center', 'right'].includes(raw) ? raw : safeFallback;
+    }
+
+    resolveWidgetTextAlign(widget, fallback = 'left') {
+        return this.normalizeWidgetTextAlign(widget && widget.textAlign, fallback);
+    }
+
+    resolveWidgetTextJustify(textAlign = 'left') {
+        if (textAlign === 'center') return 'center';
+        if (textAlign === 'right') return 'flex-end';
+        return 'flex-start';
+    }
+
     applyTypographyToElement(element, widget, fontSize, fontWeight) {
         if (!element?.style || !widget) return;
         const safeSize = Math.max(1, Number(fontSize) || Number(widget.fontSize) || 16);
@@ -1933,6 +1954,8 @@ export class GUIManager {
             element.style.webkitWritingMode = 'horizontal-tb';
             element.style.textOrientation = 'mixed';
         }
+
+        element.style.textAlign = this.resolveWidgetTextAlign(widget, 'left');
     }
 
     resolveWidgetTextEffects(widget) {
@@ -5578,6 +5601,9 @@ export class GUIManager {
         this.animatedDefaultButtonScaleRecords.delete(record);
         contentElement.style.display = 'flex';
         contentElement.style.alignItems = 'center';
+        const widgetTextAlign = this.resolveWidgetTextAlign(widget, 'left');
+        contentElement.style.justifyContent = this.resolveWidgetTextJustify(widgetTextAlign);
+        contentElement.style.textAlign = widgetTextAlign;
         contentElement.style.padding = '4px 6px';
         this.applyColorLayerBackground(
             contentElement,
