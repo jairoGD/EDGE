@@ -2768,7 +2768,48 @@ export class NodeRegistry {
                 color: '#8e44ad',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'state', label: 'State Name', type: 'string', inline: true }
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        description: 'Optional target object. When connected, switches state on that object logic.'
+                    },
+                    {
+                        id: 'logicPath',
+                        label: 'Logic',
+                        type: 'string',
+                        inline: true,
+                        setStateLogicPicker: true,
+                        placeholder: 'player.logic',
+                        visibleWhenLinked: { port: 'target' },
+                        description: 'Optional .logic name/path from the target object. If empty, uses the first attached logic.'
+                    },
+                    {
+                        id: 'state',
+                        label: 'State Name',
+                        type: 'string',
+                        inline: true,
+                        setStateStatePicker: true
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-global-state': {
+                type: 'EDGE-set-global-state',
+                title: 'SET GLOBAL STATE',
+                category: 'Flow',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'state',
+                        label: 'State Name',
+                        type: 'string',
+                        inline: true,
+                        setStateStatePicker: true
+                    }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }

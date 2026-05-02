@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=75';
+import { NodeRegistry } from './NodeRegistry.js?v=77';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -50,6 +50,11 @@ export class LogicSystem {
         this._historySuspend = 0;
         this.dragHistorySnapshot = null;
         this.frameResizeHistorySnapshot = null;
+        this._globalLogicStateSuggestionsCache = {
+            cacheKey: '',
+            entries: [],
+            loadingPromise: null
+        };
 
         // Performance state
         this.rafId = null;
@@ -1019,6 +1024,29 @@ export class LogicSystem {
         return changed;
     }
 
+    _nodeHasLinkedVisibilityPorts(node, config = null) {
+        if (!node) return false;
+        const resolvedConfig = config || this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type) || {};
+        const inputs = Array.isArray(resolvedConfig.inputs) ? resolvedConfig.inputs : [];
+        const outputs = Array.isArray(resolvedConfig.outputs) ? resolvedConfig.outputs : [];
+        return [...inputs, ...outputs].some((port) => (
+            port && port.visibleWhenLinked !== undefined && port.visibleWhenLinked !== null
+        ));
+    }
+
+    _refreshLinkedVisibilityNodes(nodeIds = []) {
+        const visited = new Set();
+        nodeIds.forEach((nodeId) => {
+            const key = String(nodeId || '');
+            if (!key || visited.has(key)) return;
+            visited.add(key);
+            const node = this.nodes.find((entry) => String(entry.id) === key);
+            if (!node) return;
+            if (!this._nodeHasLinkedVisibilityPorts(node)) return;
+            this.reRenderNode(node);
+        });
+    }
+
     _getNodeRenderablePorts(node, config) {
         if (this._isGroupIONodeType(node && node.type)) {
             return this._getGroupIOPorts(node);
@@ -1048,6 +1076,39 @@ export class LogicSystem {
 
         const isPortVisibleForNode = (port) => {
             if (!port) return false;
+            const rawVisibleWhenLinked = port.visibleWhenLinked;
+            if (rawVisibleWhenLinked !== undefined && rawVisibleWhenLinked !== null) {
+                let linkedPortId = '';
+                let expectedLinked = true;
+                if (typeof rawVisibleWhenLinked === 'string') {
+                    linkedPortId = String(rawVisibleWhenLinked).trim();
+                } else if (typeof rawVisibleWhenLinked === 'object') {
+                    linkedPortId = String(
+                        rawVisibleWhenLinked.port
+                        || rawVisibleWhenLinked.field
+                        || rawVisibleWhenLinked.input
+                        || ''
+                    ).trim();
+                    if (Object.prototype.hasOwnProperty.call(rawVisibleWhenLinked, 'equals')) {
+                        expectedLinked = !!rawVisibleWhenLinked.equals;
+                    } else if (Object.prototype.hasOwnProperty.call(rawVisibleWhenLinked, 'value')) {
+                        expectedLinked = !!rawVisibleWhenLinked.value;
+                    } else if (Object.prototype.hasOwnProperty.call(rawVisibleWhenLinked, 'isLinked')) {
+                        expectedLinked = !!rawVisibleWhenLinked.isLinked;
+                    }
+                } else {
+                    expectedLinked = !!rawVisibleWhenLinked;
+                }
+                if (linkedPortId) {
+                    const hasLinkedPort = Array.isArray(this.links) && this.links.some((link) => (
+                        link
+                        && String(link.tNode || '') === String(node && node.id || '')
+                        && String(link.tPort || '') === linkedPortId
+                    ));
+                    if (hasLinkedPort !== expectedLinked) return false;
+                }
+            }
+
             const rawVisibleFor = port.visibleFor;
             if (rawVisibleFor === undefined || rawVisibleFor === null) return true;
             let visibilityField = 'effect';
@@ -1613,6 +1674,7 @@ export class LogicSystem {
             this.updateLinkPos(link);
         });
 
+        this._refreshLinkedVisibilityNodes(this.nodes.map((node) => node && node.id));
         this._refreshRerouteModes(this.nodes.map((node) => node.id));
 
         if (ensureCoreNodes) {
@@ -2392,6 +2454,7 @@ export class LogicSystem {
         this._refreshRerouteModes(affectedIds);
         this.updateLinkPos(link);
         this._normalizeDynamicPortsForNodes(affectedIds);
+        this._refreshLinkedVisibilityNodes(affectedIds);
         affectedNodeIds.forEach((nodeId) => {
             const node = this.nodes.find((entry) => String(entry.id) === nodeId);
             if (node) this.updateInlineVisibility(node);
@@ -2672,6 +2735,7 @@ export class LogicSystem {
         const affectedIds = [...affectedNodeIds];
         this._refreshRerouteModes(affectedIds);
         this._normalizeDynamicPortsForNodes(affectedIds);
+        this._refreshLinkedVisibilityNodes(affectedIds);
         affectedNodeIds.forEach((id) => {
             const node = this.nodes.find((entry) => String(entry.id) === id);
             if (node) this.updateInlineVisibility(node);
@@ -2732,6 +2796,7 @@ export class LogicSystem {
         this.links = this.links.filter(l => l !== link);
         this._refreshRerouteModes(affectedNodeIds);
         this._normalizeDynamicPortsForNodes(affectedNodeIds);
+        this._refreshLinkedVisibilityNodes(affectedNodeIds);
         affectedNodeIds.forEach((nodeId) => {
             const node = this.nodes.find((entry) => String(entry.id) === nodeId);
             if (node) this.updateInlineVisibility(node);
@@ -4732,6 +4797,7 @@ export class LogicSystem {
         const affectedIds = [...affectedNodeIds];
         this._refreshRerouteModes(affectedIds);
         this._normalizeDynamicPortsForNodes(affectedIds);
+        this._refreshLinkedVisibilityNodes(affectedIds);
         affectedNodeIds.forEach((id) => {
             const node = this.nodes.find((entry) => String(entry.id) === id);
             if (node) this.updateInlineVisibility(node);
@@ -6335,6 +6401,8 @@ const LogicUI = {
             else if (effectivePortType === 'select') container = this.createDropdownField(node, port);
             else if (this._isInputMappingPickerPort(node, port)) container = this.createInputMappingField(node, port);
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
+            else if (this._isSetStateLogicPickerPort(node, port)) container = this.createSetStateLogicField(node, port);
+            else if (this._isSetStateStatePickerPort(node, port)) container = this.createSetStateStateField(node, port);
             else if (this._isGuiWidgetIdPickerPort(node, port)) container = this.createGuiWidgetIdField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
@@ -7231,6 +7299,684 @@ const LogicUI = {
             nodeType === 'EDGE-get-object-by-tag' ||
             nodeType === 'EDGE-get-objects-by-tag'
         );
+    },
+
+    _isSetStateStatePickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.setStateStatePicker === true) return true;
+        const nodeType = String(node.type || '');
+        if (nodeType !== 'EDGE-set-state' && nodeType !== 'EDGE-set-global-state') return false;
+        return String(port.id || '') === 'state';
+    },
+
+    _isSetStateLogicPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.setStateLogicPicker === true) return true;
+        return String(node.type || '') === 'EDGE-set-state' && String(port.id || '') === 'logicPath';
+    },
+
+    _collectStateSuggestionsFromLogicData(logicData, originLabel = '') {
+        const result = [];
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        states.forEach((state) => {
+            if (!state) return;
+            const safeName = String(state.name != null ? state.name : '').trim();
+            const safeId = String(state.id != null ? state.id : '').trim();
+            const value = safeName || safeId;
+            if (!value) return;
+            result.push({
+                value,
+                originLabel: String(originLabel || '').trim()
+            });
+        });
+        return result;
+    },
+
+    _getSetStateLocalStateSuggestions() {
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance)
+            ? window.logicSystemInstance
+            : this;
+        const localStates = Array.isArray(logicSystem && logicSystem.states) ? logicSystem.states : [];
+        return this._collectStateSuggestionsFromLogicData({ states: localStates }, '');
+    },
+
+    _getConfiguredGlobalLogicPath() {
+        const liveGCData = (typeof window.getGCDataFromUI === 'function')
+            ? window.getGCDataFromUI()
+            : null;
+        const gcData = (liveGCData && typeof liveGCData === 'object')
+            ? liveGCData
+            : ((window.gcData && typeof window.gcData === 'object') ? window.gcData : {});
+        const fromData = this._normalizeProjectPath(String(gcData.globalLogicPath || '')).trim();
+        if (fromData) return fromData;
+
+        const fromInput = this._normalizeProjectPath(String(
+            (typeof document !== 'undefined' && document.getElementById('gc-global-logic-path'))
+                ? (document.getElementById('gc-global-logic-path').value || '')
+                : ''
+        )).trim();
+        return fromInput;
+    },
+
+    _buildGlobalLogicPathCandidates(pathValue) {
+        const candidates = [];
+        const seen = new Set();
+        const push = (value) => {
+            const safe = this._normalizeProjectPath(value).trim();
+            if (!safe) return;
+            const key = safe.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            candidates.push(safe);
+        };
+
+        const rawPath = String(pathValue || '').trim();
+        if (!rawPath) return candidates;
+
+        push(rawPath);
+        const withoutLeadingSlash = rawPath.replace(/^\/+/, '');
+        push(withoutLeadingSlash);
+        if (typeof window.absolutizePath === 'function') {
+            push(window.absolutizePath(rawPath));
+            push(window.absolutizePath(withoutLeadingSlash));
+        }
+
+        const projectRoot = this._normalizeProjectPath(window.projectRoot || '').replace(/\/$/, '');
+        if (projectRoot) {
+            push(`${projectRoot}/${withoutLeadingSlash}`);
+            push(`${projectRoot}/${rawPath}`);
+        }
+
+        return candidates;
+    },
+
+    async _loadGlobalLogicStateSuggestionsFromFile(globalLogicPath) {
+        const safePath = this._normalizeProjectPath(String(globalLogicPath || '')).trim();
+        if (!safePath) return [];
+
+        const cache = this._globalLogicStateSuggestionsCache || (this._globalLogicStateSuggestionsCache = {
+            cacheKey: '',
+            entries: [],
+            loadingPromise: null
+        });
+        const cacheKey = safePath.toLowerCase();
+        if (cache.cacheKey === cacheKey && Array.isArray(cache.entries) && cache.entries.length > 0) {
+            return cache.entries;
+        }
+        if (cache.cacheKey === cacheKey && cache.loadingPromise) {
+            try {
+                const pending = await cache.loadingPromise;
+                return Array.isArray(pending) ? pending : [];
+            } catch (_error) {
+                return [];
+            }
+        }
+
+        const loaderPromise = (async () => {
+            const candidates = this._buildGlobalLogicPathCandidates(safePath);
+            for (const candidate of candidates) {
+                try {
+                    const response = await fetch('/fs/read?path=' + encodeURIComponent(candidate) + '&t=' + Date.now());
+                    if (!response.ok) continue;
+                    const content = await response.json();
+                    const entries = this._collectStateSuggestionsFromLogicData(content, '');
+                    if (entries.length > 0) {
+                        return entries;
+                    }
+                } catch (_error) {
+                    // keep trying next candidate
+                }
+            }
+            return [];
+        })();
+
+        cache.cacheKey = cacheKey;
+        cache.loadingPromise = loaderPromise;
+        try {
+            const loaded = await loaderPromise;
+            const safeLoaded = Array.isArray(loaded) ? loaded : [];
+            if (cache.cacheKey === cacheKey) {
+                cache.entries = safeLoaded;
+            }
+            return safeLoaded;
+        } finally {
+            if (cache.cacheKey === cacheKey) {
+                cache.loadingPromise = null;
+            }
+        }
+    },
+
+    async _getSetStateGlobalStateSuggestions() {
+        const globalLogicPath = this._getConfiguredGlobalLogicPath();
+        const engine = window.engineRef || null;
+        const entries = [];
+
+        const pushFromLogicData = (logicData, originLabel = '') => {
+            const suggestions = this._collectStateSuggestionsFromLogicData(logicData, originLabel);
+            if (suggestions.length > 0) {
+                entries.push(...suggestions);
+                return true;
+            }
+            return false;
+        };
+
+        const runtimeScript = engine && engine.globalLogicRuntime ? engine.globalLogicRuntime : null;
+        const runtimeLogicData = runtimeScript && runtimeScript.instance ? runtimeScript.instance._json : null;
+        const runtimePath = String(runtimeScript && runtimeScript.path ? runtimeScript.path : globalLogicPath).trim();
+        pushFromLogicData(runtimeLogicData, '');
+
+        if (globalLogicPath && this._matchesCurrentLogicPath(globalLogicPath)) {
+            const localEntries = this._collectStateSuggestionsFromLogicData(
+                { states: Array.isArray(this.states) ? this.states : [] },
+                ''
+            );
+            entries.push(...localEntries);
+        }
+
+        if (entries.length === 0 && engine && typeof engine.getCachedProjectScriptAsset === 'function' && globalLogicPath) {
+            const candidatePaths = this._buildGlobalLogicPathCandidates(globalLogicPath);
+            for (const candidatePath of candidatePaths) {
+                const cachedAsset = engine.getCachedProjectScriptAsset(candidatePath);
+                const cachedLogicData = cachedAsset && cachedAsset.kind === 'logic' ? cachedAsset.data : null;
+                if (pushFromLogicData(cachedLogicData, '')) break;
+            }
+        }
+
+        if (entries.length === 0 && globalLogicPath) {
+            const fromFile = await this._loadGlobalLogicStateSuggestionsFromFile(globalLogicPath);
+            if (Array.isArray(fromFile) && fromFile.length > 0) {
+                entries.push(...fromFile);
+            }
+        }
+
+        const deduped = [];
+        const seen = new Set();
+        entries.forEach((entry) => {
+            const value = String(entry && entry.value ? entry.value : '').trim();
+            if (!value) return;
+            const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+            const key = `${value.toLowerCase()}::${originLabel.toLowerCase()}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push({ value, originLabel });
+        });
+        deduped.sort((a, b) => {
+            const byValue = String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' });
+            if (byValue !== 0) return byValue;
+            return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+        });
+        return deduped;
+    },
+
+    _getSetStateTargetObjects(node) {
+        if (!node) return [];
+        return this._getStaticTargetObjectsForVariableNode(node, 'target');
+    },
+
+    _getSetStateLogicScriptsForObject(gameObject) {
+        if (!gameObject || !Array.isArray(gameObject.scripts)) return [];
+        return gameObject.scripts.filter((scriptEntry) => {
+            if (!scriptEntry || !scriptEntry.path) return false;
+            const scriptPath = String(scriptEntry.path).trim().toLowerCase();
+            return scriptPath.endsWith('.logic');
+        });
+    },
+
+    _buildSetStateLogicPathCandidateSet(pathValue) {
+        const candidates = new Set();
+        const add = (entry) => {
+            const safe = this._normalizeProjectPath(entry).trim().toLowerCase().replace(/\/+$/, '');
+            if (!safe) return;
+            candidates.add(safe);
+            candidates.add(safe.replace(/^\/+/, ''));
+            const parts = safe.split('/').filter(Boolean);
+            if (parts.length > 0) {
+                const fileName = parts[parts.length - 1];
+                candidates.add(fileName);
+                if (fileName.endsWith('.logic')) {
+                    candidates.add(fileName.slice(0, -6));
+                }
+            }
+        };
+
+        add(pathValue);
+        if (typeof window.relativizePath === 'function') {
+            add(window.relativizePath(pathValue));
+        }
+        return candidates;
+    },
+
+    _setStateLogicPathMatches(a, b) {
+        const left = this._buildSetStateLogicPathCandidateSet(a);
+        const right = this._buildSetStateLogicPathCandidateSet(b);
+        if (!left.size || !right.size) return false;
+        for (const value of left) {
+            if (right.has(value)) return true;
+        }
+        return false;
+    },
+
+    _findSetStateTargetLogicScript(gameObject, logicHint) {
+        const scripts = this._getSetStateLogicScriptsForObject(gameObject);
+        if (scripts.length === 0) return null;
+
+        const safeHint = String(logicHint == null ? '' : logicHint).trim();
+        if (!safeHint) return scripts[0];
+
+        const exact = scripts.find((scriptEntry) => this._setStateLogicPathMatches(scriptEntry.path, safeHint));
+        if (exact) return exact;
+
+        const lowerHint = safeHint.toLowerCase();
+        const loose = scripts.find((scriptEntry) => {
+            const path = String(scriptEntry.path || '').trim().toLowerCase();
+            return path.endsWith('/' + lowerHint) || path.endsWith(lowerHint);
+        });
+        return loose || scripts[0];
+    },
+
+    _getSetStateTargetLogicData(node) {
+        if (!node) return null;
+        const nodeData = node.data && typeof node.data === 'object' ? node.data : {};
+        const logicHint = String(nodeData.logicPath == null ? '' : nodeData.logicPath).trim();
+        const targets = this._getSetStateTargetObjects(node);
+        for (const targetObject of targets) {
+            const targetScript = this._findSetStateTargetLogicScript(targetObject, logicHint);
+            const targetLogicData = targetScript && targetScript.instance ? targetScript.instance._json : null;
+            if (!targetLogicData || !Array.isArray(targetLogicData.states)) continue;
+            const objectName = String(targetObject && targetObject.name ? targetObject.name : 'Object').trim() || 'Object';
+            const scriptPath = String(targetScript && targetScript.path ? targetScript.path : '').trim();
+            return {
+                logicData: targetLogicData,
+                targetScript,
+                objectName,
+                scriptPath
+            };
+        }
+        return null;
+    },
+
+    _getSetStateStateSuggestions(node) {
+        if (String(node && node.type ? node.type : '') === 'EDGE-set-global-state') {
+            return this._getSetStateGlobalStateSuggestions();
+        }
+
+        const entries = [];
+        const external = this._getSetStateTargetLogicData(node);
+        if (external && external.logicData) {
+            const originLabel = [external.objectName, external.scriptPath].filter(Boolean).join(' / ');
+            entries.push(...this._collectStateSuggestionsFromLogicData(external.logicData, originLabel));
+        } else {
+            entries.push(...this._getSetStateLocalStateSuggestions());
+        }
+
+        const deduped = [];
+        const seen = new Set();
+        entries.forEach((entry) => {
+            const value = String(entry && entry.value ? entry.value : '').trim();
+            if (!value) return;
+            const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+            const key = `${value.toLowerCase()}::${originLabel.toLowerCase()}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push({ value, originLabel });
+        });
+
+        deduped.sort((a, b) => {
+            const byValue = String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' });
+            if (byValue !== 0) return byValue;
+            return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+        });
+        return deduped;
+    },
+
+    _getSetStateLogicSuggestions(node) {
+        const entries = [];
+        const targets = this._getSetStateTargetObjects(node);
+        const targetList = Array.isArray(targets) ? targets : [];
+
+        targetList.forEach((gameObject) => {
+            const objectName = String(gameObject && gameObject.name ? gameObject.name : 'Object').trim() || 'Object';
+            const scripts = this._getSetStateLogicScriptsForObject(gameObject);
+            if (!scripts.length) return;
+
+            const baseNameCount = new Map();
+            scripts.forEach((scriptEntry) => {
+                const scriptPath = String(scriptEntry && scriptEntry.path ? scriptEntry.path : '').trim();
+                if (!scriptPath) return;
+                const baseName = scriptPath.split('/').filter(Boolean).pop() || scriptPath;
+                baseNameCount.set(baseName, (baseNameCount.get(baseName) || 0) + 1);
+            });
+
+            scripts.forEach((scriptEntry) => {
+                const scriptPath = String(scriptEntry && scriptEntry.path ? scriptEntry.path : '').trim();
+                if (!scriptPath) return;
+                const baseName = scriptPath.split('/').filter(Boolean).pop() || scriptPath;
+                const hasDuplicateName = (baseNameCount.get(baseName) || 0) > 1;
+                const value = hasDuplicateName ? scriptPath : baseName;
+                entries.push({
+                    value,
+                    originLabel: `${objectName} / ${scriptPath}`
+                });
+            });
+        });
+
+        const deduped = [];
+        const seen = new Set();
+        entries.forEach((entry) => {
+            const value = String(entry && entry.value ? entry.value : '').trim();
+            if (!value) return;
+            const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+            const key = `${value.toLowerCase()}::${originLabel.toLowerCase()}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            deduped.push({ value, originLabel });
+        });
+        deduped.sort((a, b) => {
+            const byValue = String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' });
+            if (byValue !== 0) return byValue;
+            return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+        });
+        return deduped;
+    },
+
+    _closeLogicSuggestionPickerMenu(menuId, closeHandlerKey) {
+        const existingMenu = document.getElementById(menuId);
+        if (existingMenu) existingMenu.remove();
+        const closeHandler = window[closeHandlerKey];
+        if (closeHandler) {
+            window.removeEventListener('mousedown', closeHandler);
+            window[closeHandlerKey] = null;
+        }
+    },
+
+    _showLogicSuggestionPicker(anchorElement, options = {}) {
+        const menuId = String(options.menuId || '').trim();
+        const closeHandlerKey = String(options.closeHandlerKey || '').trim();
+        if (!menuId || !closeHandlerKey) return;
+
+        this._closeLogicSuggestionPickerMenu(menuId, closeHandlerKey);
+        if (!anchorElement) return;
+
+        const onPick = typeof options.onPick === 'function' ? options.onPick : null;
+        const getSuggestions = typeof options.getSuggestions === 'function' ? options.getSuggestions : (() => []);
+        const currentValue = String(options.currentValue == null ? '' : options.currentValue).trim();
+        const currentLower = currentValue.toLowerCase();
+        const emptyLabel = String(options.emptyLabel || 'No items found');
+        let suggestionsCache = null;
+        let suggestionsLoaded = false;
+        let renderToken = 0;
+
+        const menu = document.createElement('div');
+        menu.id = menuId;
+        Object.assign(menu.style, {
+            position: 'fixed',
+            background: 'var(--editor-surface-2, #2b2b2b)',
+            border: '1px solid var(--editor-border-strong, #555)',
+            boxShadow: '0 4px 8px rgba(0,0,0,0.35)',
+            zIndex: '10000',
+            maxHeight: '320px',
+            overflowY: 'auto',
+            minWidth: '260px',
+            fontFamily: 'sans-serif',
+            fontSize: '12px',
+            display: 'flex',
+            flexDirection: 'column'
+        });
+
+        const searchContainer = document.createElement('div');
+        Object.assign(searchContainer.style, {
+            padding: '5px',
+            background: 'var(--editor-border, #343434)',
+            position: 'sticky',
+            top: '0',
+            zIndex: '1'
+        });
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.placeholder = String(options.searchPlaceholder || 'Search...');
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: 'var(--editor-surface-1, #1f1f1f)',
+            border: '1px solid #555',
+            color: 'var(--editor-text, #ddd)',
+            padding: '4px',
+            fontSize: '11px'
+        });
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        menu.appendChild(listContainer);
+
+        const closeMenu = () => this._closeLogicSuggestionPickerMenu(menuId, closeHandlerKey);
+        const commitValue = (value) => {
+            const safe = String(value == null ? '' : value).trim();
+            if (!safe) return;
+            if (onPick) onPick(safe);
+            closeMenu();
+        };
+
+        const resolveSuggestions = async (forceReload = false) => {
+            if (!forceReload && suggestionsLoaded && Array.isArray(suggestionsCache)) {
+                return suggestionsCache;
+            }
+            let suggestions = getSuggestions();
+            if (suggestions && typeof suggestions.then === 'function') {
+                suggestions = await suggestions;
+            }
+            suggestionsCache = Array.isArray(suggestions) ? suggestions : [];
+            suggestionsLoaded = true;
+            return suggestionsCache;
+        };
+
+        const renderList = async (filter = '', forceReload = false) => {
+            const token = ++renderToken;
+            listContainer.innerHTML = '';
+            const lowerFilter = String(filter == null ? '' : filter).trim().toLowerCase();
+            if (forceReload || !suggestionsLoaded) {
+                const loadingDiv = document.createElement('div');
+                loadingDiv.style.padding = '10px';
+                loadingDiv.style.color = '#999';
+                loadingDiv.style.textAlign = 'center';
+                loadingDiv.innerText = 'Loading...';
+                listContainer.appendChild(loadingDiv);
+            }
+
+            let suggestions = [];
+            try {
+                suggestions = await resolveSuggestions(forceReload);
+            } catch (_error) {
+                suggestions = [];
+            }
+            if (token !== renderToken) return;
+            listContainer.innerHTML = '';
+            const filtered = suggestions.filter((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').toLowerCase();
+                const origin = String(entry && entry.originLabel ? entry.originLabel : '').toLowerCase();
+                return value.includes(lowerFilter) || origin.includes(lowerFilter);
+            });
+
+            if (filtered.length === 0) {
+                const emptyDiv = document.createElement('div');
+                emptyDiv.style.padding = '10px';
+                emptyDiv.style.color = '#777';
+                emptyDiv.style.textAlign = 'center';
+                emptyDiv.innerText = emptyLabel;
+                listContainer.appendChild(emptyDiv);
+                return;
+            }
+
+            filtered.forEach((entry) => {
+                const value = String(entry && entry.value ? entry.value : '').trim();
+                if (!value) return;
+                const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+
+                const itemDiv = document.createElement('div');
+                Object.assign(itemDiv.style, {
+                    padding: '6px 12px',
+                    cursor: 'pointer',
+                    color: '#e0e0e0',
+                    background: value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent',
+                    borderBottom: '1px solid rgba(255,255,255,0.04)'
+                });
+
+                const nameLine = document.createElement('div');
+                nameLine.textContent = value;
+                nameLine.style.fontSize = '12px';
+                nameLine.style.lineHeight = '1.2';
+                nameLine.style.wordBreak = 'break-word';
+                itemDiv.appendChild(nameLine);
+
+                if (originLabel) {
+                    const originLine = document.createElement('div');
+                    originLine.textContent = originLabel;
+                    originLine.style.fontSize = '10px';
+                    originLine.style.lineHeight = '1.2';
+                    originLine.style.color = '#8f8f8f';
+                    originLine.style.marginTop = '2px';
+                    originLine.style.wordBreak = 'break-word';
+                    itemDiv.appendChild(originLine);
+                }
+
+                itemDiv.onmouseover = () => { itemDiv.style.background = '#3e3e42'; };
+                itemDiv.onmouseout = () => {
+                    itemDiv.style.background = value.toLowerCase() === currentLower ? 'rgba(52, 152, 219, 0.25)' : 'transparent';
+                };
+                itemDiv.onclick = (event) => {
+                    event.stopPropagation();
+                    commitValue(value);
+                };
+                listContainer.appendChild(itemDiv);
+            });
+        };
+
+        searchInput.addEventListener('input', (event) => {
+            renderList(event.target.value, false);
+        });
+
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                const typed = String(searchInput.value || '').trim();
+                if (typed) commitValue(typed);
+            }
+        });
+
+        document.body.appendChild(menu);
+        if (typeof window.uiPositionAnchoredPanel === 'function') {
+            window.uiPositionAnchoredPanel(menu, anchorElement, { offsetY: 5, maxHeight: 320 });
+        } else {
+            const rect = anchorElement.getBoundingClientRect();
+            menu.style.left = `${Math.max(8, rect.left)}px`;
+            menu.style.top = `${Math.max(8, rect.bottom + 5)}px`;
+        }
+
+        renderList('', true);
+
+        setTimeout(() => {
+            const closeHandler = (event) => {
+                if (!menu.contains(event.target) && !anchorElement.contains(event.target)) {
+                    closeMenu();
+                }
+            };
+            window[closeHandlerKey] = closeHandler;
+            window.addEventListener('mousedown', closeHandler);
+            searchInput.focus();
+        }, 10);
+    },
+
+    _createInlinePickerTextField(node, port, options = {}) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = options.placeholder || port.placeholder || '';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._showLogicSuggestionPicker(button, {
+                menuId: options.menuId,
+                closeHandlerKey: options.closeHandlerKey,
+                searchPlaceholder: options.searchPlaceholder,
+                emptyLabel: options.emptyLabel,
+                currentValue: input.value,
+                getSuggestions: options.getSuggestions,
+                onPick: (pickedValue) => {
+                    node.data[port.id] = pickedValue;
+                    input.value = pickedValue;
+                    this.notifyNodeDataChanged(node);
+                }
+            });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createSetStateStateField(node, port) {
+        return this._createInlinePickerTextField(node, port, {
+            placeholder: 'Main',
+            menuId: 'logic-set-state-state-picker-menu',
+            closeHandlerKey: '__logicSetStateStatePickerCloseHandler',
+            searchPlaceholder: 'Search state...',
+            emptyLabel: 'No states found.',
+            getSuggestions: () => this._getSetStateStateSuggestions(node)
+        });
+    },
+
+    createSetStateLogicField(node, port) {
+        return this._createInlinePickerTextField(node, port, {
+            placeholder: port.placeholder || 'player.logic',
+            menuId: 'logic-set-state-logic-picker-menu',
+            closeHandlerKey: '__logicSetStateLogicPickerCloseHandler',
+            searchPlaceholder: 'Search .logic...',
+            emptyLabel: 'No .logic found on target.',
+            getSuggestions: () => this._getSetStateLogicSuggestions(node)
+        });
     },
 
     _isGuiWidgetIdPickerPort(node, port) {

@@ -19,7 +19,7 @@ import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
-import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=1';
+import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=2';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
 
 const _cache = Symbol('logicCache');
@@ -2258,13 +2258,152 @@ export class LogicRunner {
 
             if (node.type === 'EDGE-set-state') {
                 const state = getVal('state');
-                str += `const targetState = ${state};\n`;
-                str += `const stateObj = context.logicData.states.find(s => s.name === targetState || s.id === targetState);\n`;
-                str += `if (stateObj) {\n`;
-                str += `  if (context.script && context.script.state) context.script.state.activeStateId = stateObj.id;\n`;
-                str += `  else if (gameObject._logicStates) gameObject._logicStates.set(context.logicData, stateObj.id);\n`;
-                str += `  engine.logicRunner.execute(gameObject, context.logicData, 'start', context);\n`;
-                str += `}\n`;
+                const target = getVal('target');
+                const logicPath = getVal('logicPath');
+                const nid = node.id.replace(/-/g, '_');
+                const allowTargetFallback = resolveTargetPolicy(node, 'target', false);
+                const hasTargetInputLink = this._hasInputLink(node, 'target', index);
+                str += `
+{
+    const __rawState_${nid} = ${state};
+    const __targetState_${nid} = (__rawState_${nid} === undefined || __rawState_${nid} === null)
+        ? ''
+        : String(__rawState_${nid}).trim();
+    const __stateKey_${nid} = __targetState_${nid}.toLowerCase();
+    const __matchState_${nid} = (states, stateKey) => {
+        if (!Array.isArray(states) || !stateKey) return null;
+        return states.find((entry) => {
+            if (!entry) return false;
+            const name = entry.name == null ? '' : String(entry.name).trim().toLowerCase();
+            const id = entry.id == null ? '' : String(entry.id).trim().toLowerCase();
+            return (name && name === stateKey) || (id && id === stateKey);
+        }) || null;
+    };
+    let __switched_${nid} = false;
+
+    const __normalizeLogicPath_${nid} = (value) => String(value == null ? '' : value).trim().replace(/\\\\/g, '/');
+    const __logicCandidates_${nid} = (value) => {
+        const normalized = __normalizeLogicPath_${nid}(value).toLowerCase().replace(/\\/+$/, '');
+        const out = new Set();
+        if (!normalized) return out;
+        out.add(normalized);
+        out.add(normalized.replace(/^\\/+/, ''));
+        const parts = normalized.split('/').filter(Boolean);
+        if (parts.length > 0) {
+            const fileName = parts[parts.length - 1];
+            out.add(fileName);
+            if (fileName.endsWith('.logic')) out.add(fileName.slice(0, -6));
+        }
+        return out;
+    };
+    const __logicPathMatches_${nid} = (leftPath, rightPath) => {
+        const left = __logicCandidates_${nid}(leftPath);
+        const right = __logicCandidates_${nid}(rightPath);
+        if (!left.size || !right.size) return false;
+        for (const item of left) {
+            if (right.has(item)) return true;
+        }
+        return false;
+    };
+    const __findLogicScript_${nid} = (targetObject, logicHint) => {
+        if (!targetObject || !Array.isArray(targetObject.scripts)) return null;
+        const logicScripts = targetObject.scripts.filter((scriptEntry) => {
+            const path = String(scriptEntry && scriptEntry.path ? scriptEntry.path : '').trim().toLowerCase();
+            return !!path && path.endsWith('.logic');
+        });
+        if (logicScripts.length === 0) return null;
+        const safeHint = String(logicHint == null ? '' : logicHint).trim();
+        if (!safeHint) return logicScripts[0];
+        const exact = logicScripts.find((scriptEntry) => __logicPathMatches_${nid}(scriptEntry.path, safeHint));
+        if (exact) return exact;
+        const lowerHint = safeHint.toLowerCase();
+        const loose = logicScripts.find((scriptEntry) => {
+            const scriptPath = String(scriptEntry && scriptEntry.path ? scriptEntry.path : '').trim().toLowerCase();
+            return scriptPath.endsWith('/' + lowerHint) || scriptPath.endsWith(lowerHint);
+        });
+        return loose || logicScripts[0];
+    };
+
+    if (__stateKey_${nid}) {
+        const __targetRef_${nid} = ${target};
+        const __targetLogicHint_${nid} = ${logicPath};
+        const __hasTargetIntent_${nid} = ${hasTargetInputLink}
+            || !(
+                __targetRef_${nid} === undefined
+                || __targetRef_${nid} === null
+                || (typeof __targetRef_${nid} === "string" && String(__targetRef_${nid}).trim() === "")
+            );
+        const __targetObject_${nid} = __resolveTarget(__targetRef_${nid}, ${allowTargetFallback});
+        if (__targetObject_${nid}) {
+            const __targetScript_${nid} = __findLogicScript_${nid}(__targetObject_${nid}, __targetLogicHint_${nid});
+            const __targetLogicData_${nid} = (__targetScript_${nid} && __targetScript_${nid}.instance)
+                ? __targetScript_${nid}.instance._json
+                : null;
+            const __targetStateObj_${nid} = __matchState_${nid}(__targetLogicData_${nid} && __targetLogicData_${nid}.states, __stateKey_${nid});
+            if (__targetStateObj_${nid} && __targetScript_${nid}) {
+                if (!__targetScript_${nid}.state || typeof __targetScript_${nid}.state !== 'object') {
+                    __targetScript_${nid}.state = {};
+                }
+                __targetScript_${nid}.state.activeStateId = __targetStateObj_${nid}.id;
+                engine.logicRunner.execute(__targetObject_${nid}, __targetLogicData_${nid}, 'start', { script: __targetScript_${nid} });
+                __switched_${nid} = true;
+            }
+        }
+
+        if (!__switched_${nid} && !__hasTargetIntent_${nid}) {
+            const __localStateObj_${nid} = __matchState_${nid}(context.logicData && context.logicData.states, __stateKey_${nid});
+            if (__localStateObj_${nid}) {
+                if (context.script) {
+                    if (!context.script.state || typeof context.script.state !== 'object') context.script.state = {};
+                    context.script.state.activeStateId = __localStateObj_${nid}.id;
+                } else {
+                    if (!gameObject._logicStates) gameObject._logicStates = new Map();
+                    gameObject._logicStates.set(context.logicData, __localStateObj_${nid}.id);
+                }
+                engine.logicRunner.execute(gameObject, context.logicData, 'start', context);
+            }
+        }
+    }
+}
+`;
+            }
+
+            if (node.type === 'EDGE-set-global-state') {
+                const state = getVal('state');
+                const nid = node.id.replace(/-/g, '_');
+                str += `
+{
+    const __rawState_${nid} = ${state};
+    const __targetState_${nid} = (__rawState_${nid} === undefined || __rawState_${nid} === null)
+        ? ''
+        : String(__rawState_${nid}).trim();
+    const __stateKey_${nid} = __targetState_${nid}.toLowerCase();
+    if (__stateKey_${nid}) {
+        const __runtimeScript_${nid} = (engine && engine.globalLogicRuntime) ? engine.globalLogicRuntime : null;
+        const __globalLogicData_${nid} = (__runtimeScript_${nid} && __runtimeScript_${nid}.instance)
+            ? __runtimeScript_${nid}.instance._json
+            : null;
+        const __states_${nid} = (__globalLogicData_${nid} && Array.isArray(__globalLogicData_${nid}.states))
+            ? __globalLogicData_${nid}.states
+            : [];
+        const __stateObj_${nid} = __states_${nid}.find((entry) => {
+            if (!entry) return false;
+            const name = entry.name == null ? '' : String(entry.name).trim().toLowerCase();
+            const id = entry.id == null ? '' : String(entry.id).trim().toLowerCase();
+            return (name && name === __stateKey_${nid}) || (id && id === __stateKey_${nid});
+        }) || null;
+        if (__runtimeScript_${nid} && __stateObj_${nid}) {
+            if (!__runtimeScript_${nid}.state || typeof __runtimeScript_${nid}.state !== 'object') {
+                __runtimeScript_${nid}.state = {};
+            }
+            __runtimeScript_${nid}.state.activeStateId = __stateObj_${nid}.id;
+            if (engine.logicRunner && engine.globalLogicHost && __globalLogicData_${nid}) {
+                engine.logicRunner.execute(engine.globalLogicHost, __globalLogicData_${nid}, 'start', { script: __runtimeScript_${nid} });
+            }
+        }
+    }
+}
+`;
             }
 
             if (node.type === 'EDGE-raycast') {
@@ -3433,6 +3572,10 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _executeSpawnStateNode(node, logicData, index) {
         return this.spawnStateNodeExecution.handleNode(node, {
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
+            hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
+            resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
+                this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
+            ),
             spawnPrefabFromLogic: (prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, nodeDataRef) => (
                 this.spawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, nodeDataRef)
             ),
@@ -3445,6 +3588,43 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 }
             },
             executeStartForState: () => this.execute(this.gameObject, logicData, 'start', this.context),
+            executeStartForTargetLogic: (targetObject, targetLogicData, targetScript) => {
+                if (!targetObject || !targetLogicData || !targetScript) return;
+                this.execute(targetObject, targetLogicData, 'start', { script: targetScript });
+            },
+            getGlobalLogicStates: () => {
+                const runtimeScript = this.engine && this.engine.globalLogicRuntime
+                    ? this.engine.globalLogicRuntime
+                    : null;
+                const globalLogicData = runtimeScript && runtimeScript.instance
+                    ? runtimeScript.instance._json
+                    : null;
+                return (globalLogicData && Array.isArray(globalLogicData.states)) ? globalLogicData.states : [];
+            },
+            setGlobalLogicActiveStateId: (stateId) => {
+                const runtimeScript = this.engine && this.engine.globalLogicRuntime
+                    ? this.engine.globalLogicRuntime
+                    : null;
+                if (!runtimeScript) return false;
+                if (!runtimeScript.state || typeof runtimeScript.state !== 'object') {
+                    runtimeScript.state = {};
+                }
+                runtimeScript.state.activeStateId = stateId;
+                return true;
+            },
+            executeStartForGlobalLogic: () => {
+                const runtimeScript = this.engine && this.engine.globalLogicRuntime
+                    ? this.engine.globalLogicRuntime
+                    : null;
+                const globalHost = this.engine && this.engine.globalLogicHost
+                    ? this.engine.globalLogicHost
+                    : null;
+                const globalLogicData = runtimeScript && runtimeScript.instance
+                    ? runtimeScript.instance._json
+                    : null;
+                if (!runtimeScript || !globalHost || !globalLogicData) return;
+                this.execute(globalHost, globalLogicData, 'start', { script: runtimeScript });
+            },
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
