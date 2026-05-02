@@ -249,6 +249,40 @@ export class DataNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _handleCaseMatch(node, runtime) {
+        const n = node.data ? (node.data._dynamicPortCount || 1) : 1;
+        const sourceValue = runtime.resolveData(node, 'value');
+        const targetMap = runtime.getTargetMap(node);
+        const data = this._ensureNodeData(node);
+        let matchedAny = false;
+
+        for (let i = 0; i < n; i++) {
+            const casePortId = `caseIn_${i}`;
+            const hasLink = !!(targetMap && targetMap.get(casePortId));
+            const hasInlineValue = !!(
+                node
+                && node.data
+                && Object.prototype.hasOwnProperty.call(node.data, casePortId)
+            );
+            if (!hasLink && !hasInlineValue) {
+                data[`dyn_${i}`] = false;
+                continue;
+            }
+
+            const caseValue = runtime.resolveData(node, casePortId);
+            const sourceNum = runtime.toComparableNumber(sourceValue);
+            const caseNum = runtime.toComparableNumber(caseValue);
+            const isMatch = (sourceNum !== null && caseNum !== null)
+                ? (sourceNum === caseNum)
+                : (runtime.toComparableString(sourceValue) === runtime.toComparableString(caseValue));
+            data[`dyn_${i}`] = !!isMatch;
+            if (isMatch) matchedAny = true;
+        }
+
+        data.default = !matchedAny;
+        return { handled: true, stop: false };
+    }
+
     _handleAdd(node, runtime) {
         const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
         let sum = 0;
@@ -472,6 +506,7 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-and') return this._handleAnd(node, runtime);
         if (node.type === 'EDGE-or') return this._handleOr(node, runtime);
         if (node.type === 'EDGE-not') return this._handleNot(node, runtime);
+        if (node.type === 'EDGE-case') return this._handleCaseMatch(node, runtime);
         if (node.type === 'EDGE-add') return this._handleAdd(node, runtime);
         if (node.type === 'EDGE-sub') return this._handleSub(node, runtime);
         if (node.type === 'EDGE-mul') return this._handleMul(node, runtime);

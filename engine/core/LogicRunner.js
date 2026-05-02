@@ -7,8 +7,8 @@ import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=5';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=2';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=1';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=4';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
@@ -1916,6 +1916,61 @@ export class LogicRunner {
                 str += `node_${nid}_data["output"] = cmp_${nid};\n`;
             }
 
+            if (node.type === 'EDGE-case') {
+                const sourceValue = getVal('value');
+                const nid = node.id.replace(/-/g, '_');
+                const n = node.data ? (node.data._dynamicPortCount || 1) : 1;
+                const targetMapForNode = index.linksByTarget.get(node.id);
+                str += `let __caseMatched_${nid} = false;\n`;
+                str += `const __caseSource_${nid} = ${sourceValue};\n`;
+                str += `const __toCaseNum_${nid} = (value) => {\n`;
+                str += `  if (typeof value === "number") return Number.isFinite(value) ? value : null;\n`;
+                str += `  if (typeof value === "boolean") return value ? 1 : 0;\n`;
+                str += `  if (typeof value === "string") {\n`;
+                str += `    const trimmed = value.trim();\n`;
+                str += `    if (!trimmed) return null;\n`;
+                str += `    const parsed = Number(trimmed);\n`;
+                str += `    return Number.isFinite(parsed) ? parsed : null;\n`;
+                str += `  }\n`;
+                str += `  return null;\n`;
+                str += `};\n`;
+                str += `const __toCaseStr_${nid} = (value) => {\n`;
+                str += `  if (value === undefined || value === null) return "";\n`;
+                str += `  if (typeof value === "string") return value;\n`;
+                str += `  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);\n`;
+                str += `  if (typeof value === "object") {\n`;
+                str += `    if (typeof value.name === "string" && value.name.trim()) return value.name;\n`;
+                str += `    if (typeof value.uuid === "string" && value.uuid.trim()) return value.uuid;\n`;
+                str += `    if (typeof value.id === "string" && value.id.trim()) return value.id;\n`;
+                str += `    if (typeof value.id === "number" && Number.isFinite(value.id)) return String(value.id);\n`;
+                str += `    try {\n`;
+                str += `      const json = JSON.stringify(value);\n`;
+                str += `      if (typeof json === "string" && json.length) return json;\n`;
+                str += `    } catch (_) {}\n`;
+                str += `  }\n`;
+                str += `  return String(value);\n`;
+                str += `};\n`;
+                for (let i = 0; i < n; i++) {
+                    const casePortId = `caseIn_${i}`;
+                    const hasCaseLink = !!(targetMapForNode && targetMapForNode.get(casePortId));
+                    const hasInlineCaseValue = !!(node.data && Object.prototype.hasOwnProperty.call(node.data, casePortId));
+                    if (!hasCaseLink && !hasInlineCaseValue) {
+                        str += `node_${nid}_data["dyn_${i}"] = false;\n`;
+                        continue;
+                    }
+                    const caseValue = getVal(casePortId);
+                    str += `const __caseValue_${nid}_${i} = ${caseValue};\n`;
+                    str += `const __caseSourceNum_${nid}_${i} = __toCaseNum_${nid}(__caseSource_${nid});\n`;
+                    str += `const __caseNum_${nid}_${i} = __toCaseNum_${nid}(__caseValue_${nid}_${i});\n`;
+                    str += `const __caseMatch_${nid}_${i} = (__caseSourceNum_${nid}_${i} !== null && __caseNum_${nid}_${i} !== null)\n`;
+                    str += `  ? (__caseSourceNum_${nid}_${i} === __caseNum_${nid}_${i})\n`;
+                    str += `  : (__toCaseStr_${nid}(__caseSource_${nid}) === __toCaseStr_${nid}(__caseValue_${nid}_${i}));\n`;
+                    str += `node_${nid}_data["dyn_${i}"] = __caseMatch_${nid}_${i};\n`;
+                    str += `if (__caseMatch_${nid}_${i}) __caseMatched_${nid} = true;\n`;
+                }
+                str += `node_${nid}_data["default"] = !__caseMatched_${nid};\n`;
+            }
+
             if (node.type === 'EDGE-branch') {
                 const cond = getVal('condition');
                 str += `if (${cond}) {\n`;
@@ -3149,6 +3204,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             triggeredPort,
             gameObject: this.gameObject || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
+            hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
             getActiveStateId: () => (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
@@ -3502,7 +3558,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     );
                     // If the source node is a data node (Math, Logic, etc.), evaluate it now
                     const dataTypes = [
-                        'EDGE-compare', 'EDGE-and', 'EDGE-or', 'EDGE-not',
+                        'EDGE-compare', 'EDGE-case', 'EDGE-and', 'EDGE-or', 'EDGE-not',
                         'EDGE-and-flow', 'EDGE-or-flow', 'EDGE-not-flow',
                         'EDGE-add', 'EDGE-sub', 'EDGE-mul', 'EDGE-div', 'EDGE-mod', 'EDGE-pow',
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',

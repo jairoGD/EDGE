@@ -861,16 +861,96 @@ export class LogicSystem {
         return Math.max(minPorts, Math.floor(rawCount));
     }
 
-    _dynamicPortIndex(portId) {
-        const match = /^dyn_(\d+)$/.exec(String(portId || ''));
+    _dynamicPortIndex(portId, prefix = 'dyn_') {
+        const safePrefix = String(prefix || 'dyn_').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const match = new RegExp(`^${safePrefix}(\\d+)$`).exec(String(portId || ''));
         if (!match) return -1;
         return Number(match[1]);
+    }
+
+    _normalizeCaseMatchDynamicPorts(node, config) {
+        const usedIndices = new Set();
+        this.links.forEach((link) => {
+            if (!link) return;
+            if (String(link.sNode) === String(node.id)) {
+                const outIndex = this._dynamicPortIndex(String(link.sPort || ''), 'dyn_');
+                if (outIndex >= 0) usedIndices.add(outIndex);
+            }
+            if (String(link.tNode) === String(node.id)) {
+                const inIndex = this._dynamicPortIndex(String(link.tPort || ''), 'caseIn_');
+                if (inIndex >= 0) usedIndices.add(inIndex);
+            }
+        });
+
+        const sortedIndices = Array.from(usedIndices).sort((a, b) => a - b);
+
+        const remap = new Map();
+        sortedIndices.forEach((oldIndex, nextIndex) => {
+            if (oldIndex !== nextIndex) remap.set(oldIndex, nextIndex);
+        });
+
+        let linksRewired = false;
+        let dataRewired = false;
+        if (remap.size > 0) {
+            this.links.forEach((link) => {
+                if (!link) return;
+
+                if (String(link.sNode) === String(node.id)) {
+                    const currentOutputIndex = this._dynamicPortIndex(String(link.sPort || ''), 'dyn_');
+                    if (currentOutputIndex >= 0 && remap.has(currentOutputIndex)) {
+                        link.sPort = 'dyn_' + remap.get(currentOutputIndex);
+                        linksRewired = true;
+                    }
+                }
+
+                if (String(link.tNode) === String(node.id)) {
+                    const currentInputIndex = this._dynamicPortIndex(String(link.tPort || ''), 'caseIn_');
+                    if (currentInputIndex >= 0 && remap.has(currentInputIndex)) {
+                        link.tPort = 'caseIn_' + remap.get(currentInputIndex);
+                        linksRewired = true;
+                    }
+                }
+            });
+        }
+
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        if (remap.size > 0) {
+            const pendingData = [];
+            remap.forEach((nextIndex, oldIndex) => {
+                const oldCaseInputKey = 'caseIn_' + oldIndex;
+                if (!Object.prototype.hasOwnProperty.call(node.data, oldCaseInputKey)) return;
+                pendingData.push({
+                    key: 'caseIn_' + nextIndex,
+                    value: node.data[oldCaseInputKey]
+                });
+                delete node.data[oldCaseInputKey];
+                dataRewired = true;
+            });
+            pendingData.forEach(({ key, value }) => {
+                node.data[key] = value;
+            });
+        }
+
+        const minPorts = this._getDynamicMinPortCount(config);
+        const targetCount = Math.max(minPorts, sortedIndices.length + 1);
+        const currentCount = this._getDynamicPortCount(node, config);
+        const countChanged = currentCount !== targetCount;
+        if (countChanged) node.data._dynamicPortCount = targetCount;
+
+        if (linksRewired || dataRewired || countChanged) {
+            this.reRenderNode(node);
+            return true;
+        }
+        return false;
     }
 
     _normalizeDynamicPorts(node) {
         if (!node) return false;
         const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
         if (!config || !config.dynamic || !config.dynamicPort) return false;
+        if (String(node.type || '') === 'EDGE-case') {
+            return this._normalizeCaseMatchDynamicPorts(node, config);
+        }
 
         const side = config.dynamicPort.side === 'input' ? 'input' : 'output';
         const nodeKey = side === 'input' ? 'tNode' : 'sNode';
@@ -881,12 +961,12 @@ export class LogicSystem {
         this.links.forEach((link) => {
             if (!link || String(link[nodeKey]) !== String(node.id)) return;
             const currentPortId = String(link[portKey] || '');
-            if (this._dynamicPortIndex(currentPortId) < 0 || seen.has(currentPortId)) return;
+            if (this._dynamicPortIndex(currentPortId, 'dyn_') < 0 || seen.has(currentPortId)) return;
             seen.add(currentPortId);
             usedPortIds.push(currentPortId);
         });
 
-        usedPortIds.sort((a, b) => this._dynamicPortIndex(a) - this._dynamicPortIndex(b));
+        usedPortIds.sort((a, b) => this._dynamicPortIndex(a, 'dyn_') - this._dynamicPortIndex(b, 'dyn_'));
 
         const remap = new Map();
         usedPortIds.forEach((oldPortId, nextIndex) => {
@@ -999,6 +1079,27 @@ export class LogicSystem {
             description: this._buildPortDescription(port, 'output')
         })).filter(isPortVisibleForNode);
 
+        if (String(node && node.type || '') === 'EDGE-case') {
+            const n = this._getDynamicPortCount(node, config);
+            for (let i = 0; i < n; i++) {
+                inputs.push({
+                    id: `caseIn_${i}`,
+                    label: `Case ${i + 1}`,
+                    type: 'any',
+                    inline: true,
+                    placeholder: 'Value',
+                    description: 'Case value (inline or linked input).'
+                });
+                outputs.push({
+                    id: `dyn_${i}`,
+                    label: `Case ${i + 1}`,
+                    type: 'boolean',
+                    description: 'True when this case matches.'
+                });
+            }
+            return { inputs, outputs };
+        }
+
         if (config && config.dynamic) {
             const n = this._getDynamicPortCount(node, config);
             for (let i = 0; i < n; i++) {
@@ -1016,6 +1117,46 @@ export class LogicSystem {
         }
 
         return { inputs, outputs };
+    }
+
+    _buildNodeRowPairs(node, inputs, outputs) {
+        if (!node || String(node.type || '') !== 'EDGE-case') {
+            const maxRows = Math.max(inputs.length, outputs.length, 1);
+            const pairs = [];
+            for (let i = 0; i < maxRows; i++) {
+                pairs.push({ input: inputs[i], output: outputs[i] });
+            }
+            return pairs;
+        }
+
+        const inputById = new Map();
+        (Array.isArray(inputs) ? inputs : []).forEach((port) => {
+            if (port && port.id) inputById.set(String(port.id), port);
+        });
+        const outputById = new Map();
+        (Array.isArray(outputs) ? outputs : []).forEach((port) => {
+            if (port && port.id) outputById.set(String(port.id), port);
+        });
+
+        const pairs = [];
+        const valuePort = inputById.get('value') || null;
+        if (valuePort) pairs.push({ input: valuePort, output: null });
+
+        const dynamicCount = Math.max(
+            this._getDynamicPortCount(node, this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type)),
+            1
+        );
+        for (let i = 0; i < dynamicCount; i++) {
+            pairs.push({
+                input: inputById.get(`caseIn_${i}`) || null,
+                output: outputById.get(`dyn_${i}`) || null
+            });
+        }
+
+        const defaultPort = outputById.get('default') || null;
+        if (defaultPort) pairs.push({ input: null, output: defaultPort });
+
+        return pairs.length > 0 ? pairs : [{ input: null, output: null }];
     }
 
     _applyPostProcessPreviewFromGraph() {
@@ -2746,8 +2887,7 @@ export class LogicSystem {
         const padding = 6;
 
         const { inputs, outputs } = this._getNodeRenderablePorts(node, config);
-
-        const maxRows = Math.max(inputs.length, outputs.length, 1);
+        const rowPairs = this._buildNodeRowPairs(node, inputs, outputs);
 
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.setAttribute('class', 'logic-node');
@@ -2877,9 +3017,9 @@ export class LogicSystem {
             currentY = this.renderNotice(node, config.notice, currentY);
         }
 
-        for (let i = 0; i < maxRows; i++) {
-            currentY = this.renderRow(node, inputs[i], outputs[i], currentY);
-        }
+        rowPairs.forEach((pair) => {
+            currentY = this.renderRow(node, pair ? pair.input : null, pair ? pair.output : null, currentY);
+        });
 
         const nodeHeight = currentY + 5;
         node.height = nodeHeight;

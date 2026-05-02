@@ -2962,6 +2962,21 @@ export class NodeRegistry {
                 dynamic: true,
                 dynamicMinPorts: 1,
                 dynamicPort: { side: 'output', type: 'exec', label: '' }
+            },
+            'EDGE-case': {
+                type: 'EDGE-case',
+                title: 'Case',
+                category: 'Flow',
+                color: '#16a085',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any' }
+                ],
+                outputs: [
+                    { id: 'default', label: 'Default', type: 'boolean' }
+                ],
+                dynamic: true,
+                dynamicMinPorts: 1,
+                dynamicPort: { side: 'output', type: 'boolean', label: 'Case' }
             }
         };
         this.customConfigs = {};
@@ -3014,5 +3029,3 @@ export class NodeRegistry {
         return [...Object.values(this.configs), ...Object.values(this.customConfigs)];
     }
 }
-
-
