@@ -42,6 +42,7 @@ export class LogicSystem {
         this.lastMousePos = { x: 0, y: 0 };
         this.clipboard = null;
         this.allCollapsed = false;
+        this._nodeSearchState = { query: '', index: -1 };
         this._selectionLockCount = 0;
         this._prevBodyUserSelect = '';
         this._prevBodyWebkitUserSelect = '';
@@ -512,6 +513,71 @@ export class LogicSystem {
         const raw = node && node.data ? node.data.frameTitle : null;
         const safe = String(raw == null ? '' : raw).trim();
         return safe || 'FRAME';
+    }
+
+    _getNodeDefaultTitle(node, config = null) {
+        if (!node) return '';
+        const resolvedConfig = config || this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+        const fallbackType = String(node.type || '').trim();
+        const safeTitle = String((resolvedConfig && resolvedConfig.title) || fallbackType || 'NODE').trim();
+        return safeTitle || 'NODE';
+    }
+
+    _getNodeCustomTitle(node) {
+        const raw = node && node.data ? node.data._customTitle : '';
+        const safe = String(raw == null ? '' : raw).trim();
+        return safe;
+    }
+
+    _hasNodeCustomTitle(node) {
+        return !!this._getNodeCustomTitle(node);
+    }
+
+    _getNodeDisplayTitle(node, config = null) {
+        return this._getNodeCustomTitle(node) || this._getNodeDefaultTitle(node, config);
+    }
+
+    _getNodeSecondaryTitle(node, config = null) {
+        if (!this._hasNodeCustomTitle(node)) return '';
+        return this._getNodeDefaultTitle(node, config);
+    }
+
+    _canRenameNodeTitle(node) {
+        return !!node && !this._isFrameNode(node) && !this._isRerouteNode(node);
+    }
+
+    _setNodeCustomTitle(node, nextTitle, options = {}) {
+        if (!this._canRenameNodeTitle(node)) return false;
+        const recordHistory = options.recordHistory !== false;
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+
+        const currentTitle = this._getNodeCustomTitle(node);
+        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim();
+        if (currentTitle === safeTitle) return false;
+
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        if (safeTitle) node.data._customTitle = safeTitle;
+        else delete node.data._customTitle;
+
+        const wasSelected = this.selectedNodes.includes(node);
+        this.reRenderNode(node);
+        if (wasSelected && node.elements && node.elements.rect) {
+            node.elements.rect.setAttribute('stroke', '#3498db');
+            node.elements.rect.setAttribute('stroke-width', '2');
+        }
+
+        if (beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Rename Node', beforeSnapshot);
+        }
+        return true;
+    }
+
+    async _promptNodeCustomTitle(initialTitle = '') {
+        const currentTitle = String(initialTitle == null ? '' : initialTitle);
+        if (typeof window !== 'undefined' && window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+            return await window.EditorModal.prompt('Node custom name (empty resets)', currentTitle);
+        }
+        return null;
     }
 
     _renameFrameNode(node, nextTitle, options = {}) {
@@ -1909,6 +1975,67 @@ export class LogicSystem {
         this.updateTransform();
     }
 
+    _scoreNodeSearchMatch(node, query, config = null) {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) return Number.POSITIVE_INFINITY;
+
+        const custom = this._getNodeCustomTitle(node).toLowerCase();
+        const base = this._getNodeDefaultTitle(node, config).toLowerCase();
+        const type = String(node && node.type ? node.type : '').toLowerCase();
+
+        if (custom && custom === q) return 0;
+        if (custom && custom.startsWith(q)) return 1;
+        if (custom && custom.includes(q)) return 2;
+        if (base === q) return 3;
+        if (base.startsWith(q)) return 4;
+        if (base.includes(q)) return 5;
+        if (type.startsWith(q)) return 6;
+        if (type.includes(q)) return 7;
+        return Number.POSITIVE_INFINITY;
+    }
+
+    focusNodeByName(query, options = {}) {
+        const normalizedQuery = String(query == null ? '' : query).trim().toLowerCase();
+        if (!normalizedQuery) {
+            this._nodeSearchState = { query: '', index: -1 };
+            return null;
+        }
+
+        const rankedMatches = this.nodes
+            .map((node) => {
+                const config = this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type);
+                const score = this._scoreNodeSearchMatch(node, normalizedQuery, config);
+                return { node, score };
+            })
+            .filter((entry) => Number.isFinite(entry.score))
+            .sort((a, b) => {
+                if (a.score !== b.score) return a.score - b.score;
+                return String(a.node.id || '').localeCompare(String(b.node.id || ''));
+            });
+
+        if (rankedMatches.length === 0) {
+            this._nodeSearchState = { query: normalizedQuery, index: -1 };
+            return null;
+        }
+
+        const shouldAdvance = options && options.advance === true;
+        const lastState = this._nodeSearchState || { query: '', index: -1 };
+
+        let targetIndex = 0;
+        if (shouldAdvance && lastState.query === normalizedQuery && rankedMatches.length > 1) {
+            const nextIndex = (Number(lastState.index) + 1) % rankedMatches.length;
+            targetIndex = Number.isFinite(nextIndex) ? nextIndex : 0;
+        }
+
+        this._nodeSearchState = { query: normalizedQuery, index: targetIndex };
+        const targetNode = rankedMatches[targetIndex].node;
+
+        this.clearSelection();
+        this.selectNode(targetNode, false);
+        this.focusSelection();
+        return targetNode;
+    }
+
     getRelativePos(cx, cy, rect = null) {
         const r = rect || this.svg.getBoundingClientRect();
         return {
@@ -2614,7 +2741,8 @@ export class LogicSystem {
             return;
         }
         const nodeWidth = 180;
-        const headerHeight = 26;
+        const hasCustomTitle = this._hasNodeCustomTitle(node);
+        const headerHeight = hasCustomTitle ? 34 : 26;
         const padding = 6;
 
         const { inputs, outputs } = this._getNodeRenderablePorts(node, config);
@@ -2645,17 +2773,32 @@ export class LogicSystem {
 
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         title.setAttribute('x', '8');
-        title.setAttribute('y', '17');
+        title.setAttribute('y', hasCustomTitle ? '14' : '17');
         title.setAttribute('fill', '#fff');
         title.setAttribute('font-size', '11');
         title.setAttribute('font-weight', 'bold');
         title.setAttribute('pointer-events', 'none');
-        title.textContent = config.title || node.type;
+        title.textContent = this._getNodeDisplayTitle(node, config);
         g.appendChild(title);
+
+        const secondaryTitle = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        secondaryTitle.setAttribute('x', '8');
+        secondaryTitle.setAttribute('y', '25');
+        secondaryTitle.setAttribute('fill', '#fff');
+        secondaryTitle.setAttribute('fill-opacity', '0.55');
+        secondaryTitle.setAttribute('font-size', '9');
+        secondaryTitle.setAttribute('font-weight', '600');
+        secondaryTitle.setAttribute('pointer-events', 'none');
+        const originalTitle = this._getNodeSecondaryTitle(node, config);
+        secondaryTitle.textContent = originalTitle;
+        secondaryTitle.style.display = originalTitle ? 'block' : 'none';
+        g.appendChild(secondaryTitle);
+
+        const headerCenterY = hasCustomTitle ? 17 : 13;
 
         if (config.warning) {
             const warningBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-            warningBtn.setAttribute('transform', 'translate(' + (nodeWidth - 30) + ', 13)');
+            warningBtn.setAttribute('transform', 'translate(' + (nodeWidth - 30) + ', ' + headerCenterY + ')');
             warningBtn.style.cursor = 'pointer';
 
             const warningHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -2686,7 +2829,7 @@ export class LogicSystem {
         }
 
         const collapseBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        collapseBtn.setAttribute('transform', 'translate(' + (nodeWidth - 14) + ', 13)');
+        collapseBtn.setAttribute('transform', 'translate(' + (nodeWidth - 14) + ', ' + headerCenterY + ')');
         collapseBtn.style.cursor = 'pointer';
 
         const collapseHit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -2712,10 +2855,19 @@ export class LogicSystem {
         });
         g.appendChild(collapseBtn);
 
+        header.addEventListener('dblclick', async (e) => {
+            e.stopPropagation();
+            const currentTitle = this._getNodeCustomTitle(node);
+            const nextTitle = await this._promptNodeCustomTitle(currentTitle);
+            if (nextTitle !== null) this._setNodeCustomTitle(node, nextTitle);
+        });
+
         node.elements.group = g;
         node.elements.inlineFields = {};
         node.elements.rect = rect;
         node.elements.header = header;
+        node.elements.title = title;
+        node.elements.secondaryTitle = secondaryTitle;
         node.elements.collapseIcon = collapseIcon;
         node.portPositions = {};
 
@@ -3244,6 +3396,10 @@ export class LogicSystem {
         const selectedGroupNode = (this.selectedNodes.length === 1 && this._isGroupNodeType(this.selectedNodes[0].type))
             ? this.selectedNodes[0]
             : null;
+        const selectedSingleNode = this.selectedNodes.length === 1 ? this.selectedNodes[0] : null;
+        const selectedRenameNode = (selectedSingleNode && this._canRenameNodeTitle(selectedSingleNode))
+            ? selectedSingleNode
+            : null;
         const selectedFrameNode = (this.selectedNodes.length === 1 && this._isFrameNode(this.selectedNodes[0]))
             ? this.selectedNodes[0]
             : null;
@@ -3291,6 +3447,28 @@ export class LogicSystem {
                 this._closeNodeContextMenu();
             };
             menu.appendChild(renameFrameItem);
+            menu.appendChild(this._createMenuSeparator());
+        }
+
+        if (selectedRenameNode) {
+            const renameNodeItem = this.createMenuItem('Rename Node');
+            renameNodeItem.onclick = async () => {
+                const currentTitle = this._getNodeCustomTitle(selectedRenameNode);
+                const nextTitle = await this._promptNodeCustomTitle(currentTitle);
+                if (nextTitle !== null) this._setNodeCustomTitle(selectedRenameNode, nextTitle);
+                this._closeNodeContextMenu();
+            };
+            menu.appendChild(renameNodeItem);
+
+            if (this._hasNodeCustomTitle(selectedRenameNode)) {
+                const clearNodeTitleItem = this.createMenuItem('Reset Custom Name');
+                clearNodeTitleItem.onclick = () => {
+                    this._setNodeCustomTitle(selectedRenameNode, '');
+                    this._closeNodeContextMenu();
+                };
+                menu.appendChild(clearNodeTitleItem);
+            }
+
             menu.appendChild(this._createMenuSeparator());
         }
 

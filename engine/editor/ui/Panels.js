@@ -933,6 +933,24 @@ export function createPanelContent(type, panel) {
         };
         toolbar.appendChild(collapseAllBtn);
 
+        const nodeSearchWrap = document.createElement('div');
+        nodeSearchWrap.className = 'logic-node-search-wrap';
+        toolbar.appendChild(nodeSearchWrap);
+
+        const nodeSearchInput = document.createElement('input');
+        nodeSearchInput.type = 'text';
+        nodeSearchInput.className = 'logic-node-search';
+        nodeSearchInput.placeholder = 'Find node...';
+        nodeSearchInput.title = 'Search by custom name or original node name';
+        nodeSearchWrap.appendChild(nodeSearchInput);
+
+        const nodeSearchNextBtn = document.createElement('button');
+        nodeSearchNextBtn.type = 'button';
+        nodeSearchNextBtn.className = 'gc-btn-small logic-node-search-next';
+        nodeSearchNextBtn.innerText = '\u25B6';
+        nodeSearchNextBtn.title = 'Find next matching node';
+        nodeSearchWrap.appendChild(nodeSearchNextBtn);
+
         const toolbarSpacer = document.createElement('div');
         toolbarSpacer.className = 'logic-toolbar-spacer';
         toolbar.appendChild(toolbarSpacer);
@@ -1578,6 +1596,36 @@ export function createPanelContent(type, panel) {
             if (typeof logicSystem.importCustomGroupNode === 'function') {
                 await logicSystem.importCustomGroupNode();
             }
+        };
+
+        let nodeSearchDebounceTimer = null;
+        const runNodeSearch = (advance = false, showMissingToast = false) => {
+            const query = String(nodeSearchInput.value || '').trim();
+            if (!query) return;
+            if (typeof logicSystem.focusNodeByName !== 'function') return;
+            const matched = logicSystem.focusNodeByName(query, { advance: !!advance });
+            if (!matched && showMissingToast && window.showToast) {
+                window.showToast('Node not found: ' + query, 'warning');
+            }
+        };
+
+        nodeSearchInput.addEventListener('input', () => {
+            if (nodeSearchDebounceTimer) clearTimeout(nodeSearchDebounceTimer);
+            const query = String(nodeSearchInput.value || '').trim();
+            if (!query) return;
+            nodeSearchDebounceTimer = setTimeout(() => {
+                runNodeSearch(false, false);
+            }, 180);
+        });
+
+        nodeSearchInput.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            runNodeSearch(true, true);
+        });
+
+        nodeSearchNextBtn.onclick = () => {
+            runNodeSearch(true, true);
         };
 
         focusBtn.onclick = () => logicSystem.focusSelection();
