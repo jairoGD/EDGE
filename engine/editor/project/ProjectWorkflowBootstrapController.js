@@ -311,10 +311,20 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         return isBuildDir;
     }
 
-    async function copyProjectContentsForWebBuild(sourceDir, destinationDir) {
+    async function copyProjectContentsForWebBuild(sourceDir, destinationDir, options = {}) {
         const normalizedSourceDir = normalizeFsPath(sourceDir);
         const normalizedDestinationDir = normalizeFsPath(destinationDir);
         if (!normalizedSourceDir || !normalizedDestinationDir) return { fileCount: 0, directoryCount: 0, skippedBuildDirs: 0 };
+
+        const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+        function reportProgress(payload) {
+            if (!onProgress) return;
+            try {
+                onProgress(payload || {});
+            } catch (_error) {
+                // Progress updates should never interrupt the build.
+            }
+        }
 
         let fileCount = 0;
         let directoryCount = 0;
@@ -322,13 +332,16 @@ export function createProjectWorkflowBootstrapController(options = {}) {
 
         await apiPostJson('/api/create_folder', { path: normalizedDestinationDir }, { allowConflict: true });
 
-        async function copyDirectoryRecursive(currentSourceDir, currentDestinationDir) {
+        const plannedDirectories = [];
+        const plannedFiles = [];
+
+        async function collectCopyPlan(currentSourceDir, relativeDirPath = '') {
             const items = await listDirectory(currentSourceDir);
             for (const item of items) {
                 if (!item || !item.path || !item.name) continue;
 
                 const sourcePath = normalizeFsPath(item.path);
-                const destinationPath = joinPath(currentDestinationDir, item.name);
+                const relativePath = relativeDirPath ? `${relativeDirPath}/${item.name}` : item.name;
 
                 if (item.isDir) {
                     if (await isGeneratedWebBuildDirectory(sourcePath)) {
@@ -336,21 +349,61 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                         continue;
                     }
 
-                    await apiPostJson('/api/create_folder', { path: destinationPath }, { allowConflict: true });
-                    directoryCount++;
-                    await copyDirectoryRecursive(sourcePath, destinationPath);
+                    plannedDirectories.push(relativePath);
+                    await collectCopyPlan(sourcePath, relativePath);
                     continue;
                 }
 
-                await apiPostJson('/api/copy', {
+                plannedFiles.push({
                     sourcePath,
-                    destinationPath
+                    relativePath
                 });
-                fileCount++;
             }
         }
 
-        await copyDirectoryRecursive(normalizedSourceDir, normalizedDestinationDir);
+        reportProgress({
+            phase: 'scan',
+            completed: 0,
+            total: 0,
+            fileCount: 0,
+            directoryCount: 0,
+            skippedBuildDirs: 0
+        });
+        await collectCopyPlan(normalizedSourceDir, '');
+
+        const totalOperations = plannedDirectories.length + plannedFiles.length;
+        let completedOperations = 0;
+        function reportCopyProgress() {
+            reportProgress({
+                phase: 'copy',
+                completed: completedOperations,
+                total: totalOperations,
+                fileCount,
+                directoryCount,
+                skippedBuildDirs
+            });
+        }
+
+        reportCopyProgress();
+        for (const relativePath of plannedDirectories) {
+            const destinationPath = joinPath(normalizedDestinationDir, relativePath);
+            await apiPostJson('/api/create_folder', { path: destinationPath }, { allowConflict: true });
+            directoryCount++;
+            completedOperations++;
+            reportCopyProgress();
+        }
+
+        for (const fileEntry of plannedFiles) {
+            const destinationPath = joinPath(normalizedDestinationDir, fileEntry.relativePath);
+            await apiPostJson('/api/copy', {
+                sourcePath: fileEntry.sourcePath,
+                destinationPath
+            });
+            fileCount++;
+            completedOperations++;
+            reportCopyProgress();
+        }
+
         return { fileCount, directoryCount, skippedBuildDirs };
     }
 
@@ -482,12 +535,30 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         return discovered;
     }
 
-    async function copyRuntimeEngineSubset(buildRoot) {
+    async function copyRuntimeEngineSubset(buildRoot, options = {}) {
+        const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+        function reportProgress(payload) {
+            if (!onProgress) return;
+            try {
+                onProgress(payload || {});
+            } catch (_error) {
+                // Progress updates should never interrupt the build.
+            }
+        }
+
         const runtimeEntryFiles = [
             'engine/Runtime.js',
             'engine/core/Engine.js',
             'engine/libs/rapier.js'
         ];
+
+        reportProgress({
+            phase: 'scan',
+            completed: 0,
+            total: 0,
+            fileCount: 0,
+            extraDirectoryCount: 0
+        });
         const dependencyFiles = await collectRuntimeEngineDependencyFiles(runtimeEntryFiles);
 
         // Primitive meshes are referenced directly by scene/prefab meshPath values.
@@ -508,6 +579,20 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             .filter((filePath) => !!filePath)
             .sort();
 
+        const totalOperations = sortedFiles.length + extraDirectoryPaths.length;
+        let completedOperations = 0;
+        function reportCopyProgress(fileCountDone, extraDirsDone) {
+            reportProgress({
+                phase: 'copy',
+                completed: completedOperations,
+                total: totalOperations,
+                fileCount: fileCountDone,
+                extraDirectoryCount: extraDirsDone
+            });
+        }
+
+        reportCopyProgress(0, 0);
+        let copiedFileCount = 0;
         for (const sourcePath of sortedFiles) {
             const destinationPath = joinPath(buildRoot, sourcePath);
             const destinationDir = getPathDirname(destinationPath);
@@ -516,8 +601,12 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 sourcePath,
                 destinationPath
             });
+            copiedFileCount++;
+            completedOperations++;
+            reportCopyProgress(copiedFileCount, 0);
         }
 
+        let copiedExtraDirectoryCount = 0;
         for (const sourceDirectoryPath of extraDirectoryPaths) {
             const normalizedSourceDir = normalizeRelativePath(sourceDirectoryPath);
             const destinationDirPath = joinPath(buildRoot, normalizedSourceDir);
@@ -527,11 +616,147 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 sourcePath: normalizedSourceDir,
                 destinationPath: destinationDirPath
             });
+            copiedExtraDirectoryCount++;
+            completedOperations++;
+            reportCopyProgress(copiedFileCount, copiedExtraDirectoryCount);
         }
 
         return {
-            fileCount: sortedFiles.length,
-            extraDirectoryCount: extraDirectoryPaths.length
+            fileCount: copiedFileCount,
+            extraDirectoryCount: copiedExtraDirectoryCount
+        };
+    }
+
+    function ensureWebBuildProgressStyles() {
+        const styleId = 'web-build-progress-style';
+        if (documentRef.getElementById(styleId)) return;
+
+        const style = documentRef.createElement('style');
+        style.id = styleId;
+        style.textContent = `
+            #web-build-progress-overlay {
+                position: fixed;
+                inset: 0;
+                z-index: 14600;
+                background: rgba(0, 0, 0, 0.58);
+                backdrop-filter: blur(2px);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            #web-build-progress-box {
+                width: min(540px, 92vw);
+                border-radius: 10px;
+                border: 1px solid var(--editor-border-strong, #4a4a4a);
+                background: var(--editor-surface-1, #252526);
+                box-shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
+                padding: 18px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                color: var(--editor-text, #ddd);
+            }
+            #web-build-progress-title {
+                font-size: 15px;
+                font-weight: 700;
+            }
+            #web-build-progress-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                font-size: 12px;
+            }
+            #web-build-progress-percent {
+                font-weight: 700;
+                color: var(--editor-accent, #2f7fff);
+                min-width: 44px;
+                text-align: right;
+            }
+            #web-build-progress-track {
+                width: 100%;
+                height: 10px;
+                border-radius: 999px;
+                border: 1px solid var(--editor-border, #3a3a3a);
+                background: var(--editor-surface-2, #202020);
+                overflow: hidden;
+            }
+            #web-build-progress-fill {
+                width: 0%;
+                height: 100%;
+                background: linear-gradient(90deg, #2f7fff 0%, #41b2ff 100%);
+                transition: width 120ms linear;
+            }
+            #web-build-progress-detail {
+                font-size: 11px;
+                color: var(--editor-text-muted, #aaaaaa);
+                min-height: 16px;
+                word-break: break-word;
+            }
+        `;
+        documentRef.head.appendChild(style);
+    }
+
+    function createWebBuildProgressOverlay(initialStatus = 'Preparing web build...') {
+        ensureWebBuildProgressStyles();
+
+        const previous = documentRef.getElementById('web-build-progress-overlay');
+        if (previous) previous.remove();
+
+        const overlay = documentRef.createElement('div');
+        overlay.id = 'web-build-progress-overlay';
+        overlay.innerHTML = `
+            <div id="web-build-progress-box" role="status" aria-live="polite" aria-label="Web build progress">
+                <div id="web-build-progress-title">Building Project For Web</div>
+                <div id="web-build-progress-row">
+                    <div id="web-build-progress-status"></div>
+                    <div id="web-build-progress-percent">0%</div>
+                </div>
+                <div id="web-build-progress-track">
+                    <div id="web-build-progress-fill"></div>
+                </div>
+                <div id="web-build-progress-detail"></div>
+            </div>
+        `;
+        documentRef.body.appendChild(overlay);
+
+        const statusEl = overlay.querySelector('#web-build-progress-status');
+        const percentEl = overlay.querySelector('#web-build-progress-percent');
+        const fillEl = overlay.querySelector('#web-build-progress-fill');
+        const detailEl = overlay.querySelector('#web-build-progress-detail');
+
+        let closed = false;
+
+        function clampPercent(value) {
+            const numeric = Number(value);
+            if (!Number.isFinite(numeric)) return 0;
+            if (numeric < 0) return 0;
+            if (numeric > 100) return 100;
+            return numeric;
+        }
+
+        function setProgress(percent, statusText, detailText = '') {
+            if (closed) return;
+            const clampedPercent = clampPercent(percent);
+            const roundedPercent = Math.round(clampedPercent);
+            fillEl.style.width = clampedPercent.toFixed(2) + '%';
+            percentEl.textContent = `${roundedPercent}%`;
+            statusEl.textContent = sanitizeText(statusText, 'Building...');
+            detailEl.textContent = sanitizeText(detailText, '');
+        }
+
+        function close() {
+            if (closed) return;
+            closed = true;
+            overlay.remove();
+        }
+
+        setProgress(0, initialStatus, '');
+
+        return {
+            setProgress,
+            close,
+            isClosed: () => closed
         };
     }
 
@@ -1374,8 +1599,25 @@ export function createProjectWorkflowBootstrapController(options = {}) {
 
         if (!dialogData) return;
 
+        const buildProgress = createWebBuildProgressOverlay('Starting web build...');
+        function updateBuildProgress(percent, status, details = '') {
+            if (!buildProgress) return;
+            buildProgress.setProgress(percent, status, details);
+        }
+        function mapRangeProgress(rangeStart, rangeEnd, completed, total) {
+            const start = Number(rangeStart);
+            const end = Number(rangeEnd);
+            if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+            const safeTotal = Number(total);
+            const safeCompleted = Number(completed);
+            if (!Number.isFinite(safeTotal) || safeTotal <= 0 || !Number.isFinite(safeCompleted)) return start;
+            const ratio = Math.max(0, Math.min(1, safeCompleted / safeTotal));
+            return start + (end - start) * ratio;
+        }
+
         try {
             notifyUser('Generating Web build...');
+            updateBuildProgress(4, 'Preparing build output...', 'Validating target folder');
 
             const requestedBuildRoot = joinPath(dialogData.outputFolder, dialogData.requestedFolderName);
             const finalBuildRoot = await findAvailableBuildRoot(requestedBuildRoot);
@@ -1385,10 +1627,55 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             }
 
             await apiPostJson('/api/create_folder', { path: finalBuildRoot }, { allowConflict: true });
+            updateBuildProgress(12, 'Output folder ready', finalBuildRoot);
             notifyUser('Copying project files...');
-            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'));
+            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'), {
+                onProgress: (progress) => {
+                    if (progress && progress.phase === 'scan') {
+                        updateBuildProgress(22, 'Scanning project files...', 'Preparing copy plan');
+                        return;
+                    }
+                    const completed = progress && Number(progress.completed);
+                    const total = progress && Number(progress.total);
+                    const fileCount = progress && Number(progress.fileCount);
+                    const directoryCount = progress && Number(progress.directoryCount);
+                    const percent = mapRangeProgress(28, 74, completed, total);
+                    let detail = 'Copying project files...';
+                    if (Number.isFinite(total) && total > 0) {
+                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                        const safeTotal = Math.max(0, Math.trunc(total));
+                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                        const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
+                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
+                    }
+                    updateBuildProgress(percent, 'Copying project files...', detail);
+                }
+            });
+
+            updateBuildProgress(76, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
             notifyUser('Packaging runtime files...');
-            const runtimeCopyStats = await copyRuntimeEngineSubset(finalBuildRoot);
+            const runtimeCopyStats = await copyRuntimeEngineSubset(finalBuildRoot, {
+                onProgress: (progress) => {
+                    if (progress && progress.phase === 'scan') {
+                        updateBuildProgress(80, 'Resolving runtime dependencies...', 'Collecting required engine modules');
+                        return;
+                    }
+                    const completed = progress && Number(progress.completed);
+                    const total = progress && Number(progress.total);
+                    const fileCount = progress && Number(progress.fileCount);
+                    const extraDirectoryCount = progress && Number(progress.extraDirectoryCount);
+                    const percent = mapRangeProgress(82, 92, completed, total);
+                    let detail = 'Packaging runtime files...';
+                    if (Number.isFinite(total) && total > 0) {
+                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                        const safeTotal = Math.max(0, Math.trunc(total));
+                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                        const safeExtraDirectoryCount = Number.isFinite(extraDirectoryCount) ? Math.max(0, Math.trunc(extraDirectoryCount)) : 0;
+                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Asset Folders ${safeExtraDirectoryCount}`;
+                    }
+                    updateBuildProgress(percent, 'Packaging runtime files...', detail);
+                }
+            });
 
             const buildConfig = {
                 gameName: dialogData.gameName,
@@ -1404,10 +1691,19 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 render: renderInfo
             };
 
-            await writeTextFile(joinPath(finalBuildRoot, 'build-config.json'), JSON.stringify(buildConfig, null, 2));
-            await writeTextFile(joinPath(finalBuildRoot, 'index.html'), buildWebIndexHtml(buildConfig));
-            await writeTextFile(joinPath(finalBuildRoot, 'README.txt'), buildWebReadme(buildConfig));
-            await writeTextFile(joinPath(finalBuildRoot, 'Run-Web-Build.bat'), buildWebLauncherBat(buildConfig));
+            const generatedBuildFiles = [
+                { name: 'build-config.json', content: JSON.stringify(buildConfig, null, 2) },
+                { name: 'index.html', content: buildWebIndexHtml(buildConfig) },
+                { name: 'README.txt', content: buildWebReadme(buildConfig) },
+                { name: 'Run-Web-Build.bat', content: buildWebLauncherBat(buildConfig) }
+            ];
+
+            for (let i = 0; i < generatedBuildFiles.length; i++) {
+                const fileDef = generatedBuildFiles[i];
+                await writeTextFile(joinPath(finalBuildRoot, fileDef.name), fileDef.content);
+                const percent = mapRangeProgress(94, 99, i + 1, generatedBuildFiles.length);
+                updateBuildProgress(percent, 'Writing build files...', `${fileDef.name} (${i + 1}/${generatedBuildFiles.length})`);
+            }
 
             if (finalBuildRoot !== requestedBuildRoot) {
                 notifyUser('Target folder was in use. Build created at: ' + finalBuildRoot);
@@ -1417,6 +1713,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             }
             notifyUser(`Runtime packaged: ${runtimeCopyStats.fileCount} files + ${runtimeCopyStats.extraDirectoryCount} asset folders.`);
             notifyUser('Web build complete: ' + finalBuildRoot);
+            updateBuildProgress(100, 'Web build complete', finalBuildRoot);
 
             if (dialogData.openFolderOnFinish) {
                 windowRef.fetch('/api/show_in_explorer', {
@@ -1424,9 +1721,17 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                     body: JSON.stringify({ path: joinPath(finalBuildRoot, 'index.html') })
                 }).catch(() => undefined);
             }
+
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 700);
         } catch (error) {
             console.error('Web build failed:', error);
             notifyUser('Web build failed: ' + resolveErrorMessage(error), 'error');
+            updateBuildProgress(100, 'Web build failed', resolveErrorMessage(error));
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 2200);
         }
     }
 
