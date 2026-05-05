@@ -192,13 +192,13 @@ export function createOutlinerController(options = {}) {
         const shouldRestrictTargets = targets.some((target) => !target.editorUnpickable);
         const menuItems = [
             {
-                label: shouldHideTargets ? `Hide ${targetLabel} in Viewport` : `Show ${targetLabel} in Viewport`,
+                label: shouldHideTargets ? 'Hide' : 'Show',
                 action: () => {
                     setObjectsInvisible(targets, shouldHideTargets);
                 }
             },
             {
-                label: shouldRestrictTargets ? `Restrict ${targetLabel} Viewport Selection` : `Allow ${targetLabel} Viewport Selection`,
+                label: shouldRestrictTargets ? 'Lock' : 'Unlock',
                 action: () => {
                     setObjectsViewportSelectionRestricted(targets, shouldRestrictTargets);
                 }

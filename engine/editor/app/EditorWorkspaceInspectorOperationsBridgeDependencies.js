@@ -9,14 +9,14 @@ import { createSelectionHelpersController } from '../selection/SelectionHelpersC
 import { createEditorWorkspaceBootstrapController } from './EditorWorkspaceBootstrapController.js?v=5';
 import { createEditorInspectorBootstrapFacadeController } from '../inspector/EditorInspectorBootstrapFacadeController.js?v=2';
 import { createEditorOperationsBootstrapController } from './EditorOperationsBootstrapController.js?v=1';
-import { createSelectionController } from '../selection/SelectionController.js?v=1';
+import { createSelectionController } from '../selection/SelectionController.js?v=3';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
 import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=5';
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=6';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
-import { createOutlinerController } from '../outliner/OutlinerController.js?v=21';
+import { createOutlinerController } from '../outliner/OutlinerController.js?v=22';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=8';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=10';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=2';

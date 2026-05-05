@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
-import { OutlinePass } from './postprocess/passes/OutlinePass.js';
+import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=105'; // Mapping Input System
@@ -192,6 +192,16 @@ export class Engine {
         this.postProcessConfigByEffect = new Map();
         this.postProcessPassByEffect = new Map();
         this.scenePostProcessStack = [];
+        this.editorSelectionOutlinePass = null;
+        this.editorSelectionOutlineEnabled = !!this.isEditorMode;
+        this.editorSelectionOutlineTargets = [];
+        this.editorSelectionOutlineColorHex = 0x2f89ff;
+        if (this.isEditorMode) {
+            const themedOutlineColor = this._resolveEditorSelectionOutlineThemeColor();
+            if (themedOutlineColor !== null) {
+                this.editorSelectionOutlineColorHex = themedOutlineColor;
+            }
+        }
 
         this.scene = new THREE.Scene();
         this.sceneBackground = {
@@ -4404,6 +4414,10 @@ export class Engine {
         const effectPasses = Array.isArray(this.postProcessEffectPasses)
             ? this.postProcessEffectPasses.filter(Boolean)
             : [];
+        const editorSelectionOutlinePass = this._ensureEditorSelectionOutlinePass();
+        if (editorSelectionOutlinePass) {
+            effectPasses.push(editorSelectionOutlinePass);
+        }
         const hasN8AOInternalBeautyPass = effectPasses.some((pass) => pass instanceof N8AOPass);
         const chain = [];
 
@@ -4722,6 +4736,129 @@ export class Engine {
         this.postProcessOutlinePass.selectedObjects = this._collectOutlineSelection(targetNames);
     }
 
+    _normalizeEditorSelectionOutlineTargets(targets = []) {
+        const source = Array.isArray(targets) ? targets : [];
+        const normalized = [];
+        const seen = new Set();
+
+        source.forEach((entry) => {
+            if (!entry || !entry.isObject3D) return;
+            const candidate = entry.isObject3D ? entry : null;
+            if (!candidate) return;
+            if (candidate.userData && candidate.userData.isHelper) return;
+            if (seen.has(candidate.uuid)) return;
+            seen.add(candidate.uuid);
+            normalized.push(candidate);
+        });
+
+        return normalized;
+    }
+
+    _normalizeEditorSelectionOutlineHex(value) {
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            return Math.max(0, Math.min(0xffffff, Math.floor(value)));
+        }
+
+        if (typeof value !== 'string') return null;
+        const trimmed = value.trim();
+        if (!trimmed) return null;
+
+        const shortHex = /^#([0-9a-fA-F]{3})$/.exec(trimmed);
+        if (shortHex) {
+            const expanded = shortHex[1]
+                .split('')
+                .map((char) => char + char)
+                .join('');
+            const parsed = Number.parseInt(expanded, 16);
+            return Number.isFinite(parsed) ? parsed : null;
+        }
+
+        const longHex = /^#([0-9a-fA-F]{6})$/.exec(trimmed);
+        if (longHex) {
+            const parsed = Number.parseInt(longHex[1], 16);
+            return Number.isFinite(parsed) ? parsed : null;
+        }
+
+        return null;
+    }
+
+    _resolveEditorSelectionOutlineThemeColor() {
+        if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return null;
+        const root = document.documentElement;
+        if (!root) return null;
+        const rawValue = String(getComputedStyle(root).getPropertyValue('--editor-selection-outline') || '').trim();
+        return this._normalizeEditorSelectionOutlineHex(rawValue);
+    }
+
+    _applyEditorSelectionOutlineColor(pass = this.editorSelectionOutlinePass) {
+        if (!pass) return;
+        const colorHex = Number.isFinite(this.editorSelectionOutlineColorHex)
+            ? (Math.floor(this.editorSelectionOutlineColorHex) & 0xffffff)
+            : 0x2f89ff;
+        if (pass.visibleEdgeColor && typeof pass.visibleEdgeColor.setHex === 'function') {
+            pass.visibleEdgeColor.setHex(colorHex);
+        }
+        if (pass.hiddenEdgeColor && typeof pass.hiddenEdgeColor.setHex === 'function') {
+            pass.hiddenEdgeColor.setHex(colorHex);
+        }
+    }
+
+    setEditorSelectionOutlineColor(value) {
+        const normalized = this._normalizeEditorSelectionOutlineHex(value);
+        if (normalized === null) return false;
+        this.editorSelectionOutlineColorHex = normalized;
+        this._applyEditorSelectionOutlineColor();
+        return true;
+    }
+
+    setEditorSelectionOutlineTargets(targets = []) {
+        this.editorSelectionOutlineTargets = this._normalizeEditorSelectionOutlineTargets(targets);
+        this.refreshEditorSelectionOutline();
+        this._rebuildPostProcessPassChain();
+    }
+
+    refreshEditorSelectionOutline() {
+        if (!this.editorSelectionOutlinePass) return;
+        this.editorSelectionOutlinePass.selectedObjects = this._normalizeEditorSelectionOutlineTargets(
+            this.editorSelectionOutlineTargets
+        );
+    }
+
+    _shouldUseEditorSelectionOutlinePass() {
+        if (!this.isEditorMode) return false;
+        if (this.editorSelectionOutlineEnabled === false) return false;
+        return Array.isArray(this.editorSelectionOutlineTargets) && this.editorSelectionOutlineTargets.length > 0;
+    }
+
+    _ensureEditorSelectionOutlinePass() {
+        if (!this._shouldUseEditorSelectionOutlinePass()) return null;
+
+        const { width, height } = this._getPostProcessViewportSize();
+        if (!this.editorSelectionOutlinePass) {
+            this.editorSelectionOutlinePass = new OutlinePass(
+                new THREE.Vector2(width, height),
+                this.scene,
+                this.camera,
+                []
+            );
+        }
+
+        const pass = this.editorSelectionOutlinePass;
+        if ('renderScene' in pass) pass.renderScene = this.scene;
+        if ('renderCamera' in pass) pass.renderCamera = this.camera;
+        if ('downSampleRatio' in pass) pass.downSampleRatio = 1;
+        if (typeof pass.setSize === 'function') pass.setSize(width, height);
+        if ('edgeStrength' in pass) pass.edgeStrength = 2.4;
+        if ('edgeThickness' in pass) pass.edgeThickness = 2.0;
+        if ('useBlur' in pass) pass.useBlur = false;
+        if ('pulsePeriod' in pass) pass.pulsePeriod = 0.0;
+        if ('edgeGlow' in pass) pass.edgeGlow = 0.0;
+        if ('usePatternTexture' in pass) pass.usePatternTexture = false;
+        this._applyEditorSelectionOutlineColor(pass);
+        this.refreshEditorSelectionOutline();
+        return pass;
+    }
+
     _applyPostProcessPassConfig(effect, configOverride = null) {
         const descriptor = getPostProcessEffectDescriptor(effect);
         if (!descriptor || typeof descriptor.apply !== 'function') return null;
@@ -4951,11 +5088,14 @@ export class Engine {
     }
 
     _renderMainScene() {
-        const effectPasses = Array.isArray(this.postProcessEffectPasses)
+        const baseEffectPasses = Array.isArray(this.postProcessEffectPasses)
             ? this.postProcessEffectPasses.filter(Boolean)
             : [];
+        const shouldUseEditorSelectionOutline = this._shouldUseEditorSelectionOutlinePass();
+        const hasAnyEffectPass = baseEffectPasses.length > 0 || shouldUseEditorSelectionOutline;
+        const shouldUsePostProcess = (this.postProcessEnabled && baseEffectPasses.length > 0) || shouldUseEditorSelectionOutline;
 
-        if (!this.postProcessEnabled || effectPasses.length === 0) {
+        if (!shouldUsePostProcess || !hasAnyEffectPass) {
             this.renderer.render(this.scene, this.camera);
             return;
         }
@@ -4975,6 +5115,9 @@ export class Engine {
             if ('renderScene' in outlinePass) outlinePass.renderScene = this.scene;
             if ('renderCamera' in outlinePass) outlinePass.renderCamera = this.camera;
             this._refreshOutlineSelection();
+        }
+        if (shouldUseEditorSelectionOutline) {
+            this.refreshEditorSelectionOutline();
         }
 
         const aoPass = this.postProcessPassByEffect.get('ambient occlusion');
@@ -5253,6 +5396,9 @@ export class Engine {
         }
         if (this.postProcessOutlinePass && typeof this.postProcessOutlinePass.setSize === 'function') {
             this.postProcessOutlinePass.setSize(ppSize.width, ppSize.height);
+        }
+        if (this.editorSelectionOutlinePass && typeof this.editorSelectionOutlinePass.setSize === 'function') {
+            this.editorSelectionOutlinePass.setSize(ppSize.width, ppSize.height);
         }
         if (this.postProcessGTAOPass && typeof this.postProcessGTAOPass.setSize === 'function') {
             this.postProcessGTAOPass.setSize(ppSize.width, ppSize.height);

@@ -79,7 +79,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
+          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -155,7 +155,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
+          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -172,14 +172,14 @@
           "parentBoneName": null,
           "transform": {
             "position": {
-              "x": 0.3746022305768909,
+              "x": 0.08669863867785799,
               "y": 0,
-              "z": 0.4370286783179499
+              "z": 0.14921174704230755
             },
             "rotation": {
-              "x": -0.0013614686059345836,
-              "y": -0.12498394350161174,
-              "z": 0.2553187492867273
+              "x": 0.25733810742346563,
+              "y": -0.12498394350161171,
+              "z": 0.25531874928672726
             },
             "scale": {
               "x": 1,
@@ -231,7 +231,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
+          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -248,14 +248,14 @@
           "parentBoneName": null,
           "transform": {
             "position": {
-              "x": -0.38749982545836037,
+              "x": 0.033493861793915336,
               "y": 0,
-              "z": -0.45872073401074087
+              "z": -0.28953454722679717
             },
             "rotation": {
-              "x": 0,
-              "y": 0,
-              "z": 0
+              "x": -0.20191378373922836,
+              "y": 3.469446951953614e-18,
+              "z": 0.237648712117145
             },
             "scale": {
               "x": 1,

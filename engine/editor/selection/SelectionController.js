@@ -112,6 +112,58 @@ export function createSelectionController(options = {}) {
         windowRef.selectionSkeletonHelper = helper;
     }
 
+    function disposeSelectionOutlineHelpers() {
+        const engine = getEngine();
+        if (engine && typeof engine.setEditorSelectionOutlineTargets === 'function') {
+            engine.setEditorSelectionOutlineTargets([]);
+        }
+
+        const entries = Array.isArray(windowRef.selectionOutlineHelpers) ? windowRef.selectionOutlineHelpers : [];
+
+        entries.forEach((entry) => {
+            const helper = entry && entry.helper;
+            if (!helper) return;
+            if (helper.parent) helper.parent.remove(helper);
+            const material = helper.material;
+            if (Array.isArray(material)) {
+                material.forEach((mat) => {
+                    if (mat && typeof mat.dispose === 'function') mat.dispose();
+                });
+            } else if (material && typeof material.dispose === 'function') {
+                material.dispose();
+            }
+        });
+
+        windowRef.selectionOutlineHelperGroup = null;
+        windowRef.selectionOutlineHelpers = [];
+    }
+
+    function rebuildSelectionOutlineHelpers(selectedObjects) {
+        disposeSelectionOutlineHelpers();
+
+        const engine = getEngine();
+        if (!engine || typeof engine.setEditorSelectionOutlineTargets !== 'function') return;
+
+        const targets = [];
+        const seen = new Set();
+        (Array.isArray(selectedObjects) ? selectedObjects : []).forEach((selectedObject) => {
+            if (!selectedObject) return;
+            if (selectedObject.isVirtual && selectedObject.type === 'Bone') return;
+            const target = selectedObject.mesh || selectedObject;
+            if (!target || !target.isObject3D) return;
+            if (seen.has(target)) return;
+            seen.add(target);
+            targets.push(target);
+        });
+        engine.setEditorSelectionOutlineTargets(targets);
+    }
+
+    function updateSelectionOutlineHelper() {
+        const engine = getEngine();
+        if (!engine || typeof engine.refreshEditorSelectionOutline !== 'function') return;
+        engine.refreshEditorSelectionOutline();
+    }
+
     function refreshInspectorForSelection() {
         const engine = getEngine();
         const lockedUUID = getLockedInspectorUUID();
@@ -158,6 +210,8 @@ export function createSelectionController(options = {}) {
         refreshOutliner();
         refreshInspectorForSelection();
         updateSelectionSkeletonHelper(selectedObjects);
+        rebuildSelectionOutlineHelpers(selectedObjects);
+        updateSelectionOutlineHelper();
     }
 
     function selectGameObject(uuid, shiftKey = false, pushToHistory = true) {
@@ -206,10 +260,16 @@ export function createSelectionController(options = {}) {
         selectGameObject,
         disposeSelectionSkeletonHelper,
         updateSelectionSkeletonHelper,
+        disposeSelectionOutlineHelpers,
+        rebuildSelectionOutlineHelpers,
+        updateSelectionOutlineHelper,
         installGlobals() {
             windowRef.applySelectionState = applySelectionState;
             windowRef.selectGameObject = selectGameObject;
             windowRef.selectionSkeletonHelper = windowRef.selectionSkeletonHelper || null;
+            windowRef.selectionOutlineHelperGroup = windowRef.selectionOutlineHelperGroup || null;
+            windowRef.selectionOutlineHelpers = Array.isArray(windowRef.selectionOutlineHelpers) ? windowRef.selectionOutlineHelpers : [];
+            windowRef.updateSelectionOutlineHelper = updateSelectionOutlineHelper;
             return controller;
         }
     };
