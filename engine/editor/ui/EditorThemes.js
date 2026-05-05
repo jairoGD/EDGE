@@ -42,7 +42,7 @@ export const EDITOR_THEME_PRESETS = Object.freeze({
                     'editor-text-soft': '#888888',
                     'editor-accent': '#7c7c7c',
                     'editor-accent-strong': '#565656',
-                    'editor-play': '#fb7100',
+                    'editor-play': '#357bd0',
                     'editor-selection-outline': '#ffffff',
                     'editor-success': '#4ec9b0',
                     'editor-danger': '#8c2e2e',

@@ -2679,7 +2679,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'action', label: 'Action', type: 'select', inline: true, options: ['set', 'add', 'remove'], defaultValue: 'set' },
-                    { id: 'interfaceName', label: 'Interface', type: 'string', inline: true }
+                    { id: 'interfaceName', label: 'Interface', type: 'string', inline: true, guiInterfacePicker: true }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }

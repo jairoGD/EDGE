@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=77';
+import { NodeRegistry } from './NodeRegistry.js?v=78';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -6403,6 +6403,7 @@ const LogicUI = {
             else if (this._isActionPickerPort(node, port)) container = this.createActionField(node, port);
             else if (this._isSetStateLogicPickerPort(node, port)) container = this.createSetStateLogicField(node, port);
             else if (this._isSetStateStatePickerPort(node, port)) container = this.createSetStateStateField(node, port);
+            else if (this._isGuiInterfacePickerPort(node, port)) container = this.createGuiInterfaceField(node, port);
             else if (this._isGuiWidgetIdPickerPort(node, port)) container = this.createGuiWidgetIdField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
@@ -7976,6 +7977,50 @@ const LogicUI = {
             searchPlaceholder: 'Search .logic...',
             emptyLabel: 'No .logic found on target.',
             getSuggestions: () => this._getSetStateLogicSuggestions(node)
+        });
+    },
+
+    _isGuiInterfacePickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.guiInterfacePicker === true) return true;
+        return String(node.type || '') === 'EDGE-manage-interface' && String(port.id || '') === 'interfaceName';
+    },
+
+    _getGuiInterfaceSuggestions() {
+        let editor = null;
+        try {
+            editor = getProjectGUIEditorSingleton();
+        } catch (_error) {
+            editor = null;
+        }
+
+        const interfaces = Array.isArray(editor && editor.asset && editor.asset.interfaces)
+            ? editor.asset.interfaces
+            : [];
+        const result = [];
+        const seen = new Set();
+
+        interfaces.forEach((guiInterface) => {
+            const value = String(guiInterface && guiInterface.name != null ? guiInterface.name : '').trim();
+            if (!value) return;
+            const dedupeKey = value.toLowerCase();
+            if (seen.has(dedupeKey)) return;
+            seen.add(dedupeKey);
+            result.push({ value, originLabel: '' });
+        });
+
+        result.sort((a, b) => String(a.value || '').localeCompare(String(b.value || ''), undefined, { sensitivity: 'base' }));
+        return result;
+    },
+
+    createGuiInterfaceField(node, port) {
+        return this._createInlinePickerTextField(node, port, {
+            placeholder: port.placeholder || 'Main Interface',
+            menuId: 'logic-gui-interface-picker-menu',
+            closeHandlerKey: '__logicGuiInterfacePickerCloseHandler',
+            searchPlaceholder: 'Search interface...',
+            emptyLabel: 'No interfaces found.',
+            getSuggestions: () => this._getGuiInterfaceSuggestions()
         });
     },
 

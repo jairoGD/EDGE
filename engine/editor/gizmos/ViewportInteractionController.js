@@ -107,8 +107,17 @@ export function createViewportInteractionController(options = {}) {
             const clientY = Number(event.clientY);
             if (Number.isFinite(clientX) && Number.isFinite(clientY) && typeof host.getBoundingClientRect === 'function') {
                 const rect = host.getBoundingClientRect();
-                if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
-                    return true;
+                const insideRect = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+                if (!insideRect) return false;
+
+                // Only treat as viewport interaction when viewport is the topmost hit.
+                // This prevents right-click context actions from firing while another panel
+                // is visually on top of the 3D view area.
+                if (typeof document.elementFromPoint === 'function') {
+                    const topElement = document.elementFromPoint(clientX, clientY);
+                    if (topElement && typeof host.contains === 'function') {
+                        return host.contains(topElement);
+                    }
                 }
             }
 
@@ -189,9 +198,10 @@ export function createViewportInteractionController(options = {}) {
             const elapsedMs = Date.now() - rightClickContextState.startTime;
             const isQuickClick = !rightClickContextState.exceededMove
                 && elapsedMs <= QUICK_RIGHT_CLICK_MAX_DURATION_MS;
+            const endedInsideViewport = isEventInsideViewport(event);
             const hitObjectUUID = rightClickContextState.hitObjectUUID;
             clearRightClickContextTracking();
-            if (!isQuickClick) return false;
+            if (!isQuickClick || !endedInsideViewport) return false;
 
             let foundGO = null;
             if (hitObjectUUID && window.engineRef && Array.isArray(window.engineRef.gameObjects)) {
