@@ -45,7 +45,7 @@ import { createMaterialRefreshController } from '../inspector/MaterialRefreshCon
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=1';
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=2';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=1';
-import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=4';
+import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=3';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=1';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';

@@ -1554,7 +1554,7 @@
       "type": "GameObject",
       "invisible": false,
       "editorUnpickable": false,
-      "parentUUID": "440b039d-6046-4430-9494-7726567a535a",
+      "parentUUID": null,
       "meshPath": "/models/rose.model",
       "meshAssetUUID": null,
       "materialPath": null,
@@ -1631,7 +1631,7 @@
       "type": "GameObject",
       "invisible": false,
       "editorUnpickable": false,
-      "parentUUID": "440b039d-6046-4430-9494-7726567a535a",
+      "parentUUID": null,
       "meshPath": "/models/rose.model",
       "meshAssetUUID": null,
       "materialPath": null,
@@ -1708,7 +1708,7 @@
       "type": "GameObject",
       "invisible": false,
       "editorUnpickable": false,
-      "parentUUID": "440b039d-6046-4430-9494-7726567a535a",
+      "parentUUID": null,
       "meshPath": "/models/rose.model",
       "meshAssetUUID": null,
       "materialPath": null,
@@ -1796,13 +1796,13 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 3.2873051865134237,
+          "x": 2.4531586223917414,
           "y": 0,
-          "z": 5.740137866314446
+          "z": 5.3443029916761144
         },
         "rotation": {
           "x": 0,
-          "y": 0,
+          "y": 1.0521973782228462,
           "z": 0
         },
         "scale": {
@@ -1868,9 +1868,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -0.10890451298977966,
+          "x": -0.14085645926383106,
           "y": 0,
-          "z": 4.31962458508166
+          "z": 3.935880741126767
         },
         "rotation": {
           "x": 0,
@@ -1940,9 +1940,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -0.1817564688791733,
+          "x": -0.005358700562572705,
           "y": 0,
-          "z": 6.8495163527607135
+          "z": 6.041602678112287
         },
         "rotation": {
           "x": 0,
@@ -1994,6 +1994,78 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/roses.prefab"
+    },
+    {
+      "name": "roses.003_Group",
+      "uuid": "faca8e6a-bcd1-4d36-9229-fd9d90696c5f",
+      "type": "PrefabActor",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 3.8461903941174436,
+          "y": 0,
+          "z": 6.297311014597835
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/roses.003_Group.prefab"
     }
   ],
   "initialCamera": "Main Camera"

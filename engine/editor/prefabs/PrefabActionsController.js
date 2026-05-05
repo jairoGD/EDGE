@@ -191,6 +191,57 @@ export function createPrefabActionsController(options = {}) {
         }
     }
 
+    async function uiUnpackPrefab(targetUUIDs) {
+        const engine = getEngine();
+        if (!engine || typeof engine.expandPrefabActor !== 'function' || !Array.isArray(engine.gameObjects)) return;
+
+        const uuidList = Array.isArray(targetUUIDs) ? targetUUIDs : [targetUUIDs];
+        const uniqueUUIDs = [...new Set(
+            uuidList
+                .map((uuid) => (typeof uuid === 'string' ? uuid.trim() : ''))
+                .filter((uuid) => uuid.length > 0)
+        )];
+        const prefabActors = uniqueUUIDs
+            .map((uuid) => engine.gameObjects.find((gameObject) => gameObject && gameObject.uuid === uuid))
+            .filter((gameObject) => gameObject && gameObject.type === 'PrefabActor' && gameObject.prefabPath);
+        if (!prefabActors.length) return;
+
+        const createdRootUUIDs = [];
+        let unpackedCount = 0;
+
+        for (const actor of prefabActors) {
+            if (!actor || !engine.gameObjects.includes(actor)) continue;
+
+            const beforeUUIDs = new Set(engine.gameObjects.map((gameObject) => gameObject.uuid));
+            const expanded = await engine.expandPrefabActor(actor);
+            if (!expanded) continue;
+
+            unpackedCount++;
+            const newRoots = engine.gameObjects.filter((gameObject) => {
+                if (!gameObject || beforeUUIDs.has(gameObject.uuid)) return false;
+                const parent = gameObject.parent;
+                return !parent || beforeUUIDs.has(parent.uuid);
+            });
+            newRoots.forEach((gameObject) => createdRootUUIDs.push(gameObject.uuid));
+        }
+
+        if (unpackedCount === 0) {
+            showToast('Could not unpack selected prefab(s)', 'warning');
+            return;
+        }
+
+        const uniqueCreatedRoots = [...new Set(createdRootUUIDs)];
+        if (uniqueCreatedRoots.length > 0 && typeof windowRef.applySelectionState === 'function') {
+            windowRef.applySelectionState(uniqueCreatedRoots);
+        } else if (uniqueCreatedRoots.length > 0) {
+            selectGameObject(uniqueCreatedRoots[0]);
+        }
+
+        refreshOutliner();
+        markSceneDirty();
+        showToast(unpackedCount > 1 ? `Unpacked ${unpackedCount} prefabs` : 'Prefab unpacked');
+    }
+
     function uiCreatePrefabProxy(path, position = null) {
         const engine = getEngine();
         const history = getHistory();
@@ -214,10 +265,12 @@ export function createPrefabActionsController(options = {}) {
     const controller = {
         uiSaveAsPrefab,
         uiInstantiatePrefab,
+        uiUnpackPrefab,
         uiCreatePrefabProxy,
         installGlobals() {
             windowRef.uiSaveAsPrefab = uiSaveAsPrefab;
             windowRef.uiInstantiatePrefab = uiInstantiatePrefab;
+            windowRef.uiUnpackPrefab = uiUnpackPrefab;
             windowRef.uiCreatePrefabProxy = uiCreatePrefabProxy;
             return controller;
         }

@@ -744,6 +744,23 @@ export function createOutlinerController(options = {}) {
                             );
                         }
 
+                        const prefabTargets = targets.filter((target) => (
+                            target &&
+                            target.type === 'PrefabActor' &&
+                            typeof target.prefabPath === 'string' &&
+                            target.prefabPath.trim().length > 0
+                        ));
+                        if (prefabTargets.length > 0) {
+                            const unpackLabel = prefabTargets.length > 1 ? 'Unpack Selected Prefabs' : 'Unpack Prefab';
+                            menuItems.push({
+                                label: unpackLabel,
+                                action: () => {
+                                    if (typeof windowRef.uiUnpackPrefab !== 'function') return;
+                                    windowRef.uiUnpackPrefab(prefabTargets.map((target) => target.uuid));
+                                }
+                            });
+                        }
+
                         windowRef.showContextMenu(e, menuItems);
                     };
 
