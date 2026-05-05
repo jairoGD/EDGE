@@ -21,9 +21,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -0.27140009125691744,
+          "x": 0,
           "y": 0,
-          "z": -0.6090500093872233
+          "z": 0
         },
         "rotation": {
           "x": 0,
@@ -79,7 +79,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "ca22a699-7f8e-4a8b-b4bf-2257edfc2343",
+          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -96,14 +96,14 @@
           "parentBoneName": null,
           "transform": {
             "position": {
-              "x": 0.4685117990290075,
+              "x": 0.5969708024778219,
               "y": 0,
-              "z": 0.618187488959747
+              "z": -0.5193430530510439
             },
             "rotation": {
-              "x": 0.09867927356525792,
-              "y": 0.3983129148749106,
-              "z": -0.3369961219191061
+              "x": 0,
+              "y": 0,
+              "z": 0
             },
             "scale": {
               "x": 1,
@@ -155,7 +155,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "ca22a699-7f8e-4a8b-b4bf-2257edfc2343",
+          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -172,9 +172,9 @@
           "parentBoneName": null,
           "transform": {
             "position": {
-              "x": 0.2486838505057022,
+              "x": 0.3746022305768909,
               "y": 0,
-              "z": 0.7056856136742687
+              "z": 0.4370286783179499
             },
             "rotation": {
               "x": -0.0013614686059345836,
@@ -231,7 +231,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "ca22a699-7f8e-4a8b-b4bf-2257edfc2343",
+          "parentUUID": "a794d91f-df16-4be6-9660-f159a645eb87",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -248,14 +248,14 @@
           "parentBoneName": null,
           "transform": {
             "position": {
-              "x": 0.47250691335488504,
+              "x": -0.38749982545836037,
               "y": 0,
-              "z": 1.0434308655628066
+              "z": -0.45872073401074087
             },
             "rotation": {
-              "x": 0.15878398591293483,
-              "y": -0.24513967532302045,
-              "z": -0.06426540375484203
+              "x": 0,
+              "y": 0,
+              "z": 0
             },
             "scale": {
               "x": 1,
