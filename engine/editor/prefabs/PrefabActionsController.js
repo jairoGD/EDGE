@@ -85,14 +85,28 @@ export function createPrefabActionsController(options = {}) {
         return { ok: true, warningMessage: '' };
     }
 
-    async function uiSaveAsPrefab(uuid) {
+    async function uiSaveAsPrefab(targetUUIDs) {
         const engine = getEngine();
         const projectRoot = getProjectRoot();
         const editorModal = getEditorModal();
-        const go = engine && engine.gameObjects ? engine.gameObjects.find((gameObject) => gameObject.uuid === uuid) : null;
-        if (!go || !projectRoot || !editorModal || typeof editorModal.prompt !== 'function') return;
+        if (!engine || !projectRoot || !editorModal || typeof editorModal.prompt !== 'function') return;
 
-        const name = await editorModal.prompt('Prefab Name:', go.name);
+        const uuidList = Array.isArray(targetUUIDs) ? targetUUIDs : [targetUUIDs];
+        const uniqueUUIDs = [...new Set(
+            uuidList
+                .map((uuid) => (typeof uuid === 'string' ? uuid.trim() : ''))
+                .filter((uuid) => uuid.length > 0)
+        )];
+        const rootObjects = uniqueUUIDs
+            .map((uuid) => engine.gameObjects.find((gameObject) => gameObject.uuid === uuid))
+            .filter(Boolean);
+        if (!rootObjects.length) return;
+
+        const defaultName = rootObjects.length === 1
+            ? rootObjects[0].name
+            : `${(rootObjects[0].name || 'Selection').trim() || 'Selection'}_Group`;
+
+        const name = await editorModal.prompt('Prefab Name:', defaultName);
         if (!name) return;
 
         const filename = name.endsWith('.prefab') ? name : `${name}.prefab`;
@@ -107,7 +121,7 @@ export function createPrefabActionsController(options = {}) {
                 body: JSON.stringify({ path: directory })
             });
 
-            const prefabData = engine.serializePrefabDefinition([go], { recenterRoots: true });
+            const prefabData = engine.serializePrefabDefinition(rootObjects, { recenterRoots: true });
             const graphValidation = await validatePrefabGraphBeforeSave(engine, prefabData, targetPrefabPath);
             if (!graphValidation.ok) {
                 showToast(graphValidation.errorMessage, 'error');

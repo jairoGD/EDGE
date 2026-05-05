@@ -732,12 +732,13 @@ export function createOutlinerController(options = {}) {
                             }
                         });
 
-                        if (targetCount === 1) {
+                        if (targetCount >= 1) {
                             menuItems.push(
                                 { separator: true },
                                 {
-                                    label: "Save as Prefab", action: () => {
-                                        windowRef.uiSaveAsPrefab(go.uuid);
+                                    label: targetCount > 1 ? 'Save Selected as Prefab' : 'Save as Prefab',
+                                    action: () => {
+                                        windowRef.uiSaveAsPrefab(targets.map((target) => target.uuid));
                                     }
                                 }
                             );
