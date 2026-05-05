@@ -77,6 +77,42 @@
         const params = new URLSearchParams(window.location.search);
         const cacheVersion = params.get('cv') || String(Date.now());
 
+        // Runtime cache-busting for local file bridge:
+        // ensure every /fs/read request in this game session is fresh.
+        (function installFsReadNoCacheBridge() {
+            if (window.__EDGEFsReadNoCacheBridgeInstalled) return;
+            window.__EDGEFsReadNoCacheBridgeInstalled = true;
+
+            const originalFetch = window.fetch.bind(window);
+            const applyCvToUrl = (rawUrl) => {
+                if (typeof rawUrl !== 'string') return rawUrl;
+                try {
+                    const parsed = new URL(rawUrl, window.location.href);
+                    if (parsed.pathname === '/fs/read' || parsed.pathname.endsWith('/fs/read')) {
+                        if (!parsed.searchParams.has('cv')) {
+                            parsed.searchParams.set('cv', cacheVersion);
+                        }
+                        return parsed.toString();
+                    }
+                    return rawUrl;
+                } catch (_error) {
+                    return rawUrl;
+                }
+            };
+
+            window.fetch = (input, init = {}) => {
+                if (typeof input === 'string') {
+                    const rewritten = applyCvToUrl(input);
+                    return originalFetch(rewritten, { ...init, cache: 'no-store' });
+                }
+                if (typeof URL !== 'undefined' && input instanceof URL) {
+                    const rewritten = applyCvToUrl(input.toString());
+                    return originalFetch(rewritten, { ...init, cache: 'no-store' });
+                }
+                return originalFetch(input, { ...init, cache: 'no-store' });
+            };
+        })();
+
         // Dynamic import of Engine after THREE is available
         const { Engine } = await import(`./engine/core/Engine.js?v=174&cv=${encodeURIComponent(cacheVersion)}`);
 
@@ -167,7 +203,8 @@
             try {
                 // 1. Load GameController data
                 const gcPath = projectRoot + '/gameController.json';
-                const gcRes = await fetch('/fs/read?path=' + encodeURIComponent(gcPath));
+                const gcUrl = '/fs/read?path=' + encodeURIComponent(gcPath) + '&cv=' + encodeURIComponent(cacheVersion);
+                const gcRes = await fetch(gcUrl, { cache: 'no-store' });
                 if (gcRes.ok) {
                     const gcData = await gcRes.json();
                     window.gcData = gcData;
@@ -178,7 +215,8 @@
                 }
 
                 // 2. Load Scene data
-                const res = await fetch('/fs/read?path=' + encodeURIComponent(scenePath));
+                const sceneUrl = '/fs/read?path=' + encodeURIComponent(scenePath) + '&cv=' + encodeURIComponent(cacheVersion);
+                const res = await fetch(sceneUrl, { cache: 'no-store' });
                 if (!res.ok) {
                     throw new Error('Scene file not found');
                 }

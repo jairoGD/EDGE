@@ -115,6 +115,7 @@ export class Engine {
         this.pendingMaterials = new Map(); // Race Condition Fix: Track in-progress material loads
         this.pendingLoads = new Map(); // Track in-progress loads
         this.activeMeshOperations = new Set(); // Track active promises
+        this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
         this.directionalShadowOptimizer = new DirectionalShadowOptimizer(this);
@@ -5478,12 +5479,44 @@ export class Engine {
         return fallbackCenter;
     }
 
+    _isGameObjectAncestor(ancestor, target) {
+        if (!ancestor || !target || ancestor === target) return false;
+        let current = target.parent;
+        while (current) {
+            if (current === ancestor) return true;
+            current = current.parent;
+        }
+        return false;
+    }
+
+    _filterPrefabSerializableRoots(rootObjects = []) {
+        const candidates = Array.isArray(rootObjects) ? rootObjects.filter(Boolean) : [];
+        if (candidates.length <= 1) return candidates;
+
+        const seenUUIDs = new Set();
+        const uniqueRoots = [];
+        candidates.forEach((root) => {
+            const uuid = (root && typeof root.uuid === 'string') ? root.uuid.trim() : '';
+            if (uuid) {
+                if (seenUUIDs.has(uuid)) return;
+                seenUUIDs.add(uuid);
+            } else if (uniqueRoots.includes(root)) {
+                return;
+            }
+            uniqueRoots.push(root);
+        });
+
+        return uniqueRoots.filter((root) => (
+            !uniqueRoots.some((other) => other !== root && this._isGameObjectAncestor(other, root))
+        ));
+    }
+
     serializePrefabDefinition(rootObjects = [], options = {}) {
         const settings = {
             recenterRoots: false,
             ...options
         };
-        const validRoots = rootObjects.filter(Boolean);
+        const validRoots = this._filterPrefabSerializableRoots(rootObjects);
         const rootCenter = settings.recenterRoots ? this._computePrefabRootCenter(validRoots) : null;
         const roots = validRoots.map((root) => {
             const data = typeof root.toPrefabJSON === 'function' ? root.toPrefabJSON() : JSON.parse(JSON.stringify(root));
@@ -5519,10 +5552,13 @@ export class Engine {
         return result;
     }
 
-    _instantiatePrefabNode(prefabData, position = null, parent = null) {
+    _instantiatePrefabNode(prefabData, position = null, parent = null, options = {}) {
         if (!prefabData || typeof prefabData !== 'object') return null;
 
         const name = this.getUniqueName(prefabData.name || "Instance", parent);
+        const inheritedPrefabPathStack = Array.isArray(options.prefabPathStack)
+            ? options.prefabPathStack.filter((entry) => typeof entry === 'string' && entry.length > 0)
+            : [];
 
         let go;
         if (prefabData.type === 'Camera') {
@@ -5545,6 +5581,12 @@ export class Engine {
             go = new GameObject(name);
         }
         go.fromJSON(prefabData);
+        if (go.type === 'PrefabActor') {
+            // Runtime-only ancestry metadata used to detect cyclic prefab reference chains.
+            go._prefabPathStack = [...inheritedPrefabPathStack];
+        } else if (go && go._prefabPathStack) {
+            delete go._prefabPathStack;
+        }
 
         go.name = name;
         if (go.mesh) go.mesh.name = name;
@@ -5559,18 +5601,27 @@ export class Engine {
 
         this.addGameObject(go);
 
+        let childPrefabPathStack = inheritedPrefabPathStack;
+        if (go.type === 'PrefabActor') {
+            const ownPrefabPath = this.normalizePrefabAssetPath(go.prefabPath || prefabData.prefabPath || '');
+            if (ownPrefabPath) childPrefabPathStack = [...inheritedPrefabPathStack, ownPrefabPath];
+        }
+
         if (prefabData.children && Array.isArray(prefabData.children)) {
             prefabData.children.forEach(childData => {
-                this._instantiatePrefabNode(childData, null, go);
+                this._instantiatePrefabNode(childData, null, go, {
+                    prefabPathStack: childPrefabPathStack
+                });
             });
         }
 
         return go;
     }
 
-    instantiatePrefab(data, position = null, parent = null) {
+    instantiatePrefab(data, position = null, parent = null, options = {}) {
         const normalizedPrefab = this.normalizePrefabData(data);
         const roots = normalizedPrefab.roots || [];
+        const instantiateOptions = (options && typeof options === 'object') ? options : {};
 
         if (roots.length === 0) return null;
 
@@ -5588,7 +5639,7 @@ export class Engine {
                     };
                 }
             }
-            return this._instantiatePrefabNode(roots[0], targetPos, parent);
+            return this._instantiatePrefabNode(roots[0], targetPos, parent, instantiateOptions);
         }
 
         const instances = [];
@@ -5602,7 +5653,7 @@ export class Engine {
                     z: position.z + savedPos.z
                 };
             }
-            const instance = this._instantiatePrefabNode(rootData, targetPos, parent);
+            const instance = this._instantiatePrefabNode(rootData, targetPos, parent, instantiateOptions);
             if (instance) instances.push(instance);
         });
         return instances;
@@ -5626,9 +5677,52 @@ export class Engine {
         return this.preloader.getAsset(absolutePath);
     }
 
-    requestPrefabDefinition(prefabRef) {
+    invalidatePrefabDefinition(prefabRef, options = {}) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.preloader) return false;
+        const absolutePath = this.absolutizePath(normalizedPath);
+
+        if (typeof this.preloader.invalidateAsset === 'function') {
+            return this.preloader.invalidateAsset(absolutePath, options);
+        }
+
+        let changed = false;
+        if (this.preloader.cache && typeof this.preloader.cache.delete === 'function') {
+            changed = this.preloader.cache.delete(absolutePath) || changed;
+        }
+        if (options && options.clearPending === true && this.preloader.pendingRequests && typeof this.preloader.pendingRequests.delete === 'function') {
+            changed = this.preloader.pendingRequests.delete(absolutePath) || changed;
+        }
+        return changed;
+    }
+
+    async refreshAllPrefabProxyVisuals() {
+        if (!this.isEditorMode) return;
+        const actors = (this.gameObjects || []).filter((go) => go && go.type === 'PrefabActor');
+        if (actors.length === 0) return;
+        await Promise.all(actors.map((actor) => this.updatePrefabProxyVisuals(actor)));
+    }
+
+    async notifyPrefabDefinitionChanged(prefabRef, options = {}) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath) return;
+
+        this.invalidatePrefabDefinition(normalizedPath, { clearPending: true });
+
+        const shouldPrewarm = options && options.prewarm !== false;
+        if (shouldPrewarm) {
+            await this.requestPrefabDefinition(normalizedPath, { forceReload: true });
+        }
+
+        if (this.isEditorMode && options && options.refreshProxyVisuals !== false) {
+            await this.refreshAllPrefabProxyVisuals();
+        }
+    }
+
+    requestPrefabDefinition(prefabRef, options = {}) {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.preloader) return Promise.resolve(null);
+        const forceReload = options && options.forceReload === true;
 
         const absolutePath = this.absolutizePath(normalizedPath);
         return this.preloader.loadAsset(
@@ -5638,8 +5732,118 @@ export class Engine {
                 const prefabJson = JSON.parse(await res.text());
                 await this.preloadPrefabRuntimeAssets(prefabJson);
                 return prefabJson;
-            }
+            },
+            { forceReload }
         );
+    }
+
+    _collectPrefabReferencePathsFromNode(prefabNode, result = new Set()) {
+        if (!prefabNode || typeof prefabNode !== 'object') return result;
+
+        if (prefabNode.type === 'PrefabActor') {
+            const normalizedPath = this.normalizePrefabAssetPath(prefabNode.prefabPath || '');
+            if (normalizedPath) result.add(normalizedPath);
+        }
+
+        if (Array.isArray(prefabNode.children)) {
+            prefabNode.children.forEach((child) => this._collectPrefabReferencePathsFromNode(child, result));
+        }
+        return result;
+    }
+
+    collectPrefabReferencePaths(prefabData) {
+        const normalizedPrefab = this.normalizePrefabData(prefabData);
+        const referencedPaths = new Set();
+        const roots = Array.isArray(normalizedPrefab.roots) ? normalizedPrefab.roots : [];
+        roots.forEach((root) => this._collectPrefabReferencePathsFromNode(root, referencedPaths));
+        return Array.from(referencedPaths);
+    }
+
+    async _readPrefabDefinitionForValidation(prefabRef) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath) return null;
+
+        const cachedDefinition = this.getCachedPrefabDefinition(normalizedPath);
+        if (cachedDefinition) return this.normalizePrefabData(cachedDefinition);
+
+        try {
+            const requestedDefinition = await this.requestPrefabDefinition(normalizedPath);
+            if (requestedDefinition) return this.normalizePrefabData(requestedDefinition);
+        } catch (_requestError) { }
+
+        try {
+            const absolutePath = this.absolutizePath(normalizedPath);
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
+            if (!response.ok) return null;
+            const content = await response.text();
+            return this.normalizePrefabData(JSON.parse(content));
+        } catch (_readError) {
+            return null;
+        }
+    }
+
+    async validatePrefabReferenceGraph(prefabData, options = {}) {
+        const targetPrefabPath = this.normalizePrefabAssetPath(options.targetPath || '');
+        const directReferences = this.collectPrefabReferencePaths(prefabData);
+        const missingReferences = new Set();
+        const visited = new Set();
+        const recursionStack = new Set();
+        const walkPath = [];
+        let cyclePath = null;
+
+        const visitReference = async (prefabPath) => {
+            if (cyclePath) return;
+            const normalizedPath = this.normalizePrefabAssetPath(prefabPath);
+            if (!normalizedPath) return;
+
+            if (targetPrefabPath && normalizedPath === targetPrefabPath) {
+                cyclePath = [...walkPath, normalizedPath];
+                return;
+            }
+
+            if (recursionStack.has(normalizedPath)) {
+                const cycleStart = walkPath.indexOf(normalizedPath);
+                const loopPath = cycleStart >= 0 ? walkPath.slice(cycleStart) : [normalizedPath];
+                cyclePath = [...loopPath, normalizedPath];
+                return;
+            }
+
+            if (visited.has(normalizedPath)) return;
+            visited.add(normalizedPath);
+            recursionStack.add(normalizedPath);
+            walkPath.push(normalizedPath);
+
+            const definition = await this._readPrefabDefinitionForValidation(normalizedPath);
+            if (!definition) {
+                missingReferences.add(normalizedPath);
+            } else {
+                const nestedReferences = this.collectPrefabReferencePaths(definition);
+                for (const nestedPath of nestedReferences) {
+                    await visitReference(nestedPath);
+                    if (cyclePath) break;
+                }
+            }
+
+            walkPath.pop();
+            recursionStack.delete(normalizedPath);
+        };
+
+        for (const referencedPath of directReferences) {
+            if (targetPrefabPath && referencedPath === targetPrefabPath) {
+                cyclePath = [targetPrefabPath, targetPrefabPath];
+                break;
+            }
+            await visitReference(referencedPath);
+            if (cyclePath) break;
+        }
+
+        return {
+            hasCycle: Array.isArray(cyclePath) && cyclePath.length > 0,
+            cyclePath: cyclePath || [],
+            cyclePathDisplay: cyclePath ? cyclePath.join(' -> ') : '',
+            missingReferences: Array.from(missingReferences),
+            directReferences
+        };
     }
 
     _markGameObjectLookupDirty() {
@@ -5740,6 +5944,7 @@ export class Engine {
 
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
+        go.__removedFromEngine = false;
         this.ensureUniqueGameObjectName(go);
         this.gameObjects.push(go);
         this._markGameObjectLookupDirty();
@@ -5786,6 +5991,169 @@ export class Engine {
             });
             this._activeTriggerPairs = nextTriggerPairs;
         }
+    }
+
+    pruneDetachedSceneNodes() {
+        if (!this.scene || typeof this.scene.traverse !== 'function') return 0;
+
+        const liveGameObjects = new Set(Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        const staleRoots = [];
+        const misplacedRoots = [];
+        const orphanRoots = [];
+        const isSystemSceneRoot = (node) => {
+            if (!node) return true;
+            if (node === this.scene) return true;
+            if (this.ambientLight && node === this.ambientLight) return true;
+            if (node.type === 'GridHelper') return true;
+            if (node.isCamera && node.type === 'CubeCamera') return true;
+            if (node.userData && node.userData.isHelper) return true;
+            return false;
+        };
+        const isDescendantOf = (node, ancestor) => {
+            if (!node || !ancestor) return false;
+            let cursor = node;
+            while (cursor) {
+                if (cursor === ancestor) return true;
+                cursor = cursor.parent || null;
+            }
+            return false;
+        };
+        const isExternalHelperForOwner = (node, owner) => {
+            if (!node || !owner) return false;
+            if (!(node.userData && node.userData.isHelper)) return false;
+
+            // Camera/Light helpers live in scene root on purpose.
+            if (owner.editorHelper && isDescendantOf(node, owner.editorHelper)) return true;
+
+            return false;
+        };
+
+        const isStaleLinkedNode = (node) => {
+            if (!node || !node.userData) return false;
+            const linkedGameObject = node.userData.gameObject;
+            if (!linkedGameObject || typeof linkedGameObject !== 'object') return false;
+            return !liveGameObjects.has(linkedGameObject);
+        };
+
+        this.scene.traverse((node) => {
+            if (!node || node === this.scene) return;
+            if (!isStaleLinkedNode(node)) return;
+
+            let ancestor = node.parent || null;
+            while (ancestor && ancestor !== this.scene) {
+                if (isStaleLinkedNode(ancestor)) return;
+                ancestor = ancestor.parent || null;
+            }
+
+            staleRoots.push(node);
+        });
+
+        this.scene.traverse((node) => {
+            if (!node || node === this.scene) return;
+            if (!node.userData || !node.userData.gameObject) return;
+
+            const linkedGameObject = node.userData.gameObject;
+            if (!liveGameObjects.has(linkedGameObject)) return;
+            if (!linkedGameObject.mesh) return;
+            if (isDescendantOf(node, linkedGameObject.mesh)) return;
+            if (isExternalHelperForOwner(node, linkedGameObject)) return;
+
+            let ancestor = node.parent || null;
+            while (ancestor && ancestor !== this.scene) {
+                if (
+                    ancestor.userData
+                    && ancestor.userData.gameObject === linkedGameObject
+                    && !isDescendantOf(ancestor, linkedGameObject.mesh)
+                    && !isExternalHelperForOwner(ancestor, linkedGameObject)
+                ) {
+                    return;
+                }
+                ancestor = ancestor.parent || null;
+            }
+
+            misplacedRoots.push(node);
+        });
+
+        const sceneChildren = Array.isArray(this.scene.children) ? [...this.scene.children] : [];
+        sceneChildren.forEach((child) => {
+            if (!child) return;
+            if (isSystemSceneRoot(child)) return;
+
+            const linkedGameObject = child.userData && child.userData.gameObject ? child.userData.gameObject : null;
+            if (linkedGameObject && liveGameObjects.has(linkedGameObject)) {
+                if (linkedGameObject.mesh === child) return;
+                if (isDescendantOf(child, linkedGameObject.mesh)) return;
+            }
+
+            orphanRoots.push(child);
+        });
+
+        staleRoots.forEach((node) => {
+            if (node && node.parent) node.parent.remove(node);
+        });
+        misplacedRoots.forEach((node) => {
+            if (node && node.parent) node.parent.remove(node);
+        });
+        orphanRoots.forEach((node) => {
+            if (node && node.parent) node.parent.remove(node);
+        });
+
+        return staleRoots.length + misplacedRoots.length + orphanRoots.length;
+    }
+
+    enforceSceneGraphConsistency() {
+        if (!this.scene) return 0;
+
+        const roots = Array.isArray(this.scene.children) ? [...this.scene.children] : [];
+        const gameObjects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+        const allowedRoots = new Set();
+
+        if (this.ambientLight) allowedRoots.add(this.ambientLight);
+        roots.forEach((node) => {
+            if (!node) return;
+            if (node.type === 'GridHelper') allowedRoots.add(node);
+            if (node.isCamera && node.type === 'CubeCamera') allowedRoots.add(node);
+            if (node.userData && node.userData.isHelper) allowedRoots.add(node);
+        });
+
+        gameObjects.forEach((go) => {
+            if (!go || !go.mesh) return;
+            if (!go.parent) allowedRoots.add(go.mesh);
+            if (go.editorHelper && go.editorHelper.parent === this.scene) {
+                allowedRoots.add(go.editorHelper);
+            }
+        });
+
+        gameObjects.forEach((go) => {
+            if (!go || !go.mesh || !go.parent) return;
+            let desiredParent = go.parent.mesh || null;
+            if (!desiredParent) return;
+            if (go.parentBoneName && typeof desiredParent.getObjectByName === 'function') {
+                const bone = desiredParent.getObjectByName(go.parentBoneName);
+                if (bone) desiredParent = bone;
+            }
+            if (go.mesh.parent !== desiredParent) {
+                desiredParent.add(go.mesh);
+            }
+        });
+
+        gameObjects.forEach((go) => {
+            if (!go || !go.mesh || go.parent) return;
+            if (go.mesh.parent !== this.scene) {
+                this.scene.add(go.mesh);
+            }
+        });
+
+        let removed = 0;
+        roots.forEach((child) => {
+            if (!child || allowedRoots.has(child)) return;
+            if (child.parent === this.scene) {
+                this.scene.remove(child);
+                removed++;
+            }
+        });
+
+        return removed;
     }
 
     setGameObjectEnabled(go, enabled, options = {}) {
@@ -5866,6 +6234,8 @@ export class Engine {
     removeGameObject(go) {
         if (typeof go === 'string') go = this.getGameObjectByUUID(go) || this.getGameObjectByName(go);
         if (!go) return;
+        go.__removedFromEngine = true;
+        go._meshLoadToken = (Number(go._meshLoadToken) || 0) + 1;
 
         this.stopSounds({ origin: go.mesh });
         this._clearCollisionPairsForGameObject(go);
@@ -5961,163 +6331,228 @@ export class Engine {
     // --- PREFAB PROXY (STATUE) SYSTEM ---
 
     async expandPrefabs() {
-        // Find all PrefabActors and expand them
-        const proxies = this.gameObjects.filter(go => go.type === 'PrefabActor');
-        await Promise.all(proxies.map(proxy => this.expandPrefabActor(proxy)));
+        if (this._expandPrefabsPromise) return this._expandPrefabsPromise;
 
-        // CRITICAL: Wait for ALL mesh operations to finish (Network, Cache, Pending Chain)
-        // We must wait here so that any failures result in entries in missingAssets
-        if (this.activeMeshOperations.size > 0) {
-            await Promise.all(this.activeMeshOperations);
+        this._expandPrefabsPromise = (async () => {
+            // Expand in deterministic passes so nested PrefabActors spawned by a previous
+            // expansion are handled in subsequent passes (instead of depending on timing).
+            const expandedActorUUIDs = new Set();
+
+            while (true) {
+                const proxies = this.gameObjects.filter((go) => (
+                    go && go.type === 'PrefabActor' && !expandedActorUUIDs.has(go.uuid)
+                ));
+                if (proxies.length === 0) break;
+
+                let expandedAny = false;
+                for (const proxy of proxies) {
+                    // The proxy may have been removed by a previous expansion in this pass.
+                    if (!proxy || !this.gameObjects.includes(proxy)) {
+                        if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                        continue;
+                    }
+
+                    const expanded = await this.expandPrefabActor(proxy);
+                    if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                    if (expanded) expandedAny = true;
+                }
+
+                // Safety guard: if no proxy could be expanded in this pass, stop to avoid
+                // an infinite loop on broken prefab links/cycles.
+                if (!expandedAny) break;
+            }
+
+            // CRITICAL: Wait for ALL mesh operations to finish (Network, Cache, Pending Chain)
+            // We must wait here so that any failures result in entries in missingAssets
+            if (this.activeMeshOperations.size > 0) {
+                await Promise.all(this.activeMeshOperations);
+            }
+
+            // FINAL PHYSICS SYNC:
+            // Now that all meshes are loaded, parented, and expanded, we must force-sync 
+            // the physics bodies one last time to match the visual hierarchy.
+            // This fixes the issue where child objects were left behind at (0,0,0) or wrong offsets.
+            // DISABLED: This was causing unwanted movement jerk on startup
+            // console.log("[EDGE] performing final physics sync...");
+            // this.gameObjects.forEach(go => {
+            //     if (go.physicsType !== 'NONE' && typeof go.syncPhysicsToMesh === 'function') {
+            //         go.syncPhysicsToMesh();
+            //     }
+            // });
+        })();
+
+        try {
+            return await this._expandPrefabsPromise;
+        } finally {
+            this._expandPrefabsPromise = null;
         }
-
-
-
-        // FINAL PHYSICS SYNC:
-        // Now that all meshes are loaded, parented, and expanded, we must force-sync 
-        // the physics bodies one last time to match the visual hierarchy.
-        // This fixes the issue where child objects were left behind at (0,0,0) or wrong offsets.
-        // DISABLED: This was causing unwanted movement jerk on startup
-        // console.log("[EDGE] performing final physics sync...");
-        // this.gameObjects.forEach(go => {
-        //     if (go.physicsType !== 'NONE' && typeof go.syncPhysicsToMesh === 'function') {
-        //         go.syncPhysicsToMesh();
-        //     }
-        // });
     }
 
     async expandPrefabActor(actor) {
-        if (!actor.prefabPath) return;
+        if (!actor || !actor.prefabPath) return false;
+        if (actor.__prefabExpandInProgress) return false;
+
+        const normalizedActorPath = this.normalizePrefabAssetPath(actor.prefabPath);
+        const parentPathStack = Array.isArray(actor._prefabPathStack)
+            ? actor._prefabPathStack.filter((entry) => typeof entry === 'string' && entry.length > 0)
+            : [];
+        if (normalizedActorPath && parentPathStack.includes(normalizedActorPath)) {
+            const cycleChain = [...parentPathStack, normalizedActorPath].join(' -> ');
+            console.warn(`[EDGE] Prefab expansion cycle detected and skipped: ${cycleChain}`);
+            return false;
+        }
+
+        actor.__prefabExpandInProgress = true;
 
         try {
-            const absolutePath = this.absolutizePath(actor.prefabPath);
+            const pathForFetch = normalizedActorPath || actor.prefabPath;
+            const absolutePath = this.absolutizePath(pathForFetch);
             const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
-            if (!res.ok) console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
-            if (res.ok) {
-                const content = await res.text();
-                const prefabData = JSON.parse(content);
-                const normalizedPrefab = this.normalizePrefabData(prefabData);
+            if (!res.ok) {
+                console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
+                return false;
+            }
 
-                // Get actor's world transform once so prefab roots can be composed
-                // explicitly with it. This avoids losing the prefab root local scale/rotation
-                // during runtime expansion.
-                actor.mesh.updateMatrixWorld(true);
-                const actorWorldPos = new THREE.Vector3();
-                const actorWorldQuat = new THREE.Quaternion();
-                const actorWorldScale = new THREE.Vector3();
-                actor.mesh.getWorldPosition(actorWorldPos);
-                actor.mesh.getWorldQuaternion(actorWorldQuat);
-                actor.mesh.getWorldScale(actorWorldScale);
+            const content = await res.text();
+            const prefabData = JSON.parse(content);
+            const normalizedPrefab = this.normalizePrefabData(prefabData);
+            const prefabRoots = Array.isArray(normalizedPrefab.roots) ? normalizedPrefab.roots : [];
+            if (prefabRoots.length === 0) {
+                console.warn(`[EDGE] Prefab has no roots and was not expanded: ${absolutePath}`);
+                return false;
+            }
 
-                // Instantiate real objects
-                // Note: Engine.instantiatePrefab now returns an array for multi-root or single object
-                const instances = this.instantiatePrefab(normalizedPrefab);
-                const instanceArray = Array.isArray(instances) ? instances : [instances];
+            // Get actor's world transform once so prefab roots can be composed
+            // explicitly with it. This avoids losing the prefab root local scale/rotation
+            // during runtime expansion.
+            actor.mesh.updateMatrixWorld(true);
+            const actorWorldPos = new THREE.Vector3();
+            const actorWorldQuat = new THREE.Quaternion();
+            const actorWorldScale = new THREE.Vector3();
+            actor.mesh.getWorldPosition(actorWorldPos);
+            actor.mesh.getWorldQuaternion(actorWorldQuat);
+            actor.mesh.getWorldScale(actorWorldScale);
 
-                // Prefab instantiation kicks off async mesh replacement for GameObjects with meshPath.
-                // Wait for those replacements before composing the proxy transform, otherwise a late
-                // replaceGameObjectMesh() can overwrite the intended prefab scale.
-                if (this.activeMeshOperations.size > 0) {
-                    await Promise.all(Array.from(this.activeMeshOperations));
+            // Instantiate real objects
+            // Note: Engine.instantiatePrefab now returns an array for multi-root or single object
+            const prefabPathStack = normalizedActorPath
+                ? [...parentPathStack, normalizedActorPath]
+                : [...parentPathStack];
+            const instances = this.instantiatePrefab(normalizedPrefab, null, null, {
+                prefabPathStack
+            });
+            const instanceArray = Array.isArray(instances)
+                ? instances.filter(Boolean)
+                : (instances ? [instances] : []);
+            if (instanceArray.length === 0) return false;
+
+            // Prefab instantiation kicks off async mesh replacement for GameObjects with meshPath.
+            // Wait for those replacements before composing the proxy transform, otherwise a late
+            // replaceGameObjectMesh() can overwrite the intended prefab scale.
+            if (this.activeMeshOperations.size > 0) {
+                await Promise.all(Array.from(this.activeMeshOperations));
+            }
+
+            const applyPrefabHierarchyTransform = (instanceNode, prefabNode) => {
+                if (!instanceNode || !prefabNode || !instanceNode.mesh) return;
+                const t = prefabNode.transform || null;
+                if (t) {
+                    if (t.position) instanceNode.mesh.position.set(t.position.x, t.position.y, t.position.z);
+                    if (t.rotation) instanceNode.mesh.rotation.set(t.rotation.x, t.rotation.y, t.rotation.z);
+                    if (t.scale) instanceNode.mesh.scale.set(t.scale.x, t.scale.y, t.scale.z);
                 }
 
-                const applyPrefabHierarchyTransform = (instanceNode, prefabNode) => {
-                    if (!instanceNode || !prefabNode || !instanceNode.mesh) return;
-                    const t = prefabNode.transform || null;
-                    if (t) {
-                        if (t.position) instanceNode.mesh.position.set(t.position.x, t.position.y, t.position.z);
-                        if (t.rotation) instanceNode.mesh.rotation.set(t.rotation.x, t.rotation.y, t.rotation.z);
-                        if (t.scale) instanceNode.mesh.scale.set(t.scale.x, t.scale.y, t.scale.z);
-                    }
+                const instanceChildren = Array.isArray(instanceNode.children) ? instanceNode.children : [];
+                const prefabChildren = Array.isArray(prefabNode.children) ? prefabNode.children : [];
+                const count = Math.min(instanceChildren.length, prefabChildren.length);
+                for (let i = 0; i < count; i++) {
+                    applyPrefabHierarchyTransform(instanceChildren[i], prefabChildren[i]);
+                }
+            };
 
-                    const instanceChildren = Array.isArray(instanceNode.children) ? instanceNode.children : [];
-                    const prefabChildren = Array.isArray(prefabNode.children) ? prefabNode.children : [];
-                    const count = Math.min(instanceChildren.length, prefabChildren.length);
-                    for (let i = 0; i < count; i++) {
-                        applyPrefabHierarchyTransform(instanceChildren[i], prefabChildren[i]);
-                    }
-                };
+            instanceArray.forEach((instance, index) => {
+                applyPrefabHierarchyTransform(instance, prefabRoots[index] || null);
+            });
 
-                const prefabRoots = Array.isArray(normalizedPrefab.roots) ? normalizedPrefab.roots : [];
-                instanceArray.forEach((instance, index) => {
-                    applyPrefabHierarchyTransform(instance, prefabRoots[index] || null);
-                });
+            const instantiatedObjects = [];
+            instanceArray.forEach((instance) => {
+                instantiatedObjects.push(...this._collectGameObjectHierarchy(instance));
+                if (instance.mesh) {
+                    // 1. Compose the saved prefab-root local transform with the proxy actor
+                    //    world transform explicitly. This preserves edit-mode root scale.
+                    const localPos = instance.mesh.position.clone();
+                    const localQuat = instance.mesh.quaternion.clone();
+                    const localScale = instance.mesh.scale.clone();
 
-                const instantiatedObjects = [];
-                instanceArray.forEach(instance => {
-                    instantiatedObjects.push(...this._collectGameObjectHierarchy(instance));
-                    if (instance.mesh) {
-                        // 1. Compose the saved prefab-root local transform with the proxy actor
-                        //    world transform explicitly. This preserves edit-mode root scale.
-                        const localPos = instance.mesh.position.clone();
-                        const localQuat = instance.mesh.quaternion.clone();
-                        const localScale = instance.mesh.scale.clone();
+                    const composedWorldPos = localPos
+                        .clone()
+                        .multiply(actorWorldScale)
+                        .applyQuaternion(actorWorldQuat)
+                        .add(actorWorldPos);
+                    const composedWorldQuat = actorWorldQuat.clone().multiply(localQuat);
+                    const composedWorldScale = actorWorldScale.clone().multiply(localScale);
 
-                        const composedWorldPos = localPos
-                            .clone()
-                            .multiply(actorWorldScale)
-                            .applyQuaternion(actorWorldQuat)
-                            .add(actorWorldPos);
-                        const composedWorldQuat = actorWorldQuat.clone().multiply(localQuat);
-                        const composedWorldScale = actorWorldScale.clone().multiply(localScale);
+                    instance.mesh.position.copy(composedWorldPos);
+                    instance.mesh.quaternion.copy(composedWorldQuat);
+                    instance.mesh.scale.copy(composedWorldScale);
 
-                        instance.mesh.position.copy(composedWorldPos);
-                        instance.mesh.quaternion.copy(composedWorldQuat);
-                        instance.mesh.scale.copy(composedWorldScale);
-
-                        // 2. Handle Parenting (if Proxy had a parent)
-                        if (actor.parent) {
-                            // Capture desired WORLD state before parenting
-                            instance.mesh.updateMatrixWorld(true);
-                            const worldPos = new THREE.Vector3();
-                            const worldQuat = new THREE.Quaternion();
-                            const worldScale = new THREE.Vector3();
-                            instance.mesh.getWorldPosition(worldPos);
-                            instance.mesh.getWorldQuaternion(worldQuat);
-                            instance.mesh.getWorldScale(worldScale);
-
-                            // DO Parenting
-                            instance.parentBoneName = actor.parentBoneName; // PRESERVE BONE LINK
-                            instance.setParent(actor.parent);
-
-                            // Convert back to LOCAL relative to new parent to keep WORLD state
-                            const parent = actor.parent.mesh;
-                            parent.updateMatrixWorld(true);
-
-                            parent.worldToLocal(worldPos);
-                            instance.mesh.position.copy(worldPos);
-
-                            const parentWorldQuat = new THREE.Quaternion();
-                            parent.getWorldQuaternion(parentWorldQuat);
-                            instance.mesh.quaternion.copy(parentWorldQuat.invert().multiply(worldQuat));
-
-                            const parentWorldScale = new THREE.Vector3();
-                            parent.getWorldScale(parentWorldScale);
-                            instance.mesh.scale.set(
-                                worldScale.x / (parentWorldScale.x || 1),
-                                worldScale.y / (parentWorldScale.y || 1),
-                                worldScale.z / (parentWorldScale.z || 1)
-                            );
-                        }
-
-                        // 3. Final update after the composed transform/parenting settles
-                        instance.mesh.updateMatrix();
+                    // 2. Handle Parenting (if Proxy had a parent)
+                    if (actor.parent) {
+                        // Capture desired WORLD state before parenting
                         instance.mesh.updateMatrixWorld(true);
+                        const worldPos = new THREE.Vector3();
+                        const worldQuat = new THREE.Quaternion();
+                        const worldScale = new THREE.Vector3();
+                        instance.mesh.getWorldPosition(worldPos);
+                        instance.mesh.getWorldQuaternion(worldQuat);
+                        instance.mesh.getWorldScale(worldScale);
+
+                        // DO Parenting
+                        instance.parentBoneName = actor.parentBoneName; // PRESERVE BONE LINK
+                        instance.setParent(actor.parent);
+
+                        // Convert back to LOCAL relative to new parent to keep WORLD state
+                        const parent = actor.parent.mesh;
+                        parent.updateMatrixWorld(true);
+
+                        parent.worldToLocal(worldPos);
+                        instance.mesh.position.copy(worldPos);
+
+                        const parentWorldQuat = new THREE.Quaternion();
+                        parent.getWorldQuaternion(parentWorldQuat);
+                        instance.mesh.quaternion.copy(parentWorldQuat.invert().multiply(worldQuat));
+
+                        const parentWorldScale = new THREE.Vector3();
+                        parent.getWorldScale(parentWorldScale);
+                        instance.mesh.scale.set(
+                            worldScale.x / (parentWorldScale.x || 1),
+                            worldScale.y / (parentWorldScale.y || 1),
+                            worldScale.z / (parentWorldScale.z || 1)
+                        );
                     }
-                });
 
-                // Remove the proxy actor AFTER all instances are fully configured
-                // This prevents onRemove() hooks from affecting the new instances
-                this.removeGameObject(actor);
+                    // 3. Final update after the composed transform/parenting settles
+                    instance.mesh.updateMatrix();
+                    instance.mesh.updateMatrixWorld(true);
+                }
+            });
 
-                // Rebuild physics after the final prefab transform/parenting is known.
-                instantiatedObjects.forEach((instanceObject) => {
-                    if (!instanceObject || instanceObject.physicsType === 'NONE' || !instanceObject.initPhysicsBody) return;
-                    instanceObject.initPhysicsBody(this);
-                });
-            }
+            // Remove the proxy actor AFTER all instances are fully configured
+            // This prevents onRemove() hooks from affecting the new instances
+            this.removeGameObject(actor);
+
+            // Rebuild physics after the final prefab transform/parenting is known.
+            instantiatedObjects.forEach((instanceObject) => {
+                if (!instanceObject || instanceObject.physicsType === 'NONE' || !instanceObject.initPhysicsBody) return;
+                instanceObject.initPhysicsBody(this);
+            });
+
+            return true;
         } catch (e) {
             console.error("[EDGE] Failed to expand PrefabActor:", actor.name, e);
+            return false;
+        } finally {
+            actor.__prefabExpandInProgress = false;
         }
     }
 
@@ -6171,6 +6606,57 @@ export class Engine {
                     actor.mesh.material.visible = false;
                 }
 
+                const nestedPrefabCache = new Map();
+                const nestedPrefabLoadingStack = new Set();
+                const loadNestedPrefabDefinition = async (prefabPath) => {
+                    const normalizedPath = this.normalizePrefabAssetPath(prefabPath);
+                    if (!normalizedPath) return null;
+
+                    if (nestedPrefabCache.has(normalizedPath)) {
+                        return nestedPrefabCache.get(normalizedPath);
+                    }
+
+                    if (nestedPrefabLoadingStack.has(normalizedPath)) {
+                        console.warn(`[EDGE] Nested prefab cycle detected while building proxy visuals: ${normalizedPath}`);
+                        return null;
+                    }
+
+                    nestedPrefabLoadingStack.add(normalizedPath);
+                    try {
+                        let prefabData = null;
+                        const cachedDefinition = this.getCachedPrefabDefinition(normalizedPath);
+                        if (cachedDefinition) {
+                            prefabData = cachedDefinition;
+                        } else {
+                            try {
+                                prefabData = await this.requestPrefabDefinition(normalizedPath);
+                            } catch (_error) {
+                                prefabData = null;
+                            }
+
+                            if (!prefabData) {
+                                const nestedAbsolutePath = this.absolutizePath(normalizedPath);
+                                const nestedRes = await fetch('/fs/read?path=' + encodeURIComponent(nestedAbsolutePath));
+                                if (!nestedRes.ok) {
+                                    console.warn(`[EDGE] Failed to fetch nested prefab: ${nestedAbsolutePath}, status: ${nestedRes.status}`);
+                                    return null;
+                                }
+                                const nestedContent = await nestedRes.text();
+                                prefabData = JSON.parse(nestedContent);
+                            }
+                        }
+
+                        const normalizedPrefabData = this.normalizePrefabData(prefabData);
+                        nestedPrefabCache.set(normalizedPath, normalizedPrefabData);
+                        return normalizedPrefabData;
+                    } catch (error) {
+                        console.warn(`[EDGE] Failed to parse nested prefab "${normalizedPath}":`, error);
+                        return null;
+                    } finally {
+                        nestedPrefabLoadingStack.delete(normalizedPath);
+                    }
+                };
+
                 // Recursively build visual hierarchy (meshes only)
                 const buildVisuals = async (data, p) => {
                     // Race condition guard: Is this still the active version of visuals?
@@ -6188,7 +6674,18 @@ export class Engine {
 
                     p.add(group);
 
-                    if (data.meshPath) {
+                    if (data.type === 'PrefabActor') {
+                        const nestedPrefabPath = data.prefabPath || '';
+                        if (nestedPrefabPath) {
+                            const nestedPrefab = await loadNestedPrefabDefinition(nestedPrefabPath);
+                            if (nestedPrefab && actor.visualVersion === currentVersion && this.gameObjects.includes(actor)) {
+                                const nestedRoots = Array.isArray(nestedPrefab.roots) ? nestedPrefab.roots : [];
+                                for (const nestedRoot of nestedRoots) {
+                                    await buildVisuals(nestedRoot, group);
+                                }
+                            }
+                        }
+                    } else if (data.meshPath) {
                         const meshPath = data.meshPath;
                         const ext = meshPath.split('.').pop().toLowerCase();
 
@@ -6876,11 +7373,61 @@ export class Engine {
                 go.initPhysicsBody(this);
             }
         });
+
+        const prunedStaleNodes = this.pruneDetachedSceneNodes();
+        if (prunedStaleNodes > 0) {
+            console.warn(`[EDGE] Pruned ${prunedStaleNodes} detached scene node(s) after fromJSON.`);
+        }
+        this.enforceSceneGraphConsistency();
+    }
+
+    _createMeshLoadToken(gameObject) {
+        if (!gameObject || typeof gameObject !== 'object') return null;
+        const nextToken = (Number(gameObject._meshLoadToken) || 0) + 1;
+        gameObject._meshLoadToken = nextToken;
+        return nextToken;
+    }
+
+    _isMeshLoadResultStillValid(gameObject, meshLoadToken = null) {
+        if (!gameObject || typeof gameObject !== 'object') return false;
+        if (gameObject.__removedFromEngine === true) return false;
+        if (!Array.isArray(this.gameObjects) || !this.gameObjects.includes(gameObject)) return false;
+
+        if (meshLoadToken !== null && meshLoadToken !== undefined) {
+            const normalizedToken = Number(meshLoadToken);
+            if (!Number.isFinite(normalizedToken)) return false;
+            if (Number(gameObject._meshLoadToken) !== normalizedToken) return false;
+        }
+
+        return true;
+    }
+
+    _finalizeMeshLoadToken(gameObject, meshLoadToken = null) {
+        if (!gameObject || typeof gameObject !== 'object') return;
+        if (meshLoadToken === null || meshLoadToken === undefined) {
+            gameObject._isMeshLoading = false;
+            return;
+        }
+        const normalizedToken = Number(meshLoadToken);
+        if (!Number.isFinite(normalizedToken)) return;
+        if (Number(gameObject._meshLoadToken) !== normalizedToken) return;
+        gameObject._isMeshLoading = false;
+    }
+
+    _applyMeshLoadResult(gameObject, mesh, meshLoadToken = null) {
+        if (!gameObject || !mesh) return false;
+        if (!this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) return false;
+        this.discoverMaterialSlots(gameObject, mesh);
+        this.replaceGameObjectMesh(gameObject, mesh);
+        return true;
     }
 
     // Wrapper to track active mesh operations (Network + Cache + Pending)
     loadMeshForObject(gameObject, forceReload = false) {
-        const p = this._loadMeshInternal(gameObject, forceReload);
+        if (!gameObject) return null;
+        gameObject.__removedFromEngine = false;
+        const meshLoadToken = this._createMeshLoadToken(gameObject);
+        const p = this._loadMeshInternal(gameObject, forceReload, meshLoadToken);
         if (p && p instanceof Promise) {
             this.activeMeshOperations.add(p);
             p.finally(() => this.activeMeshOperations.delete(p));
@@ -6888,7 +7435,8 @@ export class Engine {
         return p;
     }
 
-    async _loadMeshInternal(gameObject, forceReload = false) {
+    async _loadMeshInternal(gameObject, forceReload = false, meshLoadToken = null) {
+        if (!this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) return;
         this.prepareMeshChange(gameObject);
         gameObject._isMeshLoading = true;
 
@@ -6897,8 +7445,8 @@ export class Engine {
             const mesh = new THREE.Group();
             mesh.name = gameObject.name || 'GameObject';
             mesh.userData.gameObject = gameObject;
-            this.replaceGameObjectMesh(gameObject, mesh); // This will call discoverMaterialSlots via replaceGameObjectMesh
-            gameObject._isMeshLoading = false;
+            this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            this._finalizeMeshLoadToken(gameObject, meshLoadToken);
             return;
         }
 
@@ -6956,9 +7504,8 @@ export class Engine {
             mesh.userData.isPrimitive = true; // Mark as primitive for inspector/logic
 
             // Replace the entire mesh hierarchy of the GameObject
-            this.discoverMaterialSlots(gameObject, mesh);
-            this.replaceGameObjectMesh(gameObject, mesh); // This will call discoverMaterialSlots and applyMaterials
-            gameObject._isMeshLoading = false;
+            this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            this._finalizeMeshLoadToken(gameObject, meshLoadToken);
             return;
         }
 
@@ -6970,7 +7517,7 @@ export class Engine {
                 // The initial check `if (!gameObject.meshPath)` at the top of this function
                 // will handle the case where meshPath is empty or becomes empty after trim.
                 // So, we can just return here to avoid further processing with an empty path.
-                gameObject._isMeshLoading = false;
+                this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                 return;
             }
             absolutePath = meshPath; // Use the trimmed path
@@ -6995,6 +7542,11 @@ export class Engine {
             if (!forceReload && this.assetCache.has(absolutePath)) {
                 return new Promise((resolve) => {
                     const cachedModel = this.assetCache.get(absolutePath);
+                    if (!cachedModel || !this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) {
+                        this._finalizeMeshLoadToken(gameObject, meshLoadToken);
+                        resolve();
+                        return;
+                    }
                     const clone = SkeletonUtils.clone(cachedModel); // Deep clone for SkinnedMesh support
                     // Clone animations if necessary (not handled here yet for simplicity)
 
@@ -7016,16 +7568,15 @@ export class Engine {
                         }
                     });
 
-                    this.discoverMaterialSlots(gameObject, container);
-                    this.replaceGameObjectMesh(gameObject, container);
+                    const applied = this._applyMeshLoadResult(gameObject, container, meshLoadToken);
 
                     // Fix: Animations must target the clone, not the container
                     // to avoid root motion resetting the container's transform
-                    this._initGameObjectAnimation(gameObject, clone);
+                    if (applied) this._initGameObjectAnimation(gameObject, clone);
 
                     // Re-init physics if it exists to match new mesh bounds and transform
-                    if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
-                    gameObject._isMeshLoading = false;
+                    if (applied && gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                    this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                     resolve();
                 });
             }
@@ -7033,6 +7584,10 @@ export class Engine {
             // PENDING CHECK (Deduplicate requests)
             if (this.pendingLoads.has(absolutePath)) {
                 return this.pendingLoads.get(absolutePath).then((cachedModel) => {
+                    if (!cachedModel || !this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) {
+                        this._finalizeMeshLoadToken(gameObject, meshLoadToken);
+                        return;
+                    }
                     const clone = SkeletonUtils.clone(cachedModel);
 
                     // PHYSICS FIX: Reset clone position to avoid physics offset
@@ -7057,14 +7612,13 @@ export class Engine {
                         }
                     });
 
-                    this.discoverMaterialSlots(gameObject, container);
-                    this.replaceGameObjectMesh(gameObject, container);
+                    const applied = this._applyMeshLoadResult(gameObject, container, meshLoadToken);
                     // Fix: Animations must target the clone
-                    this._initGameObjectAnimation(gameObject, clone);
+                    if (applied) this._initGameObjectAnimation(gameObject, clone);
 
                     // Re-init physics
-                    if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
-                    gameObject._isMeshLoading = false;
+                    if (applied && gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                    this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                 });
             }
 
@@ -7116,17 +7670,16 @@ export class Engine {
                             clone.userData.isHelper = true;
                         }
 
-                        this.discoverMaterialSlots(gameObject, container);
-                        this.replaceGameObjectMesh(gameObject, container);
-                        this._initGameObjectAnimation(gameObject, clone);
-                        gameObject._isMeshLoading = false;
+                        const applied = this._applyMeshLoadResult(gameObject, container, meshLoadToken);
+                        if (applied) this._initGameObjectAnimation(gameObject, clone);
+                        this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                         resolve(fbx); // Resolve with master for pending listeners
                     },
                     undefined,
                     (error) => {
                         console.error("Error loading FBX:", error);
                         this.pendingLoads.delete(absolutePath); // Clear failure
-                        gameObject._isMeshLoading = false;
+                        this._finalizeMeshLoadToken(gameObject, meshLoadToken);
 
 
 
@@ -7142,6 +7695,10 @@ export class Engine {
             // CACHE CHECK
             if (!forceReload && this.assetCache.has(absolutePath)) {
                 const cachedModel = this.assetCache.get(absolutePath);
+                if (!cachedModel || !this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) {
+                    this._finalizeMeshLoadToken(gameObject, meshLoadToken);
+                    return;
+                }
 
                 // RESTORE MATERIAL SLOTS if empty (from discovery cache)
                 if ((!gameObject.materialSlots || gameObject.materialSlots.length === 0) && this.materialDiscoveryCache.has(absolutePath)) {
@@ -7176,14 +7733,14 @@ export class Engine {
                     }
                 });
 
-                this.discoverMaterialSlots(gameObject, container);
-                this.replaceGameObjectMesh(gameObject, container);
-                this._initGameObjectAnimation(gameObject, clone);
-                if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
-
-                await this.applyMaterialsToMesh(gameObject);
-                gameObject._isMeshLoading = false;
-                if (window.refreshInspector) window.refreshInspector();
+                const applied = this._applyMeshLoadResult(gameObject, container, meshLoadToken);
+                if (applied) {
+                    this._initGameObjectAnimation(gameObject, clone);
+                    if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                    await this.applyMaterialsToMesh(gameObject);
+                    if (window.refreshInspector) window.refreshInspector();
+                }
+                this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                 return;
             }
 
@@ -7191,7 +7748,7 @@ export class Engine {
             if (this.pendingLoads.has(absolutePath)) {
                 await this.pendingLoads.get(absolutePath);
                 // Recursive call after pending load finishes (will hit CACHE CHECK above)
-                return this._loadMeshInternal(gameObject);
+                return this._loadMeshInternal(gameObject, forceReload, meshLoadToken);
             }
 
             // NEW LOAD
@@ -7314,31 +7871,24 @@ export class Engine {
                         }
                     });
 
-                    this.discoverMaterialSlots(gameObject, container);
-                    this.replaceGameObjectMesh(gameObject, container);
+                    const applied = this._applyMeshLoadResult(gameObject, container, meshLoadToken);
+                    if (applied) {
+                        // Fix: Animations must target the clone
+                        this._initGameObjectAnimation(gameObject, clone);
 
-                    // Fix: Animations must target the clone
-                    this._initGameObjectAnimation(gameObject, clone);
-
-                    // Re-init physics
-                    if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
-
-
-
-                    await this.applyMaterialsToMesh(gameObject);
-                    gameObject._isMeshLoading = false;
-                    if (window.refreshInspector) window.refreshInspector();
+                        // Re-init physics
+                        if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                        await this.applyMaterialsToMesh(gameObject);
+                        if (window.refreshInspector) window.refreshInspector();
+                    }
+                    this._finalizeMeshLoadToken(gameObject, meshLoadToken);
 
                     return model;
                 } catch (e) {
                     console.error("Error loading .model:", e);
                     this.pendingLoads.delete(absolutePath);
-                    gameObject._isMeshLoading = false;
-
-
-
                     this.pendingLoads.delete(absolutePath); // Clear failure
-                    gameObject._isMeshLoading = false;
+                    this._finalizeMeshLoadToken(gameObject, meshLoadToken);
                     return null;
                 }
             })();
@@ -12192,16 +12742,18 @@ export class Engine {
             gameObject.mesh.rotation.copy(oldMesh.rotation);
             gameObject.mesh.scale.copy(oldMesh.scale);
 
-            // PRESERVE COMPONENTS (Lights, Cameras, Targets, etc.)
-            // We move children from oldMesh to newMesh that are NOT part of the model geometry itself.
+            // PRESERVE COMPONENTS (Lights, Cameras, explicit helpers).
+            // IMPORTANT: Do NOT move generic Object3D containers here.
+            // Generic containers may belong to transient model/proxy internals and
+            // moving them during mesh replacement can duplicate visual content.
             const childrenToMove = [];
             for (let i = 0; i < oldMesh.children.length; i++) {
                 const child = oldMesh.children[i];
 
-                // KEEP: Child GameObjects (already handled by Logical Children loop later, but good to collect here for unified move)
-                // Actually, Logical Children loop creates NEW meshes? No, it just re-parents.
-                // Safest broad check: If it's a Light, Camera, or a generic Object3D (container/target), move it.
-                if (child.isLight || child.isCamera || child.userData.isHelper || (child.type === 'Object3D' && !child.userData.gameObject)) {
+                // KEEP only explicit editor/runtime components.
+                // Logical child GameObjects are reattached below via gameObject.children.
+                const isHelper = !!(child && child.userData && child.userData.isHelper);
+                if (child.isLight || child.isCamera || isHelper) {
                     childrenToMove.push(child);
                 }
             }

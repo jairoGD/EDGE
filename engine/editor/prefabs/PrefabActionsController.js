@@ -57,6 +57,34 @@ export function createPrefabActionsController(options = {}) {
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
     }
 
+    async function validatePrefabGraphBeforeSave(engine, prefabData, targetPrefabPath) {
+        if (!engine || typeof engine.validatePrefabReferenceGraph !== 'function') {
+            return { ok: true, warningMessage: '' };
+        }
+
+        const validation = await engine.validatePrefabReferenceGraph(prefabData, {
+            targetPath: targetPrefabPath
+        });
+
+        if (validation && validation.hasCycle) {
+            const cycleText = validation.cyclePathDisplay || 'cyclic prefab reference';
+            return {
+                ok: false,
+                errorMessage: `Could not save prefab because it creates a cycle: ${cycleText}`
+            };
+        }
+
+        if (validation && Array.isArray(validation.missingReferences) && validation.missingReferences.length > 0) {
+            const warningText = validation.missingReferences.join(', ');
+            return {
+                ok: true,
+                warningMessage: `Prefab references missing assets: ${warningText}`
+            };
+        }
+
+        return { ok: true, warningMessage: '' };
+    }
+
     async function uiSaveAsPrefab(uuid) {
         const engine = getEngine();
         const projectRoot = getProjectRoot();
@@ -70,6 +98,7 @@ export function createPrefabActionsController(options = {}) {
         const filename = name.endsWith('.prefab') ? name : `${name}.prefab`;
         const directory = getProjectAssetCategoryPath(projectRoot, 'prefabs') || `${projectRoot.replace(/\/+$/, '')}/prefabs`;
         const fullPath = directory.replace(/\/$/, '') + '/' + filename;
+        const targetPrefabPath = relativizePath(fullPath);
 
         try {
             await windowRef.fetch('/api/create_folder', {
@@ -79,6 +108,12 @@ export function createPrefabActionsController(options = {}) {
             });
 
             const prefabData = engine.serializePrefabDefinition([go], { recenterRoots: true });
+            const graphValidation = await validatePrefabGraphBeforeSave(engine, prefabData, targetPrefabPath);
+            if (!graphValidation.ok) {
+                showToast(graphValidation.errorMessage, 'error');
+                return;
+            }
+
             const res = await windowRef.fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -93,6 +128,20 @@ export function createPrefabActionsController(options = {}) {
                 return;
             }
 
+            if (engine && typeof engine.notifyPrefabDefinitionChanged === 'function') {
+                try {
+                    await engine.notifyPrefabDefinitionChanged(fullPath, {
+                        prewarm: true,
+                        refreshProxyVisuals: true
+                    });
+                } catch (cacheError) {
+                    console.warn('Prefab cache refresh failed after save:', cacheError);
+                }
+            }
+
+            if (graphValidation.warningMessage) {
+                showToast(graphValidation.warningMessage, 'warning');
+            }
             showToast(`Prefab saved: ${filename}`);
             loadDirectory(directory);
         } catch (error) {
