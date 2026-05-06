@@ -2104,8 +2104,6 @@ export class LogicRunner {
                 const saveEnabled = getVal('saveEnabled');
                 const nid = node.id.replace(/-/g, '_');
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
-                const nodeLabel = JSON.stringify(this._describeNode(node));
-
                 str += `let target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});\n`;
                 str += `const rawVarName_${nid} = ${varName};\n`;
                 str += `const normalizedVarName_${nid} = rawVarName_${nid} == null ? "" : String(rawVarName_${nid}).trim();\n`;
@@ -2129,15 +2127,6 @@ export class LogicRunner {
                 str += `    };\n`;
                 str += `    target_${nid}.vars.push(existingVar_${nid});\n`;
                 str += `    createdVar_${nid} = true;\n`;
-                str += `  } else {\n`;
-                str += `    const alreadyExistsWarnKey_${nid} = String((target_${nid} && (target_${nid}.uuid || target_${nid}.name)) || "target") + "::" + normalizedVarName_${nid};\n`;
-                str += `    if (node_${nid}_data._lastExistsWarningKey !== alreadyExistsWarnKey_${nid}) {\n`;
-                str += `      node_${nid}_data._lastExistsWarningKey = alreadyExistsWarnKey_${nid};\n`;
-                str += `      __emitLogicDiagnostic("warn", "logic.variable.alreadyExists", {\n`;
-                str += `        varName: normalizedVarName_${nid},\n`;
-                str += `        objectName: (target_${nid} && target_${nid}.name) ? String(target_${nid}.name) : "Object"\n`;
-                str += `      }, ${nodeLabel});\n`;
-                str += `    }\n`;
                 str += `  }\n`;
                 str += `  resultVarValue_${nid} = existingVar_${nid} ? existingVar_${nid}.value : 0;\n`;
                 str += `}\n`;

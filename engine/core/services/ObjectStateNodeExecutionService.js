@@ -99,18 +99,6 @@ export class ObjectStateNodeExecutionService {
                 variable = this._buildVariableDescriptor(varName, varTypeRaw, initialValue, saveEnabled, runtime);
                 target.vars.push(variable);
                 data.created = true;
-            } else {
-                const targetKey = String(target.uuid || target.name || 'target');
-                const warningKey = `${targetKey}::${varName}`;
-                if (data._lastExistsWarningKey !== warningKey) {
-                    data._lastExistsWarningKey = warningKey;
-                    runtime.emitLogicDiagnostic('warn', 'logic.variable.alreadyExists', {
-                        varName,
-                        objectName: String(target.name || 'Object')
-                    }, {
-                        nodeLabel: runtime.describeNode(node)
-                    });
-                }
             }
 
             const outputValue = variable ? variable.value : 0;

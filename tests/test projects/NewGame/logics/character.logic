@@ -15,8 +15,8 @@
                 {
                     "id": "node_3v9lyns0l",
                     "type": "EDGE-update",
-                    "x": -346.17414912428,
-                    "y": 226.72062561501434,
+                    "x": -480.72414811078943,
+                    "y": 197.56812583460396,
                     "data": {}
                 },
                 {
@@ -86,10 +86,10 @@
                 {
                     "id": "node_vnimsauwh",
                     "type": "EDGE-sequence",
-                    "x": -125.75197055212185,
-                    "y": 157.55807447757172,
+                    "x": -219.93696984267842,
+                    "y": 150.83057452824625,
                     "data": {
-                        "_dynamicPortCount": 4
+                        "_dynamicPortCount": 5
                     }
                 },
                 {
@@ -127,8 +127,8 @@
                 {
                     "id": "node_ojucd3ct8",
                     "type": "EDGE-on-input",
-                    "x": -121.38353925218854,
-                    "y": 1368.5367308951966,
+                    "x": -237.58813908572967,
+                    "y": 1303.8342637950423,
                     "data": {
                         "level": false,
                         "state": "pressed",
@@ -202,6 +202,15 @@
                         "level": false,
                         "state": "Axis",
                         "keyName": "Horizontal"
+                    }
+                },
+                {
+                    "id": "node_kfboyn6dx",
+                    "type": "EDGE-print",
+                    "x": -228.8149484651405,
+                    "y": 475.34976765650913,
+                    "data": {
+                        "value": "seila"
                     }
                 }
             ],
@@ -324,6 +333,13 @@
                     "sPort": "output",
                     "tNode": "node_t8eicqm1y",
                     "tPort": "condition"
+                },
+                {
+                    "id": "link_bzck3viwm",
+                    "sNode": "node_vnimsauwh",
+                    "sPort": "dyn_3",
+                    "tNode": "node_kfboyn6dx",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
@@ -495,35 +511,6 @@
                     "x": 452.13327599931785,
                     "y": 916.0070031846664,
                     "data": {}
-                },
-                {
-                    "id": "node_jqqfldni7",
-                    "type": "EDGE-branch",
-                    "x": 1858.151267534863,
-                    "y": 180.4577876706153,
-                    "data": {}
-                },
-                {
-                    "id": "node_nj8q0x3sv",
-                    "type": "EDGE-compare",
-                    "x": 1637.8694596045768,
-                    "y": 276.3396013902608,
-                    "data": {
-                        "a": 0,
-                        "op": "==",
-                        "b": "30",
-                        "minValue": 0,
-                        "maxValue": 0
-                    }
-                },
-                {
-                    "id": "node_mbiihc17r",
-                    "type": "EDGE-print",
-                    "x": 2069.0167122670073,
-                    "y": 203.79233203921166,
-                    "data": {
-                        "value": "pass"
-                    }
                 },
                 {
                     "id": "node_0l0t9x1w3",
@@ -719,34 +706,6 @@
                     "sPort": "output",
                     "tNode": "node_faj0lkjhn",
                     "tPort": "condition"
-                },
-                {
-                    "id": "link_e1jpz7bxm",
-                    "sNode": "node_wsff0tv10",
-                    "sPort": "execOut",
-                    "tNode": "node_jqqfldni7",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_pakgpsntk",
-                    "sNode": "node_wsff0tv10",
-                    "sPort": "currentFrame",
-                    "tNode": "node_nj8q0x3sv",
-                    "tPort": "a"
-                },
-                {
-                    "id": "link_m7k61m2bd",
-                    "sNode": "node_nj8q0x3sv",
-                    "sPort": "output",
-                    "tNode": "node_jqqfldni7",
-                    "tPort": "condition"
-                },
-                {
-                    "id": "link_e31w1mue3",
-                    "sNode": "node_jqqfldni7",
-                    "sPort": "true",
-                    "tNode": "node_mbiihc17r",
-                    "tPort": "execIn"
                 },
                 {
                     "id": "link_932lc5r9m",
@@ -980,15 +939,6 @@
                         "varName": "checkComboHit",
                         "value": "0"
                     }
-                },
-                {
-                    "id": "node_sxwpq3lr4",
-                    "type": "EDGE-print",
-                    "x": 2032.7008654132271,
-                    "y": -395.3463599063556,
-                    "data": {
-                        "value": "to attack2"
-                    }
                 }
             ],
             "links": [
@@ -1098,15 +1048,8 @@
                     "tPort": "execIn"
                 },
                 {
-                    "id": "link_9ejhwvc9m",
+                    "id": "link_a1w2nwtec",
                     "sNode": "node_x64z2c24x",
-                    "sPort": "execOut",
-                    "tNode": "node_sxwpq3lr4",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_wamicddhu",
-                    "sNode": "node_sxwpq3lr4",
                     "sPort": "execOut",
                     "tNode": "node_rb1g1l19r",
                     "tPort": "execIn"
@@ -1139,7 +1082,7 @@
                     "x": 142.1873015982529,
                     "y": 126.54488707282931,
                     "data": {
-                        "_dynamicPortCount": 5
+                        "_dynamicPortCount": 4
                     }
                 },
                 {
@@ -1247,26 +1190,6 @@
                     "data": {
                         "action": "set"
                     }
-                },
-                {
-                    "id": "node_imihiehhq",
-                    "type": "EDGE-print",
-                    "x": 470.27235688499314,
-                    "y": -317.41211409165396,
-                    "data": {
-                        "value": ""
-                    }
-                },
-                {
-                    "id": "node_7cz4rhoqi",
-                    "type": "EDGE-key",
-                    "x": 73.89417339652019,
-                    "y": -360.61308302073604,
-                    "data": {
-                        "level": false,
-                        "state": "Axis",
-                        "keyName": "Horizontal"
-                    }
                 }
             ],
             "links": [
@@ -1339,20 +1262,6 @@
                     "sPort": "dyn_2",
                     "tNode": "node_j03m841cb",
                     "tPort": "execIn"
-                },
-                {
-                    "id": "link_n42wy58uk",
-                    "sNode": "node_29d5wpoze",
-                    "sPort": "dyn_3",
-                    "tNode": "node_imihiehhq",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_o0m9iuqxj",
-                    "sNode": "node_7cz4rhoqi",
-                    "sPort": "output",
-                    "tNode": "node_imihiehhq",
-                    "tPort": "value"
                 }
             ],
             "comment": ""
@@ -1361,8 +1270,8 @@
     "activeStateId": "state_1777091344924",
     "startupStateId": "state_1777091344924",
     "transform": {
-        "x": 558.0868478981448,
-        "y": -434.9837029396682,
-        "zoom": 0.5395763697276517
+        "x": 290.85310261114654,
+        "y": 89.15249496526013,
+        "zoom": 0.5395763697276521
     }
 }
