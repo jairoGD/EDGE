@@ -2117,7 +2117,10 @@ export class LogicSystem {
             }
 
             if (key === 'v' && (e.ctrlKey || e.metaKey)) {
-                this.pasteNodes();
+                const centerPos = this.getVisibleCenterPos();
+                this.pasteNodes(this.clipboard, { x: 0, y: 0 }, centerPos);
+                e.preventDefault();
+                e.stopPropagation();
                 return;
             }
 
@@ -2260,6 +2263,13 @@ export class LogicSystem {
             x: (cx - r.left - this.transform.x) / this.transform.zoom,
             y: (cy - r.top - this.transform.y) / this.transform.zoom
         };
+    }
+
+    getVisibleCenterPos(rect = null) {
+        const r = rect || this.svg.getBoundingClientRect();
+        const centerClientX = r.left + (r.width * 0.5);
+        const centerClientY = r.top + (r.height * 0.5);
+        return this.getRelativePos(centerClientX, centerClientY, r);
     }
 
     createPath() {
