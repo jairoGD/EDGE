@@ -21,10 +21,20 @@ export function createViewportInteractionController(options = {}) {
     const CompositeCommand = options.CompositeCommand || globalThis.CompositeCommand;
     const CONTEXT_ACTION_SHOW_EVENT = 'editor-context-action';
     const CONTEXT_ACTION_HIDE_EVENT = 'editor-context-action-hide';
+    const QUICK_RIGHT_CLICK_MAX_DURATION_MS = 1000;
+    const QUICK_RIGHT_CLICK_MAX_MOVE_PX = 24;
 
     const window = windowRef;
     const document = documentRef;
     const raycaster = getRaycaster();
+    const rightClickContextState = {
+        active: false,
+        startTime: 0,
+        startX: 0,
+        startY: 0,
+        exceededMove: false,
+        hitObjectUUID: null
+    };
 
     if (!raycaster) return null;
 
@@ -83,10 +93,149 @@ export function createViewportInteractionController(options = {}) {
             window.dragContextAction.snapApplied = true;
         }
 
-        window.addEventListener('mousedown', (event) => {
-            // Only trigger on canvas
+        function getViewportHostElement() {
             const canvas = document.querySelector('#gl-canvas');
-            if (event.target !== canvas) return;
+            return document.querySelector('#panel-viewport-container')
+                || (canvas ? canvas.parentElement : null);
+        }
+
+        function isEventInsideViewport(event) {
+            const host = getViewportHostElement();
+            if (!host || !event) return false;
+
+            const clientX = Number(event.clientX);
+            const clientY = Number(event.clientY);
+            if (Number.isFinite(clientX) && Number.isFinite(clientY) && typeof host.getBoundingClientRect === 'function') {
+                const rect = host.getBoundingClientRect();
+                const insideRect = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+                if (!insideRect) return false;
+
+                // Only treat as viewport interaction when viewport is the topmost hit.
+                // This prevents right-click context actions from firing while another panel
+                // is visually on top of the 3D view area.
+                if (typeof document.elementFromPoint === 'function') {
+                    const topElement = document.elementFromPoint(clientX, clientY);
+                    if (topElement && typeof host.contains === 'function') {
+                        return host.contains(topElement);
+                    }
+                }
+            }
+
+            const target = event.target;
+            if (!target || typeof host.contains !== 'function') return false;
+            return host.contains(target);
+        }
+
+        function beginRightClickContextTracking(event) {
+            rightClickContextState.active = true;
+            rightClickContextState.startTime = Date.now();
+            rightClickContextState.startX = Number(event && event.clientX) || 0;
+            rightClickContextState.startY = Number(event && event.clientY) || 0;
+            rightClickContextState.exceededMove = false;
+            rightClickContextState.hitObjectUUID = null;
+        }
+
+        function updateRightClickContextTracking(event) {
+            if (!rightClickContextState.active) return;
+            const deltaX = (Number(event && event.clientX) || 0) - rightClickContextState.startX;
+            const deltaY = (Number(event && event.clientY) || 0) - rightClickContextState.startY;
+            if ((deltaX * deltaX) + (deltaY * deltaY) > (QUICK_RIGHT_CLICK_MAX_MOVE_PX * QUICK_RIGHT_CLICK_MAX_MOVE_PX)) {
+                rightClickContextState.exceededMove = true;
+            }
+        }
+
+        function clearRightClickContextTracking() {
+            rightClickContextState.active = false;
+            rightClickContextState.startTime = 0;
+            rightClickContextState.startX = 0;
+            rightClickContextState.startY = 0;
+            rightClickContextState.exceededMove = false;
+            rightClickContextState.hitObjectUUID = null;
+        }
+
+        function findGameObjectFromHit(hitObject) {
+            if (!hitObject) return null;
+            let foundGO = null;
+
+            hitObject.traverseAncestors((parent) => {
+                if (!foundGO && parent.userData && parent.userData.gameObject) {
+                    foundGO = parent.userData.gameObject;
+                }
+            });
+
+            if (!foundGO && hitObject.userData && hitObject.userData.gameObject) {
+                foundGO = hitObject.userData.gameObject;
+            }
+
+            return foundGO;
+        }
+
+        function raycastViewportGameObject(event) {
+            if (!window.engineRef || !window.engineRef.scene) return null;
+            const rayReady = getMouseRay(event);
+            if (rayReady === false) return null;
+
+            // Enable both layer 0 (GameObjects) and layer 1 (Gizmos/Helpers) for selection
+            raycaster.layers.enable(0);
+            raycaster.layers.enable(1);
+            const sceneIntersects = raycaster.intersectObject(window.engineRef.scene, true);
+            for (let i = 0; i < sceneIntersects.length; i++) {
+                const foundGO = findGameObjectFromHit(sceneIntersects[i].object);
+                if (!foundGO) continue;
+
+                // Skip objects that are locked from viewport selection
+                if (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true) {
+                    continue; // Let the ray pass through to the next hit
+                }
+                return foundGO;
+            }
+            return null;
+        }
+
+        function maybeOpenViewportObjectContextMenu(event) {
+            if (!rightClickContextState.active) return false;
+
+            const elapsedMs = Date.now() - rightClickContextState.startTime;
+            const isQuickClick = !rightClickContextState.exceededMove
+                && elapsedMs <= QUICK_RIGHT_CLICK_MAX_DURATION_MS;
+            const endedInsideViewport = isEventInsideViewport(event);
+            const hitObjectUUID = rightClickContextState.hitObjectUUID;
+            clearRightClickContextTracking();
+            if (!isQuickClick || !endedInsideViewport) return false;
+
+            let foundGO = null;
+            if (hitObjectUUID && window.engineRef && Array.isArray(window.engineRef.gameObjects)) {
+                foundGO = window.engineRef.gameObjects.find((gameObject) => gameObject && gameObject.uuid === hitObjectUUID) || null;
+                if (foundGO && (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true)) {
+                    foundGO = null;
+                }
+            }
+            if (!foundGO) {
+                foundGO = raycastViewportGameObject(event);
+            }
+            if (!foundGO) return false;
+            if (typeof window.showGameObjectContextMenu !== 'function') return false;
+
+            return window.showGameObjectContextMenu(event, foundGO) === true;
+        }
+
+        window.addEventListener('contextmenu', (event) => {
+            if (!isEventInsideViewport(event)) return;
+
+            event.preventDefault();
+            // Prevent global handlers from letting the browser context menu appear in viewport overlays.
+            event.stopPropagation();
+        }, true);
+
+        window.addEventListener('mousedown', (event) => {
+            if (!isEventInsideViewport(event)) return;
+
+            if (event.button === 2) {
+                beginRightClickContextTracking(event);
+                const rightClickTarget = raycastViewportGameObject(event);
+                rightClickContextState.hitObjectUUID = rightClickTarget ? rightClickTarget.uuid : null;
+                return;
+            }
 
             if (window.currentMode === 'translate') window.activeGizmo = window.positionGizmo;
             else if (window.currentMode === 'rotate') window.activeGizmo = window.rotationGizmo;
@@ -172,39 +321,13 @@ export function createViewportInteractionController(options = {}) {
 
             // 2. IF NO GIZMO, CHECK OBJECT INTERSECTION (Left Click Selection)
             if (event.button === 0) { // Left click only
-                // Enable both layer 0 (GameObjects) and layer 1 (Gizmos/Helpers) for selection
-                raycaster.layers.enable(0);
-                raycaster.layers.enable(1);
-                const sceneIntersects = raycaster.intersectObject(window.engineRef.scene, true);
-                if (sceneIntersects.length > 0) {
-                    // Find the first object that belongs to a GameObject
-                    for (let i = 0; i < sceneIntersects.length; i++) {
-                        let hit = sceneIntersects[i].object;
-                        let foundGO = null;
-
-                        // Traverse up to find the gameObject link
-                        hit.traverseAncestors((parent) => {
-                            if (!foundGO && parent.userData && parent.userData.gameObject) {
-                                foundGO = parent.userData.gameObject;
-                            }
-                        });
-                        // Also check the hit object itself
-                        if (!foundGO && hit.userData && hit.userData.gameObject) {
-                            foundGO = hit.userData.gameObject;
-                        }
-
-                        if (foundGO) {
-                            // Skip objects that are locked from viewport selection
-                            if (foundGO.editorUnpickable || foundGO._editorViewportSuppressed === true) {
-                                continue; // Let the ray pass through to the next hit
-                            }
-                            console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
-                            if (window.selectGameObject) {
-                                window.selectGameObject(foundGO.uuid, event.shiftKey);
-                            }
-                            return;
-                        }
+                const foundGO = raycastViewportGameObject(event);
+                if (foundGO) {
+                    console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
+                    if (window.selectGameObject) {
+                        window.selectGameObject(foundGO.uuid, event.shiftKey);
                     }
+                    return;
                 }
 
                 emitContextActionHide({ reason: 'viewport-empty-click' });
@@ -291,6 +414,8 @@ export function createViewportInteractionController(options = {}) {
         }
 
         window.addEventListener('mousemove', (event) => {
+            updateRightClickContextTracking(event);
+
             // Update Raycaster for both Dragging and Hover
             getMouseRay(event);
 
@@ -648,6 +773,7 @@ export function createViewportInteractionController(options = {}) {
                     if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
                         const selected = getSelectedObjects();
                         const pivot = window.activeGizmo.target.position;
+                        const scaleIndividually = !!window.isLocal;
 
                         // Calculate ratios (avoid div by zero, default to 1)
                         const rx = (prevScale.x === 0) ? 1 : (window.activeGizmo.target.scale.x / prevScale.x);
@@ -662,6 +788,9 @@ export function createViewportInteractionController(options = {}) {
                             go.mesh.scale.x *= rx;
                             go.mesh.scale.y *= ry;
                             go.mesh.scale.z *= rz;
+
+                            // Local multi-scale: each object scales around its own origin.
+                            if (scaleIndividually) return;
 
                             // 2. Repo offset from pivot
                             const worldPos = new THREE.Vector3();
@@ -701,6 +830,12 @@ export function createViewportInteractionController(options = {}) {
         window.addEventListener('mouseup', (e) => {
             // Reset Highlight on mouse up (just in case)
             if (window.activeGizmo) setGizmoHighlight(window.activeGizmo, null);
+
+            if (e && e.button === 2) {
+                maybeOpenViewportObjectContextMenu(e);
+                return;
+            }
+
             // Don't interfere with input/button/select elements
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
                 return;
@@ -788,6 +923,10 @@ export function createViewportInteractionController(options = {}) {
             }
             window.selectedAxis = null;
             window.isDragging = false;
+        });
+
+        window.addEventListener('blur', () => {
+            clearRightClickContextTracking();
         });
 
 

@@ -56,11 +56,10 @@ export class GameObject {
         this._contactMotionDeltaPos = new THREE.Vector3();
         this._contactMotionDeltaQuat = new THREE.Quaternion();
 
-        // For now, every GameObject has a mesh so we can see it
-        // In the future, this would be a Component
-        const geometry = new THREE.BoxGeometry(1, 1, 1);
-        const material = new THREE.MeshBasicMaterial({ color: 0x00ff00, wireframe: true });
-        this.mesh = new THREE.Mesh(geometry, material);
+        // Keep transform ownership without forcing a visible fallback mesh.
+        // Objects with no .model should stay visually empty.
+        this.mesh = new THREE.Group();
+        this.mesh.name = name;
         this.mesh.userData.gameObject = this; // Link back
 
         // Physics Properties

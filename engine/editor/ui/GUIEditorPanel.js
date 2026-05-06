@@ -140,6 +140,11 @@ const TEXT_LAYOUT_OPTIONS = [
     { value: 'vertical-rl', label: 'Vertical (Right-to-Left)' },
     { value: 'vertical-lr', label: 'Vertical (Left-to-Right)' }
 ];
+const LABEL_TEXT_ALIGN_OPTIONS = [
+    { value: 'left', label: 'Left-to-Right' },
+    { value: 'center', label: 'Center' },
+    { value: 'right', label: 'Right-to-Left' }
+];
 const DEFAULT_GUI_SNAP_SETTINGS = Object.freeze({
     showGrid: true,
     snapToGrid: false,
@@ -4342,6 +4347,10 @@ class GUIEditorPanelController {
 
         wrapper.style.display = 'flex';
         wrapper.style.alignItems = 'center';
+        const labelTextAlign = (typeof widget.textAlign === 'string' ? widget.textAlign.trim().toLowerCase() : '');
+        const resolvedLabelTextAlign = (labelTextAlign === 'center' || labelTextAlign === 'right') ? labelTextAlign : 'left';
+        wrapper.style.justifyContent = resolvedLabelTextAlign === 'center' ? 'center' : (resolvedLabelTextAlign === 'right' ? 'flex-end' : 'flex-start');
+        wrapper.style.textAlign = resolvedLabelTextAlign;
         wrapper.style.padding = '4px 6px';
         applyPreviewTextColor(wrapper, widget.color);
         this.applyWidgetTypographyPreview(wrapper, widget, widget.fontSize, widget.fontWeight);
@@ -5042,7 +5051,7 @@ class GUIEditorPanelController {
             });
             this.renderAll();
         }));
-        if (widget.type === 'label' || widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
+        if (widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
             identityBlock.body.appendChild(this.createTextField('Text', widget.text, (value) => {
                 this.recordEditorMutation('GUI: Update Widget Text', () => {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
@@ -5284,7 +5293,7 @@ class GUIEditorPanelController {
         genericBody.appendChild(stateBlock.container);
 
         if (supportsFontControls) {
-            const typographySectionTitle = widget.type === 'button' ? 'Button' : 'Typography';
+            const typographySectionTitle = widget.type === 'button' ? 'Button' : (widget.type === 'label' ? 'Label' : 'Typography');
             const typographySection = this.createInspectorSectionCard(typographySectionTitle, `widget-${widget.type}-typography`);
             const typographyBody = typographySection.body;
             this.inspectorContent.appendChild(typographySection.section);
@@ -5301,6 +5310,26 @@ class GUIEditorPanelController {
                 typographyBody.appendChild(this.createTextField('Text', widget.text, (value) => {
                     this.recordEditorMutation('GUI: Update Widget Text', () => {
                         this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                    });
+                    this.renderStage();
+                }));
+            }
+
+            if (widget.type === 'label') {
+                typographyBody.appendChild(this.createTextField('Text', widget.text, (value) => {
+                    this.recordEditorMutation('GUI: Update Widget Text', () => {
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                    });
+                    this.renderStage();
+                }));
+
+                const liveTextAlign = (typeof widget.textAlign === 'string' ? widget.textAlign.trim().toLowerCase() : 'left');
+                const currentTextAlign = (liveTextAlign === 'center' || liveTextAlign === 'right') ? liveTextAlign : 'left';
+                typographyBody.appendChild(this.createSelectField('Text Align', currentTextAlign, LABEL_TEXT_ALIGN_OPTIONS, (value) => {
+                    this.recordEditorMutation('GUI: Change Label Text Align', () => {
+                        const normalized = String(value || '').trim().toLowerCase();
+                        const nextAlign = (normalized === 'center' || normalized === 'right') ? normalized : 'left';
+                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textAlign: nextAlign });
                     });
                     this.renderStage();
                 }));
@@ -10270,6 +10299,7 @@ window.uiOpenProjectGUIEditor = async function () {
         if (controller) await controller.loadCurrentProject();
     }
 };
+
 
 
 

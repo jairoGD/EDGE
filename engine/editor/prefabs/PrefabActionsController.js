@@ -57,19 +57,62 @@ export function createPrefabActionsController(options = {}) {
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
     }
 
-    async function uiSaveAsPrefab(uuid) {
+    async function validatePrefabGraphBeforeSave(engine, prefabData, targetPrefabPath) {
+        if (!engine || typeof engine.validatePrefabReferenceGraph !== 'function') {
+            return { ok: true, warningMessage: '' };
+        }
+
+        const validation = await engine.validatePrefabReferenceGraph(prefabData, {
+            targetPath: targetPrefabPath
+        });
+
+        if (validation && validation.hasCycle) {
+            const cycleText = validation.cyclePathDisplay || 'cyclic prefab reference';
+            return {
+                ok: false,
+                errorMessage: `Could not save prefab because it creates a cycle: ${cycleText}`
+            };
+        }
+
+        if (validation && Array.isArray(validation.missingReferences) && validation.missingReferences.length > 0) {
+            const warningText = validation.missingReferences.join(', ');
+            return {
+                ok: true,
+                warningMessage: `Prefab references missing assets: ${warningText}`
+            };
+        }
+
+        return { ok: true, warningMessage: '' };
+    }
+
+    async function uiSaveAsPrefab(targetUUIDs) {
         const engine = getEngine();
         const projectRoot = getProjectRoot();
         const editorModal = getEditorModal();
-        const go = engine && engine.gameObjects ? engine.gameObjects.find((gameObject) => gameObject.uuid === uuid) : null;
-        if (!go || !projectRoot || !editorModal || typeof editorModal.prompt !== 'function') return;
+        if (!engine || !projectRoot || !editorModal || typeof editorModal.prompt !== 'function') return;
 
-        const name = await editorModal.prompt('Prefab Name:', go.name);
+        const uuidList = Array.isArray(targetUUIDs) ? targetUUIDs : [targetUUIDs];
+        const uniqueUUIDs = [...new Set(
+            uuidList
+                .map((uuid) => (typeof uuid === 'string' ? uuid.trim() : ''))
+                .filter((uuid) => uuid.length > 0)
+        )];
+        const rootObjects = uniqueUUIDs
+            .map((uuid) => engine.gameObjects.find((gameObject) => gameObject.uuid === uuid))
+            .filter(Boolean);
+        if (!rootObjects.length) return;
+
+        const defaultName = rootObjects.length === 1
+            ? rootObjects[0].name
+            : `${(rootObjects[0].name || 'Selection').trim() || 'Selection'}_Group`;
+
+        const name = await editorModal.prompt('Prefab Name:', defaultName);
         if (!name) return;
 
         const filename = name.endsWith('.prefab') ? name : `${name}.prefab`;
         const directory = getProjectAssetCategoryPath(projectRoot, 'prefabs') || `${projectRoot.replace(/\/+$/, '')}/prefabs`;
         const fullPath = directory.replace(/\/$/, '') + '/' + filename;
+        const targetPrefabPath = relativizePath(fullPath);
 
         try {
             await windowRef.fetch('/api/create_folder', {
@@ -78,7 +121,13 @@ export function createPrefabActionsController(options = {}) {
                 body: JSON.stringify({ path: directory })
             });
 
-            const prefabData = engine.serializePrefabDefinition([go], { recenterRoots: true });
+            const prefabData = engine.serializePrefabDefinition(rootObjects, { recenterRoots: true });
+            const graphValidation = await validatePrefabGraphBeforeSave(engine, prefabData, targetPrefabPath);
+            if (!graphValidation.ok) {
+                showToast(graphValidation.errorMessage, 'error');
+                return;
+            }
+
             const res = await windowRef.fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -93,6 +142,20 @@ export function createPrefabActionsController(options = {}) {
                 return;
             }
 
+            if (engine && typeof engine.notifyPrefabDefinitionChanged === 'function') {
+                try {
+                    await engine.notifyPrefabDefinitionChanged(fullPath, {
+                        prewarm: true,
+                        refreshProxyVisuals: true
+                    });
+                } catch (cacheError) {
+                    console.warn('Prefab cache refresh failed after save:', cacheError);
+                }
+            }
+
+            if (graphValidation.warningMessage) {
+                showToast(graphValidation.warningMessage, 'warning');
+            }
             showToast(`Prefab saved: ${filename}`);
             loadDirectory(directory);
         } catch (error) {
@@ -128,6 +191,57 @@ export function createPrefabActionsController(options = {}) {
         }
     }
 
+    async function uiUnpackPrefab(targetUUIDs) {
+        const engine = getEngine();
+        if (!engine || typeof engine.expandPrefabActor !== 'function' || !Array.isArray(engine.gameObjects)) return;
+
+        const uuidList = Array.isArray(targetUUIDs) ? targetUUIDs : [targetUUIDs];
+        const uniqueUUIDs = [...new Set(
+            uuidList
+                .map((uuid) => (typeof uuid === 'string' ? uuid.trim() : ''))
+                .filter((uuid) => uuid.length > 0)
+        )];
+        const prefabActors = uniqueUUIDs
+            .map((uuid) => engine.gameObjects.find((gameObject) => gameObject && gameObject.uuid === uuid))
+            .filter((gameObject) => gameObject && gameObject.type === 'PrefabActor' && gameObject.prefabPath);
+        if (!prefabActors.length) return;
+
+        const createdRootUUIDs = [];
+        let unpackedCount = 0;
+
+        for (const actor of prefabActors) {
+            if (!actor || !engine.gameObjects.includes(actor)) continue;
+
+            const beforeUUIDs = new Set(engine.gameObjects.map((gameObject) => gameObject.uuid));
+            const expanded = await engine.expandPrefabActor(actor);
+            if (!expanded) continue;
+
+            unpackedCount++;
+            const newRoots = engine.gameObjects.filter((gameObject) => {
+                if (!gameObject || beforeUUIDs.has(gameObject.uuid)) return false;
+                const parent = gameObject.parent;
+                return !parent || beforeUUIDs.has(parent.uuid);
+            });
+            newRoots.forEach((gameObject) => createdRootUUIDs.push(gameObject.uuid));
+        }
+
+        if (unpackedCount === 0) {
+            showToast('Could not unpack selected prefab(s)', 'warning');
+            return;
+        }
+
+        const uniqueCreatedRoots = [...new Set(createdRootUUIDs)];
+        if (uniqueCreatedRoots.length > 0 && typeof windowRef.applySelectionState === 'function') {
+            windowRef.applySelectionState(uniqueCreatedRoots);
+        } else if (uniqueCreatedRoots.length > 0) {
+            selectGameObject(uniqueCreatedRoots[0]);
+        }
+
+        refreshOutliner();
+        markSceneDirty();
+        showToast(unpackedCount > 1 ? `Unpacked ${unpackedCount} prefabs` : 'Prefab unpacked');
+    }
+
     function uiCreatePrefabProxy(path, position = null) {
         const engine = getEngine();
         const history = getHistory();
@@ -151,10 +265,12 @@ export function createPrefabActionsController(options = {}) {
     const controller = {
         uiSaveAsPrefab,
         uiInstantiatePrefab,
+        uiUnpackPrefab,
         uiCreatePrefabProxy,
         installGlobals() {
             windowRef.uiSaveAsPrefab = uiSaveAsPrefab;
             windowRef.uiInstantiatePrefab = uiInstantiatePrefab;
+            windowRef.uiUnpackPrefab = uiUnpackPrefab;
             windowRef.uiCreatePrefabProxy = uiCreatePrefabProxy;
             return controller;
         }

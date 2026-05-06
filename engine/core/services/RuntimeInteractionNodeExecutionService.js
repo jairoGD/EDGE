@@ -18,6 +18,25 @@ export class RuntimeInteractionNodeExecutionService {
         const srcMeshName = runtime.resolveData(node, 'srcMesh');
         const targetMeshName = runtime.resolveData(node, 'targetMesh');
         const targetModelRef = (targetObject && targetObject.meshPath) ? targetObject.meshPath : null;
+        const ownerObjectName = runtime.gameObject && runtime.gameObject.name ? runtime.gameObject.name : '[unnamed]';
+        const scriptPath = runtime.context && runtime.context.script && runtime.context.script.path
+            ? String(runtime.context.script.path).replace(/\\/g, '/')
+            : '';
+        const scriptBaseName = scriptPath ? scriptPath.split('/').filter(Boolean).pop() : '';
+        let scriptSlotLabel = '';
+        const ownerScripts = runtime.gameObject && Array.isArray(runtime.gameObject.scripts) ? runtime.gameObject.scripts : null;
+        if (ownerScripts && runtime.context && runtime.context.script) {
+            const slotIndex = ownerScripts.findIndex((entry) => entry === runtime.context.script);
+            if (slotIndex >= 0) scriptSlotLabel = `#${slotIndex + 1}`;
+        }
+        const logicName = scriptBaseName && scriptSlotLabel
+            ? `${scriptBaseName} ${scriptSlotLabel}`
+            : (scriptBaseName || scriptPath || (scriptSlotLabel ? `logic ${scriptSlotLabel}` : ''));
+        const diagnosticMetaBase = {
+            objectName: ownerObjectName,
+            scriptPath,
+            logicName
+        };
 
         const executionState = runtime.getExecutionState();
         const finalize = (result) => {
@@ -31,21 +50,24 @@ export class RuntimeInteractionNodeExecutionService {
 
         if (!targetObject || !targetObject.mesh) {
             runtime.emitLogicDiagnostic('warn', 'logic.replaceMesh.invalidTarget', {}, {
-                nodeLabel: runtime.describeNode(node)
+                nodeLabel: runtime.describeNode(node),
+                ...diagnosticMetaBase
             });
             finalize({ success: false, reason: 'Target object is invalid' });
             return { handled: true, stop: true };
         }
         if (!srcModelRef) {
             runtime.emitLogicDiagnostic('warn', 'logic.replaceMesh.missingSourceModel', {}, {
-                nodeLabel: runtime.describeNode(node)
+                nodeLabel: runtime.describeNode(node),
+                ...diagnosticMetaBase
             });
             finalize({ success: false, reason: 'Src model is required' });
             return { handled: true, stop: true };
         }
         if (!targetModelRef) {
             runtime.emitLogicDiagnostic('warn', 'logic.replaceMesh.missingTargetModel', {}, {
-                nodeLabel: runtime.describeNode(node)
+                nodeLabel: runtime.describeNode(node),
+                ...diagnosticMetaBase
             });
             finalize({ success: false, reason: 'Target object has no .model (meshPath)' });
             return { handled: true, stop: true };
@@ -58,7 +80,8 @@ export class RuntimeInteractionNodeExecutionService {
                     runtime.emitLogicDiagnostic('warn', 'logic.replaceMesh.reason', {
                         reason: String(result.reason)
                     }, {
-                        nodeLabel: runtime.describeNode(node)
+                        nodeLabel: runtime.describeNode(node),
+                        ...diagnosticMetaBase
                     });
                 }
                 finalize(result);
@@ -66,6 +89,7 @@ export class RuntimeInteractionNodeExecutionService {
             .catch((error) => {
                 runtime.emitLogicDiagnostic('error', 'logic.replaceMesh.failed', {}, {
                     nodeLabel: runtime.describeNode(node),
+                    ...diagnosticMetaBase,
                     details: error
                 });
                 finalize({ success: false, reason: error && error.message ? error.message : String(error) });

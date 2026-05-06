@@ -354,13 +354,38 @@ export function createEditorHotkeysController(options = {}) {
         }
 
         event.preventDefault();
-        const selectedUUID = getSingleSelectedUUID();
+        const selectedUUIDs = getSelectedObjectUUIDs() || [];
         const engine = getEngine();
         const history = getHistory();
-        if (!selectedUUID || !engine || !history || !DuplicateObjectCommand) return false;
+        if (!engine || !history || !DuplicateObjectCommand || selectedUUIDs.length === 0) return false;
 
-        const cmd = new DuplicateObjectCommand(engine, selectedUUID);
-        history.execute(cmd);
+        if (selectedUUIDs.length === 1) {
+            const cmd = new DuplicateObjectCommand(engine, selectedUUIDs[0]);
+            history.execute(cmd);
+            return true;
+        }
+
+        if (CompositeCommand) {
+            const commands = selectedUUIDs.map((uuid) => new DuplicateObjectCommand(engine, uuid));
+            history.execute(new CompositeCommand('Duplicate Multiple Objects', commands));
+            const duplicatedUUIDs = commands
+                .map((command) => command && command.newObjectUUID)
+                .filter(Boolean);
+            if (duplicatedUUIDs.length > 0 && typeof windowRef.applySelectionState === 'function') {
+                windowRef.applySelectionState(duplicatedUUIDs);
+            }
+            return true;
+        }
+
+        const duplicatedUUIDs = [];
+        selectedUUIDs.forEach((uuid) => {
+            const cmd = new DuplicateObjectCommand(engine, uuid);
+            history.execute(cmd);
+            if (cmd.newObjectUUID) duplicatedUUIDs.push(cmd.newObjectUUID);
+        });
+        if (duplicatedUUIDs.length > 0 && typeof windowRef.applySelectionState === 'function') {
+            windowRef.applySelectionState(duplicatedUUIDs);
+        }
         return true;
     }
 

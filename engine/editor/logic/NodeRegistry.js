@@ -2157,7 +2157,7 @@ export class NodeRegistry {
                 color: '#d97706',
                 inputs: [
                     { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released'] },
-                    { id: 'logicName', label: 'ID', type: 'string', inline: true }
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
@@ -2171,7 +2171,7 @@ export class NodeRegistry {
                 category: 'GUI',
                 color: '#d97706',
                 inputs: [
-                    { id: 'logicName', label: 'ID', type: 'string', inline: true }
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
                     { id: 'output', label: 'Widget', type: 'object' }
@@ -2184,7 +2184,7 @@ export class NodeRegistry {
                 color: '#d97706',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'usePerspective',
                         label: 'Perspective',
@@ -2218,7 +2218,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'text', label: 'Text', type: 'string', inline: true }
                 ],
                 outputs: [
@@ -2232,7 +2232,7 @@ export class NodeRegistry {
                 color: '#d97706',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true }
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
                     { id: 'text', label: 'Text', type: 'string' }
@@ -2245,7 +2245,7 @@ export class NodeRegistry {
                 color: '#d97706',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'valueType',
                         label: 'Value',
@@ -2267,7 +2267,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'valueType',
                         label: 'Value',
@@ -2335,7 +2335,7 @@ export class NodeRegistry {
                         defaultValue: 'SET ANIMATION'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'animationName',
                         label: 'Animation',
@@ -2466,7 +2466,7 @@ export class NodeRegistry {
                         defaultValue: 'GET PERCENT'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'percent',
                         label: 'Percent',
@@ -2542,7 +2542,7 @@ export class NodeRegistry {
                         defaultValue: 'GET VALUE'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'value',
                         label: 'Value',
@@ -2589,7 +2589,7 @@ export class NodeRegistry {
                         defaultValue: 'GET PERCENT'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'percent',
                         label: 'Percent',
@@ -2639,7 +2639,7 @@ export class NodeRegistry {
                         defaultValue: 'GET CHILD COUNT'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
-                    { id: 'widgetId', label: 'ID', type: 'string', inline: true },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     {
                         id: 'index',
                         label: 'Index',
@@ -2679,7 +2679,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'action', label: 'Action', type: 'select', inline: true, options: ['set', 'add', 'remove'], defaultValue: 'set' },
-                    { id: 'interfaceName', label: 'Interface', type: 'string', inline: true }
+                    { id: 'interfaceName', label: 'Interface', type: 'string', inline: true, guiInterfacePicker: true }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
@@ -2768,7 +2768,48 @@ export class NodeRegistry {
                 color: '#8e44ad',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'state', label: 'State Name', type: 'string', inline: true }
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        description: 'Optional target object. When connected, switches state on that object logic.'
+                    },
+                    {
+                        id: 'logicPath',
+                        label: 'Logic',
+                        type: 'string',
+                        inline: true,
+                        setStateLogicPicker: true,
+                        placeholder: 'player.logic',
+                        visibleWhenLinked: { port: 'target' },
+                        description: 'Optional .logic name/path from the target object. If empty, uses the first attached logic.'
+                    },
+                    {
+                        id: 'state',
+                        label: 'State Name',
+                        type: 'string',
+                        inline: true,
+                        setStateStatePicker: true
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-set-global-state': {
+                type: 'EDGE-set-global-state',
+                title: 'SET GLOBAL STATE',
+                category: 'Flow',
+                color: '#8e44ad',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'state',
+                        label: 'State Name',
+                        type: 'string',
+                        inline: true,
+                        setStateStatePicker: true
+                    }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
@@ -2962,6 +3003,21 @@ export class NodeRegistry {
                 dynamic: true,
                 dynamicMinPorts: 1,
                 dynamicPort: { side: 'output', type: 'exec', label: '' }
+            },
+            'EDGE-case': {
+                type: 'EDGE-case',
+                title: 'CASE',
+                category: 'Flow',
+                color: '#16a085',
+                inputs: [
+                    { id: 'value', label: 'Value', type: 'any' }
+                ],
+                outputs: [
+                    { id: 'default', label: 'Default', type: 'boolean' }
+                ],
+                dynamic: true,
+                dynamicMinPorts: 1,
+                dynamicPort: { side: 'output', type: 'boolean', label: 'Case' }
             }
         };
         this.customConfigs = {};
@@ -3014,5 +3070,3 @@ export class NodeRegistry {
         return [...Object.values(this.configs), ...Object.values(this.customConfigs)];
     }
 }
-
-

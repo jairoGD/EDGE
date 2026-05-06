@@ -60,7 +60,7 @@ if (typeof window.uiBuildForWeb !== 'function') {
     }, 120);
 
     try {
-        const { startEditorOrchestrator } = await import('./engine/editor/app/EditorOrchestratorController.js?v=55');
+        const { startEditorOrchestrator } = await import('./engine/editor/app/EditorOrchestratorController.js?v=61');
         window.clearInterval(pseudoTicker);
         startupLoading.setProgress(36);
 

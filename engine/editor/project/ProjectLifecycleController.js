@@ -309,6 +309,7 @@ export function createProjectLifecycleController(options = {}) {
                     globalLogicPath: 'logics/global.logic',
                     useMipmaps: true,
                     useInterfaceMipmaps: true,
+                    projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
                     globalVars: [],
                     actions: [],
                     axes: [],

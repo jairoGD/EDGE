@@ -257,7 +257,12 @@ export class GuiNodeExecutionService {
 
     _handleSetWidgetVisible(node, runtime) {
         const edge = this._getEdgeApi();
-        const widgetRef = runtime.resolveData(node, 'widget');
+        const widgetRef = runtime.resolveWidgetRefWithLegacy(
+            node,
+            runtime.resolveData(node, 'widget'),
+            runtime.resolveData(node, 'widgetId'),
+            runtime.resolveData(node, 'logicName')
+        );
         const visible = runtime.resolveData(node, 'visible');
         if (edge) edge.setWidgetVisible(widgetRef, !!visible);
         runtime.followExec('execOut');
@@ -266,7 +271,12 @@ export class GuiNodeExecutionService {
 
     _handleSetWidgetEnabled(node, runtime) {
         const edge = this._getEdgeApi();
-        const widgetRef = runtime.resolveData(node, 'widget');
+        const widgetRef = runtime.resolveWidgetRefWithLegacy(
+            node,
+            runtime.resolveData(node, 'widget'),
+            runtime.resolveData(node, 'widgetId'),
+            runtime.resolveData(node, 'logicName')
+        );
         const enabled = runtime.resolveData(node, 'enabled');
         if (edge) edge.setWidgetEnabled(widgetRef, !!enabled);
         runtime.followExec('execOut');

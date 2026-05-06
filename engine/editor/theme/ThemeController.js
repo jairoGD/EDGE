@@ -1,4 +1,4 @@
-import { EDITOR_THEME_FIELDS, EDITOR_THEME_PRESETS } from '../ui/EditorThemes.js';
+import { EDITOR_THEME_FIELDS, EDITOR_THEME_PRESETS } from '../ui/EditorThemes.js?v=2';
 
 const EDITOR_THEME_FIELD_KEYS = new Set(EDITOR_THEME_FIELDS.map((field) => field.key));
 const THEME_SNAPSHOT_STORAGE_KEY = 'EDGE_editor_theme_snapshot';
@@ -131,6 +131,15 @@ function persistThemeSnapshot(state) {
         // Ignore storage failures; runtime theme application still succeeds.
     }
 }
+
+function applyEngineSelectionOutlineThemeColor(state) {
+    if (!state || !state.colors) return;
+    const outlineColor = state.colors['editor-selection-outline'];
+    if (!outlineColor) return;
+    const engine = globalThis.window && globalThis.window.engineRef ? globalThis.window.engineRef : null;
+    if (!engine || typeof engine.setEditorSelectionOutlineColor !== 'function') return;
+    engine.setEditorSelectionOutlineColor(outlineColor);
+}
 export function applyEditorTheme(preferences = {}, options = {}) {
     if (options.themeId !== null && options.themeId !== undefined) {
         preferences.themePreset = normalizeEditorTheme(options.themeId);
@@ -154,6 +163,7 @@ export function applyEditorTheme(preferences = {}, options = {}) {
     const derived = buildDerivedThemeVariables(state.presetId, state.colors);
     applyThemeVariableMap(root, derived);
     applyThemeVariableMap(body, derived);
+    applyEngineSelectionOutlineThemeColor(state);
     persistThemeSnapshot(state);
 
     if (options.save !== false && typeof options.savePreferences === 'function') {

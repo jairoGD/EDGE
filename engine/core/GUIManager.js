@@ -377,6 +377,7 @@ export class GUIManager {
         this.widgetRecordsByLogicName = new Map();
         this.pendingWidgetTextByRef = new Map();
         this.pendingWidgetValueByRefType = new Map();
+        this.pendingWidgetBooleanFlagByRefField = new Map();
         this.activeHoldWidgets = new Map();
         this.holdTickHandle = null;
         this.buttonSpriteUrlCache = new Map();
@@ -509,6 +510,7 @@ export class GUIManager {
         this.animatedColorLayerRecords.clear();
         this.pendingWidgetTextByRef.clear();
         this.pendingWidgetValueByRefType.clear();
+        this.pendingWidgetBooleanFlagByRefField.clear();
         if (this.holdTickHandle !== null) {
             window.cancelAnimationFrame(this.holdTickHandle);
             this.holdTickHandle = null;
@@ -1908,6 +1910,27 @@ export class GUIManager {
         this.applyTypographyToElement(record.contentElement, record.widget, fontSize, fontWeight);
     }
 
+    normalizeWidgetTextAlign(value, fallback = 'left') {
+        const safeFallback = ['left', 'center', 'right'].includes(String(fallback || '').trim().toLowerCase())
+            ? String(fallback).trim().toLowerCase()
+            : 'left';
+        const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        if (!raw) return safeFallback;
+        if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
+        if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
+        return ['left', 'center', 'right'].includes(raw) ? raw : safeFallback;
+    }
+
+    resolveWidgetTextAlign(widget, fallback = 'left') {
+        return this.normalizeWidgetTextAlign(widget && widget.textAlign, fallback);
+    }
+
+    resolveWidgetTextJustify(textAlign = 'left') {
+        if (textAlign === 'center') return 'center';
+        if (textAlign === 'right') return 'flex-end';
+        return 'flex-start';
+    }
+
     applyTypographyToElement(element, widget, fontSize, fontWeight) {
         if (!element?.style || !widget) return;
         const safeSize = Math.max(1, Number(fontSize) || Number(widget.fontSize) || 16);
@@ -1933,6 +1956,8 @@ export class GUIManager {
             element.style.webkitWritingMode = 'horizontal-tb';
             element.style.textOrientation = 'mixed';
         }
+
+        element.style.textAlign = this.resolveWidgetTextAlign(widget, 'left');
     }
 
     resolveWidgetTextEffects(widget) {
@@ -4845,6 +4870,7 @@ export class GUIManager {
 
         this.applyPendingWidgetTextUpdates();
         this.applyPendingWidgetValueUpdates();
+        this.applyPendingWidgetBooleanFlagUpdates();
         this.schedulePanelScrollbarSync();
     }
 
@@ -5578,6 +5604,9 @@ export class GUIManager {
         this.animatedDefaultButtonScaleRecords.delete(record);
         contentElement.style.display = 'flex';
         contentElement.style.alignItems = 'center';
+        const widgetTextAlign = this.resolveWidgetTextAlign(widget, 'left');
+        contentElement.style.justifyContent = this.resolveWidgetTextJustify(widgetTextAlign);
+        contentElement.style.textAlign = widgetTextAlign;
         contentElement.style.padding = '4px 6px';
         this.applyColorLayerBackground(
             contentElement,
@@ -5807,6 +5836,48 @@ export class GUIManager {
             const applied = this.setWidgetValue(entry.candidate, entry.valueType, entry.value, { allowQueue: false });
             if (!applied) {
                 this.pendingWidgetValueByRefType.set(entry.key, entry);
+            }
+        });
+    }
+
+    queuePendingWidgetBooleanFlag(ref, fieldName, value, options = {}) {
+        const candidates = this.getWidgetRefCandidates(ref);
+        if (candidates.length === 0) return;
+        const safeFieldName = String(fieldName || '').trim();
+        if (!safeFieldName) return;
+        const nextValue = !!value;
+        const applyStyleOnRecord = options.applyStyleOnRecord === true;
+        const renderOnRecordChange = options.renderOnRecordChange === true;
+        const renderOnAssetChange = options.renderOnAssetChange !== false;
+
+        candidates.forEach((candidate) => {
+            const key = `${candidate}::${safeFieldName}`;
+            this.pendingWidgetBooleanFlagByRefField.set(key, {
+                key,
+                candidate,
+                fieldName: safeFieldName,
+                value: nextValue,
+                applyStyleOnRecord,
+                renderOnRecordChange,
+                renderOnAssetChange
+            });
+        });
+    }
+
+    applyPendingWidgetBooleanFlagUpdates() {
+        if (!this.pendingWidgetBooleanFlagByRefField || this.pendingWidgetBooleanFlagByRefField.size === 0) return;
+        const entries = [...this.pendingWidgetBooleanFlagByRefField.values()];
+        this.pendingWidgetBooleanFlagByRefField.clear();
+
+        entries.forEach((entry) => {
+            const applied = this._setWidgetBooleanFlag(entry.candidate, entry.fieldName, entry.value, {
+                allowQueue: false,
+                applyStyleOnRecord: entry.applyStyleOnRecord,
+                renderOnRecordChange: entry.renderOnRecordChange,
+                renderOnAssetChange: entry.renderOnAssetChange
+            });
+            if (!applied) {
+                this.pendingWidgetBooleanFlagByRefField.set(entry.key, entry);
             }
         });
     }
@@ -6107,20 +6178,60 @@ export class GUIManager {
         return this.getWidgetValue(ref, GUI_WIDGET_VALUE_TYPES.TEXT);
     }
 
-    setWidgetVisible(ref, visible) {
+    _setWidgetBooleanFlag(ref, fieldName, value, options = {}) {
+        const nextValue = !!value;
+        const allowQueue = options.allowQueue !== false;
+        const applyStyleOnRecord = options.applyStyleOnRecord === true;
+        const renderOnRecordChange = options.renderOnRecordChange === true;
+        const renderOnAssetChange = options.renderOnAssetChange !== false;
+
         const record = this.resolveWidgetRecord(ref);
-        if (!record) return false;
-        record.widget.visible = !!visible;
-        this.render();
+        if (record?.widget) {
+            const hasChanged = !!record.widget[fieldName] !== nextValue;
+            record.widget[fieldName] = nextValue;
+
+            if (applyStyleOnRecord) {
+                this.applyWidgetStyles(record);
+            } else if (hasChanged && renderOnRecordChange) {
+                this.render();
+            }
+
+            return true;
+        }
+
+        const widget = this.resolveWidgetInAsset(ref);
+        if (!widget) {
+            if (allowQueue) {
+                this.queuePendingWidgetBooleanFlag(ref, fieldName, nextValue, {
+                    applyStyleOnRecord,
+                    renderOnRecordChange,
+                    renderOnAssetChange
+                });
+                return true;
+            }
+            return false;
+        }
+
+        const hasChanged = !!widget[fieldName] !== nextValue;
+        widget[fieldName] = nextValue;
+        if (hasChanged && renderOnAssetChange) {
+            this.render();
+        }
         return true;
     }
 
+    setWidgetVisible(ref, visible) {
+        return this._setWidgetBooleanFlag(ref, 'visible', visible, {
+            renderOnRecordChange: true,
+            renderOnAssetChange: true
+        });
+    }
+
     setWidgetEnabled(ref, enabled) {
-        const record = this.resolveWidgetRecord(ref);
-        if (!record) return false;
-        record.widget.enabled = !!enabled;
-        this.applyWidgetStyles(record);
-        return true;
+        return this._setWidgetBooleanFlag(ref, 'enabled', enabled, {
+            applyStyleOnRecord: true,
+            renderOnAssetChange: true
+        });
     }
 
     resolveSwitchWidgetControlTarget(ref) {

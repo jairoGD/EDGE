@@ -42,6 +42,25 @@ export function createMaterialPersistenceController(options = {}) {
         '_layerSceneColorCaptureMaterial',
         '_layerSceneColorCaptureMaterialSignature'
     ];
+    const STANDARD_TEXTURE_PATH_PROPS = [
+        'map',
+        'normalMap',
+        'roughnessMap',
+        'metalnessMap',
+        'emissiveMap',
+        'aoMap',
+        'alphaMap',
+        'lightMap',
+        'bumpMap'
+    ];
+
+    function shouldMinifyJsonAsset(path) {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
+    }
 
     async function saveMaterial(path, providedMaterial = null, silent = false) {
         const engine = getEngine();
@@ -84,9 +103,7 @@ export function createMaterialPersistenceController(options = {}) {
 
         const standardTexturePaths = {};
         const savedStandardTexturePaths = (material.userData && material.userData.standardTexturePaths) || {};
-        // TODO(material-ui): when the inspector exposes emissiveMap, persist its source path
-        // explicitly here as well, the same way roughnessMap/metalnessMap are handled today.
-        ['roughnessMap', 'metalnessMap'].forEach((prop) => {
+        STANDARD_TEXTURE_PATH_PROPS.forEach((prop) => {
             const value = savedStandardTexturePaths[prop];
             if (typeof value === 'string' && value) {
                 standardTexturePaths[prop] = value.replace(/\\/g, '/');
@@ -113,10 +130,9 @@ export function createMaterialPersistenceController(options = {}) {
             }
         };
 
-        if (material.type === 'MeshStandardMaterial') {
-            applySavedTexturePath('roughnessMap');
-            applySavedTexturePath('metalnessMap');
-        } else {
+        STANDARD_TEXTURE_PATH_PROPS.forEach((prop) => applySavedTexturePath(prop));
+
+        if (material.type !== 'MeshStandardMaterial') {
             delete json.roughnessMap;
             delete json.metalnessMap;
         }
@@ -141,12 +157,15 @@ export function createMaterialPersistenceController(options = {}) {
         if (!Number.isFinite(json.renderPriority)) json.renderPriority = 0;
 
         try {
+            const serializedContent = shouldMinifyJsonAsset(absPath)
+                ? JSON.stringify(json)
+                : JSON.stringify(json, null, 2);
             const res = await windowRef.fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     path: absPath,
-                    content: JSON.stringify(json, null, 2)
+                    content: serializedContent
                 })
             });
             console.log(`[SaveMaterial] Server response: ${res.status} for ${absPath}`);

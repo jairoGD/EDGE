@@ -30,6 +30,14 @@ export function createProjectAssetCreationController(options = {}) {
         if (typeof windowRef.alert === 'function') windowRef.alert(message);
     }
 
+    function shouldMinifyJsonAsset(path) {
+        const normalized = String(path || '').trim().toLowerCase();
+        if (!normalized) return false;
+        return normalized.endsWith('.model')
+            || normalized.endsWith('.action')
+            || normalized.endsWith('.mat');
+    }
+
     async function uiAddLogic(targetDir) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
@@ -109,11 +117,14 @@ export function createProjectAssetCreationController(options = {}) {
         };
 
         try {
+            const serializedMaterial = shouldMinifyJsonAsset(fullPath)
+                ? JSON.stringify(defaultMat)
+                : JSON.stringify(defaultMat, null, 2);
             await windowRef.fetch('/api/save', {
                 method: 'POST',
                 body: JSON.stringify({
                     path: fullPath,
-                    content: JSON.stringify(defaultMat, null, 2)
+                    content: serializedMaterial
                 })
             });
 

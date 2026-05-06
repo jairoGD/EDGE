@@ -75,7 +75,8 @@
                         "blendOut": 0.2,
                         "blendMode": "Normal",
                         "influence": 1,
-                        "actionName": "hero_hero_run"
+                        "actionName": "hero_hero_run",
+                        "mode": "Replace"
                     }
                 },
                 {

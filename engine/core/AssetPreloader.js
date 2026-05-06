@@ -71,6 +71,16 @@ export class AssetPreloader {
         return this.cache.get(cacheKey) || null;
     }
 
+    invalidateAsset(cacheKey, options = {}) {
+        const clearPending = options && options.clearPending === true;
+        let changed = false;
+
+        if (this.cache.delete(cacheKey)) changed = true;
+        if (clearPending && this.pendingRequests.delete(cacheKey)) changed = true;
+
+        return changed;
+    }
+
     /**
      * Iterates through a logic graph JSON and finds required assets.
      * @param {Object} logicJson - The logic graph graph data.
@@ -115,13 +125,15 @@ export class AssetPreloader {
     /**
      * Handles the fetching and caching of a singular asset.
      */
-    async loadAsset(url, cacheKey, parser) {
-        if (this.cache.has(cacheKey)) {
+    async loadAsset(url, cacheKey, parser, options = {}) {
+        const forceReload = options && options.forceReload === true;
+
+        if (!forceReload && this.cache.has(cacheKey)) {
             return this.cache.get(cacheKey);
         }
 
         // Deduplicate requests
-        if (this.pendingRequests.has(cacheKey)) {
+        if (!forceReload && this.pendingRequests.has(cacheKey)) {
             return this.pendingRequests.get(cacheKey);
         }
 

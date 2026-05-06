@@ -167,6 +167,114 @@ export function createOutlinerController(options = {}) {
         syncObjectsAfterBatchChange();
     }
 
+    function showGameObjectContextMenu(event, clickedObject) {
+        const engine = windowRef.engineRef;
+        if (!event || !engine || !Array.isArray(engine.gameObjects)) return false;
+
+        const go = (typeof clickedObject === 'string')
+            ? engine.gameObjects.find((gameObject) => gameObject.uuid === clickedObject)
+            : clickedObject;
+        if (!go) return false;
+
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+
+        const wasSelected = getSelectedObjectUUIDs().includes(go.uuid);
+        if (!wasSelected && typeof windowRef.selectGameObject === 'function') {
+            windowRef.selectGameObject(go.uuid);
+        }
+
+        const targets = getContextTargets(go);
+        const targetCount = targets.length;
+        if (targetCount <= 0) return false;
+
+        const targetLabel = targetCount > 1 ? 'Selected' : 'Object';
+        const shouldHideTargets = targets.some((target) => !target.invisible);
+        const shouldRestrictTargets = targets.some((target) => !target.editorUnpickable);
+        const menuItems = [
+            {
+                label: shouldHideTargets ? 'Hide' : 'Show',
+                action: () => {
+                    setObjectsInvisible(targets, shouldHideTargets);
+                }
+            },
+            {
+                label: shouldRestrictTargets ? 'Lock' : 'Unlock',
+                action: () => {
+                    setObjectsViewportSelectionRestricted(targets, shouldRestrictTargets);
+                }
+            },
+            { separator: true },
+        ];
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Rename Selected (F2)' : 'Rename (F2)',
+            action: () => {
+                windowRef.startRenaming(go.uuid);
+            }
+        });
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Duplicate Selected' : 'Duplicate (Ctrl+D)',
+            action: () => {
+                if (!windowRef.engineRef || !windowRef.historyRef || !DuplicateObjectCommand) return;
+                if (targetCount > 1 && CompositeCommand) {
+                    const commands = targets.map((target) => new DuplicateObjectCommand(windowRef.engineRef, target.uuid));
+                    windowRef.historyRef.execute(new CompositeCommand('Duplicate Selected Objects', commands));
+                    return;
+                }
+                const cmd = new DuplicateObjectCommand(windowRef.engineRef, go.uuid);
+                windowRef.historyRef.execute(cmd);
+            }
+        });
+
+        menuItems.push({
+            label: targetCount > 1 ? 'Delete Selected' : 'Delete (Del)',
+            action: () => {
+                if (!windowRef.engineRef || !windowRef.historyRef || !DeleteObjectCommand) return;
+                if (targetCount > 1 && CompositeCommand) {
+                    const commands = targets.map((target) => new DeleteObjectCommand(windowRef.engineRef, target.uuid));
+                    windowRef.historyRef.execute(new CompositeCommand('Delete Selected Objects', commands));
+                    return;
+                }
+                const cmd = new DeleteObjectCommand(windowRef.engineRef, go.uuid);
+                windowRef.historyRef.execute(cmd);
+            }
+        });
+
+        if (targetCount >= 1) {
+            menuItems.push(
+                { separator: true },
+                {
+                    label: targetCount > 1 ? 'Save Selected as Prefab' : 'Save as Prefab',
+                    action: () => {
+                        windowRef.uiSaveAsPrefab(targets.map((target) => target.uuid));
+                    }
+                }
+            );
+        }
+
+        const prefabTargets = targets.filter((target) => (
+            target &&
+            target.type === 'PrefabActor' &&
+            typeof target.prefabPath === 'string' &&
+            target.prefabPath.trim().length > 0
+        ));
+        if (prefabTargets.length > 0) {
+            const unpackLabel = prefabTargets.length > 1 ? 'Unpack Selected Prefabs' : 'Unpack Prefab';
+            menuItems.push({
+                label: unpackLabel,
+                action: () => {
+                    if (typeof windowRef.uiUnpackPrefab !== 'function') return;
+                    windowRef.uiUnpackPrefab(prefabTargets.map((target) => target.uuid));
+                }
+            });
+        }
+
+        if (typeof windowRef.showContextMenu !== 'function') return false;
+        windowRef.showContextMenu(event, menuItems);
+        return true;
+    }
+
     function applyOutlinerSelection(nextSelection) {
         const normalizedSelection = Array.isArray(nextSelection)
             ? [...new Set(nextSelection.filter(Boolean))]
@@ -671,79 +779,7 @@ export function createOutlinerController(options = {}) {
 
                     // Context menu
                     el.oncontextmenu = (e) => {
-                        e.preventDefault();
-                        const wasSelected = getSelectedObjectUUIDs().includes(go.uuid);
-                        if (!wasSelected) {
-                            windowRef.selectGameObject(go.uuid);
-                        }
-                        const targets = getContextTargets(go);
-                        const targetCount = targets.length;
-                        const targetLabel = targetCount > 1 ? 'Selected' : 'Object';
-                        const shouldHideTargets = targets.some((target) => !target.invisible);
-                        const shouldRestrictTargets = targets.some((target) => !target.editorUnpickable);
-                        const menuItems = [
-                            {
-                                label: shouldHideTargets ? `Hide ${targetLabel} in Viewport` : `Show ${targetLabel} in Viewport`,
-                                action: () => {
-                                    setObjectsInvisible(targets, shouldHideTargets);
-                                }
-                            },
-                            {
-                                label: shouldRestrictTargets ? `Restrict ${targetLabel} Viewport Selection` : `Allow ${targetLabel} Viewport Selection`,
-                                action: () => {
-                                    setObjectsViewportSelectionRestricted(targets, shouldRestrictTargets);
-                                }
-                            },
-                            { separator: true },
-                        ];
-
-                        menuItems.push({
-                            label: targetCount > 1 ? "Rename Selected (F2)" : "Rename (F2)",
-                            action: () => {
-                                windowRef.startRenaming(go.uuid);
-                            }
-                        });
-
-                        menuItems.push({
-                            label: targetCount > 1 ? "Duplicate Selected" : "Duplicate (Ctrl+D)",
-                            action: () => {
-                                if (!windowRef.engineRef || !windowRef.historyRef || !DuplicateObjectCommand) return;
-                                if (targetCount > 1 && CompositeCommand) {
-                                    const commands = targets.map((target) => new DuplicateObjectCommand(windowRef.engineRef, target.uuid));
-                                    windowRef.historyRef.execute(new CompositeCommand('Duplicate Selected Objects', commands));
-                                    return;
-                                }
-                                const cmd = new DuplicateObjectCommand(windowRef.engineRef, go.uuid);
-                                windowRef.historyRef.execute(cmd);
-                            }
-                        });
-
-                        menuItems.push({
-                            label: targetCount > 1 ? "Delete Selected" : "Delete (Del)",
-                            action: () => {
-                                if (!windowRef.engineRef || !windowRef.historyRef || !DeleteObjectCommand) return;
-                                if (targetCount > 1 && CompositeCommand) {
-                                    const commands = targets.map((target) => new DeleteObjectCommand(windowRef.engineRef, target.uuid));
-                                    windowRef.historyRef.execute(new CompositeCommand('Delete Selected Objects', commands));
-                                    return;
-                                }
-                                const cmd = new DeleteObjectCommand(windowRef.engineRef, go.uuid);
-                                windowRef.historyRef.execute(cmd);
-                            }
-                        });
-
-                        if (targetCount === 1) {
-                            menuItems.push(
-                                { separator: true },
-                                {
-                                    label: "Save as Prefab", action: () => {
-                                        windowRef.uiSaveAsPrefab(go.uuid);
-                                    }
-                                }
-                            );
-                        }
-
-                        windowRef.showContextMenu(e, menuItems);
+                        showGameObjectContextMenu(e, go);
                     };
 
                     // Drag events
@@ -960,9 +996,11 @@ export function createOutlinerController(options = {}) {
     const controller = {
         refreshOutliner,
         filterOutlinerObjects,
+        showGameObjectContextMenu,
         installGlobals() {
             windowRef.refreshOutliner = refreshOutliner;
             windowRef.filterOutlinerObjects = filterOutlinerObjects;
+            windowRef.showGameObjectContextMenu = showGameObjectContextMenu;
             return controller;
         }
     };

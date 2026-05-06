@@ -14,6 +14,7 @@ const GRID_LAYOUT_START_CORNERS = new Set(['top-left', 'top-right', 'bottom-left
 const GRID_LAYOUT_CHILD_SIZING = new Set(['stretch', 'contain', 'none']);
 const PANEL_SCROLLBAR_SIDES = new Set(['none', 'right', 'left', 'up', 'down']);
 const TEXT_LAYOUT_MODES = new Set(['horizontal', 'vertical-rl', 'vertical-lr']);
+const TEXT_ALIGN_MODES = new Set(['left', 'center', 'right']);
 const PROGRESS_BAR_FILL_MODES = new Set(['linear', 'circular']);
 const PROGRESS_BAR_DIRECTIONS = new Set(['clockwise', 'counter-clockwise']);
 const COLOR_TEXTURE_BLEND_MODES = new Set([
@@ -584,6 +585,17 @@ function normalizeTextLayout(value, fallback = 'horizontal') {
         : 'horizontal';
     const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
     return TEXT_LAYOUT_MODES.has(raw) ? raw : fallbackValue;
+}
+
+function normalizeTextAlign(value, fallback = 'left') {
+    const fallbackValue = TEXT_ALIGN_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'left';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (!raw) return fallbackValue;
+    if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
+    if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
+    return TEXT_ALIGN_MODES.has(raw) ? raw : fallbackValue;
 }
 
 function normalizeWidgetType(value, fallback = 'panel') {
@@ -1228,6 +1240,7 @@ function getWidgetDefaults(type) {
             width: 240,
             height: 42,
             text: 'Label',
+            textAlign: 'left',
             color: '#f4f6fb',
             backgroundColor: 'transparent',
             borderColor: '#d9e4ff',
@@ -1640,6 +1653,10 @@ export function sanitizeWidget(raw = {}) {
         textLayout: normalizeTextLayout(
             raw.textLayout ?? raw.textFlow ?? raw.writingMode,
             defaults.textLayout ?? 'horizontal'
+        ),
+        textAlign: normalizeTextAlign(
+            raw.textAlign ?? raw.textAlignment ?? raw.alignText,
+            defaults.textAlign ?? 'left'
         ),
         fontItalic: normalizeBoolean(raw.fontItalic, false),
         fontPath: normalizeAssetRelativePath(raw.fontPath ?? raw.fontFile, ''),
@@ -2255,6 +2272,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         fontSize: overrides.fontSize ?? defaults.fontSize,
         fontWeight: overrides.fontWeight ?? defaults.fontWeight,
         textLayout: overrides.textLayout ?? defaults.textLayout,
+        textAlign: overrides.textAlign ?? defaults.textAlign,
         textShadowColor: overrides.textShadowColor ?? defaults.textShadowColor,
         textShadowX: overrides.textShadowX ?? defaults.textShadowX,
         textShadowY: overrides.textShadowY ?? defaults.textShadowY,

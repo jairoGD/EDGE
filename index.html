@@ -2956,6 +2956,54 @@
             flex-wrap: wrap;
         }
 
+        .editor-console-copy-btn {
+            margin-left: auto;
+            width: 30px;
+            height: 30px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            background: transparent;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0.82;
+            transition: opacity 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .editor-console-copy-btn:hover {
+            opacity: 1;
+            border-color: var(--editor-border);
+            background: color-mix(in srgb, var(--editor-surface-3) 72%, transparent);
+        }
+
+        .editor-console-copy-btn:active {
+            background: color-mix(in srgb, var(--editor-surface-2) 84%, transparent);
+        }
+
+        .editor-console-copy-btn.is-copied {
+            border-color: color-mix(in srgb, var(--editor-success) 55%, var(--editor-border));
+            background: color-mix(in srgb, var(--editor-success) 18%, transparent);
+        }
+
+        .editor-console-copy-icon {
+            width: 20px;
+            height: 20px;
+            background: var(--editor-text-soft);
+            -webkit-mask-image: url('engine/editor/ui/icons/copy.svg');
+            -webkit-mask-size: contain;
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            mask-image: url('engine/editor/ui/icons/copy.svg');
+            mask-size: contain;
+            mask-repeat: no-repeat;
+            mask-position: center;
+        }
+
+        .editor-console-copy-btn:hover .editor-console-copy-icon {
+            background: var(--editor-text);
+        }
+
         .editor-console-badge {
             font-size: 9px;
             font-weight: 700;
@@ -3135,6 +3183,45 @@
             color: var(--editor-text-soft);
             font-size: 11px;
             margin-left: 4px;
+        }
+
+        .logic-node-search-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .logic-node-search {
+            width: 170px;
+            min-width: 120px;
+            max-width: 240px;
+            background: var(--editor-surface-1);
+            color: var(--editor-text);
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            font-size: 11px;
+            padding: 4px 8px;
+            box-sizing: border-box;
+        }
+
+        .logic-node-search::placeholder {
+            color: var(--editor-text-dim);
+        }
+
+        .logic-node-search-next {
+            width: 26px;
+            min-width: 26px;
+            max-width: 26px;
+            height: 26px;
+            min-height: 26px;
+            max-height: 26px;
+            padding: 0 !important;
+            line-height: 1;
+            font-size: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 26px;
         }
 
         .logic-toolbar-spacer {
@@ -4262,6 +4349,7 @@
                 <div class="dropdown-content">
                     <a onclick="uiNewProject()">New Project</a>
                     <a onclick="uiOpenProject()">Open Project</a>
+                    <a onclick="window.showProjectManager && window.showProjectManager()">Project Manager</a>
                     <a onclick="saveProject()">Save Project</a>
                     <a
                         onclick="window.layoutMgr.openPanel('preferences', { fixedTitle: 'User Preferences' })">User
@@ -4599,10 +4687,6 @@
 </body>
 
 </html>
-
-
-
-
 
 
 

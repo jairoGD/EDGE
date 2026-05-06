@@ -115,6 +115,15 @@ class OutlinePass extends Pass {
 		this.edgeThickness = 1.0;
 
 		/**
+		 * Whether to blur the outline edge buffers before compositing.
+		 * Disable for a hard-edged outline.
+		 *
+		 * @type {boolean}
+		 * @default true
+		 */
+		this.useBlur = true;
+
+		/**
 		 * The edge strength.
 		 *
 		 * @type {number}
@@ -380,36 +389,41 @@ class OutlinePass extends Pass {
 			this.edgeDetectionMaterial.uniforms[ 'texSize' ].value.set( this.renderTargetMaskDownSampleBuffer.width, this.renderTargetMaskDownSampleBuffer.height );
 			this.edgeDetectionMaterial.uniforms[ 'visibleEdgeColor' ].value = this.tempPulseColor1;
 			this.edgeDetectionMaterial.uniforms[ 'hiddenEdgeColor' ].value = this.tempPulseColor2;
+			this.edgeDetectionMaterial.uniforms[ 'edgeThickness' ].value = ( this.useBlur !== false ) ? 1.0 : this.edgeThickness;
 			renderer.setRenderTarget( this.renderTargetEdgeBuffer1 );
 			renderer.clear();
 			this._fsQuad.render( renderer );
 
-			// 4. Apply Blur on Half res
-			this._fsQuad.material = this.separableBlurMaterial1;
-			this.separableBlurMaterial1.uniforms[ 'colorTexture' ].value = this.renderTargetEdgeBuffer1.texture;
-			this.separableBlurMaterial1.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionX;
-			this.separableBlurMaterial1.uniforms[ 'kernelRadius' ].value = this.edgeThickness;
-			renderer.setRenderTarget( this.renderTargetBlurBuffer1 );
-			renderer.clear();
-			this._fsQuad.render( renderer );
-			this.separableBlurMaterial1.uniforms[ 'colorTexture' ].value = this.renderTargetBlurBuffer1.texture;
-			this.separableBlurMaterial1.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionY;
-			renderer.setRenderTarget( this.renderTargetEdgeBuffer1 );
-			renderer.clear();
-			this._fsQuad.render( renderer );
+			if ( this.useBlur !== false ) {
 
-			// Apply Blur on quarter res
-			this._fsQuad.material = this.separableBlurMaterial2;
-			this.separableBlurMaterial2.uniforms[ 'colorTexture' ].value = this.renderTargetEdgeBuffer1.texture;
-			this.separableBlurMaterial2.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionX;
-			renderer.setRenderTarget( this.renderTargetBlurBuffer2 );
-			renderer.clear();
-			this._fsQuad.render( renderer );
-			this.separableBlurMaterial2.uniforms[ 'colorTexture' ].value = this.renderTargetBlurBuffer2.texture;
-			this.separableBlurMaterial2.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionY;
-			renderer.setRenderTarget( this.renderTargetEdgeBuffer2 );
-			renderer.clear();
-			this._fsQuad.render( renderer );
+				// 4. Apply Blur on Half res
+				this._fsQuad.material = this.separableBlurMaterial1;
+				this.separableBlurMaterial1.uniforms[ 'colorTexture' ].value = this.renderTargetEdgeBuffer1.texture;
+				this.separableBlurMaterial1.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionX;
+				this.separableBlurMaterial1.uniforms[ 'kernelRadius' ].value = this.edgeThickness;
+				renderer.setRenderTarget( this.renderTargetBlurBuffer1 );
+				renderer.clear();
+				this._fsQuad.render( renderer );
+				this.separableBlurMaterial1.uniforms[ 'colorTexture' ].value = this.renderTargetBlurBuffer1.texture;
+				this.separableBlurMaterial1.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionY;
+				renderer.setRenderTarget( this.renderTargetEdgeBuffer1 );
+				renderer.clear();
+				this._fsQuad.render( renderer );
+
+				// Apply Blur on quarter res
+				this._fsQuad.material = this.separableBlurMaterial2;
+				this.separableBlurMaterial2.uniforms[ 'colorTexture' ].value = this.renderTargetEdgeBuffer1.texture;
+				this.separableBlurMaterial2.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionX;
+				renderer.setRenderTarget( this.renderTargetBlurBuffer2 );
+				renderer.clear();
+				this._fsQuad.render( renderer );
+				this.separableBlurMaterial2.uniforms[ 'colorTexture' ].value = this.renderTargetBlurBuffer2.texture;
+				this.separableBlurMaterial2.uniforms[ 'direction' ].value = OutlinePass.BlurDirectionY;
+				renderer.setRenderTarget( this.renderTargetEdgeBuffer2 );
+				renderer.clear();
+				this._fsQuad.render( renderer );
+
+			}
 
 			// Blend it additively over the input texture
 			this._fsQuad.material = this.overlayMaterial;
@@ -620,6 +634,7 @@ class OutlinePass extends Pass {
 				'texSize': { value: new Vector2( 0.5, 0.5 ) },
 				'visibleEdgeColor': { value: new Vector3( 1.0, 1.0, 1.0 ) },
 				'hiddenEdgeColor': { value: new Vector3( 1.0, 1.0, 1.0 ) },
+				'edgeThickness': { value: 1.0 },
 			},
 
 			vertexShader:
@@ -637,20 +652,49 @@ class OutlinePass extends Pass {
 				uniform vec2 texSize;
 				uniform vec3 visibleEdgeColor;
 				uniform vec3 hiddenEdgeColor;
+				uniform float edgeThickness;
 
 				void main() {
 					vec2 invSize = 1.0 / texSize;
-					vec4 uvOffset = vec4(1.0, 0.0, 0.0, 1.0) * vec4(invSize, invSize);
-					vec4 c1 = texture2D( maskTexture, vUv + uvOffset.xy);
-					vec4 c2 = texture2D( maskTexture, vUv - uvOffset.xy);
-					vec4 c3 = texture2D( maskTexture, vUv + uvOffset.yw);
-					vec4 c4 = texture2D( maskTexture, vUv - uvOffset.yw);
-					float diff1 = (c1.r - c2.r)*0.5;
-					float diff2 = (c3.r - c4.r)*0.5;
-					float d = length( vec2(diff1, diff2) );
-					float a1 = min(c1.g, c2.g);
-					float a2 = min(c3.g, c4.g);
-					float visibilityFactor = min(a1, a2);
+					vec4 center = texture2D( maskTexture, vUv );
+					float radius = clamp( edgeThickness, 1.0, 4.0 );
+					float d = 0.0;
+					float visibilityFactor = center.g;
+
+					for ( int i = 1; i <= 4; i ++ ) {
+						float fi = float( i );
+						if ( fi > radius ) continue;
+						vec2 delta = invSize * fi;
+
+						vec4 cx1 = texture2D( maskTexture, vUv + vec2( delta.x, 0.0 ) );
+						vec4 cx2 = texture2D( maskTexture, vUv - vec2( delta.x, 0.0 ) );
+						vec4 cy1 = texture2D( maskTexture, vUv + vec2( 0.0, delta.y ) );
+						vec4 cy2 = texture2D( maskTexture, vUv - vec2( 0.0, delta.y ) );
+						vec4 cd1 = texture2D( maskTexture, vUv + vec2( delta.x, delta.y ) );
+						vec4 cd2 = texture2D( maskTexture, vUv + vec2( -delta.x, delta.y ) );
+						vec4 cd3 = texture2D( maskTexture, vUv + vec2( delta.x, -delta.y ) );
+						vec4 cd4 = texture2D( maskTexture, vUv + vec2( -delta.x, -delta.y ) );
+
+						d = max( d, abs( center.r - cx1.r ) );
+						d = max( d, abs( center.r - cx2.r ) );
+						d = max( d, abs( center.r - cy1.r ) );
+						d = max( d, abs( center.r - cy2.r ) );
+						d = max( d, abs( center.r - cd1.r ) );
+						d = max( d, abs( center.r - cd2.r ) );
+						d = max( d, abs( center.r - cd3.r ) );
+						d = max( d, abs( center.r - cd4.r ) );
+
+						visibilityFactor = min( visibilityFactor, cx1.g );
+						visibilityFactor = min( visibilityFactor, cx2.g );
+						visibilityFactor = min( visibilityFactor, cy1.g );
+						visibilityFactor = min( visibilityFactor, cy2.g );
+						visibilityFactor = min( visibilityFactor, cd1.g );
+						visibilityFactor = min( visibilityFactor, cd2.g );
+						visibilityFactor = min( visibilityFactor, cd3.g );
+						visibilityFactor = min( visibilityFactor, cd4.g );
+					}
+
+					d = step( 0.001, d );
 					vec3 edgeColor = 1.0 - visibilityFactor > 0.001 ? visibleEdgeColor : hiddenEdgeColor;
 					gl_FragColor = vec4(edgeColor, 1.0) * vec4(d);
 				}`
