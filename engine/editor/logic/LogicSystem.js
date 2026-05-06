@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=78';
+import { NodeRegistry } from './NodeRegistry.js?v=80';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -2919,6 +2919,17 @@ export class LogicSystem {
                 data[port.id] = (typeof port.defaultValue === 'object' && port.defaultValue !== null)
                     ? JSON.parse(JSON.stringify(port.defaultValue))
                     : port.defaultValue;
+            }
+
+            // Ensure select fields always start with a concrete value before first render.
+            // This is critical for visibleFor-dependent ports that rely on select state.
+            if (
+                data[port.id] === undefined
+                && String(port && port.type || '').toLowerCase() === 'select'
+                && Array.isArray(port.options)
+                && port.options.length > 0
+            ) {
+                data[port.id] = port.options[0];
             }
         });
 

@@ -1328,6 +1328,16 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'state', label: 'State', type: 'select', inline: true, options: ['pressed', 'hold', 'released', 'Axis', 'Axis2'] },
                     { id: 'keyName', label: 'Mapping', type: 'string', inline: true },
+                    {
+                        id: 'any',
+                        label: 'Any',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: false,
+                        rerenderOnChange: true,
+                        visibleFor: { field: 'state', values: ['pressed', 'hold', 'released'] },
+                        description: 'If true, reacts to any input.'
+                    },
                     { id: 'level', label: 'Level', type: 'toggle', inline: true, defaultValue: false, description: 'Level detector, trigger of new states(only applicable upon logic state transition).' }
                 ],
                 outputs: [
@@ -1342,6 +1352,16 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'state', label: 'State', type: 'select', inline: true, options: ['pressed', 'hold', 'released', 'Axis'] },
                     { id: 'keyName', label: 'Mapping', type: 'string', inline: true },
+                    {
+                        id: 'any',
+                        label: 'Any',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: false,
+                        rerenderOnChange: true,
+                        visibleFor: { field: 'state', values: ['pressed', 'hold', 'released'] },
+                        description: 'If true, reacts to any input.'
+                    },
                     { id: 'level', label: 'Level', type: 'toggle', inline: true, defaultValue: false, description: 'Level detector, trigger of new states(only applicable upon logic state transition).' }
                 ],
                 outputs: [

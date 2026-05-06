@@ -48,7 +48,7 @@
                     "x": -67.74377438146965,
                     "y": 231.16739105175793,
                     "data": {
-                        "_dynamicPortCount": 5
+                        "_dynamicPortCount": 6
                     }
                 },
                 {
@@ -123,6 +123,44 @@
                     "x": 1178.4748065156014,
                     "y": 574.7689415282057,
                     "data": {}
+                },
+                {
+                    "id": "node_nu3oqr42u",
+                    "type": "EDGE-on-input",
+                    "x": -83.80271835756551,
+                    "y": 1094.0118301591178,
+                    "data": {
+                        "state": "pressed",
+                        "any": true,
+                        "level": false
+                    }
+                },
+                {
+                    "id": "node_m3e75zlgu",
+                    "type": "EDGE-print",
+                    "x": 965.3840677373294,
+                    "y": 902.3649373882587,
+                    "data": {
+                        "value": "teste"
+                    }
+                },
+                {
+                    "id": "node_n5ohcllet",
+                    "type": "EDGE-key",
+                    "x": 454.92435807858175,
+                    "y": 1046.4438595481458,
+                    "data": {
+                        "state": "pressed",
+                        "any": true,
+                        "level": false
+                    }
+                },
+                {
+                    "id": "node_j4eq4qpry",
+                    "type": "EDGE-branch",
+                    "x": 736.5230612392622,
+                    "y": 982.0338076886811,
+                    "data": {}
                 }
             ],
             "links": [
@@ -195,6 +233,27 @@
                     "sPort": "exit",
                     "tNode": "node_fccoaillv",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_c9ygqejpz",
+                    "sNode": "node_te44p9iw9",
+                    "sPort": "dyn_4",
+                    "tNode": "node_j4eq4qpry",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_wve2eyt02",
+                    "sNode": "node_j4eq4qpry",
+                    "sPort": "true",
+                    "tNode": "node_m3e75zlgu",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_fsovwcctp",
+                    "sNode": "node_n5ohcllet",
+                    "sPort": "output",
+                    "tNode": "node_j4eq4qpry",
+                    "tPort": "condition"
                 }
             ],
             "comment": ""
@@ -203,8 +262,8 @@
     "activeStateId": "state_1777377905411",
     "startupStateId": null,
     "transform": {
-        "x": -2341.971277551892,
-        "y": -1046.8589058603916,
-        "zoom": 2.076557300585358
+        "x": -258.5408364879278,
+        "y": -546.2365273241089,
+        "zoom": 0.8006027323565889
     }
 }

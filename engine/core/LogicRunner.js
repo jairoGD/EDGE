@@ -1353,12 +1353,17 @@ export class LogicRunner {
                             const key = JSON.stringify((sNode.data && sNode.data.keyName !== undefined) ? sNode.data.keyName : 'Any');
                             const state = (sNode.data && sNode.data.state) ? String(sNode.data.state) : 'hold';
                             const level = !!(sNode.data && sNode.data.level === true);
+                            const anyInput = !!(sNode.data && sNode.data.any === true);
                             const snid = link.sNode.replace(/-/g, '_');
+                            const useAnyForButtons = anyInput && (state === 'pressed' || state === 'hold' || state === 'released');
+                            const downExpr = useAnyForButtons
+                                ? `(input.anyDown ? input.anyDown() : false)`
+                                : `input.down(${key})`;
 
                             let codeSnippet = '0';
                             if (state === 'pressed') {
                                 codeSnippet = `(() => {
-                                    const isDown = input.down(${key});
+                                    const isDown = ${downExpr};
                                     const __stateEntryCounter = Number((context.logicData && context.logicData.__stateEntryCounter) || 0);
                                     if (!${level}) {
                                         const __seen = Number(node_${snid}_data._entryCounterSeen);
@@ -1372,11 +1377,14 @@ export class LogicRunner {
                                     }
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
-                                    return (isDown && !wasDown) ? 1 : 0;
+                                    const justPressed = ${useAnyForButtons
+                                        ? '(input.anyPressed ? input.anyPressed() : (isDown && !wasDown))'
+                                        : '(isDown && !wasDown)'};
+                                    return justPressed ? 1 : 0;
                                 })()`;
                             } else if (state === 'released') {
                                 codeSnippet = `(() => {
-                                    const isDown = input.down(${key});
+                                    const isDown = ${downExpr};
                                     const __stateEntryCounter = Number((context.logicData && context.logicData.__stateEntryCounter) || 0);
                                     if (!${level}) {
                                         const __seen = Number(node_${snid}_data._entryCounterSeen);
@@ -1390,9 +1398,12 @@ export class LogicRunner {
                                     }
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
-                                    return (!isDown && wasDown) ? 1 : 0;
+                                    const justReleased = ${useAnyForButtons
+                                        ? '(input.anyReleased ? input.anyReleased() : (!isDown && wasDown))'
+                                        : '(!isDown && wasDown)'};
+                                    return justReleased ? 1 : 0;
                                 })()`;
-                            } else if (state === 'hold') codeSnippet = `(input.down(${key}) ? 1 : 0)`;
+                            } else if (state === 'hold') codeSnippet = `((${downExpr}) ? 1 : 0)`;
                             else if (state === 'Axis') codeSnippet = `(input.axis ? input.axis(${key}) : 0)`;
                             else if (state === 'Axis2') codeSnippet = `(input.axis2 ? input.axis2(${key}) : {x:0,y:0})`;
 
@@ -3835,17 +3846,30 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _calculateKeyResult(node, logicData, index) {
         const keyName = this.resolveData(node, 'keyName', logicData, null, index);
         const state = this.resolveData(node, 'state', logicData, null, index);
+        const anyRaw = this.resolveData(node, 'any', logicData, null, index);
+        const anyEnabled = (typeof anyRaw === 'string')
+            ? anyRaw.toLowerCase() === 'true'
+            : !!anyRaw;
         const levelRaw = this.resolveData(node, 'level', logicData, null, index);
         const levelEnabled = (typeof levelRaw === 'string')
             ? levelRaw.toLowerCase() === 'true'
             : !!levelRaw;
+        const useAnyForButtons = anyEnabled && (state === 'pressed' || state === 'hold' || state === 'released');
 
         let triggered = false;
         let val = 0;
 
         const input = this.engine.input;
         if (input) {
-            const isDown = input.down(keyName);
+            const isDown = useAnyForButtons
+                ? (typeof input.anyDown === 'function' ? input.anyDown() : input.down(keyName))
+                : input.down(keyName);
+            const anyPressed = useAnyForButtons
+                ? (typeof input.anyPressed === 'function' ? input.anyPressed() : false)
+                : false;
+            const anyReleased = useAnyForButtons
+                ? (typeof input.anyReleased === 'function' ? input.anyReleased() : false)
+                : false;
             if (!node.data) node.data = {};
             const stateEntryCounter = Number(logicData && logicData.__stateEntryCounter) || 0;
             const isEdgeState = state === 'pressed' || state === 'released';
@@ -3868,7 +3892,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             node.data._wasDown = isDown;
 
             if (state === 'pressed') {
-                triggered = (isDown && !wasDown);
+                triggered = useAnyForButtons ? anyPressed : (isDown && !wasDown);
                 val = triggered ? 1 : 0;
             }
             else if (state === 'hold') {
@@ -3876,7 +3900,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 val = triggered ? 1 : 0;
             }
             else if (state === 'released') {
-                triggered = (!isDown && wasDown);
+                triggered = useAnyForButtons ? anyReleased : (!isDown && wasDown);
                 val = triggered ? 1 : 0;
             }
             else if (state === 'Axis') {

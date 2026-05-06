@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "type": "LonoaScene",
+    "type": "EDGEScene",
     "version": 1
   },
   "gravity": -50,
@@ -22,23 +22,6 @@
     "start": 5,
     "depth": 25,
     "minimumIntensity": 0
-  },
-  "sceneDirectionalLight": {
-    "enabled": true,
-    "color": 16777215,
-    "intensity": 1,
-    "castShadow": true,
-    "shadowDistance": 120,
-    "shadowResolution": 2048,
-    "shadowBias": -0.0001,
-    "shadowRadius": 1,
-    "shadowStaticCache": true,
-    "shadowCasterCulling": true,
-    "rotation": {
-      "x": -0.7853981633974483,
-      "y": 0.7853981633974483,
-      "z": 0
-    }
   },
   "scenePostProcessStack": [],
   "objects": [
@@ -66,14 +49,57 @@
       "vars": [],
       "transform": {
         "position": {
-          "x": 0,
-          "y": 0,
-          "z": 0
+          "x": -4.846319405209975,
+          "y": 9.8888982644405,
+          "z": -8.657555258448816
         },
         "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
+          "x": 0.6348779886365685,
+          "y": 0.3537253452837854,
+          "z": -0.24982813783016403
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    },
+    {
+      "uuid": "524ea3eb-d0b6-4ced-86a7-5865709749fe",
+      "name": "Directional Light",
+      "type": "DirectionalLight",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "intensity": 1,
+      "color": 16777215,
+      "enabled": true,
+      "castShadow": true,
+      "shadowBias": -0.0001,
+      "shadowRadius": 1,
+      "shadowResolution": 2048,
+      "shadowSize": 7.046056605924215,
+      "shadowNear": 169.8764349816578,
+      "shadowFar": 272.8450000000001,
+      "useCSM": false,
+      "shadowDistance": 120,
+      "shadowCascades": 3,
+      "shadowStaticCache": true,
+      "shadowCasterCulling": true,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": 8.402363882211878,
+          "y": 8.824311452031385,
+          "z": -5.066920125380445
+        },
+        "rotation": {
+          "x": -1.1196484734560317,
+          "y": -0.2280248060263987,
+          "z": -0.4557519898512148
         },
         "scale": {
           "x": 1,

@@ -113,6 +113,27 @@ export class InputSystem {
         };
     }
 
+    anyDown() {
+        this._ensureGamepadSnapshot();
+        return this._hasAnyKeyboardDown()
+            || this._hasAnyMouseButtonDown()
+            || this._hasAnyGamepadButtonDown();
+    }
+
+    anyPressed() {
+        this._ensureGamepadSnapshot();
+        return this.keysPressed.size > 0
+            || this.mouse.buttonsPressed.size > 0
+            || this._hasAnyGamepadButtonPressed();
+    }
+
+    anyReleased() {
+        this._ensureGamepadSnapshot();
+        return this.keysReleased.size > 0
+            || this.mouse.buttonsReleased.size > 0
+            || this._hasAnyGamepadButtonReleased();
+    }
+
     // --- FRAME LIFECYCLE ---
 
     postUpdate() {
@@ -199,6 +220,43 @@ export class InputSystem {
         if (this._gamepadsPolled) return;
         this._pollGamepads();
         this._gamepadsPolled = true;
+    }
+
+    _hasAnyKeyboardDown() {
+        for (const isDown of this.keys.values()) {
+            if (isDown === true) return true;
+        }
+        return false;
+    }
+
+    _hasAnyMouseButtonDown() {
+        for (const isDown of this.mouse.buttons.values()) {
+            if (isDown === true) return true;
+        }
+        return false;
+    }
+
+    _hasAnyGamepadButtonDown() {
+        for (const isDown of this.gamepads.buttons.values()) {
+            if (isDown === true) return true;
+        }
+        return false;
+    }
+
+    _hasAnyGamepadButtonPressed() {
+        for (const [key, isDown] of this.gamepads.buttons.entries()) {
+            if (!isDown) continue;
+            if (this.gamepads.prevButtons.get(key) !== true) return true;
+        }
+        return false;
+    }
+
+    _hasAnyGamepadButtonReleased() {
+        for (const [key, wasDown] of this.gamepads.prevButtons.entries()) {
+            if (!wasDown) continue;
+            if (this.gamepads.buttons.get(key) !== true) return true;
+        }
+        return false;
     }
 
     _pollGamepads() {
