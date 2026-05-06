@@ -35,6 +35,7 @@ export function createLogicInspectorController(options = {}) {
                 if (!variable) return '';
                 const color = varTypeColor[variable.type] || 'var(--editor-text-muted)';
                 const saveEnabled = !!variable.saveEnabled;
+                const debugEnabled = !!variable.debugEnabled;
                 let valueWidget = '';
 
                 if (variable.type === 'Boolean') {
@@ -83,6 +84,10 @@ export function createLogicInspectorController(options = {}) {
                     <label class="go-var-save-toggle" title="Include this variable in Save Game / Load Game" style="display:flex; align-items:center; justify-content:center; width:22px; height:22px; cursor:pointer; flex:none; border:1px solid ${saveEnabled ? 'var(--editor-accent)' : 'var(--editor-border)'}; border-radius:4px; background:${saveEnabled ? 'rgba(59,130,246,0.18)' : 'var(--editor-bg-elevated)'};">
                         <input type="checkbox" class="go-var-save-enabled" data-vi="${index}" ${saveEnabled ? 'checked' : ''} style="display:none;">
                         <span aria-hidden="true" style="width:14px; height:14px; pointer-events:none; background:${saveEnabled ? 'var(--editor-success)' : 'var(--editor-accent-strong)'}; -webkit-mask-image:url('engine/editor/ui/icons/save.svg'); -webkit-mask-repeat:no-repeat; -webkit-mask-position:center; -webkit-mask-size:contain; mask-image:url('engine/editor/ui/icons/save.svg'); mask-repeat:no-repeat; mask-position:center; mask-size:contain;"></span>
+                    </label>
+                    <label class="go-var-debug-toggle" title="Show this variable in in-game Debug Info" style="display:flex; align-items:center; justify-content:center; width:22px; height:22px; cursor:pointer; flex:none; border:1px solid ${debugEnabled ? 'var(--editor-accent)' : 'var(--editor-border)'}; border-radius:4px; background:${debugEnabled ? 'rgba(59,130,246,0.18)' : 'var(--editor-bg-elevated)'};">
+                        <input type="checkbox" class="go-var-debug-enabled" data-vi="${index}" ${debugEnabled ? 'checked' : ''} style="display:none;">
+                        <span aria-hidden="true" style="width:14px; height:14px; pointer-events:none; background:${debugEnabled ? 'var(--editor-success)' : 'var(--editor-accent-strong)'}; -webkit-mask-image:url('engine/editor/ui/icons/info.svg'); -webkit-mask-repeat:no-repeat; -webkit-mask-position:center; -webkit-mask-size:contain; mask-image:url('engine/editor/ui/icons/info.svg'); mask-repeat:no-repeat; mask-position:center; mask-size:contain;"></span>
                     </label>
                     <input type="text" class="go-var-name" data-vi="${index}" value="${variable.name}" placeholder="name">
                     <select class="go-var-type" data-vi="${index}" style="color:${color};">

@@ -29,12 +29,13 @@ function normalizeProjectTags(tags) {
 
 function normalizeGlobalVariable(variable) {
     if (!variable || typeof variable !== 'object') {
-        return { name: '', type: 'String', value: '', saveEnabled: false };
+        return { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
     }
 
     if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
         const type = String(variable.type || 'String');
         const saveEnabled = !!variable.saveEnabled;
+        const debugEnabled = !!variable.debugEnabled;
         let value = variable.value;
         if (type === 'Vector2') {
             value = {
@@ -67,7 +68,8 @@ function normalizeGlobalVariable(variable) {
             name: String(variable.name || ''),
             type,
             value,
-            saveEnabled
+            saveEnabled,
+            debugEnabled
         };
     }
 
@@ -75,7 +77,8 @@ function normalizeGlobalVariable(variable) {
         name: String(variable.name || ''),
         type: 'String',
         value: variable.val == null ? '' : variable.val,
-        saveEnabled: false
+        saveEnabled: false,
+        debugEnabled: false
     };
 }
 

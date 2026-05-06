@@ -149,6 +149,8 @@ export class PointLight {
             vars: this.vars.map(v => ({
                 name: v.name,
                 type: v.type,
+                saveEnabled: !!v.saveEnabled,
+                debugEnabled: !!v.debugEnabled,
                 value: v.type === 'Object' && v.value && v.value.uuid ? { uuid: v.value.uuid, name: v.value.name } : v.value
             })),
             transform: {
@@ -183,7 +185,13 @@ export class PointLight {
             this.scripts = data.scripts.map(s => ({ path: s.path, enabled: s.enabled !== undefined ? s.enabled : true, instance: null, state: s.state || {}, _started: false }));
         }
         if (data.vars) {
-            this.vars = data.vars.map(v => ({ name: v.name, type: v.type, value: v.value }));
+            this.vars = data.vars.map(v => ({
+                name: v.name,
+                type: v.type,
+                value: v.value,
+                saveEnabled: !!v.saveEnabled,
+                debugEnabled: !!v.debugEnabled
+            }));
         }
     }
 

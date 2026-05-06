@@ -2229,6 +2229,48 @@
             background: var(--editor-success);
         }
 
+        .gc-global-var-debug-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            flex: none;
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            background: var(--editor-bg-elevated);
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .gc-global-var-row[data-debug-enabled="true"] .gc-global-var-debug-toggle {
+            border-color: var(--editor-accent);
+            background: rgba(59, 130, 246, 0.18);
+        }
+
+        .gc-global-var-debug-enabled {
+            display: none;
+        }
+
+        .gc-global-var-debug-icon {
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+            background: var(--editor-accent-strong);
+            -webkit-mask-image: url('engine/editor/ui/icons/info.svg');
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-image: url('engine/editor/ui/icons/info.svg');
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+        }
+
+        .gc-global-var-row[data-debug-enabled="true"] .gc-global-var-debug-icon {
+            background: var(--editor-success);
+        }
+
         .gc-global-var-name {
             min-width: 0;
         }
@@ -4488,7 +4530,7 @@
                         onclick="document.getElementById('chk-show-engine-stats').click()">
                         <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
                             onclick="event.stopPropagation()" class="menu-check-input">
-                        Show Engine Stats
+                        Show Debug Info
                     </a>
                     <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
@@ -4748,7 +4790,6 @@
 </body>
 
 </html>
-
 
 
 

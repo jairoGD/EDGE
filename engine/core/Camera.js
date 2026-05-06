@@ -527,6 +527,8 @@ export class Camera {
             vars: this.vars.map(v => ({
                 name: v.name,
                 type: v.type,
+                saveEnabled: !!v.saveEnabled,
+                debugEnabled: !!v.debugEnabled,
                 value: v.type === 'Object' && v.value && v.value.uuid ? { uuid: v.value.uuid, name: v.value.name } : v.value
             })),
             transform: {
@@ -580,7 +582,9 @@ export class Camera {
             this.vars = data.vars.map(v => ({
                 name: v.name,
                 type: v.type,
-                value: v.value
+                value: v.value,
+                saveEnabled: !!v.saveEnabled,
+                debugEnabled: !!v.debugEnabled
             }));
         }
 

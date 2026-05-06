@@ -1084,6 +1084,27 @@ export class Engine {
                 const fpsEl = document.getElementById('fps-counter');
                 if (fpsEl) {
                     const info = this.renderer.info;
+                    const debugRows = this._collectDebugStatsVariableRows();
+                    const maxDebugRows = 18;
+                    const debugRowsHtml = debugRows
+                        .slice(0, maxDebugRows)
+                        .map((entry) => (
+                            `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+                            `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
+                            `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
+                            `</div>`
+                        ))
+                        .join('');
+                    const debugOverflowHtml = debugRows.length > maxDebugRows
+                        ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
+                        : '';
+                    const debugSectionHtml = debugRowsHtml
+                        ? `
+                            <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
+                            ${debugRowsHtml}
+                            ${debugOverflowHtml}
+                        `
+                        : '';
                     fpsEl.innerHTML = `
                         <div style="color: #fff; font-weight: bold; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 2px;">Engine Stats</div>
                         <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
@@ -1098,6 +1119,7 @@ export class Engine {
                             <span>Tris:</span><span>${info.render.triangles}</span>
                             <span>Geometries:</span><span>${info.memory.geometries}</span>
                             <span>Textures:</span><span>${info.memory.textures}</span>
+                            ${debugSectionHtml}
                         </div>
                     `;
                 }
@@ -13152,7 +13174,7 @@ export class Engine {
 
     _normalizeLogicVariableDescriptor(variable) {
         if (!variable || typeof variable !== 'object') {
-            return { name: '', type: 'String', value: '', saveEnabled: false };
+            return { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         }
 
         if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
@@ -13186,7 +13208,8 @@ export class Engine {
                 name: String(variable.name || ''),
                 type,
                 value,
-                saveEnabled: !!variable.saveEnabled
+                saveEnabled: !!variable.saveEnabled,
+                debugEnabled: !!variable.debugEnabled
             };
         }
 
@@ -13194,7 +13217,8 @@ export class Engine {
             name: String(variable.name || ''),
             type: 'String',
             value: variable.val == null ? '' : variable.val,
-            saveEnabled: false
+            saveEnabled: false,
+            debugEnabled: false
         };
     }
 
@@ -13263,6 +13287,95 @@ export class Engine {
             ? window.gcData
             : {};
         return Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
+    }
+
+    _escapeDebugStatsHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    _formatLogicVariableValueForDebugStats(type, value) {
+        const formatNumber = (raw) => {
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return String(raw);
+            const rounded = Math.round(n * 1000) / 1000;
+            return String(rounded);
+        };
+
+        if (type === 'Vector2') {
+            const x = value && typeof value === 'object' ? value.x : 0;
+            const y = value && typeof value === 'object' ? value.y : 0;
+            return `(${formatNumber(x)}, ${formatNumber(y)})`;
+        }
+
+        if (type === 'Vector3') {
+            const x = value && typeof value === 'object' ? value.x : 0;
+            const y = value && typeof value === 'object' ? value.y : 0;
+            const z = value && typeof value === 'object' ? value.z : 0;
+            return `(${formatNumber(x)}, ${formatNumber(y)}, ${formatNumber(z)})`;
+        }
+
+        if (type === 'Array') {
+            return `[${Array.isArray(value) ? value.length : 0}]`;
+        }
+
+        if (type === 'Object') {
+            if (!value || typeof value !== 'object') return 'null';
+            const objectName = String(value.name || '').trim();
+            if (objectName) return objectName;
+            const objectUUID = String(value.uuid || '').trim();
+            if (objectUUID) return `#${objectUUID.slice(0, 8)}`;
+            return 'Object';
+        }
+
+        if (type === 'Boolean') {
+            return value ? 'true' : 'false';
+        }
+
+        if (type === 'Float' || type === 'Int') {
+            return formatNumber(value);
+        }
+
+        if (value == null) return String(value);
+        if (typeof value === 'string') return value;
+        if (typeof value === 'number') return formatNumber(value);
+        if (typeof value === 'boolean') return value ? 'true' : 'false';
+
+        try {
+            const serialized = JSON.stringify(value);
+            return serialized.length > 60 ? `${serialized.slice(0, 57)}...` : serialized;
+        } catch (_error) {
+            return '[Object]';
+        }
+    }
+
+    _collectDebugStatsVariableRows() {
+        const rows = [];
+        const pushRows = (ownerName, variables) => {
+            if (!Array.isArray(variables)) return;
+            variables.forEach((variable) => {
+                const normalized = this._normalizeLogicVariableDescriptor(variable);
+                const varName = String(normalized.name || '').trim();
+                if (!varName || !normalized.debugEnabled) return;
+                rows.push({
+                    owner: String(ownerName || 'Object').trim() || 'Object',
+                    name: varName,
+                    value: this._formatLogicVariableValueForDebugStats(normalized.type, normalized.value)
+                });
+            });
+        };
+
+        pushRows('Global', this._getCurrentGlobalLogicVariables());
+        (this.gameObjects || []).forEach((gameObject) => {
+            if (!gameObject) return;
+            pushRows(gameObject.name || 'Object', gameObject.vars);
+        });
+
+        return rows;
     }
 
     _collectSaveGamePayload() {

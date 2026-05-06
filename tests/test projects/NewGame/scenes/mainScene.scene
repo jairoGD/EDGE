@@ -104,6 +104,7 @@
           "name": "blocoCinza",
           "type": "Float",
           "saveEnabled": false,
+          "debugEnabled": false,
           "value": 0
         }
       ],
@@ -355,7 +356,15 @@
         }
       ],
       "tags": [],
-      "vars": [],
+      "vars": [
+        {
+          "name": "checkComboHit",
+          "type": "Boolean",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": false
+        }
+      ],
       "children": []
     },
     {
@@ -519,7 +528,15 @@
       "tags": [
         "obstacle"
       ],
-      "vars": [],
+      "vars": [
+        {
+          "name": "newVar",
+          "type": "Float",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 0
+        }
+      ],
       "children": []
     },
     {
@@ -598,7 +615,15 @@
       "tags": [
         "obstacle"
       ],
-      "vars": [],
+      "vars": [
+        {
+          "name": "newVar",
+          "type": "Float",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 0
+        }
+      ],
       "children": []
     },
     {
@@ -1302,6 +1327,7 @@
           "name": "blocoCinza",
           "type": "Float",
           "saveEnabled": false,
+          "debugEnabled": false,
           "value": 0
         }
       ],

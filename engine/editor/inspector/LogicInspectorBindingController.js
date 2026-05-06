@@ -136,7 +136,7 @@ export function createLogicInspectorBindingController(options = {}) {
             const addButton = event.target.closest('#go-var-add');
             if (addButton) {
                 if (!obj.vars) obj.vars = [];
-                obj.vars.push({ name: 'newVar', type: 'Float', value: 0, saveEnabled: false });
+                obj.vars.push({ name: 'newVar', type: 'Float', value: 0, saveEnabled: false, debugEnabled: false });
                 markSceneDirty();
                 refreshInspector();
                 return;
@@ -149,6 +149,19 @@ export function createLogicInspectorBindingController(options = {}) {
                 if (checkbox && obj.vars[index]) {
                     checkbox.checked = !checkbox.checked;
                     obj.vars[index].saveEnabled = checkbox.checked;
+                    markSceneDirty();
+                    refreshInspector();
+                }
+                return;
+            }
+
+            const debugToggle = event.target.closest('.go-var-debug-toggle');
+            if (debugToggle) {
+                const checkbox = debugToggle.querySelector('.go-var-debug-enabled');
+                const index = parseInt(checkbox?.dataset.vi, 10);
+                if (checkbox && obj.vars[index]) {
+                    checkbox.checked = !checkbox.checked;
+                    obj.vars[index].debugEnabled = checkbox.checked;
                     markSceneDirty();
                     refreshInspector();
                 }
@@ -245,6 +258,14 @@ export function createLogicInspectorBindingController(options = {}) {
             if (saveCheckbox) {
                 const index = parseInt(saveCheckbox.dataset.vi, 10);
                 if (obj.vars[index]) obj.vars[index].saveEnabled = !!saveCheckbox.checked;
+                markSceneDirty();
+                return;
+            }
+
+            const debugCheckbox = event.target.closest('.go-var-debug-enabled');
+            if (debugCheckbox) {
+                const index = parseInt(debugCheckbox.dataset.vi, 10);
+                if (obj.vars[index]) obj.vars[index].debugEnabled = !!debugCheckbox.checked;
                 markSceneDirty();
                 return;
             }
