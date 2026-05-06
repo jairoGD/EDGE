@@ -744,7 +744,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object' },
-                    { id: 'notVisible', label: 'Not Visible', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true },
                     { id: 'includeChildren', label: 'Include Children', type: 'toggle', inline: true, defaultValue: false }
                 ],
                 outputs: [

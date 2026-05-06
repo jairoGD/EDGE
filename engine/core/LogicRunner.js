@@ -10,7 +10,7 @@ import { EventNodeExecutionService } from './services/EventNodeExecutionService.
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=4';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=5';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -1357,7 +1357,7 @@ export class LogicRunner {
                             const snid = link.sNode.replace(/-/g, '_');
                             const useAnyForButtons = anyInput && (state === 'pressed' || state === 'hold' || state === 'released');
                             const downExpr = useAnyForButtons
-                                ? `(input.anyDown ? input.anyDown() : false)`
+                                ? `input.anyDown()`
                                 : `input.down(${key})`;
 
                             let codeSnippet = '0';
@@ -1378,7 +1378,7 @@ export class LogicRunner {
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
                                     const justPressed = ${useAnyForButtons
-                                        ? '(input.anyPressed ? input.anyPressed() : (isDown && !wasDown))'
+                                        ? '(input.anyPressed())'
                                         : '(isDown && !wasDown)'};
                                     return justPressed ? 1 : 0;
                                 })()`;
@@ -1399,13 +1399,13 @@ export class LogicRunner {
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
                                     const justReleased = ${useAnyForButtons
-                                        ? '(input.anyReleased ? input.anyReleased() : (!isDown && wasDown))'
+                                        ? '(input.anyReleased())'
                                         : '(!isDown && wasDown)'};
                                     return justReleased ? 1 : 0;
                                 })()`;
                             } else if (state === 'hold') codeSnippet = `((${downExpr}) ? 1 : 0)`;
-                            else if (state === 'Axis') codeSnippet = `(input.axis ? input.axis(${key}) : 0)`;
-                            else if (state === 'Axis2') codeSnippet = `(input.axis2 ? input.axis2(${key}) : {x:0,y:0})`;
+                            else if (state === 'Axis') codeSnippet = `input.axis(${key})`;
+                            else if (state === 'Axis2') codeSnippet = `input.axis2(${key})`;
 
                             return `(node_${snid}_data["output"] = ${codeSnippet})${component ? '["' + component + '"]' : ''}`;
                         }
@@ -3846,14 +3846,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _calculateKeyResult(node, logicData, index) {
         const keyName = this.resolveData(node, 'keyName', logicData, null, index);
         const state = this.resolveData(node, 'state', logicData, null, index);
-        const anyRaw = this.resolveData(node, 'any', logicData, null, index);
-        const anyEnabled = (typeof anyRaw === 'string')
-            ? anyRaw.toLowerCase() === 'true'
-            : !!anyRaw;
-        const levelRaw = this.resolveData(node, 'level', logicData, null, index);
-        const levelEnabled = (typeof levelRaw === 'string')
-            ? levelRaw.toLowerCase() === 'true'
-            : !!levelRaw;
+        const anyEnabled = !!this.resolveData(node, 'any', logicData, null, index);
+        const levelEnabled = !!this.resolveData(node, 'level', logicData, null, index);
         const useAnyForButtons = anyEnabled && (state === 'pressed' || state === 'hold' || state === 'released');
 
         let triggered = false;
@@ -3862,13 +3856,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const input = this.engine.input;
         if (input) {
             const isDown = useAnyForButtons
-                ? (typeof input.anyDown === 'function' ? input.anyDown() : input.down(keyName))
+                ? input.anyDown()
                 : input.down(keyName);
             const anyPressed = useAnyForButtons
-                ? (typeof input.anyPressed === 'function' ? input.anyPressed() : false)
+                ? input.anyPressed()
                 : false;
             const anyReleased = useAnyForButtons
-                ? (typeof input.anyReleased === 'function' ? input.anyReleased() : false)
+                ? input.anyReleased()
                 : false;
             if (!node.data) node.data = {};
             const stateEntryCounter = Number(logicData && logicData.__stateEntryCounter) || 0;
@@ -3904,11 +3898,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 val = triggered ? 1 : 0;
             }
             else if (state === 'Axis') {
-                val = input.axis ? input.axis(keyName) : 0;
+                val = input.axis(keyName);
                 triggered = true;
             }
             else if (state === 'Axis2') {
-                val = input.axis2 ? input.axis2(keyName) : { x: 0, y: 0 };
+                val = input.axis2(keyName);
                 triggered = true;
             }
         }

@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=80';
+import { NodeRegistry } from './NodeRegistry.js?v=82';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -7000,7 +7000,6 @@ const LogicUI = {
             : ((window.gcData && typeof window.gcData === 'object') ? window.gcData : {});
         const actions = Array.isArray(gcData.actions) ? gcData.actions : [];
         const axes = Array.isArray(gcData.axes) ? gcData.axes : [];
-        const legacyMappings = Array.isArray(gcData.inputMappings) ? gcData.inputMappings : [];
 
         const actionEntries = [];
         const axisEntries = [];
@@ -7015,12 +7014,6 @@ const LogicUI = {
             if (!name) return;
             axisEntries.push({ value: name, kind: 'Axis' });
         });
-        legacyMappings.forEach((entry) => {
-            const name = String(entry && entry.action ? entry.action : '').trim();
-            if (!name) return;
-            actionEntries.push({ value: name, kind: 'Action' });
-        });
-
         const dedupeEntries = (entries) => {
             const out = [];
             const seen = new Set();

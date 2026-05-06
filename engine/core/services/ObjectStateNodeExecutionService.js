@@ -131,12 +131,12 @@ export class ObjectStateNodeExecutionService {
         if (node.type === 'EDGE-set-visibility') {
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
-            const notVisible = !!runtime.resolveData(node, 'notVisible');
+            const visible = !!runtime.resolveData(node, 'visible');
             const includeChildren = !!runtime.resolveData(node, 'includeChildren');
             const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
             if (target) {
                 if (objectApi && typeof objectApi.setVisibility === 'function') {
-                    objectApi.setVisibility(target, notVisible, { includeChildren });
+                    objectApi.setVisibility(target, !visible, { includeChildren });
                 } else {
                     this._emitUnavailableApi(runtime, node, 'EDGE.Object.setVisibility');
                 }
