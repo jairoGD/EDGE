@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=107';
+import { LogicSystem } from '../logic/LogicSystem.js?v=108';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -1383,6 +1383,17 @@ export function createPanelContent(type, panel) {
             panel.logicSystem = new LogicSystem(logicSubContainer);
         }
         const logicSystem = panel.logicSystem;
+        container._panelSetVisible = (visible) => {
+            if (logicSystem && typeof logicSystem.setPanelActive === 'function') {
+                logicSystem.setPanelActive(visible !== false);
+            }
+        };
+        container._panelCleanup = () => {
+            if (logicSystem && typeof logicSystem.setPanelActive === 'function') {
+                logicSystem.setPanelActive(false);
+            }
+        };
+        container._panelSetVisible(true);
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
         emitLogicTraceSubscription();
         if (typeof window.refreshLogicStates === 'function') {

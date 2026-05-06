@@ -58,6 +58,7 @@ export class LogicSystem {
 
         // Performance state
         this.rafId = null;
+        this._panelActive = true;
         this.mouseState = { clientX: 0, clientY: 0, shiftKey: false, needsUpdate: false };
         this.runtimeLinkHighlights = new Map();
         this._runtimeHighlightSweepCursor = 0;
@@ -93,8 +94,13 @@ export class LogicSystem {
     }
 
     startLoop() {
+        if (!this._panelActive) return;
         if (this.rafId) cancelAnimationFrame(this.rafId);
         const loop = () => {
+            if (!this._panelActive) {
+                this.rafId = null;
+                return;
+            }
             this._emitLogicWireTraceHeartbeat();
             this._animateRuntimeExecutionHighlights();
             this._tickRuntimeExecutionHighlights();
@@ -102,6 +108,24 @@ export class LogicSystem {
             this.rafId = requestAnimationFrame(loop);
         };
         this.rafId = requestAnimationFrame(loop);
+    }
+
+    stopLoop() {
+        if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
+    }
+
+    setPanelActive(isActive = true) {
+        const nextActive = isActive !== false;
+        if (this._panelActive === nextActive) return;
+        this._panelActive = nextActive;
+        if (this._panelActive) {
+            this.startLoop();
+        } else {
+            this.stopLoop();
+        }
     }
 
     _enableLogicWireTraceBridgeFlag() {

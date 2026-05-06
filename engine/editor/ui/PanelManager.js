@@ -72,6 +72,16 @@ function createPanelIconElement(type, options = {}) {
     return icon;
 }
 
+function notifyPanelVisibility(panel, isVisible) {
+    const contentRoot = panel && panel.content ? panel.content.firstElementChild : null;
+    if (!contentRoot || typeof contentRoot._panelSetVisible !== 'function') return;
+    try {
+        contentRoot._panelSetVisible(isVisible === true);
+    } catch (error) {
+        console.warn('[Editor] Panel visibility hook failed:', error);
+    }
+}
+
 export class Panel {
     constructor(manager, type, parent = null, options = {}) {
         this.manager = manager;
@@ -456,6 +466,7 @@ export class TabGroup {
         this.activePanel = null;
         this.isFloating = false;
         this.resizeHandles = [];
+        this.tabRecords = new Map();
 
         this.element = document.createElement('div');
         this.element.className = 'tab-group';
@@ -599,21 +610,54 @@ export class TabGroup {
 
     setActivePanel(panel) {
         if (!this.containsPanel(panel)) return;
+        const previousPanel = this.activePanel;
         this.activePanel = panel;
+        this._syncPanelVisibility();
+
+        if (this.tabRecords.size !== this.panels.length) {
+            this.renderTabs();
+            return;
+        }
+
+        if (previousPanel) {
+            const previousRecord = this.tabRecords.get(previousPanel);
+            if (previousRecord) this._applyTabVisualState(previousRecord, false);
+        }
+        const nextRecord = this.tabRecords.get(panel);
+        if (nextRecord) {
+            this._applyTabVisualState(nextRecord, true);
+        } else {
+            this.renderTabs();
+        }
+    }
+
+    _syncPanelVisibility() {
         this.panels.forEach((entry) => {
-            entry.element.style.display = entry === panel ? 'flex' : 'none';
+            const isVisible = entry === this.activePanel;
+            entry.element.style.display = isVisible ? 'flex' : 'none';
+            notifyPanelVisibility(entry, isVisible);
         });
-        this.renderTabs();
+    }
+
+    _applyTabVisualState(record, isActive) {
+        if (!record) return;
+        record.isActive = isActive === true;
+        const { tab, icon, close } = record;
+        tab.style.background = record.isActive ? 'var(--editor-surface-2)' : 'transparent';
+        tab.style.color = record.isActive ? 'var(--editor-text)' : 'var(--editor-text-muted)';
+        tab.style.borderBottom = record.isActive ? '2px solid var(--editor-accent)' : '2px solid transparent';
+        icon.style.backgroundColor = record.isActive ? 'var(--editor-text)' : 'var(--editor-text-muted)';
+        close.style.color = record.isActive ? 'var(--editor-text-soft)' : 'var(--editor-text-muted)';
     }
 
     renderTabs() {
         this.tabsStrip.innerHTML = '';
+        this.tabRecords.clear();
         this.panels.forEach((panel) => {
             const tab = document.createElement('button');
-            const isActive = panel === this.activePanel;
             const icon = createPanelIconElement(panel.type, {
                 className: 'panel-tab-icon',
-                color: isActive ? 'var(--editor-text)' : 'var(--editor-text-muted)',
+                color: 'var(--editor-text-muted)',
                 size: 20
             });
             const label = document.createElement('span');
@@ -621,8 +665,8 @@ export class TabGroup {
             tab.type = 'button';
             tab.title = panel.getDisplayName();
             tab.style.border = 'none';
-            tab.style.background = isActive ? 'var(--editor-surface-2)' : 'transparent';
-            tab.style.color = isActive ? 'var(--editor-text)' : 'var(--editor-text-muted)';
+            tab.style.background = 'transparent';
+            tab.style.color = 'var(--editor-text-muted)';
             tab.style.height = '100%';
             tab.style.maxWidth = '180px';
             tab.style.padding = '0 4px 0 10px';
@@ -637,7 +681,7 @@ export class TabGroup {
             tab.style.whiteSpace = 'nowrap';
             tab.style.overflow = 'hidden';
             tab.style.textOverflow = 'ellipsis';
-            tab.style.borderBottom = isActive ? '2px solid var(--editor-accent)' : '2px solid transparent';
+            tab.style.borderBottom = '2px solid transparent';
 
             label.innerText = panel.getDisplayName();
             label.style.flex = '1';
@@ -655,17 +699,18 @@ export class TabGroup {
             close.style.height = '16px';
             close.style.flex = '0 0 16px';
             close.style.borderRadius = '3px';
-            close.style.color = isActive ? 'var(--editor-text-soft)' : 'var(--editor-text-muted)';
+            close.style.color = 'var(--editor-text-muted)';
             close.style.fontSize = '13px';
             close.style.lineHeight = '1';
             close.style.pointerEvents = 'auto';
+            const record = { panel, tab, icon, close, isActive: false };
             close.onmouseover = () => {
                 close.style.background = 'var(--editor-surface-4)';
                 close.style.color = 'var(--editor-text)';
             };
             close.onmouseout = () => {
                 close.style.background = 'transparent';
-                close.style.color = isActive ? 'var(--editor-text-soft)' : 'var(--editor-text-muted)';
+                close.style.color = record.isActive ? 'var(--editor-text-soft)' : 'var(--editor-text-muted)';
             };
             close.onclick = (event) => {
                 event.preventDefault();
@@ -674,7 +719,7 @@ export class TabGroup {
             };
 
             tab.onmouseover = () => {
-                if (!isActive) {
+                if (!record.isActive) {
                     tab.style.color = 'var(--editor-text)';
                     tab.style.background = 'var(--editor-surface-2)';
                     icon.style.backgroundColor = 'var(--editor-text)';
@@ -682,7 +727,7 @@ export class TabGroup {
                 }
             };
             tab.onmouseout = () => {
-                if (!isActive) {
+                if (!record.isActive) {
                     tab.style.color = 'var(--editor-text-muted)';
                     tab.style.background = 'transparent';
                     icon.style.backgroundColor = 'var(--editor-text-muted)';
@@ -699,7 +744,10 @@ export class TabGroup {
             tab.appendChild(label);
             tab.appendChild(close);
             this.tabsStrip.appendChild(tab);
+            this.tabRecords.set(panel, record);
+            this._applyTabVisualState(record, panel === this.activePanel);
         });
+        this._syncPanelVisibility();
     }
 
     makeFloating(x, y, w = 500, h = 400) {
@@ -846,44 +894,48 @@ export class Split {
     }
 
     _initResize(handle) {
-        let isDragging = false;
-
         handle.addEventListener('mousedown', (e) => {
-            isDragging = true;
+            if (e.button !== 0) return;
+
+            let isDragging = true;
             document.body.style.cursor = handle.style.cursor;
-            e.preventDefault();
-        });
 
-        window.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
+            const onMouseMove = (moveEvent) => {
+                if (!isDragging) return;
 
-            const rect = this.element.getBoundingClientRect();
-            if (this.direction === 'horizontal') {
-                const x = e.clientX - rect.left;
-                this.ratio = Math.max(0.02, Math.min(0.98, x / rect.width));
-            } else {
-                const y = e.clientY - rect.top;
-                this.ratio = Math.max(0.02, Math.min(0.98, y / rect.height));
-            }
-            this.updateRatio();
+                const rect = this.element.getBoundingClientRect();
+                if (this.direction === 'horizontal') {
+                    const x = moveEvent.clientX - rect.left;
+                    this.ratio = Math.max(0.02, Math.min(0.98, x / rect.width));
+                } else {
+                    const y = moveEvent.clientY - rect.top;
+                    this.ratio = Math.max(0.02, Math.min(0.98, y / rect.height));
+                }
+                this.updateRatio();
 
-            // Dispatch window resize for canvas
-            window.dispatchEvent(new Event('resize'));
-        });
+                // Dispatch window resize for canvas
+                window.dispatchEvent(new Event('resize'));
+            };
 
-        window.addEventListener('mouseup', (e) => {
-            // Don't interfere with input/button/select elements
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') {
-                return;
-            }
-
-            if (isDragging) {
+            const stopDragging = () => {
+                if (!isDragging) return;
                 isDragging = false;
                 document.body.style.cursor = 'default';
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
                 if (this.manager && typeof this.manager.schedulePersistLayout === 'function') {
                     this.manager.schedulePersistLayout();
                 }
-            }
+            };
+
+            const onMouseUp = () => {
+                stopDragging();
+            };
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+            e.preventDefault();
+            e.stopPropagation();
         });
     }
 }
@@ -1324,8 +1376,6 @@ export class LayoutManager {
             this.rootElement.appendChild(this.root.element);
         }
 
-        this.refreshContent(sourcePanel);
-
         setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
         this.schedulePersistLayout();
     }
@@ -1417,7 +1467,6 @@ export class LayoutManager {
             tabGroup.addPanel(sourcePanel, { activate: true });
         }
 
-        this.refreshContent(sourcePanel);
         setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
         this.schedulePersistLayout();
     }
@@ -1451,7 +1500,6 @@ export class LayoutManager {
 
         tabGroup.addPanel(sourcePanel, { activate: true });
         this.bringPanelToFront(tabGroup);
-        this.refreshContent(sourcePanel);
         setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
         this.schedulePersistLayout();
     }
@@ -1560,7 +1608,6 @@ export class LayoutManager {
             this.rootElement.innerHTML = '';
             this.root = newSplit;
             this.rootElement.appendChild(this.root.element);
-            this.refreshContent(sourcePanel);
             setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
             this.schedulePersistLayout();
             return;
@@ -1594,7 +1641,6 @@ export class LayoutManager {
             this.rootElement.appendChild(this.root.element);
         }
 
-        this.refreshContent(sourcePanel);
         setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
         this.schedulePersistLayout();
     }
