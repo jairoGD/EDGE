@@ -11,7 +11,7 @@ import { N8AOPass } from './postprocess/passes/N8AO.js?v=4';
 import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
-import { InputSystem } from './InputSystem.js?v=105'; // Mapping Input System
+import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
 import { GameObject } from './GameObject.js?v=119';
 import { Camera } from './Camera.js?v=106';
 import { DirectionalLight } from './DirectionalLight.js?v=105';
@@ -25,7 +25,7 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=192';
+import { LogicRunner } from './LogicRunner.js?v=195';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -128,6 +128,9 @@ export class Engine {
         this._activeTriggerPairs = new Map();
         this.physicsEventQueue = null;
         this.characterController = null;
+        this._physicsStepActive = false;
+        this._deferredPhysicsBodyInits = new Map();
+        this._deferredRigidBodyRemovals = new Map();
         this._logicMessageIdCounter = 0;
         this._animationIntentFrame = 0;
         this._faceOrientationWorldPosition = new THREE.Vector3();
@@ -1084,6 +1087,27 @@ export class Engine {
                 const fpsEl = document.getElementById('fps-counter');
                 if (fpsEl) {
                     const info = this.renderer.info;
+                    const debugRows = this._collectDebugStatsVariableRows();
+                    const maxDebugRows = 18;
+                    const debugRowsHtml = debugRows
+                        .slice(0, maxDebugRows)
+                        .map((entry) => (
+                            `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+                            `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
+                            `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
+                            `</div>`
+                        ))
+                        .join('');
+                    const debugOverflowHtml = debugRows.length > maxDebugRows
+                        ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
+                        : '';
+                    const debugSectionHtml = debugRowsHtml
+                        ? `
+                            <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
+                            ${debugRowsHtml}
+                            ${debugOverflowHtml}
+                        `
+                        : '';
                     fpsEl.innerHTML = `
                         <div style="color: #fff; font-weight: bold; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 2px;">Engine Stats</div>
                         <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
@@ -1098,6 +1122,7 @@ export class Engine {
                             <span>Tris:</span><span>${info.render.triangles}</span>
                             <span>Geometries:</span><span>${info.memory.geometries}</span>
                             <span>Textures:</span><span>${info.memory.textures}</span>
+                            ${debugSectionHtml}
                         </div>
                     `;
                 }
@@ -1160,13 +1185,21 @@ export class Engine {
                 : (1 / 60);
             // Clamp physics delta to avoid solver explosions after stalls/focus changes.
             const deltaTime = Math.min(rawDeltaTime, 1 / 30);
+            this._physicsStepActive = true;
+            try {
 
             // Keep Rapier simulation in sync with real frame delta.
-            if (this.physicsWorld.integrationParameters) {
-                this.physicsWorld.integrationParameters.dt = deltaTime;
-            }
-            if (Object.prototype.hasOwnProperty.call(this.physicsWorld, 'timestep')) {
-                this.physicsWorld.timestep = deltaTime;
+            // IMPORTANT: set dt through a single API path per frame.
+            // Writing both `integrationParameters.dt` and `timestep` can trigger
+            // unsafe aliasing in wasm-bindgen on some Rapier builds.
+            try {
+                if (Object.prototype.hasOwnProperty.call(this.physicsWorld, 'timestep')) {
+                    this.physicsWorld.timestep = deltaTime;
+                } else if (this.physicsWorld.integrationParameters) {
+                    this.physicsWorld.integrationParameters.dt = deltaTime;
+                }
+            } catch (error) {
+                console.error('[Physics] Failed to set Rapier timestep:', error);
             }
 
             // Track per-body transform deltas between physics frames.
@@ -1635,8 +1668,10 @@ export class Engine {
                 }
             });
 
-            if (this.physicsEventQueue) this.physicsWorld.step(this.physicsEventQueue);
-            else this.physicsWorld.step();
+            // Always step without EventQueue.
+            // We don't consume Rapier events anywhere in the engine right now, and
+            // avoiding stepWithEvents prevents wasm aliasing/re-entrancy crashes.
+            this.physicsWorld.step();
 
             // Check for collisions to trigger logic events
             this.checkCollisions();
@@ -1650,6 +1685,10 @@ export class Engine {
                 }
             }
             this.stats.physics = performance.now() - pStart;
+            } finally {
+                this._physicsStepActive = false;
+            }
+            this._flushDeferredPhysicsMutations();
         }
 
         // 3. Update for Scripts
@@ -1796,9 +1835,10 @@ export class Engine {
         // Rapier is global via window.RAPIER
         const gravity = { x: 0.0, y: this.gravity, z: 0.0 };
         this.physicsWorld = new RAPIER.World(gravity);
-        this.physicsEventQueue = (typeof RAPIER.EventQueue === 'function')
-            ? new RAPIER.EventQueue(true)
-            : null;
+        // EventQueue intentionally disabled: the editor/runtime uses its own
+        // collision/trigger resolution path and doesn't drain Rapier events.
+        // Keeping step() queue-free avoids unstable aliasing paths in Rapier WASM.
+        this.physicsEventQueue = null;
 
         // Initialize Physics Debug Drawer
         this.debugDrawer = new RapierDebugDrawer(this.scene, this.physicsWorld);
@@ -6088,6 +6128,59 @@ export class Engine {
         return null;
     }
 
+    deferPhysicsBodyInit(go) {
+        if (!go || !this.physicsWorld) return false;
+        if (!this._physicsStepActive) return false;
+        const key = go.uuid ? String(go.uuid) : String(Math.random());
+        this._deferredPhysicsBodyInits.set(key, go);
+        return true;
+    }
+
+    deferRigidBodyRemoval(body) {
+        if (!body || !this.physicsWorld) return false;
+        if (!this._physicsStepActive) return false;
+        const handle = Number(body.handle);
+        const key = Number.isFinite(handle) ? String(handle) : `rb_${this._deferredRigidBodyRemovals.size}`;
+        this._deferredRigidBodyRemovals.set(key, body);
+        return true;
+    }
+
+    _flushDeferredPhysicsMutations() {
+        if (this._physicsStepActive || !this.physicsWorld) return;
+        let guard = 0;
+        while (
+            guard < 8
+            && (this._deferredRigidBodyRemovals.size > 0 || this._deferredPhysicsBodyInits.size > 0)
+        ) {
+            guard += 1;
+
+            const removals = Array.from(this._deferredRigidBodyRemovals.values());
+            this._deferredRigidBodyRemovals.clear();
+            removals.forEach((body) => {
+                if (!body || !this.physicsWorld) return;
+                try {
+                    this.physicsWorld.removeRigidBody(body);
+                } catch (error) {
+                    console.error('[Physics] Deferred rigid body removal failed:', error);
+                }
+            });
+
+            const inits = Array.from(this._deferredPhysicsBodyInits.values());
+            this._deferredPhysicsBodyInits.clear();
+            inits.forEach((go) => {
+                if (!go || go.__removedFromEngine) return;
+                if (!this.gameObjects.includes(go)) return;
+                if (go.physicsType === 'NONE') return;
+                if (typeof go.initPhysicsBody !== 'function') return;
+                try {
+                    go.initPhysicsBody(this);
+                } catch (error) {
+                    console.error('[Physics] Deferred body init failed:', go.name, error);
+                }
+            });
+        }
+    }
+
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
         go.__removedFromEngine = false;
@@ -6324,8 +6417,12 @@ export class Engine {
                 }
             } else {
                 if (this.physicsWorld && target.body) {
-                    this.physicsWorld.removeRigidBody(target.body);
+                    const bodyToRemove = target.body;
+                    if (!this.deferRigidBodyRemoval(bodyToRemove)) {
+                        this.physicsWorld.removeRigidBody(bodyToRemove);
+                    }
                     target.body = null;
+                    target.collider = null;
                 }
                 this.stopSounds({ origin: target.mesh });
                 this._clearCollisionPairsForGameObject(target);
@@ -6407,7 +6504,16 @@ export class Engine {
         }
 
         if (this.physicsWorld && go.body) {
-            this.physicsWorld.removeRigidBody(go.body);
+            const bodyToRemove = go.body;
+            go.body = null;
+            go.collider = null;
+            if (!this.deferRigidBodyRemoval(bodyToRemove)) {
+                try {
+                    this.physicsWorld.removeRigidBody(bodyToRemove);
+                } catch (error) {
+                    console.error('[Physics] Rigid body removal failed:', go.name, error);
+                }
+            }
         }
 
         // Call lifecycle cleanup hook
@@ -6682,6 +6788,16 @@ export class Engine {
                     instance.mesh.updateMatrixWorld(true);
                 }
             });
+
+            const inheritedSpawnToken = actor && actor.__runtimeSpawnToken
+                ? String(actor.__runtimeSpawnToken)
+                : '';
+            if (inheritedSpawnToken) {
+                instantiatedObjects.forEach((instanceObject) => {
+                    if (!instanceObject) return;
+                    instanceObject.__runtimeSpawnToken = inheritedSpawnToken;
+                });
+            }
 
             // Remove the proxy actor AFTER all instances are fully configured
             // This prevents onRemove() hooks from affecting the new instances
@@ -13152,7 +13268,7 @@ export class Engine {
 
     _normalizeLogicVariableDescriptor(variable) {
         if (!variable || typeof variable !== 'object') {
-            return { name: '', type: 'String', value: '', saveEnabled: false };
+            return { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         }
 
         if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
@@ -13186,7 +13302,8 @@ export class Engine {
                 name: String(variable.name || ''),
                 type,
                 value,
-                saveEnabled: !!variable.saveEnabled
+                saveEnabled: !!variable.saveEnabled,
+                debugEnabled: !!variable.debugEnabled
             };
         }
 
@@ -13194,7 +13311,8 @@ export class Engine {
             name: String(variable.name || ''),
             type: 'String',
             value: variable.val == null ? '' : variable.val,
-            saveEnabled: false
+            saveEnabled: false,
+            debugEnabled: false
         };
     }
 
@@ -13263,6 +13381,95 @@ export class Engine {
             ? window.gcData
             : {};
         return Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
+    }
+
+    _escapeDebugStatsHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    _formatLogicVariableValueForDebugStats(type, value) {
+        const formatNumber = (raw) => {
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return String(raw);
+            const rounded = Math.round(n * 1000) / 1000;
+            return String(rounded);
+        };
+
+        if (type === 'Vector2') {
+            const x = value && typeof value === 'object' ? value.x : 0;
+            const y = value && typeof value === 'object' ? value.y : 0;
+            return `(${formatNumber(x)}, ${formatNumber(y)})`;
+        }
+
+        if (type === 'Vector3') {
+            const x = value && typeof value === 'object' ? value.x : 0;
+            const y = value && typeof value === 'object' ? value.y : 0;
+            const z = value && typeof value === 'object' ? value.z : 0;
+            return `(${formatNumber(x)}, ${formatNumber(y)}, ${formatNumber(z)})`;
+        }
+
+        if (type === 'Array') {
+            return `[${Array.isArray(value) ? value.length : 0}]`;
+        }
+
+        if (type === 'Object') {
+            if (!value || typeof value !== 'object') return 'null';
+            const objectName = String(value.name || '').trim();
+            if (objectName) return objectName;
+            const objectUUID = String(value.uuid || '').trim();
+            if (objectUUID) return `#${objectUUID.slice(0, 8)}`;
+            return 'Object';
+        }
+
+        if (type === 'Boolean') {
+            return value ? 'true' : 'false';
+        }
+
+        if (type === 'Float' || type === 'Int') {
+            return formatNumber(value);
+        }
+
+        if (value == null) return String(value);
+        if (typeof value === 'string') return value;
+        if (typeof value === 'number') return formatNumber(value);
+        if (typeof value === 'boolean') return value ? 'true' : 'false';
+
+        try {
+            const serialized = JSON.stringify(value);
+            return serialized.length > 60 ? `${serialized.slice(0, 57)}...` : serialized;
+        } catch (_error) {
+            return '[Object]';
+        }
+    }
+
+    _collectDebugStatsVariableRows() {
+        const rows = [];
+        const pushRows = (ownerName, variables) => {
+            if (!Array.isArray(variables)) return;
+            variables.forEach((variable) => {
+                const normalized = this._normalizeLogicVariableDescriptor(variable);
+                const varName = String(normalized.name || '').trim();
+                if (!varName || !normalized.debugEnabled) return;
+                rows.push({
+                    owner: String(ownerName || 'Object').trim() || 'Object',
+                    name: varName,
+                    value: this._formatLogicVariableValueForDebugStats(normalized.type, normalized.value)
+                });
+            });
+        };
+
+        pushRows('Global', this._getCurrentGlobalLogicVariables());
+        (this.gameObjects || []).forEach((gameObject) => {
+            if (!gameObject) return;
+            pushRows(gameObject.name || 'Object', gameObject.vars);
+        });
+
+        return rows;
     }
 
     _collectSaveGamePayload() {
@@ -13865,13 +14072,47 @@ export class Engine {
             if (!go || !Array.isArray(go.scripts)) return;
             go.scripts.forEach((script) => {
                 if (!script || !script.enabled || script.instance || script._loading) return;
-                if (script.path && (script.path.startsWith('engine/') || script.path.startsWith('/engine/'))) return;
+                const normalizedPath = String(script.path || '').replace(/\\/g, '/');
+                if (!normalizedPath) return;
 
-                const loadedAsset = this.getCachedProjectScriptAsset(script.path);
-                if (!loadedAsset) return;
+                if (normalizedPath.startsWith('engine/') || normalizedPath.startsWith('/engine/')) {
+                    script._loading = true;
+                    const importPath = normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`;
+                    import(importPath + '?t=' + Date.now())
+                        .then((module) => {
+                            if (!go || go.__removedFromEngine) return;
+                            if (!script.instance) script.instance = module;
+                            this._tryStartScript(go, script);
+                        })
+                        .catch((err) => {
+                            console.error(`Failed to prime engine script ${normalizedPath}:`, err);
+                        })
+                        .finally(() => {
+                            script._loading = false;
+                        });
+                    return;
+                }
 
-                this._applyLoadedProjectScript(go, script, loadedAsset);
-                this._tryStartScript(go, script);
+                const loadedAsset = this.getCachedProjectScriptAsset(normalizedPath);
+                if (loadedAsset) {
+                    this._applyLoadedProjectScript(go, script, loadedAsset);
+                    this._tryStartScript(go, script);
+                    return;
+                }
+
+                script._loading = true;
+                this.loadProjectScriptAsset(normalizedPath)
+                    .then((asset) => {
+                        if (!asset || !go || go.__removedFromEngine) return;
+                        this._applyLoadedProjectScript(go, script, asset);
+                        this._tryStartScript(go, script);
+                    })
+                    .catch((error) => {
+                        console.error(`Failed to prime project script ${normalizedPath}:`, error);
+                    })
+                    .finally(() => {
+                        script._loading = false;
+                    });
             });
         });
     }

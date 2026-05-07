@@ -45,11 +45,12 @@ export function createGameControllerUIController(options = {}) {
 
     function normalizeGlobalVariable(variable) {
         if (!variable || typeof variable !== 'object') {
-            return { name: '', type: 'String', value: '', saveEnabled: false };
+            return { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         }
         if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
             const type = GLOBAL_VAR_TYPES.includes(String(variable.type)) ? String(variable.type) : 'String';
             const saveEnabled = !!variable.saveEnabled;
+            const debugEnabled = !!variable.debugEnabled;
             let value = variable.value;
             if (type === 'Vector2') {
                 value = { x: Number(value && value.x) || 0, y: Number(value && value.y) || 0 };
@@ -68,13 +69,14 @@ export function createGameControllerUIController(options = {}) {
             } else {
                 value = value == null ? '' : value;
             }
-            return { name: String(variable.name || ''), type, value, saveEnabled };
+            return { name: String(variable.name || ''), type, value, saveEnabled, debugEnabled };
         }
         return {
             name: String(variable.name || ''),
             type: 'String',
             value: variable.val == null ? '' : variable.val,
-            saveEnabled: false
+            saveEnabled: false,
+            debugEnabled: false
         };
     }
 
@@ -139,12 +141,17 @@ export function createGameControllerUIController(options = {}) {
         const type = normalized.type;
         const typeClass = getGlobalVarTypeClass(type);
         const saveEnabled = !!normalized.saveEnabled;
+        const debugEnabled = !!normalized.debugEnabled;
         return `
-            <div class="gc-list-item gc-global-var-row ${typeClass}" data-type="${escapeHtml(type)}" data-save-enabled="${saveEnabled ? 'true' : 'false'}">
+            <div class="gc-list-item gc-global-var-row ${typeClass}" data-type="${escapeHtml(type)}" data-save-enabled="${saveEnabled ? 'true' : 'false'}" data-debug-enabled="${debugEnabled ? 'true' : 'false'}">
                 <span class="go-var-indicator gc-global-var-indicator"></span>
                 <label class="gc-global-var-save-toggle" title="Include this variable in Save Game / Load Game">
                     <input type="checkbox" class="gc-global-var-save-enabled" ${saveEnabled ? 'checked' : ''}>
                     <span aria-hidden="true" class="gc-global-var-save-icon"></span>
+                </label>
+                <label class="gc-global-var-debug-toggle" title="Show this variable in in-game Debug Info">
+                    <input type="checkbox" class="gc-global-var-debug-enabled" ${debugEnabled ? 'checked' : ''}>
+                    <span aria-hidden="true" class="gc-global-var-debug-icon"></span>
                 </label>
                 <input type="text" class="gc-input gc-global-var-name gc-flex-fill" placeholder="Name" value="${escapeHtml(normalized.name)}">
                 <select class="gc-input gc-global-var-type">
@@ -162,6 +169,7 @@ export function createGameControllerUIController(options = {}) {
         const name = row.querySelector('.gc-global-var-name')?.value || '';
         const type = row.querySelector('.gc-global-var-type')?.value || row.dataset.type || 'String';
         const saveEnabled = !!row.querySelector('.gc-global-var-save-enabled')?.checked;
+        const debugEnabled = !!row.querySelector('.gc-global-var-debug-enabled')?.checked;
         let value = '';
         if (type === 'Boolean') {
             value = !!row.querySelector('.gc-global-var-value')?.checked;
@@ -189,7 +197,7 @@ export function createGameControllerUIController(options = {}) {
         } else {
             value = row.querySelector('.gc-global-var-value')?.value || '';
         }
-        return normalizeGlobalVariable({ name, type, value, saveEnabled });
+        return normalizeGlobalVariable({ name, type, value, saveEnabled, debugEnabled });
     }
 
     function ensureAssetPickerHelper() {
@@ -1012,6 +1020,20 @@ export function createGameControllerUIController(options = {}) {
             return;
         }
 
+        const debugToggle = event.target.closest('.gc-global-var-debug-toggle');
+        if (debugToggle) {
+            const checkbox = debugToggle.querySelector('.gc-global-var-debug-enabled');
+            if (checkbox) checkbox.checked = !checkbox.checked;
+            const row = debugToggle.closest('.gc-global-var-row');
+            if (row) {
+                const wrapper = documentRef.createElement('div');
+                wrapper.innerHTML = buildGlobalVarRow(readGlobalVarRow(row));
+                const nextRow = wrapper.firstElementChild;
+                if (nextRow) row.replaceWith(nextRow);
+            }
+            return;
+        }
+
         const objectPickButton = event.target.closest('.gc-global-var-object-pick');
         const objectDisplayInput = event.target.closest('.gc-global-var-object-display');
         if (objectPickButton || objectDisplayInput) {
@@ -1058,7 +1080,7 @@ export function createGameControllerUIController(options = {}) {
 
         const row = typeSelect.closest('.gc-global-var-row');
         if (!row) return;
-        const variable = readGlobalVarRow(row) || { name: '', type: 'String', value: '' };
+        const variable = readGlobalVarRow(row) || { name: '', type: 'String', value: '', saveEnabled: false, debugEnabled: false };
         variable.type = typeSelect.value;
         variable.value = getGlobalVarDefaultValue(variable.type);
         const wrapper = documentRef.createElement('div');

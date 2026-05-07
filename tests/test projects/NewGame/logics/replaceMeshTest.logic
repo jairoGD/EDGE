@@ -34,27 +34,9 @@
                         "influence": 1,
                         "actionName": "rose_florAnim"
                     }
-                },
-                {
-                    "id": "node_utzyolffh",
-                    "type": "EDGE-replace-mesh",
-                    "x": 451.4357403051757,
-                    "y": 69.01266084861774,
-                    "data": {
-                        "targetMesh": "flor",
-                        "srcMesh": "flor001",
-                        "srcModel": "/models/rose.model"
-                    }
                 }
             ],
             "links": [
-                {
-                    "id": "link_2ta7vkb1i",
-                    "sNode": "node_2bw0c2qxs",
-                    "sPort": "execOut",
-                    "tNode": "node_utzyolffh",
-                    "tPort": "execIn"
-                },
                 {
                     "id": "link_f8px63jm4",
                     "sNode": "node_5kz1o47vf",
@@ -69,8 +51,8 @@
     "activeStateId": "state_1777650326026",
     "startupStateId": null,
     "transform": {
-        "x": -82.58364427485719,
-        "y": 18.4446817188512,
-        "zoom": 1.0000000000000029
+        "x": 28.92572548184293,
+        "y": 48.459925189313424,
+        "zoom": 0.7513148009015804
     }
 }

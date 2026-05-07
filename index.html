@@ -2229,6 +2229,48 @@
             background: var(--editor-success);
         }
 
+        .gc-global-var-debug-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            flex: none;
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+            background: var(--editor-bg-elevated);
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .gc-global-var-row[data-debug-enabled="true"] .gc-global-var-debug-toggle {
+            border-color: var(--editor-accent);
+            background: rgba(59, 130, 246, 0.18);
+        }
+
+        .gc-global-var-debug-enabled {
+            display: none;
+        }
+
+        .gc-global-var-debug-icon {
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+            background: var(--editor-accent-strong);
+            -webkit-mask-image: url('engine/editor/ui/icons/info.svg');
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-image: url('engine/editor/ui/icons/info.svg');
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+        }
+
+        .gc-global-var-row[data-debug-enabled="true"] .gc-global-var-debug-icon {
+            background: var(--editor-success);
+        }
+
         .gc-global-var-name {
             min-width: 0;
         }
@@ -2922,6 +2964,13 @@
             flex-direction: column;
             gap: 8px;
             font-family: Consolas, Monaco, monospace;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .editor-console-list * {
+            user-select: text;
+            -webkit-user-select: text;
         }
 
         .editor-console-empty {
@@ -2946,6 +2995,11 @@
         .editor-console-row.is-warn {
             border: 1px solid rgba(241, 196, 15, 0.35);
             background: rgba(241, 196, 15, 0.08);
+        }
+
+        .editor-console-row.is-info {
+            border: 1px solid color-mix(in srgb, var(--editor-border) 88%, transparent);
+            background: color-mix(in srgb, var(--editor-surface-3) 30%, transparent);
         }
 
         .editor-console-meta {
@@ -4029,6 +4083,55 @@
             padding: 0 16px;
         }
 
+        #toolbar .toolbar-console-indicator {
+            margin-left: auto;
+            width: 30px;
+            min-width: 30px;
+            height: 30px;
+            padding: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            color: var(--editor-text-muted);
+            border: 1px solid var(--editor-border-strong);
+            background: var(--editor-button-bg);
+        }
+
+        #toolbar .toolbar-console-indicator.is-warn {
+            color: rgb(241, 196, 15);
+            border-color: rgba(241, 196, 15, 0.55);
+            background: rgba(241, 196, 15, 0.12);
+        }
+
+        #toolbar .toolbar-console-indicator.is-warn:hover {
+            background: rgba(241, 196, 15, 0.2);
+        }
+
+        #toolbar .toolbar-console-indicator.is-info {
+            color: var(--editor-text-soft);
+            border-color: var(--editor-border-strong);
+            background: var(--editor-button-bg);
+        }
+
+        #toolbar .toolbar-console-indicator.is-error {
+            color: var(--editor-danger);
+            border-color: var(--editor-danger);
+            background: color-mix(in srgb, var(--editor-danger) 14%, var(--editor-button-bg));
+        }
+
+        #toolbar .toolbar-console-indicator.is-error:hover {
+            background: color-mix(in srgb, var(--editor-danger) 22%, var(--editor-button-hover));
+        }
+
+        .toolbar-console-indicator-icon {
+            width: 14px;
+            height: 14px;
+            display: inline-block;
+            background: currentColor;
+            -webkit-mask: url('engine/editor/ui/icons/warning.svg') center / contain no-repeat;
+            mask: url('engine/editor/ui/icons/warning.svg') center / contain no-repeat;
+        }
+
         .layout-root {
             width: 100vw;
             height: 100vh;
@@ -4427,7 +4530,7 @@
                         onclick="document.getElementById('chk-show-engine-stats').click()">
                         <input type="checkbox" id="chk-show-engine-stats" onchange="window.toggleShowFPS()"
                             onclick="event.stopPropagation()" class="menu-check-input">
-                        Show Engine Stats
+                        Show Debug Info
                     </a>
                     <div class="menu-divider"></div>
                     <a class="menu-input-row" onclick="event.stopPropagation()">
@@ -4687,11 +4790,6 @@
 </body>
 
 </html>
-
-
-
-
-
 
 
 

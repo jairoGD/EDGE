@@ -98,9 +98,10 @@
       "name": "Horizontal",
       "bindings": [
         {
-          "type": "key",
-          "value": "d",
-          "scale": 1
+          "type": "gamepad-axis",
+          "value": "1:0",
+          "scale": 1,
+          "deadzone": 0.15
         }
       ]
     },
@@ -108,9 +109,10 @@
       "name": "Vertical",
       "bindings": [
         {
-          "type": "key",
-          "value": "w",
-          "scale": 1
+          "type": "gamepad-axis",
+          "value": "1:1",
+          "scale": 1,
+          "deadzone": 0.15
         }
       ]
     }

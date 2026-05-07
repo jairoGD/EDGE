@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=102';
+import { LogicSystem } from '../logic/LogicSystem.js?v=108';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -101,6 +101,16 @@ function normalizeEditorConsoleMessage(message) {
         .replace(/\[EDGE\]/gi, '[Debug]');
 }
 
+function normalizeEditorConsoleLevel(level, source = '') {
+    const levelText = String(level || '').trim().toLowerCase();
+    const sourceText = String(source || '').trim().toLowerCase();
+    if (sourceText.includes('print') && levelText !== 'error') return 'info';
+    if (levelText === 'error') return 'error';
+    if (levelText === 'warn' || levelText === 'warning') return 'warn';
+    if (levelText === 'info' || levelText === 'log' || levelText === 'print' || levelText === 'debug') return 'info';
+    return 'warn';
+}
+
 function getEditorConsoleEntryKey(entry) {
     if (entry && entry.diagnosticKey) return String(entry.diagnosticKey);
     return [
@@ -159,10 +169,12 @@ function formatEditorConsoleValue(value) {
 }
 
 function getEditorConsoleEntryCopyText(entry) {
-    const levelText = entry.level === 'error' ? 'ERROR' : 'WARN';
+    const entryLevel = normalizeEditorConsoleLevel(entry.level, entry.source);
+    const levelText = entryLevel === 'error' ? 'ERROR' : (entryLevel === 'warn' ? 'WARN' : '');
     const count = Math.max(1, Number(entry.count) || 1);
+    const levelPrefix = levelText ? `[${levelText}] ` : '';
     const lines = [
-        `[${levelText}] ${entry.source || 'Runtime'} ${new Date(entry.time).toLocaleTimeString()} x${count}`,
+        `${levelPrefix}${entry.source || 'Runtime'} ${new Date(entry.time).toLocaleTimeString()} x${count}`,
         entry.message || ''
     ];
 
@@ -209,11 +221,13 @@ async function copyEditorConsoleText(text) {
 function pushEditorConsoleEntry(entry) {
     const store = ensureEditorConsoleStore();
     if (!store || !entry) return;
+    const normalizedSource = normalizeEditorConsoleSource(entry.source);
+    const normalizedLevel = normalizeEditorConsoleLevel(entry.level, normalizedSource);
 
     upsertEditorConsoleEntry(store, {
         time: Number(entry.time) || Date.now(),
-        level: entry.level === 'error' ? 'error' : 'warn',
-        source: normalizeEditorConsoleSource(entry.source),
+        level: normalizedLevel,
+        source: normalizedSource,
         message: normalizeEditorConsoleMessage(entry.message),
         diagnosticId: entry.diagnosticId ? String(entry.diagnosticId) : '',
         diagnosticKey: entry.diagnosticKey ? String(entry.diagnosticKey) : '',
@@ -234,6 +248,7 @@ function pushEditorConsoleEntry(entry) {
         window.__renderEditorConsolePanel();
     }
     window.dispatchEvent(new CustomEvent('editor-console-updated'));
+    updateEditorConsoleToolbarIndicator();
 }
 
 function clearEditorConsoleEntries() {
@@ -244,6 +259,103 @@ function clearEditorConsoleEntries() {
         window.__renderEditorConsolePanel();
     }
     window.dispatchEvent(new CustomEvent('editor-console-updated'));
+    updateEditorConsoleToolbarIndicator();
+}
+
+function getEditorConsolePanel(layoutMgr) {
+    if (!layoutMgr || !layoutMgr.panels) return null;
+    for (const panel of layoutMgr.panels) {
+        if (panel && panel.type === 'console') return panel;
+    }
+    return null;
+}
+
+function isConsolePanelVisible(layoutMgr) {
+    const panel = getEditorConsolePanel(layoutMgr);
+    if (!panel || !panel.element) return false;
+    if (!panel.element.isConnected) return false;
+    if (panel.element.style.display === 'none') return false;
+    if (panel.parent && typeof panel.parent.containsPanel === 'function' && panel.parent.activePanel && panel.parent.activePanel !== panel) {
+        return false;
+    }
+    return true;
+}
+
+function openOrFocusConsolePanel(layoutMgr) {
+    if (!layoutMgr) return false;
+    const panel = getEditorConsolePanel(layoutMgr);
+    if (panel) {
+        if (panel.parent && typeof panel.parent.setActivePanel === 'function') {
+            panel.parent.setActivePanel(panel);
+            if (panel.parent.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
+                layoutMgr.bringPanelToFront(panel.parent);
+            }
+        } else if (panel.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
+            layoutMgr.bringPanelToFront(panel);
+        }
+        return true;
+    }
+    if (typeof layoutMgr.openPanel === 'function') {
+        layoutMgr.openPanel('console');
+        return true;
+    }
+    return false;
+}
+
+function ensureEditorConsoleToolbarIndicator() {
+    if (typeof document === 'undefined') return null;
+    const toolbar = document.getElementById('toolbar');
+    if (!toolbar) return null;
+
+    let indicator = document.getElementById('toolbar-console-indicator');
+    if (indicator) return indicator;
+
+    indicator = document.createElement('button');
+    indicator.id = 'toolbar-console-indicator';
+    indicator.type = 'button';
+    indicator.className = 'tool-btn toolbar-console-indicator';
+    indicator.setAttribute('aria-label', 'Open Console');
+    indicator.title = 'Open Console';
+    indicator.innerHTML = '<span class="toolbar-console-indicator-icon"></span>';
+    indicator.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openOrFocusConsolePanel(window.layoutMgr);
+        updateEditorConsoleToolbarIndicator();
+    };
+
+    toolbar.appendChild(indicator);
+    return indicator;
+}
+
+function updateEditorConsoleToolbarIndicator() {
+    if (typeof window === 'undefined') return;
+    const indicator = ensureEditorConsoleToolbarIndicator();
+    if (!indicator) return;
+
+    const store = ensureEditorConsoleStore();
+    const entries = Array.isArray(store && store.entries) ? store.entries : [];
+    const hasEntries = entries.length > 0;
+    const consoleVisible = isConsolePanelVisible(window.layoutMgr);
+
+    if (!hasEntries || consoleVisible) {
+        indicator.style.display = 'none';
+        indicator.classList.remove('is-info', 'is-warn', 'is-error');
+        return;
+    }
+
+    const hasWarn = entries.some((entry) => normalizeEditorConsoleLevel(entry && entry.level, entry && entry.source) === 'warn');
+    const hasError = entries.some((entry) => normalizeEditorConsoleLevel(entry && entry.level, entry && entry.source) === 'error');
+    const severityClass = hasError ? 'is-error' : (hasWarn ? 'is-warn' : 'is-info');
+    indicator.style.display = 'inline-flex';
+    indicator.classList.toggle('is-error', severityClass === 'is-error');
+    indicator.classList.toggle('is-warn', severityClass === 'is-warn');
+    indicator.classList.toggle('is-info', severityClass === 'is-info');
+    indicator.title = hasError
+        ? 'Runtime errors detected. Click to open Console.'
+        : (hasWarn
+            ? 'Runtime warnings detected. Click to open Console.'
+            : 'Runtime messages detected. Click to open Console.');
 }
 
 function createConsolePanel(panel) {
@@ -300,23 +412,26 @@ function createConsolePanel(panel) {
 
         if (!entries.length) {
             const empty = document.createElement('div');
-            empty.textContent = 'No runtime warnings or errors yet.';
+            empty.textContent = 'No runtime messages yet.';
             empty.className = 'editor-console-empty';
             list.appendChild(empty);
             return;
         }
 
         entries.slice().reverse().forEach((entry) => {
+            const entryLevel = normalizeEditorConsoleLevel(entry && entry.level, entry && entry.source);
             const row = document.createElement('div');
-            row.className = `editor-console-row ${entry.level === 'error' ? 'is-error' : 'is-warn'}`;
+            row.className = `editor-console-row ${entryLevel === 'error' ? 'is-error' : (entryLevel === 'warn' ? 'is-warn' : 'is-info')}`;
 
             const meta = document.createElement('div');
             meta.className = 'editor-console-meta';
 
-            const badge = document.createElement('span');
-            badge.textContent = entry.level === 'error' ? 'ERROR' : 'WARN';
-            badge.className = `editor-console-badge ${entry.level === 'error' ? 'is-error' : 'is-warn'}`;
-            meta.appendChild(badge);
+            if (entryLevel !== 'info') {
+                const badge = document.createElement('span');
+                badge.textContent = entryLevel === 'error' ? 'ERROR' : 'WARN';
+                badge.className = `editor-console-badge ${entryLevel === 'error' ? 'is-error' : 'is-warn'}`;
+                meta.appendChild(badge);
+            }
 
             const source = document.createElement('span');
             source.textContent = entry.source || 'Runtime';
@@ -394,14 +509,13 @@ function createConsolePanel(panel) {
 
     const handleUpdate = () => renderEntries();
     window.addEventListener('editor-console-updated', handleUpdate);
-    const refreshTimer = window.setInterval(() => {
+    const bridgeRefreshTimer = window.setInterval(() => {
         ensureEditorConsoleBridge();
-        renderEntries();
-    }, 300);
+    }, 1000);
     window.__renderEditorConsolePanel = renderEntries;
     container._panelCleanup = () => {
         window.removeEventListener('editor-console-updated', handleUpdate);
-        window.clearInterval(refreshTimer);
+        window.clearInterval(bridgeRefreshTimer);
         if (window.__renderEditorConsolePanel === renderEntries) {
             window.__renderEditorConsolePanel = null;
         }
@@ -426,6 +540,13 @@ const refreshDebugPanel = () => {
 
 if (typeof window !== 'undefined') {
     ensureEditorConsoleBridge();
+    ensureEditorConsoleToolbarIndicator();
+    updateEditorConsoleToolbarIndicator();
+    if (!window.__editorConsoleToolbarIndicatorTimer) {
+        window.__editorConsoleToolbarIndicatorTimer = window.setInterval(() => {
+            updateEditorConsoleToolbarIndicator();
+        }, 500);
+    }
     if (!window.__logicTraceSubscriptionTimer) {
         window.__logicTraceSubscriptionTimer = window.setInterval(() => {
             emitLogicTraceSubscription();
@@ -1383,6 +1504,17 @@ export function createPanelContent(type, panel) {
             panel.logicSystem = new LogicSystem(logicSubContainer);
         }
         const logicSystem = panel.logicSystem;
+        container._panelSetVisible = (visible) => {
+            if (logicSystem && typeof logicSystem.setPanelActive === 'function') {
+                logicSystem.setPanelActive(visible !== false);
+            }
+        };
+        container._panelCleanup = () => {
+            if (logicSystem && typeof logicSystem.setPanelActive === 'function') {
+                logicSystem.setPanelActive(false);
+            }
+        };
+        container._panelSetVisible(true);
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
         emitLogicTraceSubscription();
         if (typeof window.refreshLogicStates === 'function') {

@@ -109,7 +109,7 @@ export class GameObject {
         this.tags = [];
 
         // Variable System (Blender-style)
-        this.vars = []; // { name, type, value, saveEnabled }
+        this.vars = []; // { name, type, value, saveEnabled, debugEnabled }
     }
 
     // --- TRANSFORM ACCESSORS ---
@@ -708,6 +708,7 @@ export class GameObject {
     // --- PHYSICS ---
     initPhysicsBody(engine) {
         if (!engine || !engine.physicsWorld) return;
+        if (typeof engine.deferPhysicsBodyInit === 'function' && engine.deferPhysicsBodyInit(this)) return;
 
         // Clean up old body if exists
         if (this.body) {
@@ -1155,6 +1156,7 @@ export class GameObject {
                 name: v.name,
                 type: v.type,
                 saveEnabled: !!v.saveEnabled,
+                debugEnabled: !!v.debugEnabled,
                 value: v.type === 'Object' && v.value && v.value.uuid ? { uuid: v.value.uuid, name: v.value.name } : v.value
             })),
             children: this.children.map(child => child.toJSON())
@@ -1255,7 +1257,7 @@ export class GameObject {
                 let val = v.value;
                 // If it's an object reference that was saved as {uuid, name}, we'll need to resolve it
                 // LogicRunner or Engine usually handles this resolution during runtime or post-load
-                return { name: v.name, type: v.type, value: val, saveEnabled: !!v.saveEnabled };
+                return { name: v.name, type: v.type, value: val, saveEnabled: !!v.saveEnabled, debugEnabled: !!v.debugEnabled };
             });
         }
     }

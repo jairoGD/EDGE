@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=78';
+import { NodeRegistry } from './NodeRegistry.js?v=82';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -58,6 +58,7 @@ export class LogicSystem {
 
         // Performance state
         this.rafId = null;
+        this._panelActive = true;
         this.mouseState = { clientX: 0, clientY: 0, shiftKey: false, needsUpdate: false };
         this.runtimeLinkHighlights = new Map();
         this._runtimeHighlightSweepCursor = 0;
@@ -93,8 +94,13 @@ export class LogicSystem {
     }
 
     startLoop() {
+        if (!this._panelActive) return;
         if (this.rafId) cancelAnimationFrame(this.rafId);
         const loop = () => {
+            if (!this._panelActive) {
+                this.rafId = null;
+                return;
+            }
             this._emitLogicWireTraceHeartbeat();
             this._animateRuntimeExecutionHighlights();
             this._tickRuntimeExecutionHighlights();
@@ -102,6 +108,24 @@ export class LogicSystem {
             this.rafId = requestAnimationFrame(loop);
         };
         this.rafId = requestAnimationFrame(loop);
+    }
+
+    stopLoop() {
+        if (this.rafId) {
+            cancelAnimationFrame(this.rafId);
+            this.rafId = null;
+        }
+    }
+
+    setPanelActive(isActive = true) {
+        const nextActive = isActive !== false;
+        if (this._panelActive === nextActive) return;
+        this._panelActive = nextActive;
+        if (this._panelActive) {
+            this.startLoop();
+        } else {
+            this.stopLoop();
+        }
     }
 
     _enableLogicWireTraceBridgeFlag() {
@@ -2117,7 +2141,10 @@ export class LogicSystem {
             }
 
             if (key === 'v' && (e.ctrlKey || e.metaKey)) {
-                this.pasteNodes();
+                const centerPos = this.getVisibleCenterPos();
+                this.pasteNodes(this.clipboard, { x: 0, y: 0 }, centerPos);
+                e.preventDefault();
+                e.stopPropagation();
                 return;
             }
 
@@ -2260,6 +2287,13 @@ export class LogicSystem {
             x: (cx - r.left - this.transform.x) / this.transform.zoom,
             y: (cy - r.top - this.transform.y) / this.transform.zoom
         };
+    }
+
+    getVisibleCenterPos(rect = null) {
+        const r = rect || this.svg.getBoundingClientRect();
+        const centerClientX = r.left + (r.width * 0.5);
+        const centerClientY = r.top + (r.height * 0.5);
+        return this.getRelativePos(centerClientX, centerClientY, r);
     }
 
     createPath() {
@@ -2919,6 +2953,17 @@ export class LogicSystem {
                 data[port.id] = (typeof port.defaultValue === 'object' && port.defaultValue !== null)
                     ? JSON.parse(JSON.stringify(port.defaultValue))
                     : port.defaultValue;
+            }
+
+            // Ensure select fields always start with a concrete value before first render.
+            // This is critical for visibleFor-dependent ports that rely on select state.
+            if (
+                data[port.id] === undefined
+                && String(port && port.type || '').toLowerCase() === 'select'
+                && Array.isArray(port.options)
+                && port.options.length > 0
+            ) {
+                data[port.id] = port.options[0];
             }
         });
 
@@ -6989,7 +7034,6 @@ const LogicUI = {
             : ((window.gcData && typeof window.gcData === 'object') ? window.gcData : {});
         const actions = Array.isArray(gcData.actions) ? gcData.actions : [];
         const axes = Array.isArray(gcData.axes) ? gcData.axes : [];
-        const legacyMappings = Array.isArray(gcData.inputMappings) ? gcData.inputMappings : [];
 
         const actionEntries = [];
         const axisEntries = [];
@@ -7004,12 +7048,6 @@ const LogicUI = {
             if (!name) return;
             axisEntries.push({ value: name, kind: 'Axis' });
         });
-        legacyMappings.forEach((entry) => {
-            const name = String(entry && entry.action ? entry.action : '').trim();
-            if (!name) return;
-            actionEntries.push({ value: name, kind: 'Action' });
-        });
-
         const dedupeEntries = (entries) => {
             const out = [];
             const seen = new Set();

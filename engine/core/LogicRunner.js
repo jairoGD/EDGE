@@ -10,7 +10,7 @@ import { EventNodeExecutionService } from './services/EventNodeExecutionService.
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=4';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=5';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -1353,12 +1353,17 @@ export class LogicRunner {
                             const key = JSON.stringify((sNode.data && sNode.data.keyName !== undefined) ? sNode.data.keyName : 'Any');
                             const state = (sNode.data && sNode.data.state) ? String(sNode.data.state) : 'hold';
                             const level = !!(sNode.data && sNode.data.level === true);
+                            const anyInput = !!(sNode.data && sNode.data.any === true);
                             const snid = link.sNode.replace(/-/g, '_');
+                            const useAnyForButtons = anyInput && (state === 'pressed' || state === 'hold' || state === 'released');
+                            const downExpr = useAnyForButtons
+                                ? `input.anyDown()`
+                                : `input.down(${key})`;
 
                             let codeSnippet = '0';
                             if (state === 'pressed') {
                                 codeSnippet = `(() => {
-                                    const isDown = input.down(${key});
+                                    const isDown = ${downExpr};
                                     const __stateEntryCounter = Number((context.logicData && context.logicData.__stateEntryCounter) || 0);
                                     if (!${level}) {
                                         const __seen = Number(node_${snid}_data._entryCounterSeen);
@@ -1372,11 +1377,14 @@ export class LogicRunner {
                                     }
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
-                                    return (isDown && !wasDown) ? 1 : 0;
+                                    const justPressed = ${useAnyForButtons
+                                        ? '(input.anyPressed())'
+                                        : '(isDown && !wasDown)'};
+                                    return justPressed ? 1 : 0;
                                 })()`;
                             } else if (state === 'released') {
                                 codeSnippet = `(() => {
-                                    const isDown = input.down(${key});
+                                    const isDown = ${downExpr};
                                     const __stateEntryCounter = Number((context.logicData && context.logicData.__stateEntryCounter) || 0);
                                     if (!${level}) {
                                         const __seen = Number(node_${snid}_data._entryCounterSeen);
@@ -1390,11 +1398,14 @@ export class LogicRunner {
                                     }
                                     const wasDown = !!node_${snid}_data._wasDown;
                                     node_${snid}_data._wasDown = isDown;
-                                    return (!isDown && wasDown) ? 1 : 0;
+                                    const justReleased = ${useAnyForButtons
+                                        ? '(input.anyReleased())'
+                                        : '(!isDown && wasDown)'};
+                                    return justReleased ? 1 : 0;
                                 })()`;
-                            } else if (state === 'hold') codeSnippet = `(input.down(${key}) ? 1 : 0)`;
-                            else if (state === 'Axis') codeSnippet = `(input.axis ? input.axis(${key}) : 0)`;
-                            else if (state === 'Axis2') codeSnippet = `(input.axis2 ? input.axis2(${key}) : {x:0,y:0})`;
+                            } else if (state === 'hold') codeSnippet = `((${downExpr}) ? 1 : 0)`;
+                            else if (state === 'Axis') codeSnippet = `input.axis(${key})`;
+                            else if (state === 'Axis2') codeSnippet = `input.axis2(${key})`;
 
                             return `(node_${snid}_data["output"] = ${codeSnippet})${component ? '["' + component + '"]' : ''}`;
                         }
@@ -2093,8 +2104,6 @@ export class LogicRunner {
                 const saveEnabled = getVal('saveEnabled');
                 const nid = node.id.replace(/-/g, '_');
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
-                const nodeLabel = JSON.stringify(this._describeNode(node));
-
                 str += `let target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});\n`;
                 str += `const rawVarName_${nid} = ${varName};\n`;
                 str += `const normalizedVarName_${nid} = rawVarName_${nid} == null ? "" : String(rawVarName_${nid}).trim();\n`;
@@ -2118,15 +2127,6 @@ export class LogicRunner {
                 str += `    };\n`;
                 str += `    target_${nid}.vars.push(existingVar_${nid});\n`;
                 str += `    createdVar_${nid} = true;\n`;
-                str += `  } else {\n`;
-                str += `    const alreadyExistsWarnKey_${nid} = String((target_${nid} && (target_${nid}.uuid || target_${nid}.name)) || "target") + "::" + normalizedVarName_${nid};\n`;
-                str += `    if (node_${nid}_data._lastExistsWarningKey !== alreadyExistsWarnKey_${nid}) {\n`;
-                str += `      node_${nid}_data._lastExistsWarningKey = alreadyExistsWarnKey_${nid};\n`;
-                str += `      __emitLogicDiagnostic("warn", "logic.variable.alreadyExists", {\n`;
-                str += `        varName: normalizedVarName_${nid},\n`;
-                str += `        objectName: (target_${nid} && target_${nid}.name) ? String(target_${nid}.name) : "Object"\n`;
-                str += `      }, ${nodeLabel});\n`;
-                str += `    }\n`;
                 str += `  }\n`;
                 str += `  resultVarValue_${nid} = existingVar_${nid} ? existingVar_${nid}.value : 0;\n`;
                 str += `}\n`;
@@ -3835,17 +3835,24 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _calculateKeyResult(node, logicData, index) {
         const keyName = this.resolveData(node, 'keyName', logicData, null, index);
         const state = this.resolveData(node, 'state', logicData, null, index);
-        const levelRaw = this.resolveData(node, 'level', logicData, null, index);
-        const levelEnabled = (typeof levelRaw === 'string')
-            ? levelRaw.toLowerCase() === 'true'
-            : !!levelRaw;
+        const anyEnabled = !!this.resolveData(node, 'any', logicData, null, index);
+        const levelEnabled = !!this.resolveData(node, 'level', logicData, null, index);
+        const useAnyForButtons = anyEnabled && (state === 'pressed' || state === 'hold' || state === 'released');
 
         let triggered = false;
         let val = 0;
 
         const input = this.engine.input;
         if (input) {
-            const isDown = input.down(keyName);
+            const isDown = useAnyForButtons
+                ? input.anyDown()
+                : input.down(keyName);
+            const anyPressed = useAnyForButtons
+                ? input.anyPressed()
+                : false;
+            const anyReleased = useAnyForButtons
+                ? input.anyReleased()
+                : false;
             if (!node.data) node.data = {};
             const stateEntryCounter = Number(logicData && logicData.__stateEntryCounter) || 0;
             const isEdgeState = state === 'pressed' || state === 'released';
@@ -3868,7 +3875,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             node.data._wasDown = isDown;
 
             if (state === 'pressed') {
-                triggered = (isDown && !wasDown);
+                triggered = useAnyForButtons ? anyPressed : (isDown && !wasDown);
                 val = triggered ? 1 : 0;
             }
             else if (state === 'hold') {
@@ -3876,15 +3883,15 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 val = triggered ? 1 : 0;
             }
             else if (state === 'released') {
-                triggered = (!isDown && wasDown);
+                triggered = useAnyForButtons ? anyReleased : (!isDown && wasDown);
                 val = triggered ? 1 : 0;
             }
             else if (state === 'Axis') {
-                val = input.axis ? input.axis(keyName) : 0;
+                val = input.axis(keyName);
                 triggered = true;
             }
             else if (state === 'Axis2') {
-                val = input.axis2 ? input.axis2(keyName) : { x: 0, y: 0 };
+                val = input.axis2(keyName);
                 triggered = true;
             }
         }
@@ -4287,6 +4294,125 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return Array.isArray(created) ? created.filter(Boolean) : (created ? [created] : []);
     }
 
+    _rebuildSpawnedPhysics(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        if (this.engine && this.engine._physicsStepActive) {
+            globalThis.setTimeout(() => {
+                this._rebuildSpawnedPhysics(createdRoots);
+            }, 0);
+            return;
+        }
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject) return;
+                if (instanceObject.physicsType !== 'NONE' && typeof instanceObject.initPhysicsBody === 'function') {
+                    instanceObject.initPhysicsBody(this.engine);
+                    return;
+                }
+                if (typeof instanceObject.syncPhysicsToMesh === 'function') {
+                    instanceObject.syncPhysicsToMesh();
+                }
+            });
+        });
+    }
+
+    _markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken) {
+        if (!spawnToken || !Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject) return;
+                instanceObject.__runtimeSpawnToken = spawnToken;
+            });
+        });
+    }
+
+    _createdRootsContainPrefabActor(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return false;
+        for (let i = 0; i < createdRoots.length; i++) {
+            const root = createdRoots[i];
+            if (!root) continue;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            if (hierarchy.some((instanceObject) => instanceObject && instanceObject.type === 'PrefabActor')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _collectRuntimeSpawnRootsByToken(spawnToken) {
+        if (!spawnToken || !this.engine || !Array.isArray(this.engine.gameObjects)) return [];
+        const tokenObjects = this.engine.gameObjects.filter((gameObject) => (
+            gameObject && gameObject.__runtimeSpawnToken === spawnToken
+        ));
+        if (tokenObjects.length === 0) return [];
+        return tokenObjects.filter((gameObject) => (
+            !gameObject.parent || gameObject.parent.__runtimeSpawnToken !== spawnToken
+        ));
+    }
+
+    _clearRuntimeSpawnToken(spawnToken) {
+        if (!spawnToken || !this.engine || !Array.isArray(this.engine.gameObjects)) return;
+        this.engine.gameObjects.forEach((gameObject) => {
+            if (!gameObject || gameObject.__runtimeSpawnToken !== spawnToken) return;
+            delete gameObject.__runtimeSpawnToken;
+        });
+    }
+
+    _scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs) {
+        const delayMs = Number(lifeTimeMs) || 0;
+        if (delayMs <= 0 || !spawnToken) return;
+
+        globalThis.setTimeout(() => {
+            const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+            liveRoots.forEach((liveRoot) => {
+                if (!liveRoot) return;
+                this.engine.removeGameObjectRecursive(liveRoot);
+            });
+            this._clearRuntimeSpawnToken(spawnToken);
+        }, delayMs);
+    }
+
+    _scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState = null, preserveToken = false) {
+        if (!spawnToken || !this.engine || typeof this.engine.expandPrefabs !== 'function') return;
+        if (this.engine._physicsStepActive) {
+            globalThis.setTimeout(() => {
+                this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveToken);
+            }, 0);
+            return;
+        }
+
+        (async () => {
+            // A spawn can happen while another prefab expansion pass is already finishing.
+            // Run a bounded loop so newly spawned PrefabActors are always picked up.
+            const maxExpansionPasses = 4;
+            for (let i = 0; i < maxExpansionPasses; i++) {
+                await this.engine.expandPrefabs();
+                const tokenRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+                if (!this._createdRootsContainPrefabActor(tokenRoots)) break;
+            }
+        })()
+            .then(() => {
+                const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+                if (liveRoots.length > 0) {
+                    this._rebuildSpawnedPhysics(liveRoots);
+                    this.engine.primeRuntimeScriptsForRoots(liveRoots);
+                }
+                if (runtimeState) {
+                    runtimeState.addedObject = liveRoots[0] || runtimeState.addedObject || null;
+                }
+            })
+            .catch((error) => {
+                console.error('[EDGE] Runtime Spawn Prefab expansion failed:', error);
+            })
+            .finally(() => {
+                if (!preserveToken) this._clearRuntimeSpawnToken(spawnToken);
+            });
+    }
+
     _scheduleSpawnLifetime(spawnedRoots, lifeTimeMs) {
         const delayMs = Number(lifeTimeMs) || 0;
         if (delayMs <= 0) return;
@@ -4344,9 +4470,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
         const createdRoots = this._collectSpawnedRoots(created);
         const primaryRoot = createdRoots.length > 0 ? createdRoots[0] : null;
+        const spawnToken = `spawn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        this._markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken);
         this._applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, !!localEnabled);
+        this._rebuildSpawnedPhysics(createdRoots);
         this.engine.primeRuntimeScriptsForRoots(createdRoots);
-        this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
+
+        const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+        if (hasSpawnedPrefabActors && this.engine && this.engine.isPlaying) {
+            const preserveTokenForLifetime = (Number(lifeTimeMs) || 0) > 0;
+            this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveTokenForLifetime);
+            this._scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs);
+        } else {
+            this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
+            this._clearRuntimeSpawnToken(spawnToken);
+        }
 
         if (runtimeState) {
             runtimeState.addedObject = primaryRoot;

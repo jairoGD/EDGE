@@ -99,18 +99,6 @@ export class ObjectStateNodeExecutionService {
                 variable = this._buildVariableDescriptor(varName, varTypeRaw, initialValue, saveEnabled, runtime);
                 target.vars.push(variable);
                 data.created = true;
-            } else {
-                const targetKey = String(target.uuid || target.name || 'target');
-                const warningKey = `${targetKey}::${varName}`;
-                if (data._lastExistsWarningKey !== warningKey) {
-                    data._lastExistsWarningKey = warningKey;
-                    runtime.emitLogicDiagnostic('warn', 'logic.variable.alreadyExists', {
-                        varName,
-                        objectName: String(target.name || 'Object')
-                    }, {
-                        nodeLabel: runtime.describeNode(node)
-                    });
-                }
             }
 
             const outputValue = variable ? variable.value : 0;
@@ -131,12 +119,12 @@ export class ObjectStateNodeExecutionService {
         if (node.type === 'EDGE-set-visibility') {
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
-            const notVisible = !!runtime.resolveData(node, 'notVisible');
+            const visible = !!runtime.resolveData(node, 'visible');
             const includeChildren = !!runtime.resolveData(node, 'includeChildren');
             const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
             if (target) {
                 if (objectApi && typeof objectApi.setVisibility === 'function') {
-                    objectApi.setVisibility(target, notVisible, { includeChildren });
+                    objectApi.setVisibility(target, !visible, { includeChildren });
                 } else {
                     this._emitUnavailableApi(runtime, node, 'EDGE.Object.setVisibility');
                 }
