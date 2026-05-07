@@ -4294,6 +4294,125 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return Array.isArray(created) ? created.filter(Boolean) : (created ? [created] : []);
     }
 
+    _rebuildSpawnedPhysics(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        if (this.engine && this.engine._physicsStepActive) {
+            globalThis.setTimeout(() => {
+                this._rebuildSpawnedPhysics(createdRoots);
+            }, 0);
+            return;
+        }
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject) return;
+                if (instanceObject.physicsType !== 'NONE' && typeof instanceObject.initPhysicsBody === 'function') {
+                    instanceObject.initPhysicsBody(this.engine);
+                    return;
+                }
+                if (typeof instanceObject.syncPhysicsToMesh === 'function') {
+                    instanceObject.syncPhysicsToMesh();
+                }
+            });
+        });
+    }
+
+    _markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken) {
+        if (!spawnToken || !Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject) return;
+                instanceObject.__runtimeSpawnToken = spawnToken;
+            });
+        });
+    }
+
+    _createdRootsContainPrefabActor(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return false;
+        for (let i = 0; i < createdRoots.length; i++) {
+            const root = createdRoots[i];
+            if (!root) continue;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            if (hierarchy.some((instanceObject) => instanceObject && instanceObject.type === 'PrefabActor')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _collectRuntimeSpawnRootsByToken(spawnToken) {
+        if (!spawnToken || !this.engine || !Array.isArray(this.engine.gameObjects)) return [];
+        const tokenObjects = this.engine.gameObjects.filter((gameObject) => (
+            gameObject && gameObject.__runtimeSpawnToken === spawnToken
+        ));
+        if (tokenObjects.length === 0) return [];
+        return tokenObjects.filter((gameObject) => (
+            !gameObject.parent || gameObject.parent.__runtimeSpawnToken !== spawnToken
+        ));
+    }
+
+    _clearRuntimeSpawnToken(spawnToken) {
+        if (!spawnToken || !this.engine || !Array.isArray(this.engine.gameObjects)) return;
+        this.engine.gameObjects.forEach((gameObject) => {
+            if (!gameObject || gameObject.__runtimeSpawnToken !== spawnToken) return;
+            delete gameObject.__runtimeSpawnToken;
+        });
+    }
+
+    _scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs) {
+        const delayMs = Number(lifeTimeMs) || 0;
+        if (delayMs <= 0 || !spawnToken) return;
+
+        globalThis.setTimeout(() => {
+            const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+            liveRoots.forEach((liveRoot) => {
+                if (!liveRoot) return;
+                this.engine.removeGameObjectRecursive(liveRoot);
+            });
+            this._clearRuntimeSpawnToken(spawnToken);
+        }, delayMs);
+    }
+
+    _scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState = null, preserveToken = false) {
+        if (!spawnToken || !this.engine || typeof this.engine.expandPrefabs !== 'function') return;
+        if (this.engine._physicsStepActive) {
+            globalThis.setTimeout(() => {
+                this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveToken);
+            }, 0);
+            return;
+        }
+
+        (async () => {
+            // A spawn can happen while another prefab expansion pass is already finishing.
+            // Run a bounded loop so newly spawned PrefabActors are always picked up.
+            const maxExpansionPasses = 4;
+            for (let i = 0; i < maxExpansionPasses; i++) {
+                await this.engine.expandPrefabs();
+                const tokenRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+                if (!this._createdRootsContainPrefabActor(tokenRoots)) break;
+            }
+        })()
+            .then(() => {
+                const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
+                if (liveRoots.length > 0) {
+                    this._rebuildSpawnedPhysics(liveRoots);
+                    this.engine.primeRuntimeScriptsForRoots(liveRoots);
+                }
+                if (runtimeState) {
+                    runtimeState.addedObject = liveRoots[0] || runtimeState.addedObject || null;
+                }
+            })
+            .catch((error) => {
+                console.error('[EDGE] Runtime Spawn Prefab expansion failed:', error);
+            })
+            .finally(() => {
+                if (!preserveToken) this._clearRuntimeSpawnToken(spawnToken);
+            });
+    }
+
     _scheduleSpawnLifetime(spawnedRoots, lifeTimeMs) {
         const delayMs = Number(lifeTimeMs) || 0;
         if (delayMs <= 0) return;
@@ -4351,9 +4470,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
         const createdRoots = this._collectSpawnedRoots(created);
         const primaryRoot = createdRoots.length > 0 ? createdRoots[0] : null;
+        const spawnToken = `spawn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        this._markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken);
         this._applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, !!localEnabled);
+        this._rebuildSpawnedPhysics(createdRoots);
         this.engine.primeRuntimeScriptsForRoots(createdRoots);
-        this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
+
+        const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+        if (hasSpawnedPrefabActors && this.engine && this.engine.isPlaying) {
+            const preserveTokenForLifetime = (Number(lifeTimeMs) || 0) > 0;
+            this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveTokenForLifetime);
+            this._scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs);
+        } else {
+            this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
+            this._clearRuntimeSpawnToken(spawnToken);
+        }
 
         if (runtimeState) {
             runtimeState.addedObject = primaryRoot;

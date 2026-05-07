@@ -128,6 +128,9 @@ export class Engine {
         this._activeTriggerPairs = new Map();
         this.physicsEventQueue = null;
         this.characterController = null;
+        this._physicsStepActive = false;
+        this._deferredPhysicsBodyInits = new Map();
+        this._deferredRigidBodyRemovals = new Map();
         this._logicMessageIdCounter = 0;
         this._animationIntentFrame = 0;
         this._faceOrientationWorldPosition = new THREE.Vector3();
@@ -1182,13 +1185,21 @@ export class Engine {
                 : (1 / 60);
             // Clamp physics delta to avoid solver explosions after stalls/focus changes.
             const deltaTime = Math.min(rawDeltaTime, 1 / 30);
+            this._physicsStepActive = true;
+            try {
 
             // Keep Rapier simulation in sync with real frame delta.
-            if (this.physicsWorld.integrationParameters) {
-                this.physicsWorld.integrationParameters.dt = deltaTime;
-            }
-            if (Object.prototype.hasOwnProperty.call(this.physicsWorld, 'timestep')) {
-                this.physicsWorld.timestep = deltaTime;
+            // IMPORTANT: set dt through a single API path per frame.
+            // Writing both `integrationParameters.dt` and `timestep` can trigger
+            // unsafe aliasing in wasm-bindgen on some Rapier builds.
+            try {
+                if (Object.prototype.hasOwnProperty.call(this.physicsWorld, 'timestep')) {
+                    this.physicsWorld.timestep = deltaTime;
+                } else if (this.physicsWorld.integrationParameters) {
+                    this.physicsWorld.integrationParameters.dt = deltaTime;
+                }
+            } catch (error) {
+                console.error('[Physics] Failed to set Rapier timestep:', error);
             }
 
             // Track per-body transform deltas between physics frames.
@@ -1657,8 +1668,10 @@ export class Engine {
                 }
             });
 
-            if (this.physicsEventQueue) this.physicsWorld.step(this.physicsEventQueue);
-            else this.physicsWorld.step();
+            // Always step without EventQueue.
+            // We don't consume Rapier events anywhere in the engine right now, and
+            // avoiding stepWithEvents prevents wasm aliasing/re-entrancy crashes.
+            this.physicsWorld.step();
 
             // Check for collisions to trigger logic events
             this.checkCollisions();
@@ -1672,6 +1685,10 @@ export class Engine {
                 }
             }
             this.stats.physics = performance.now() - pStart;
+            } finally {
+                this._physicsStepActive = false;
+            }
+            this._flushDeferredPhysicsMutations();
         }
 
         // 3. Update for Scripts
@@ -1818,9 +1835,10 @@ export class Engine {
         // Rapier is global via window.RAPIER
         const gravity = { x: 0.0, y: this.gravity, z: 0.0 };
         this.physicsWorld = new RAPIER.World(gravity);
-        this.physicsEventQueue = (typeof RAPIER.EventQueue === 'function')
-            ? new RAPIER.EventQueue(true)
-            : null;
+        // EventQueue intentionally disabled: the editor/runtime uses its own
+        // collision/trigger resolution path and doesn't drain Rapier events.
+        // Keeping step() queue-free avoids unstable aliasing paths in Rapier WASM.
+        this.physicsEventQueue = null;
 
         // Initialize Physics Debug Drawer
         this.debugDrawer = new RapierDebugDrawer(this.scene, this.physicsWorld);
@@ -6110,6 +6128,59 @@ export class Engine {
         return null;
     }
 
+    deferPhysicsBodyInit(go) {
+        if (!go || !this.physicsWorld) return false;
+        if (!this._physicsStepActive) return false;
+        const key = go.uuid ? String(go.uuid) : String(Math.random());
+        this._deferredPhysicsBodyInits.set(key, go);
+        return true;
+    }
+
+    deferRigidBodyRemoval(body) {
+        if (!body || !this.physicsWorld) return false;
+        if (!this._physicsStepActive) return false;
+        const handle = Number(body.handle);
+        const key = Number.isFinite(handle) ? String(handle) : `rb_${this._deferredRigidBodyRemovals.size}`;
+        this._deferredRigidBodyRemovals.set(key, body);
+        return true;
+    }
+
+    _flushDeferredPhysicsMutations() {
+        if (this._physicsStepActive || !this.physicsWorld) return;
+        let guard = 0;
+        while (
+            guard < 8
+            && (this._deferredRigidBodyRemovals.size > 0 || this._deferredPhysicsBodyInits.size > 0)
+        ) {
+            guard += 1;
+
+            const removals = Array.from(this._deferredRigidBodyRemovals.values());
+            this._deferredRigidBodyRemovals.clear();
+            removals.forEach((body) => {
+                if (!body || !this.physicsWorld) return;
+                try {
+                    this.physicsWorld.removeRigidBody(body);
+                } catch (error) {
+                    console.error('[Physics] Deferred rigid body removal failed:', error);
+                }
+            });
+
+            const inits = Array.from(this._deferredPhysicsBodyInits.values());
+            this._deferredPhysicsBodyInits.clear();
+            inits.forEach((go) => {
+                if (!go || go.__removedFromEngine) return;
+                if (!this.gameObjects.includes(go)) return;
+                if (go.physicsType === 'NONE') return;
+                if (typeof go.initPhysicsBody !== 'function') return;
+                try {
+                    go.initPhysicsBody(this);
+                } catch (error) {
+                    console.error('[Physics] Deferred body init failed:', go.name, error);
+                }
+            });
+        }
+    }
+
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
         go.__removedFromEngine = false;
@@ -6346,8 +6417,12 @@ export class Engine {
                 }
             } else {
                 if (this.physicsWorld && target.body) {
-                    this.physicsWorld.removeRigidBody(target.body);
+                    const bodyToRemove = target.body;
+                    if (!this.deferRigidBodyRemoval(bodyToRemove)) {
+                        this.physicsWorld.removeRigidBody(bodyToRemove);
+                    }
                     target.body = null;
+                    target.collider = null;
                 }
                 this.stopSounds({ origin: target.mesh });
                 this._clearCollisionPairsForGameObject(target);
@@ -6429,7 +6504,16 @@ export class Engine {
         }
 
         if (this.physicsWorld && go.body) {
-            this.physicsWorld.removeRigidBody(go.body);
+            const bodyToRemove = go.body;
+            go.body = null;
+            go.collider = null;
+            if (!this.deferRigidBodyRemoval(bodyToRemove)) {
+                try {
+                    this.physicsWorld.removeRigidBody(bodyToRemove);
+                } catch (error) {
+                    console.error('[Physics] Rigid body removal failed:', go.name, error);
+                }
+            }
         }
 
         // Call lifecycle cleanup hook
@@ -6704,6 +6788,16 @@ export class Engine {
                     instance.mesh.updateMatrixWorld(true);
                 }
             });
+
+            const inheritedSpawnToken = actor && actor.__runtimeSpawnToken
+                ? String(actor.__runtimeSpawnToken)
+                : '';
+            if (inheritedSpawnToken) {
+                instantiatedObjects.forEach((instanceObject) => {
+                    if (!instanceObject) return;
+                    instanceObject.__runtimeSpawnToken = inheritedSpawnToken;
+                });
+            }
 
             // Remove the proxy actor AFTER all instances are fully configured
             // This prevents onRemove() hooks from affecting the new instances
@@ -13978,13 +14072,47 @@ export class Engine {
             if (!go || !Array.isArray(go.scripts)) return;
             go.scripts.forEach((script) => {
                 if (!script || !script.enabled || script.instance || script._loading) return;
-                if (script.path && (script.path.startsWith('engine/') || script.path.startsWith('/engine/'))) return;
+                const normalizedPath = String(script.path || '').replace(/\\/g, '/');
+                if (!normalizedPath) return;
 
-                const loadedAsset = this.getCachedProjectScriptAsset(script.path);
-                if (!loadedAsset) return;
+                if (normalizedPath.startsWith('engine/') || normalizedPath.startsWith('/engine/')) {
+                    script._loading = true;
+                    const importPath = normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`;
+                    import(importPath + '?t=' + Date.now())
+                        .then((module) => {
+                            if (!go || go.__removedFromEngine) return;
+                            if (!script.instance) script.instance = module;
+                            this._tryStartScript(go, script);
+                        })
+                        .catch((err) => {
+                            console.error(`Failed to prime engine script ${normalizedPath}:`, err);
+                        })
+                        .finally(() => {
+                            script._loading = false;
+                        });
+                    return;
+                }
 
-                this._applyLoadedProjectScript(go, script, loadedAsset);
-                this._tryStartScript(go, script);
+                const loadedAsset = this.getCachedProjectScriptAsset(normalizedPath);
+                if (loadedAsset) {
+                    this._applyLoadedProjectScript(go, script, loadedAsset);
+                    this._tryStartScript(go, script);
+                    return;
+                }
+
+                script._loading = true;
+                this.loadProjectScriptAsset(normalizedPath)
+                    .then((asset) => {
+                        if (!asset || !go || go.__removedFromEngine) return;
+                        this._applyLoadedProjectScript(go, script, asset);
+                        this._tryStartScript(go, script);
+                    })
+                    .catch((error) => {
+                        console.error(`Failed to prime project script ${normalizedPath}:`, error);
+                    })
+                    .finally(() => {
+                        script._loading = false;
+                    });
             });
         });
     }

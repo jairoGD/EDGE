@@ -708,6 +708,7 @@ export class GameObject {
     // --- PHYSICS ---
     initPhysicsBody(engine) {
         if (!engine || !engine.physicsWorld) return;
+        if (typeof engine.deferPhysicsBodyInit === 'function' && engine.deferPhysicsBodyInit(this)) return;
 
         // Clean up old body if exists
         if (this.body) {
