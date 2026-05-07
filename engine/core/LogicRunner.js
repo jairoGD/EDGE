@@ -4723,8 +4723,18 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const alpha = THREE.MathUtils.clamp(Number.isFinite(Number(influence)) ? Number(influence) : 1, 0, 1);
         const blendVector = (current, desired) => current.clone().lerp(desired, alpha);
 
-        const markTransformChanged = () => {
+        const markTransformChanged = (options = null) => {
             object3d.updateMatrixWorld(true);
+            const shouldRebuildCollider = !!(options && options.rebuildCollider);
+            if (
+                shouldRebuildCollider
+                && target
+                && target.physicsType !== 'NONE'
+                && typeof target.initPhysicsBody === 'function'
+            ) {
+                target.initPhysicsBody(this.engine);
+                return;
+            }
             if (target && target.syncPhysicsToMesh) target.syncPhysicsToMesh();
         };
 
@@ -4779,7 +4789,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (type === 'Scale') {
             const blended = blendVector(object3d.scale.clone(), new THREE.Vector3(vx, vy, vz));
             object3d.scale.copy(blended);
-            markTransformChanged();
+            markTransformChanged({ rebuildCollider: true });
             return;
         }
         if (type === 'Local Angle') {

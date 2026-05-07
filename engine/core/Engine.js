@@ -1783,6 +1783,14 @@ export class Engine {
                         go.syncPhysicsToMesh();
                     }
                 }
+                // Required for immediate debug-render fidelity in editor transforms:
+                // after manual body teleports, propagate updated body poses to colliders
+                // without advancing simulation time.
+                if (typeof this.physicsWorld.propagateModifiedBodyPositionsToColliders === 'function') {
+                    try {
+                        this.physicsWorld.propagateModifiedBodyPositionsToColliders();
+                    } catch (_error) { }
+                }
             }
 
             this.debugDrawer.update();

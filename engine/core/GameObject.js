@@ -923,10 +923,19 @@ export class GameObject {
 
     createConvexHullDesc() {
         const points = [];
-        const traverseAndAddPoints = (node) => {
+        const rootWorldScale = new THREE.Vector3();
+        this.mesh.getWorldScale(rootWorldScale);
+        const rootScaleMatrix = new THREE.Matrix4().makeScale(
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.x) || 1)),
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.y) || 1)),
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.z) || 1))
+        );
+        const traverseAndAddPoints = (node, parentMatrix, isRoot = false) => {
+            const localMatrix = isRoot
+                ? parentMatrix
+                : new THREE.Matrix4().copy(parentMatrix).multiply(node.matrix);
             if (node.isMesh && node.geometry) {
                 const pos = node.geometry.attributes.position;
-                const localMatrix = node.matrix;
                 for (let i = 0; i < pos.count; i++) {
                     const v = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
                     v.applyMatrix4(localMatrix);
@@ -940,11 +949,11 @@ export class GameObject {
             for (let i = 0; i < node.children.length; i++) {
                 const child = node.children[i];
                 if (!child.userData.gameObject || child.userData.gameObject === this) {
-                    traverseAndAddPoints(child);
+                    traverseAndAddPoints(child, localMatrix, false);
                 }
             }
         };
-        traverseAndAddPoints(this.mesh);
+        traverseAndAddPoints(this.mesh, rootScaleMatrix, true);
         return RAPIER.ColliderDesc.convexHull(new Float32Array(points));
     }
 
@@ -952,12 +961,21 @@ export class GameObject {
         const vertices = [];
         const indices = [];
         let vertexOffset = 0;
+        const rootWorldScale = new THREE.Vector3();
+        this.mesh.getWorldScale(rootWorldScale);
+        const rootScaleMatrix = new THREE.Matrix4().makeScale(
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.x) || 1)),
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.y) || 1)),
+            Math.max(0.000001, Math.abs(Number(rootWorldScale.z) || 1))
+        );
 
-        const traverseAndAddTriangles = (node) => {
+        const traverseAndAddTriangles = (node, parentMatrix, isRoot = false) => {
+            const localMatrix = isRoot
+                ? parentMatrix
+                : new THREE.Matrix4().copy(parentMatrix).multiply(node.matrix);
             if (node.isMesh && node.geometry) {
                 const pos = node.geometry.attributes.position;
                 const index = node.geometry.index;
-                const localMatrix = node.matrix;
 
                 for (let i = 0; i < pos.count; i++) {
                     const v = new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i));
@@ -982,12 +1000,12 @@ export class GameObject {
             for (let i = 0; i < node.children.length; i++) {
                 const child = node.children[i];
                 if (!child.userData.gameObject || child.userData.gameObject === this) {
-                    traverseAndAddTriangles(child);
+                    traverseAndAddTriangles(child, localMatrix, false);
                 }
             }
         };
 
-        traverseAndAddTriangles(this.mesh);
+        traverseAndAddTriangles(this.mesh, rootScaleMatrix, true);
         return RAPIER.ColliderDesc.trimesh(new Float32Array(vertices), new Uint32Array(indices));
     }
     updatePhysicsTransform() {

@@ -8,16 +8,32 @@ export class RapierDebugDrawer {
         this.scene = scene;
         this.world = world;
         this.enabled = false;
-        this.debugMeshes = [];
+        this._lineGeometry = new THREE.BufferGeometry();
+        this._lineMaterial = new THREE.LineBasicMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false,
+            toneMapped: false
+        });
+        this._lineSegments = new THREE.LineSegments(this._lineGeometry, this._lineMaterial);
+        this._lineSegments.name = 'RapierDebugColliders';
+        this._lineSegments.frustumCulled = false;
+        this._lineSegments.visible = false;
+        this._lineSegments.renderOrder = 999999;
+        if (this.scene) this.scene.add(this._lineSegments);
     }
 
     enable() {
         this.enabled = true;
+        if (this._lineSegments) this._lineSegments.visible = true;
     }
 
     disable() {
         this.enabled = false;
         this.clearDebugMeshes();
+        if (this._lineSegments) this._lineSegments.visible = false;
     }
 
     toggle() {
@@ -29,93 +45,67 @@ export class RapierDebugDrawer {
     }
 
     clearDebugMeshes() {
-        this.debugMeshes.forEach(mesh => {
-            this.scene.remove(mesh);
-            if (mesh.geometry) mesh.geometry.dispose();
-        });
-        this.debugMeshes = [];
+        if (!this._lineGeometry) return;
+        this._lineGeometry.setDrawRange(0, 0);
     }
 
     update() {
         if (!this.enabled || !this.world) return;
-        this.clearDebugMeshes();
-        this.visualizeAllBodies();
-    }
+        if (!this._lineSegments) return;
+        if (!this._lineSegments.parent && this.scene) {
+            this.scene.add(this._lineSegments);
+        }
 
-    visualizeAllBodies() {
-        if (!window.engineRef || !window.engineRef.gameObjects) return;
+        if (typeof this.world.debugRender !== 'function') {
+            this.clearDebugMeshes();
+            return;
+        }
 
-        window.engineRef.gameObjects.forEach(go => {
-            if (!go.body) return;
+        let debugBuffers = null;
+        try {
+            debugBuffers = this.world.debugRender();
+        } catch (_error) {
+            debugBuffers = null;
+        }
 
-            const color = this.getColorForPhysicsType(go.physicsType);
-            const debugMesh = this.createDebugMeshForGameObject(go, color);
+        const vertices = debugBuffers && debugBuffers.vertices ? debugBuffers.vertices : null;
+        const colors = debugBuffers && debugBuffers.colors ? debugBuffers.colors : null;
+        if (!vertices || vertices.length === 0) {
+            this.clearDebugMeshes();
+            return;
+        }
 
-            if (debugMesh) {
-                this.scene.add(debugMesh);
-                this.debugMeshes.push(debugMesh);
+        const vertexCount = Math.floor(vertices.length / 3);
+        if (vertexCount <= 0) {
+            this.clearDebugMeshes();
+            return;
+        }
+
+        const positionArray = new Float32Array(vertices);
+        const colorArray = new Float32Array(vertexCount * 3);
+
+        if (colors && colors.length >= vertexCount * 4) {
+            for (let i = 0; i < vertexCount; i++) {
+                const c4 = i * 4;
+                const c3 = i * 3;
+                colorArray[c3] = colors[c4];
+                colorArray[c3 + 1] = colors[c4 + 1];
+                colorArray[c3 + 2] = colors[c4 + 2];
             }
-        });
-    }
-
-    getColorForPhysicsType(type) {
-        switch (type) {
-            case 'STATIC':
-                return 0xaaaaaa;
-            case 'DYNAMIC':
-                return 0x00ff00;
-            case 'TRIGGER':
-                return 0xff00ff;
-            default:
-                return 0xffffff;
-        }
-    }
-
-    createDebugMeshForGameObject(go, color = 0x00ff00) {
-        if (!go.mesh || !go.body) return null;
-
-        let geometry;
-        const size = go.physicsSize || new THREE.Vector3(1, 1, 1);
-
-        switch (go.colliderType) {
-            case 'SPHERE':
-                geometry = new THREE.SphereGeometry(Math.max(size.x, size.y, size.z) * 0.5, 16, 16);
-                break;
-            case 'CAPSULE':
-                {
-                    // Three.js CapsuleGeometry args: (radius, cylinderHeight, ...).
-                    // Our physicsSize.y stores total capsule height in world units.
-                    const radius = Math.max(size.x, size.z) * 0.5;
-                    const cylinderHeight = Math.max(0.001, size.y - (radius * 2));
-                    geometry = new THREE.CapsuleGeometry(radius, cylinderHeight, 4, 16);
-                }
-                break;
-            case 'CYLINDER':
-                geometry = new THREE.CylinderGeometry(Math.max(size.x, size.z) * 0.5, Math.max(size.x, size.z) * 0.5, size.y, 16);
-                break;
-            case 'CONVEX':
-            case 'MESH':
-                // Box representation for complex shapes in debug
-                geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
-                break;
-            case 'BOX':
-            default:
-                geometry = new THREE.BoxGeometry(size.x, size.y, size.z);
-                break;
+        } else if (colors && colors.length >= vertexCount * 3) {
+            colorArray.set(colors.subarray(0, vertexCount * 3));
+        } else {
+            for (let i = 0; i < vertexCount; i++) {
+                const c3 = i * 3;
+                colorArray[c3] = 1;
+                colorArray[c3 + 1] = 1;
+                colorArray[c3 + 2] = 1;
+            }
         }
 
-        const material = new THREE.LineBasicMaterial({ color });
-        const wireframe = new THREE.LineSegments(
-            new THREE.EdgesGeometry(geometry),
-            material
-        );
-
-        const p = go.body.translation();
-        const q = go.body.rotation();
-
-        wireframe.position.set(p.x, p.y, p.z);
-        wireframe.quaternion.set(q.x, q.y, q.z, q.w);
-
-        return wireframe;
+        this._lineGeometry.setAttribute('position', new THREE.BufferAttribute(positionArray, 3));
+        this._lineGeometry.setAttribute('color', new THREE.BufferAttribute(colorArray, 3));
+        this._lineGeometry.setDrawRange(0, vertexCount);
+        this._lineGeometry.computeBoundingSphere();
     }
 }

@@ -158,7 +158,7 @@ export class EDGEAPI {
             mesh.scale.lerp(targetScale, alpha);
         }
 
-        this._syncPhysics(obj);
+        this._syncPhysics(obj, { rebuildCollider: true });
         return true;
     }
 
@@ -721,7 +721,17 @@ export class EDGEAPI {
     }
     // --- UTILS ---
 
-    _syncPhysics(obj) {
+    _syncPhysics(obj, options = null) {
+        if (!obj) return;
+        const shouldRebuildCollider = !!(options && options.rebuildCollider);
+        if (
+            shouldRebuildCollider
+            && obj.physicsType !== 'NONE'
+            && typeof obj.initPhysicsBody === 'function'
+        ) {
+            obj.initPhysicsBody(this.engine);
+            return;
+        }
         if (obj.body && obj.physicsType !== 'NONE' && obj.syncPhysicsToMesh) {
             obj.syncPhysicsToMesh();
         }
