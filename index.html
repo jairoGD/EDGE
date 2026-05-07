@@ -4054,6 +4054,18 @@
             gap: 6px;
         }
 
+        .toolbar-local-toggle-input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            margin: -1px;
+            padding: 0;
+            border: 0;
+            clip: rect(0 0 0 0);
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
         .toolbar-number-input {
             width: 50px;
             padding: 2px 4px;
@@ -4574,9 +4586,14 @@
                 title="Snap (Hold Shift)" aria-label="Snap (Hold Shift)"
                 style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/snap.svg');"><span
                     class="toolbar-gizmo-icon"></span></button>
-            <label class="toolbar-label">
-                <input type="checkbox" id="chk-local" onchange="toggleLocal()"> Local
-            </label>
+            <button class="tool-btn toolbar-gizmo-btn" id="btn-local-space"
+                onclick="const chk=document.getElementById('chk-local'); if (chk) chk.checked = !chk.checked; toggleLocal();"
+                title="Global Space"
+                aria-label="Toggle Local / Global Space"
+                aria-pressed="false"
+                style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/global.svg');"><span
+                    class="toolbar-gizmo-icon"></span></button>
+            <input type="checkbox" id="chk-local" class="toolbar-local-toggle-input" onchange="toggleLocal()">
 
             <div class="toolbar-divider"></div>
 
@@ -4790,7 +4807,6 @@
 </body>
 
 </html>
-
 
 
 

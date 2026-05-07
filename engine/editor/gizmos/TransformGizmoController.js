@@ -102,6 +102,27 @@ export function createTransformGizmoController(options = {}) {
         return windowRef.lockedInspectorUUID || getSingleSelectedUUID();
     };
 
+    function syncLocalSpaceToolbarButton() {
+        const checkbox = documentRef.getElementById('chk-local');
+        const localButton = documentRef.getElementById('btn-local-space');
+        const localEnabled = checkbox ? checkbox.checked === true : state.isLocal === true;
+        state.isLocal = localEnabled;
+
+        if (!localButton) return;
+
+        if (localEnabled) localButton.classList.add('active');
+        else localButton.classList.remove('active');
+
+        localButton.setAttribute('aria-pressed', localEnabled ? 'true' : 'false');
+        localButton.setAttribute('title', localEnabled ? 'Local Space' : 'Global Space');
+        localButton.style.setProperty(
+            '--toolbar-gizmo-icon',
+            localEnabled
+                ? "url('engine/editor/ui/icons/local.svg')"
+                : "url('engine/editor/ui/icons/global.svg')"
+        );
+    }
+
     function refreshTransformToolbarButtons() {
         const buttons = [
             documentRef.getElementById('btn-translate'),
@@ -115,6 +136,8 @@ export function createTransformGizmoController(options = {}) {
             if (state.isSnapEnabled) snapButton.classList.add('active');
             else snapButton.classList.remove('active');
         }
+
+        syncLocalSpaceToolbarButton();
 
         if (!Array.isArray(getSelectedUUIDs()) || getSelectedUUIDs().length === 0) return;
 
@@ -245,8 +268,7 @@ export function createTransformGizmoController(options = {}) {
     }
 
     function toggleLocal() {
-        const checkbox = documentRef.getElementById('chk-local');
-        state.isLocal = checkbox ? checkbox.checked : false;
+        syncLocalSpaceToolbarButton();
         updateGizmoVisibility();
     }
 

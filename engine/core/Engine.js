@@ -6240,7 +6240,7 @@ export class Engine {
     }
 
     _createEditorEmptyGizmo() {
-        const axisLength = 0.36;
+        const axisLength = 1.0;
         const axisThickness = 0.01;
         const helper = new THREE.Group();
         helper.name = 'EmptyGizmo';
