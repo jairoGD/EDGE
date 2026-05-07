@@ -4066,6 +4066,21 @@
             white-space: nowrap;
         }
 
+        .viewport-transform-controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            z-index: 30;
+            pointer-events: none;
+        }
+
+        .viewport-transform-controls .tool-btn {
+            pointer-events: auto;
+        }
+
         .toolbar-number-input {
             width: 50px;
             padding: 2px 4px;
@@ -4572,35 +4587,39 @@
             </div>
             <div class="toolbar-divider"></div>
 
-            <button class="tool-btn toolbar-gizmo-btn" id="btn-translate" onclick="setMode('translate')"
-                title="Move (W)" aria-label="Move (W)"
-                style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/move.svg');"><span
-                    class="toolbar-gizmo-icon"></span></button>
-            <button class="tool-btn toolbar-gizmo-btn" id="btn-rotate" onclick="setMode('rotate')" title="Rotate (E)"
-                aria-label="Rotate (E)" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/rotate.svg');"><span
-                    class="toolbar-gizmo-icon"></span></button>
-            <button class="tool-btn toolbar-gizmo-btn" id="btn-scale" onclick="setMode('scale')" title="Scale (R)"
-                aria-label="Scale (R)" style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/scale.svg');"><span
-                    class="toolbar-gizmo-icon"></span></button>
-            <button class="tool-btn toolbar-gizmo-btn" id="btn-snap" onclick="toggleSnap()"
-                title="Snap (Hold Shift)" aria-label="Snap (Hold Shift)"
-                style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/snap.svg');"><span
-                    class="toolbar-gizmo-icon"></span></button>
-            <button class="tool-btn toolbar-gizmo-btn" id="btn-local-space"
-                onclick="const chk=document.getElementById('chk-local'); if (chk) chk.checked = !chk.checked; toggleLocal();"
-                title="Global Space"
-                aria-label="Toggle Local / Global Space"
-                aria-pressed="false"
-                style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/global.svg');"><span
-                    class="toolbar-gizmo-icon"></span></button>
-            <input type="checkbox" id="chk-local" class="toolbar-local-toggle-input" onchange="toggleLocal()">
-
-            <div class="toolbar-divider"></div>
-
             <!-- PLAY BUTTON -->
             <button class="tool-btn toolbar-play-btn" onclick="playGame()" title="Play Game"
                 aria-label="Play Game"><span class="toolbar-play-icon">&#x25B6;</span><span>Play</span></button>
         </div>
+
+        <template id="tpl-viewport-transform-controls">
+            <div id="viewport-transform-controls" class="viewport-transform-controls editor-no-select">
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-translate" onclick="setMode('translate')"
+                    title="Move (W)" aria-label="Move (W)"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/move.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-rotate" onclick="setMode('rotate')"
+                    title="Rotate (E)" aria-label="Rotate (E)"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/rotate.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-scale" onclick="setMode('scale')"
+                    title="Scale (R)" aria-label="Scale (R)"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/scale.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-snap" onclick="toggleSnap()"
+                    title="Snap (Hold Shift)" aria-label="Snap (Hold Shift)"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/snap.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
+                <button class="tool-btn toolbar-gizmo-btn" id="btn-local-space"
+                    onclick="const chk=document.getElementById('chk-local'); if (chk) chk.checked = !chk.checked; toggleLocal();"
+                    title="Global Space"
+                    aria-label="Toggle Local / Global Space"
+                    aria-pressed="false"
+                    style="--toolbar-gizmo-icon:url('engine/editor/ui/icons/global.svg');"><span
+                        class="toolbar-gizmo-icon"></span></button>
+                <input type="checkbox" id="chk-local" class="toolbar-local-toggle-input" onchange="toggleLocal()">
+            </div>
+        </template>
 
         <!-- PREFAB EDIT OVERLAY (GLOBAL BAR) -->
         <div id="prefab-edit-overlay">
@@ -4807,8 +4826,6 @@
 </body>
 
 </html>
-
-
 
 
 

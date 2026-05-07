@@ -1354,9 +1354,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 3.4514274707719856,
-          "y": 2.112389858462696,
-          "z": 2.5944037846880996
+          "x": 3.3115371295097957,
+          "y": 2.2439533940562906,
+          "z": 2.600030183950624
         },
         "rotation": {
           "x": 0,
@@ -1668,9 +1668,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 5.3758814428518,
+          "x": 5.742522132727504,
           "y": 1.0838804865063345,
-          "z": 7.831366749825131
+          "z": 6.714412078391941
         },
         "rotation": {
           "x": 0,
@@ -1717,7 +1717,13 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/logics/spawnFlower.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [],
       "vars": [],
       "children": []
