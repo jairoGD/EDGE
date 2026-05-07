@@ -1,0 +1,136 @@
+{
+    "states": [
+        {
+            "id": "state_j0e9hkqlg",
+            "name": "wait",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_axtk81jtv",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_0v1ntwn5p",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                }
+            ],
+            "links": [],
+            "comment": ""
+        },
+        {
+            "id": "state_1777522953788",
+            "name": "run",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_oe8ln2r7r",
+                    "type": "EDGE-start",
+                    "x": 7.076900000000791,
+                    "y": -138.94589999999914,
+                    "data": {}
+                },
+                {
+                    "id": "node_8zr88wnvw",
+                    "type": "EDGE-update",
+                    "x": 42.123527272727245,
+                    "y": -12.306509090908811,
+                    "data": {}
+                },
+                {
+                    "id": "node_858ehly72",
+                    "type": "EDGE-gui-world-position",
+                    "x": -76.14151327699864,
+                    "y": 106.20073111394908,
+                    "data": {
+                        "usePerspective": true,
+                        "perspectiveDistance": 8.49
+                    }
+                },
+                {
+                    "id": "node_ixe0kcluy",
+                    "type": "EDGE-separate-xyz",
+                    "x": 189.47141498746265,
+                    "y": 91.33051384122177,
+                    "data": {
+                        "vector": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0
+                        }
+                    }
+                },
+                {
+                    "id": "node_kuir620c8",
+                    "type": "EDGE-set-position",
+                    "x": 718.1886181341778,
+                    "y": -2.483802962412284,
+                    "data": {
+                        "axisMode": "XYZ",
+                        "value": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0
+                        },
+                        "singleValue": 0,
+                        "influence": 1
+                    }
+                },
+                {
+                    "id": "node_my5ugiozs",
+                    "type": "EDGE-combine-xyz",
+                    "x": 488.79197813417903,
+                    "y": 164.30211303758665,
+                    "data": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 1.89
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_q9bqbeslw",
+                    "sNode": "node_858ehly72",
+                    "sPort": "mouse",
+                    "tNode": "node_ixe0kcluy",
+                    "tPort": "vector"
+                },
+                {
+                    "id": "link_l8l6iiw7o",
+                    "sNode": "node_ixe0kcluy",
+                    "sPort": "x",
+                    "tNode": "node_my5ugiozs",
+                    "tPort": "x"
+                },
+                {
+                    "id": "link_ef2uihasu",
+                    "sNode": "node_8zr88wnvw",
+                    "sPort": "execOut",
+                    "tNode": "node_kuir620c8",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_i7nuxu5ma",
+                    "sNode": "node_my5ugiozs",
+                    "sPort": "vector",
+                    "tNode": "node_kuir620c8",
+                    "tPort": "value"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_j0e9hkqlg",
+    "startupStateId": "state_j0e9hkqlg",
+    "transform": {
+        "x": 321.7982630918563,
+        "y": 62.93033988295821,
+        "zoom": 0.620921323059165
+    }
+}

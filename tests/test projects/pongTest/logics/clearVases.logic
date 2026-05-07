@@ -1,0 +1,60 @@
+{
+    "states": [
+        {
+            "id": "state_1778086509061",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_8i75dmnsn",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_4k9puz8z1",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_6kakbqk2m",
+                    "type": "EDGE-receive-message",
+                    "x": 24.39996337890625,
+                    "y": 276.6999969482422,
+                    "data": {
+                        "messageName": "clearVases"
+                    }
+                },
+                {
+                    "id": "node_kad4pxl4n",
+                    "type": "EDGE-destroy-object",
+                    "x": 296.39996337890625,
+                    "y": 270.6999969482422,
+                    "data": {
+                        "includeChildren": true
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_bhousyfo2",
+                    "sNode": "node_6kakbqk2m",
+                    "sPort": "execOut",
+                    "tNode": "node_kad4pxl4n",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1778086509061",
+    "startupStateId": null,
+    "transform": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1
+    }
+}

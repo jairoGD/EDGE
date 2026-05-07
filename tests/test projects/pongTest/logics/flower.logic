@@ -1,0 +1,354 @@
+{
+    "states": [
+        {
+            "id": "state_1777555717397",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_r0tjeoha4",
+                    "type": "EDGE-start",
+                    "x": -733.4399099999939,
+                    "y": -105.63382999999989,
+                    "data": {}
+                },
+                {
+                    "id": "node_87m6xke03",
+                    "type": "EDGE-update",
+                    "x": -186.78628801000946,
+                    "y": 298.033862529996,
+                    "data": {}
+                },
+                {
+                    "id": "node_ywgpwid8h",
+                    "type": "EDGE-random-int",
+                    "x": 32.445599742541546,
+                    "y": -21.66945003218123,
+                    "data": {
+                        "min": 1,
+                        "max": 1000
+                    }
+                },
+                {
+                    "id": "node_gz2pqg906",
+                    "type": "EDGE-new-var",
+                    "x": -221.98419717291108,
+                    "y": -139.58490456442485,
+                    "data": {
+                        "varName": "startTime",
+                        "varType": "Float",
+                        "value": 0,
+                        "saveEnabled": false
+                    }
+                },
+                {
+                    "id": "node_cc2gpjsbo",
+                    "type": "EDGE-get-var",
+                    "x": 255.86766509252448,
+                    "y": 76.4000748497935,
+                    "data": {
+                        "varName": "startTime"
+                    }
+                },
+                {
+                    "id": "node_x3zq9uoc2",
+                    "type": "EDGE-set-var",
+                    "x": 412.00198859002364,
+                    "y": -252.73781119152918,
+                    "data": {
+                        "varName": "startTime"
+                    }
+                },
+                {
+                    "id": "node_j3lsw0i7r",
+                    "type": "EDGE-replace-mesh",
+                    "x": 1567.8557900241196,
+                    "y": -373.205825137392,
+                    "data": {
+                        "targetMesh": "Cube002_1",
+                        "srcModel": "/models/redFlower.model",
+                        "srcMesh": "Cube001_1"
+                    }
+                },
+                {
+                    "id": "node_bxz49s0bw",
+                    "type": "EDGE-compare",
+                    "x": 726.7939228354643,
+                    "y": -57.258631131120765,
+                    "data": {
+                        "a": 0,
+                        "op": "interval",
+                        "b": 0,
+                        "minValue": 1,
+                        "maxValue": 500
+                    }
+                },
+                {
+                    "id": "node_271fwuz5e",
+                    "type": "EDGE-branch",
+                    "x": 1169.8742690931938,
+                    "y": -320.3969762743639,
+                    "data": {}
+                },
+                {
+                    "id": "node_vbbow88yt",
+                    "type": "EDGE-get-owner",
+                    "x": 1169.3531764955824,
+                    "y": -147.67023799993504,
+                    "data": {}
+                },
+                {
+                    "id": "node_c5ram3hi3",
+                    "type": "EDGE-rotate",
+                    "x": 89.29264173437674,
+                    "y": 295.58150491310846,
+                    "data": {
+                        "isGlobal": true,
+                        "vec3": {
+                            "x": 0,
+                            "y": 0.5,
+                            "z": 0
+                        }
+                    }
+                },
+                {
+                    "id": "node_vdimeicuv",
+                    "type": "EDGE-set-value",
+                    "x": 2726.3486135517483,
+                    "y": -423.7956376978625,
+                    "data": {
+                        "valueType": "Local Angle",
+                        "value": {
+                            "x": 0,
+                            "y": 45,
+                            "z": 0
+                        },
+                        "influence": 1
+                    }
+                },
+                {
+                    "id": "node_ktp90f252",
+                    "type": "EDGE-get-value",
+                    "x": 1759.4319771881367,
+                    "y": -197.4688195160503,
+                    "data": {
+                        "valueType": "Local Angle"
+                    }
+                },
+                {
+                    "id": "node_3agoijlmi",
+                    "type": "EDGE-separate-xyz",
+                    "x": 1984.4319771881314,
+                    "y": -164.46881951605116,
+                    "data": {
+                        "vector": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0
+                        }
+                    }
+                },
+                {
+                    "id": "node_ckaggnwa0",
+                    "type": "EDGE-combine-xyz",
+                    "x": 2321.901977188123,
+                    "y": -237.78281951604924,
+                    "data": {
+                        "x": 0,
+                        "y": 90,
+                        "z": 0
+                    }
+                },
+                {
+                    "id": "node_bxsrautpe",
+                    "type": "EDGE-sequence",
+                    "x": -567.9743345161066,
+                    "y": -19.032367886179216,
+                    "data": {
+                        "_dynamicPortCount": 3
+                    }
+                },
+                {
+                    "id": "node_llukraedw",
+                    "type": "EDGE-random-int",
+                    "x": 2102.313099487557,
+                    "y": 43.641402521851575,
+                    "data": {
+                        "min": 20,
+                        "max": 180
+                    }
+                },
+                {
+                    "id": "node_83lme8qlm",
+                    "type": "EDGE-receive-message",
+                    "x": -878.4520981086949,
+                    "y": 295.5894896787029,
+                    "data": {
+                        "messageName": "clearVases"
+                    }
+                },
+                {
+                    "id": "node_812p3d08v",
+                    "type": "EDGE-destroy-object",
+                    "x": -599.597670835976,
+                    "y": 298.834398769612,
+                    "data": {
+                        "includeChildren": false
+                    }
+                },
+                {
+                    "id": "node_4iv1x46gd",
+                    "type": "EDGE-print",
+                    "x": -387.9335527275551,
+                    "y": 295.45821088866444,
+                    "data": {
+                        "value": ""
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_3sm6ksn64",
+                    "sNode": "node_gz2pqg906",
+                    "sPort": "execOut",
+                    "tNode": "node_x3zq9uoc2",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_ugii35m2o",
+                    "sNode": "node_ywgpwid8h",
+                    "sPort": "output",
+                    "tNode": "node_x3zq9uoc2",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_vpwv5dpnv",
+                    "sNode": "node_bxz49s0bw",
+                    "sPort": "output",
+                    "tNode": "node_271fwuz5e",
+                    "tPort": "condition"
+                },
+                {
+                    "id": "link_ijb5evm14",
+                    "sNode": "node_cc2gpjsbo",
+                    "sPort": "value",
+                    "tNode": "node_bxz49s0bw",
+                    "tPort": "a"
+                },
+                {
+                    "id": "link_hvrbzo93z",
+                    "sNode": "node_271fwuz5e",
+                    "sPort": "true",
+                    "tNode": "node_j3lsw0i7r",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_04l7wnpcl",
+                    "sNode": "node_x3zq9uoc2",
+                    "sPort": "execOut",
+                    "tNode": "node_271fwuz5e",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_l1c7xqvn2",
+                    "sNode": "node_vbbow88yt",
+                    "sPort": "owner",
+                    "tNode": "node_j3lsw0i7r",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_lod39anb0",
+                    "sNode": "node_87m6xke03",
+                    "sPort": "execOut",
+                    "tNode": "node_c5ram3hi3",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_5imucte8g",
+                    "sNode": "node_3agoijlmi",
+                    "sPort": "z",
+                    "tNode": "node_ckaggnwa0",
+                    "tPort": "z"
+                },
+                {
+                    "id": "link_qssms03jk",
+                    "sNode": "node_3agoijlmi",
+                    "sPort": "x",
+                    "tNode": "node_ckaggnwa0",
+                    "tPort": "x"
+                },
+                {
+                    "id": "link_b142gjmcy",
+                    "sNode": "node_ktp90f252",
+                    "sPort": "value",
+                    "tNode": "node_3agoijlmi",
+                    "tPort": "vector"
+                },
+                {
+                    "id": "link_89vammt3d",
+                    "sNode": "node_ckaggnwa0",
+                    "sPort": "vector",
+                    "tNode": "node_vdimeicuv",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_xcltmv4xl",
+                    "sNode": "node_r0tjeoha4",
+                    "sPort": "execOut",
+                    "tNode": "node_bxsrautpe",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_i8a2llk2r",
+                    "sNode": "node_bxsrautpe",
+                    "sPort": "dyn_0",
+                    "tNode": "node_gz2pqg906",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_hm0qpkh85",
+                    "sNode": "node_bxsrautpe",
+                    "sPort": "dyn_1",
+                    "tNode": "node_vdimeicuv",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_kw098p1lx",
+                    "sNode": "node_llukraedw",
+                    "sPort": "output",
+                    "tNode": "node_ckaggnwa0",
+                    "tPort": "y"
+                },
+                {
+                    "id": "link_96zk0hjg4",
+                    "sNode": "node_812p3d08v",
+                    "sPort": "execOut",
+                    "tNode": "node_4iv1x46gd",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_42afqldrd",
+                    "sNode": "node_83lme8qlm",
+                    "sPort": "sender",
+                    "tNode": "node_4iv1x46gd",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_oqbeoi8ex",
+                    "sNode": "node_83lme8qlm",
+                    "sPort": "execOut",
+                    "tNode": "node_812p3d08v",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1777555717397",
+    "startupStateId": null,
+    "transform": {
+        "x": 647.3221830464995,
+        "y": 51.5249448605839,
+        "zoom": 0.7513148009016001
+    }
+}

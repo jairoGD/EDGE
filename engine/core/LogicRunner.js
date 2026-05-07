@@ -103,6 +103,8 @@ export class LogicRunner {
         this.gameObject = null;
         this.isRunning = false;
         this.frameCounter = 0;
+        this._deferredSpawnPrefabRequests = [];
+        this._deferredSpawnPrefabFlushScheduled = false;
         this.spriteLayers = new SpriteLayerService(engine);
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
@@ -137,6 +139,73 @@ export class LogicRunner {
                     : ''
             )
         });
+    }
+
+    _cloneSpawnVectorInput(value) {
+        if (!value || typeof value !== 'object') return null;
+        return {
+            x: Number(value.x) || 0,
+            y: Number(value.y) || 0,
+            z: Number(value.z) || 0
+        };
+    }
+
+    _queueDeferredSpawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
+        this._deferredSpawnPrefabRequests.push({
+            prefabRef,
+            atObjectInput,
+            positionInput: this._cloneSpawnVectorInput(positionInput),
+            offsetInput: this._cloneSpawnVectorInput(offsetInput),
+            localEnabled: !!localEnabled,
+            lifeTimeMs,
+            runtimeState
+        });
+
+        if (this._deferredSpawnPrefabFlushScheduled) return;
+        this._deferredSpawnPrefabFlushScheduled = true;
+
+        globalThis.setTimeout(() => {
+            this._flushDeferredSpawnPrefabRequests();
+        }, 0);
+    }
+
+    _flushDeferredSpawnPrefabRequests() {
+        this._deferredSpawnPrefabFlushScheduled = false;
+        if (!this.engine || this._deferredSpawnPrefabRequests.length === 0) return;
+
+        // Never mutate scene/gameObjects while physics step/collision iteration is active.
+        if (this.engine._physicsStepActive) {
+            this._deferredSpawnPrefabFlushScheduled = true;
+            globalThis.setTimeout(() => {
+                this._flushDeferredSpawnPrefabRequests();
+            }, 0);
+            return;
+        }
+
+        const queue = this._deferredSpawnPrefabRequests.splice(0, this._deferredSpawnPrefabRequests.length);
+        queue.forEach((entry) => {
+            if (!entry) return;
+            try {
+                this.spawnPrefabFromLogic(
+                    entry.prefabRef,
+                    entry.atObjectInput || null,
+                    entry.positionInput || null,
+                    entry.offsetInput || null,
+                    !!entry.localEnabled,
+                    entry.lifeTimeMs,
+                    entry.runtimeState || null
+                );
+            } catch (error) {
+                console.error('[EDGE] Deferred Spawn Prefab failed:', error);
+            }
+        });
+
+        if (this._deferredSpawnPrefabRequests.length > 0) {
+            this._deferredSpawnPrefabFlushScheduled = true;
+            globalThis.setTimeout(() => {
+                this._flushDeferredSpawnPrefabRequests();
+            }, 0);
+        }
     }
 
     _getCurrentLogicName() {
@@ -4386,14 +4455,60 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         (async () => {
-            // A spawn can happen while another prefab expansion pass is already finishing.
-            // Run a bounded loop so newly spawned PrefabActors are always picked up.
-            const maxExpansionPasses = 4;
+            // Expand only PrefabActors that belong to this spawn token.
+            // This avoids cross-spawn interference and guarantees first-spawn completeness.
+            const maxExpansionPasses = 48;
+            let stalledPasses = 0;
             for (let i = 0; i < maxExpansionPasses; i++) {
-                await this.engine.expandPrefabs();
-                const tokenRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
-                if (!this._createdRootsContainPrefabActor(tokenRoots)) break;
+                const tokenPrefabs = (this.engine.gameObjects || []).filter((gameObject) => (
+                    gameObject
+                    && gameObject.__runtimeSpawnToken === spawnToken
+                    && gameObject.type === 'PrefabActor'
+                ));
+                if (tokenPrefabs.length === 0) break;
+
+                let expandedAny = false;
+                for (const actor of tokenPrefabs) {
+                    if (!actor || !(this.engine.gameObjects || []).includes(actor)) continue;
+                    let expanded = await this.engine.expandPrefabActor(actor);
+                    if (!expanded && actor && (this.engine.gameObjects || []).includes(actor)) {
+                        // Retry once on next tick to absorb transient first-frame races.
+                        await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+                        if (actor && (this.engine.gameObjects || []).includes(actor)) {
+                            expanded = await this.engine.expandPrefabActor(actor);
+                        }
+                    }
+                    if (expanded) expandedAny = true;
+                }
+
+                if (this.engine.activeMeshOperations && this.engine.activeMeshOperations.size > 0) {
+                    await Promise.allSettled(Array.from(this.engine.activeMeshOperations));
+                }
+
+                const pendingTokenPrefabs = (this.engine.gameObjects || []).filter((gameObject) => (
+                    gameObject
+                    && gameObject.__runtimeSpawnToken === spawnToken
+                    && gameObject.type === 'PrefabActor'
+                ));
+                if (pendingTokenPrefabs.length === 0) break;
+
+                if (!expandedAny) {
+                    stalledPasses += 1;
+                    if (stalledPasses >= 8) {
+                        console.warn('[EDGE] Runtime spawn token expansion stalled.', {
+                            spawnToken,
+                            pendingCount: pendingTokenPrefabs.length,
+                            pendingNames: pendingTokenPrefabs.slice(0, 16).map((entry) => String(entry && entry.name || ''))
+                        });
+                        break;
+                    }
+                    await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+                    continue;
+                }
+
+                stalledPasses = 0;
             }
+
         })()
             .then(() => {
                 const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
@@ -4430,6 +4545,20 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     spawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
+        if (this.engine && this.engine._physicsStepActive) {
+            this._queueDeferredSpawnPrefabFromLogic(
+                prefabRef,
+                atObjectInput,
+                positionInput,
+                offsetInput,
+                localEnabled,
+                lifeTimeMs,
+                runtimeState
+            );
+            if (runtimeState) runtimeState.addedObject = null;
+            return null;
+        }
+
         const normalizedPath = this.engine.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath) {
             if (runtimeState && !runtimeState._missingPrefabRefWarned) {

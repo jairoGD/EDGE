@@ -1,0 +1,903 @@
+{
+  "metadata": {
+    "type": "EDGEScene",
+    "version": 1
+  },
+  "gravity": -50,
+  "ambientIntensity": 2,
+  "ambientColor": "#ebcbcb",
+  "isLit": true,
+  "sceneBackground": {
+    "mode": "solid",
+    "solidColor": 3552837,
+    "gradientTopColor": 8227760,
+    "gradientBottomColor": 2829120,
+    "gradientMode": "dynamic",
+    "gradientSharpness": 0,
+    "panoramicTexturePath": ""
+  },
+  "sceneMist": {
+    "enabled": false,
+    "falloff": "quadratic",
+    "start": 5,
+    "depth": 25,
+    "minimumIntensity": 0
+  },
+  "scenePostProcessStack": [],
+  "objects": [
+    {
+      "uuid": "631ef887-5140-4ea7-aa88-4f850c23a559",
+      "name": "main Camera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "parentUUID": null,
+      "projectionType": "perspective",
+      "orthographicSize": 13,
+      "focalLength": 22.8064440247211,
+      "fov": 75,
+      "aspect": 0.5,
+      "fixedAspect": true,
+      "resolutionWidth": 400,
+      "resolutionHeight": 800,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": 0.041146104280919665,
+          "y": 9.08863633404814,
+          "z": -0.5078282298073308
+        },
+        "rotation": {
+          "x": 1.5708963267935245,
+          "y": -1.0051055794723857e-15,
+          "z": 3.1415926535785177
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    },
+    {
+      "name": "wood.001",
+      "uuid": "e5b295f6-398b-4734-a7b8-b421cc4bb303",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 2.5933014234336595,
+          "y": 0.22209547726535106,
+          "z": -1.1743484690490644
+        },
+        "rotation": {
+          "x": 0.0011006212437081886,
+          "y": 1.5675311068649795,
+          "z": -0.0011006900312107498
+        },
+        "scale": {
+          "x": 3.6592244258557,
+          "y": 1.1964092329746252,
+          "z": 1.1964092329746252
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "sideWall"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "wood.003",
+      "uuid": "a44630d5-032b-41ca-b714-1678a13167fc",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -0.07484799955867394,
+          "y": 0.22210479561224006,
+          "z": 3.018458288428512
+        },
+        "rotation": {
+          "x": 9.913944071383754e-8,
+          "y": 0.009609137626479079,
+          "z": -0.000003594123963628115
+        },
+        "scale": {
+          "x": 3.021913997293467,
+          "y": 1.1964092329746252,
+          "z": 2.652916877977145
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "spyke"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "wood.004",
+      "uuid": "ec5bfa0c-91ae-45d3-b13a-456b8c3c5eff",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -0.0661269216570124,
+          "y": 0.22135956433785953,
+          "z": 3.9260123785753103
+        },
+        "rotation": {
+          "x": 3.1054254687111515,
+          "y": -0.009602983929354627,
+          "z": -0.0003438635336776935
+        },
+        "scale": {
+          "x": 3.021913997293467,
+          "y": 1.1964092329746252,
+          "z": 2.652916877977145
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "sideWall"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "uuid": "c9c763dd-c6ae-4775-ae8c-d38f722ecec0",
+      "name": "New DirectionalLight",
+      "type": "DirectionalLight",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "intensity": 1,
+      "color": 16777215,
+      "enabled": true,
+      "castShadow": true,
+      "shadowBias": -0.0001,
+      "shadowRadius": 4,
+      "shadowResolution": 2048,
+      "shadowSize": 14.955747378485349,
+      "shadowNear": 174.5502768393849,
+      "shadowFar": 278.1727288750076,
+      "useCSM": false,
+      "shadowDistance": 120,
+      "shadowCascades": 3,
+      "shadowStaticCache": true,
+      "shadowCasterCulling": true,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": -7.077809657570382,
+          "y": 5.420629349558793,
+          "z": -0.2378272504369274
+        },
+        "rotation": {
+          "x": -6.464530341040849e-8,
+          "y": -0.035947322110121714,
+          "z": 0.6952081035524955
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    },
+    {
+      "name": "ball.001",
+      "uuid": "91faf723-2986-4898-aa81-13cfa91e84bc",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/ball.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/ball_Baked.mat"
+      ],
+      "materialSlotNames": [
+        "Baked"
+      ],
+      "materialUUIDs": [
+        "cf84695d-4770-488b-859b-d6827b65613a"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.16145739192688757,
+          "y": 0,
+          "z": -0.4882579459589247
+        },
+        "rotation": {
+          "x": -6.464530365921695e-8,
+          "y": -0.03594732211011977,
+          "z": -0.000003596281357346987
+        },
+        "scale": {
+          "x": 3.3461823153615837,
+          "y": 3.3461823153615837,
+          "z": 3.4095669627267298
+        }
+      },
+      "physics": {
+        "type": "DYNAMIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "SPHERE",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "angularFactor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/ball.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "ball"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "platform",
+      "uuid": "782dc941-c5d2-4efc-8d1a-605263cd4cf6",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -0.03473918104146828,
+          "y": 0.22210472351424537,
+          "z": 1.8230993700242912
+        },
+        "rotation": {
+          "x": 9.913944071383754e-8,
+          "y": 0.009609137626479079,
+          "z": -0.0000035941239636281146
+        },
+        "scale": {
+          "x": 0.7745414201407774,
+          "y": 0.5229377463415013,
+          "z": 1.3517398877417344
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/controll.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "platform"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "wood.002",
+      "uuid": "f6a3edda-f22b-4ce5-a40f-ac7dbe1f1db8",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -2.3107148363130436,
+          "y": 0.22209547726535106,
+          "z": -1.1743484690490644
+        },
+        "rotation": {
+          "x": 0.001100621243708111,
+          "y": 1.5675311068648774,
+          "z": -0.0011006900312106832
+        },
+        "scale": {
+          "x": 3.6592244258557,
+          "y": 1.1964092329746252,
+          "z": 1.1964092329746252
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "sideWall"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "spyke",
+      "uuid": "c99d735f-2fc7-4264-95b4-e34fc8b2dc86",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/spyke.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/spyke_spyke.mat"
+      ],
+      "materialSlotNames": [
+        "spyke"
+      ],
+      "materialUUIDs": [
+        "7d64d0ce-6ccc-4c1c-b081-af964910c6a2"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.0103584377348809,
+          "y": 0.2519321749956456,
+          "z": 2.69642187616214
+        },
+        "rotation": {
+          "x": 0,
+          "y": -1.5707963267948966,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.4105252353184163,
+          "y": 0.4105252353184163,
+          "z": 0.4105252353184163
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "spyke.001",
+      "uuid": "cebe1f8f-a57d-46cd-9b3e-538c664ddd03",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/spyke.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/spyke_spyke.mat"
+      ],
+      "materialSlotNames": [
+        "spyke"
+      ],
+      "materialUUIDs": [
+        "7d64d0ce-6ccc-4c1c-b081-af964910c6a2"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 1.2787184350099905,
+          "y": 0.2519321749956456,
+          "z": 2.69642187616214
+        },
+        "rotation": {
+          "x": 0,
+          "y": -1.5707963267948966,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.4105252353184163,
+          "y": 0.4105252353184163,
+          "z": 0.4105252353184163
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "wood.005",
+      "uuid": "e38a1a57-35e9-4166-ad44-19d89e9a7142",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/wood.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/wood_woodA.mat"
+      ],
+      "materialSlotNames": [
+        "woodA"
+      ],
+      "materialUUIDs": [
+        "1c61b970-03be-4493-9edf-9af3e4bdaa55"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.09187821572391533,
+          "y": 0.2221042377476606,
+          "z": -5.088436109508301
+        },
+        "rotation": {
+          "x": 9.913944071383754e-8,
+          "y": 0.009609137626479079,
+          "z": -0.0000035941239636281146
+        },
+        "scale": {
+          "x": 3.021913997293467,
+          "y": 1.3642657787886305,
+          "z": 1.6503342354883093
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "upWall"
+      ],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "flowerSpawner",
+      "uuid": "c14abedf-2d71-4058-8f13-9abedbbb43f6",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -0.018936092179526298,
+          "y": 0,
+          "z": -2.507802596590453
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    }
+  ],
+  "initialCamera": "main Camera"
+}

@@ -6596,11 +6596,15 @@ export class Engine {
         this._expandPrefabsPromise = (async () => {
             // Expand in deterministic passes so nested PrefabActors spawned by a previous
             // expansion are handled in subsequent passes (instead of depending on timing).
-            const expandedActorUUIDs = new Set();
+            // Track by object identity, not UUID. Prefab files can occasionally contain
+            // repeated UUIDs, and UUID-based tracking may skip valid distinct proxies.
+            const expandedActors = new Set();
+            let stalledPasses = 0;
+            const maxStalledPasses = 24;
 
             while (true) {
                 const proxies = this.gameObjects.filter((go) => (
-                    go && go.type === 'PrefabActor' && !expandedActorUUIDs.has(go.uuid)
+                    go && go.type === 'PrefabActor' && !expandedActors.has(go)
                 ));
                 if (proxies.length === 0) break;
 
@@ -6608,18 +6612,41 @@ export class Engine {
                 for (const proxy of proxies) {
                     // The proxy may have been removed by a previous expansion in this pass.
                     if (!proxy || !this.gameObjects.includes(proxy)) {
-                        if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                        if (proxy) expandedActors.add(proxy);
                         continue;
                     }
 
                     const expanded = await this.expandPrefabActor(proxy);
-                    if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                    const stillPresent = this.gameObjects.includes(proxy);
+                    if (expanded || !stillPresent) {
+                        expandedActors.add(proxy);
+                    }
                     if (expanded) expandedAny = true;
                 }
 
                 // Safety guard: if no proxy could be expanded in this pass, stop to avoid
                 // an infinite loop on broken prefab links/cycles.
-                if (!expandedAny) break;
+                // However, runtime spawn can hit transient states (e.g. async mesh/prefab
+                // pipelines) where a pass may fail and succeed on the next tick.
+                if (!expandedAny) {
+                    const pendingProxies = this.gameObjects.filter((go) => (
+                        go && go.type === 'PrefabActor' && !expandedActors.has(go)
+                    ));
+                    if (pendingProxies.length > 0) {
+                        stalledPasses += 1;
+                        if (stalledPasses >= maxStalledPasses) {
+                            console.warn('[EDGE] expandPrefabs stopped after repeated stalled passes.', {
+                                pendingCount: pendingProxies.length,
+                                pendingNames: pendingProxies.slice(0, 16).map((proxy) => String(proxy && proxy.name || ''))
+                            });
+                            break;
+                        }
+                        await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+                        continue;
+                    }
+                    break;
+                }
+                stalledPasses = 0;
             }
 
             // CRITICAL: Wait for ALL mesh operations to finish (Network, Cache, Pending Chain)
@@ -6667,14 +6694,23 @@ export class Engine {
         try {
             const pathForFetch = normalizedActorPath || actor.prefabPath;
             const absolutePath = this.absolutizePath(pathForFetch);
-            const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
-            if (!res.ok) {
-                console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
-                return false;
+            let prefabData = this.getCachedPrefabDefinition(pathForFetch);
+            if (!prefabData && typeof this.requestPrefabDefinition === 'function') {
+                try {
+                    prefabData = await this.requestPrefabDefinition(pathForFetch);
+                } catch (_preloadError) {
+                    // Fallback to direct read below.
+                }
             }
-
-            const content = await res.text();
-            const prefabData = JSON.parse(content);
+            if (!prefabData) {
+                const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
+                if (!res.ok) {
+                    console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
+                    return false;
+                }
+                const content = await res.text();
+                prefabData = JSON.parse(content);
+            }
             const normalizedPrefab = this.normalizePrefabData(prefabData);
             const prefabRoots = Array.isArray(normalizedPrefab.roots) ? normalizedPrefab.roots : [];
             if (prefabRoots.length === 0) {
@@ -13061,7 +13097,7 @@ export class Engine {
         // Update Gizmo if selected
         if (window.updateGizmoVisibility) {
             window.updateGizmoVisibility();
-        } else {
+        } else if (this.isEditorMode) {
             console.warn(`[Engine] replaceGameObjectMesh: updateGizmoVisibility not found!`);
         }
 
