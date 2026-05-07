@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import * as THREE from 'three';
 
 import {
     DEFAULT_PROJECT_ASSET_CATEGORY,
@@ -93,13 +94,20 @@ export function createAssetDirectoryController(options = {}) {
     const TEXTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tga', 'svg', 'avif']);
     const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba', 'webm']);
     const MODEL_SOURCE_EXTENSIONS = new Set(['fbx', 'glb', 'gltf']);
-    const THREERef = options.THREE || windowRef.THREE || globalThis.THREE;
+    const THREERef = options.THREE || windowRef.THREE || globalThis.THREE || THREE;
     const MATERIAL_PREVIEW_CACHE = new Map();
     const MATERIAL_PREVIEW_REVALIDATE_MS = 45000;
     const MATERIAL_PREVIEW_RENDER_SIZE = 96;
     const MATERIAL_PREVIEW_RENDER_QUEUE = [];
+    const MODEL_PREVIEW_CACHE = new Map();
+    const MODEL_PREVIEW_REVALIDATE_MS = 120000;
+    const MODEL_PREVIEW_EMPTY_RETRY_MS = 1800;
+    const MODEL_PREVIEW_FALLBACK_ICON = 'engine/editor/ui/icons/model.svg';
+    const MODEL_PREVIEW_PIPELINE_VERSION = 9;
     let materialPreviewRenderQueueBusy = false;
     let materialPreviewRendererState = null;
+    let modelPreviewRefreshTimeout = null;
+    let modelPreviewLifecycleInstalled = false;
     let materialPreviewRefreshTimeout = null;
     let materialPreviewLifecycleInstalled = false;
     const pendingPreviewInvalidation = new Set();
@@ -107,12 +115,20 @@ export function createAssetDirectoryController(options = {}) {
     function getAssetFilePreviewUrl(pathValue) {
         const normalizedPath = String(pathValue || '').replace(/\\/g, '/');
         if (!normalizedPath) return '';
-        const isAbsolute = /^[A-Za-z]:\//.test(normalizedPath);
-        const absolutePath = isAbsolute
-            ? normalizedPath
-            : (windowRef.engineRef && typeof windowRef.engineRef.absolutizePath === 'function'
-                ? windowRef.engineRef.absolutizePath(normalizedPath)
-                : normalizedPath);
+        const isWindowsAbsolute = /^[A-Za-z]:\//.test(normalizedPath);
+        const isPosixAbsolute = normalizedPath.startsWith('/') && !/^\/[A-Za-z]:\//.test(normalizedPath);
+        const isAbsolute = isWindowsAbsolute || isPosixAbsolute;
+        let absolutePath = normalizedPath;
+        if (!isAbsolute) {
+            if (windowRef.engineRef && typeof windowRef.engineRef.absolutizePath === 'function') {
+                absolutePath = windowRef.engineRef.absolutizePath(normalizedPath);
+            } else {
+                const projectRoot = normalizePath(getProjectRoot() || '');
+                if (projectRoot) {
+                    absolutePath = normalizePath(`${projectRoot}/${normalizedPath.replace(/^\/+/, '')}`);
+                }
+            }
+        }
         return `/fs/read?path=${encodeURIComponent(absolutePath)}`;
     }
 
@@ -659,6 +675,621 @@ export function createAssetDirectoryController(options = {}) {
             if (!sphere.isConnected) return;
             applyPreviewToSphereElement(sphere, previewData);
         });
+    }
+
+    function sanitizeModelPreviewJson(modelData) {
+        if (!modelData || typeof modelData !== 'object') return modelData;
+        const sanitized = { ...modelData };
+        if (Array.isArray(modelData.images)) sanitized.images = [];
+        if (Array.isArray(modelData.textures)) sanitized.textures = [];
+        if (Array.isArray(modelData.materials)) {
+            sanitized.materials = modelData.materials.map((material) => {
+                if (!material || typeof material !== 'object') return material;
+                const stripped = { ...material };
+                [
+                    'map',
+                    'alphaMap',
+                    'aoMap',
+                    'bumpMap',
+                    'displacementMap',
+                    'emissiveMap',
+                    'envMap',
+                    'lightMap',
+                    'metalnessMap',
+                    'normalMap',
+                    'roughnessMap',
+                    'specularMap',
+                    'clearcoatMap',
+                    'clearcoatNormalMap',
+                    'clearcoatRoughnessMap',
+                    'sheenColorMap',
+                    'sheenRoughnessMap',
+                    'transmissionMap',
+                    'thicknessMap',
+                    'iridescenceMap',
+                    'iridescenceThicknessMap',
+                    'anisotropyMap',
+                    'gradientMap'
+                ].forEach((key) => {
+                    if (key in stripped) delete stripped[key];
+                });
+                return stripped;
+            });
+        }
+        return sanitized;
+    }
+
+    function clearObjectChildren(object3D) {
+        if (!object3D) return;
+        if (typeof object3D.clear === 'function') {
+            object3D.clear();
+            return;
+        }
+        while (object3D.children && object3D.children.length) {
+            object3D.remove(object3D.children[0]);
+        }
+    }
+
+    function clampPreviewNumber(value, minValue, maxValue) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return minValue;
+        return Math.min(maxValue, Math.max(minValue, numeric));
+    }
+
+    function computeRenderableBounds(root, options = {}) {
+        if (!root || !THREERef || typeof root.traverse !== 'function' || typeof THREERef.Box3 !== 'function') {
+            return null;
+        }
+
+        const includeLinesAndPoints = options.includeLinesAndPoints !== false;
+        const preferMeshOnly = !!options.preferMeshOnly;
+        const box = new THREERef.Box3();
+        box.makeEmpty();
+        const tempBox = new THREERef.Box3();
+        let hasBounds = false;
+        let hasRenderable = false;
+
+        root.traverse((child) => {
+            if (!child) return;
+            const isMeshLike = !!(child.isMesh || child.isSkinnedMesh);
+            const isLineOrPoints = !!(includeLinesAndPoints && (child.isLine || child.isPoints));
+            if (!isMeshLike && !isLineOrPoints) return;
+            if (preferMeshOnly && !isMeshLike) return;
+            hasRenderable = true;
+
+            const geometry = child.geometry;
+            if (!geometry || typeof geometry !== 'object') return;
+            if (!geometry.boundingBox && typeof geometry.computeBoundingBox === 'function') {
+                try {
+                    geometry.computeBoundingBox();
+                } catch (_error) {
+                    // ignore invalid geometry bounds and keep traversing
+                }
+            }
+            if (!geometry.boundingBox) return;
+
+            tempBox.copy(geometry.boundingBox);
+            tempBox.applyMatrix4(child.matrixWorld);
+            if (tempBox.isEmpty()) return;
+
+            if (!hasBounds) {
+                box.copy(tempBox);
+                hasBounds = true;
+            } else {
+                box.union(tempBox);
+            }
+        });
+
+        if (hasBounds && !box.isEmpty()) return box;
+        if (!hasRenderable) return null;
+
+        const fallback = new THREERef.Box3().setFromObject(root);
+        return fallback.isEmpty() ? null : fallback;
+    }
+
+    function measureModelPreviewCoverage(renderer, pixelBuffer = null) {
+        if (!renderer || typeof renderer.getContext !== 'function') return null;
+        const gl = renderer.getContext();
+        if (!gl || typeof gl.readPixels !== 'function') return null;
+
+        const size = MATERIAL_PREVIEW_RENDER_SIZE;
+        const requiredLength = size * size * 4;
+        const pixels = (pixelBuffer && pixelBuffer.length >= requiredLength)
+            ? pixelBuffer
+            : new Uint8Array(requiredLength);
+
+        try {
+            gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        } catch (_error) {
+            return null;
+        }
+
+        let minX = size;
+        let minY = size;
+        let maxX = -1;
+        let maxY = -1;
+        let filledPixels = 0;
+        for (let y = 0; y < size; y += 1) {
+            for (let x = 0; x < size; x += 1) {
+                const alpha = pixels[(y * size + x) * 4 + 3];
+                if (alpha <= 12) continue;
+                filledPixels += 1;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+
+        if (maxX < minX || maxY < minY) {
+            return {
+                width: 0,
+                height: 0,
+                maxDim: 0,
+                area: 0,
+                filledPixels: 0
+            };
+        }
+
+        const width = (maxX - minX) + 1;
+        const height = (maxY - minY) + 1;
+        return {
+            width,
+            height,
+            maxDim: Math.max(width, height),
+            area: width * height,
+            filledPixels
+        };
+    }
+
+    function disposeModelPreviewObject(root) {
+        if (!root || typeof root.traverse !== 'function') return;
+        root.traverse((child) => {
+            if (!child || (!child.isMesh && !child.isSkinnedMesh && !child.isPoints && !child.isLine)) return;
+            if (child.geometry && typeof child.geometry.dispose === 'function') {
+                child.geometry.dispose();
+            }
+            const materials = Array.isArray(child.material) ? child.material : [child.material];
+            materials.forEach((material) => {
+                if (!material || typeof material !== 'object') return;
+                [
+                    'map',
+                    'alphaMap',
+                    'aoMap',
+                    'bumpMap',
+                    'displacementMap',
+                    'emissiveMap',
+                    'envMap',
+                    'lightMap',
+                    'metalnessMap',
+                    'normalMap',
+                    'roughnessMap',
+                    'specularMap'
+                ].forEach((key) => {
+                    const texture = material[key];
+                    if (texture && typeof texture.dispose === 'function') texture.dispose();
+                });
+                if (typeof material.dispose === 'function') material.dispose();
+            });
+        });
+    }
+
+    async function parseModelObjectForPreview(modelData) {
+        if (!THREERef || typeof THREERef.ObjectLoader !== 'function') return null;
+        const loader = new THREERef.ObjectLoader();
+        const sanitized = sanitizeModelPreviewJson(modelData);
+        if (typeof loader.parseAsync === 'function') {
+            return loader.parseAsync(sanitized);
+        }
+        return loader.parse(sanitized);
+    }
+
+    async function renderModelPreviewThumbnail(modelRoot) {
+        if (!modelRoot || typeof modelRoot.traverse !== 'function') return '';
+        return enqueueMaterialPreviewRender(async () => {
+            if (!THREERef || !documentRef || typeof THREERef.WebGLRenderer !== 'function') return '';
+
+            const subject = modelRoot;
+            let hasRenderableGeometry = false;
+            subject.traverse((child) => {
+                if (hasRenderableGeometry) return;
+                if (child && (child.isMesh || child.isSkinnedMesh || child.isPoints || child.isLine)) {
+                    hasRenderableGeometry = true;
+                }
+            });
+            if (!hasRenderableGeometry) return '';
+
+            let previewMaterial = null;
+            let lineMaterial = null;
+            let pointsMaterial = null;
+            const swappedMaterials = [];
+            let renderer = null;
+            let scene = null;
+            let camera = null;
+            let pivot = null;
+            let scaleGroup = null;
+            let centerGroup = null;
+            let canvas = null;
+            try {
+                canvas = documentRef.createElement('canvas');
+                canvas.width = MATERIAL_PREVIEW_RENDER_SIZE;
+                canvas.height = MATERIAL_PREVIEW_RENDER_SIZE;
+                renderer = new THREERef.WebGLRenderer({
+                    canvas,
+                    alpha: true,
+                    antialias: false,
+                    preserveDrawingBuffer: true,
+                    powerPreference: 'low-power'
+                });
+                renderer.setPixelRatio(1);
+                renderer.setSize(MATERIAL_PREVIEW_RENDER_SIZE, MATERIAL_PREVIEW_RENDER_SIZE, false);
+                if ('outputColorSpace' in renderer && THREERef.SRGBColorSpace !== undefined) {
+                    renderer.outputColorSpace = THREERef.SRGBColorSpace;
+                } else if ('outputEncoding' in renderer && THREERef.sRGBEncoding !== undefined) {
+                    renderer.outputEncoding = THREERef.sRGBEncoding;
+                }
+                renderer.shadowMap.enabled = false;
+                renderer.setClearColor(0x000000, 0);
+
+                scene = new THREERef.Scene();
+                camera = new THREERef.PerspectiveCamera(34, 1, 0.01, 200);
+                const ambient = new THREERef.AmbientLight(0xffffff, 1);
+                scene.add(ambient);
+
+                pivot = new THREERef.Group();
+                scaleGroup = new THREERef.Group();
+                centerGroup = new THREERef.Group();
+                scaleGroup.add(centerGroup);
+                pivot.add(scaleGroup);
+                scene.add(pivot);
+
+                clearObjectChildren(pivot);
+                clearObjectChildren(scaleGroup);
+                clearObjectChildren(centerGroup);
+                pivot.position.set(0, 0, 0);
+                pivot.rotation.set(0, 0, 0);
+                scaleGroup.position.set(0, 0, 0);
+                scaleGroup.scale.set(1, 1, 1);
+                centerGroup.position.set(0, 0, 0);
+                centerGroup.rotation.set(0, 0, 0);
+                centerGroup.scale.set(1, 1, 1);
+                centerGroup.add(subject);
+                scaleGroup.add(centerGroup);
+                pivot.add(scaleGroup);
+                subject.updateMatrixWorld(true);
+
+                previewMaterial = new THREERef.MeshBasicMaterial({
+                    color: 0xd5deea,
+                    side: THREERef.DoubleSide
+                });
+                lineMaterial = new THREERef.LineBasicMaterial({
+                    color: 0x8ec6ff
+                });
+                pointsMaterial = new THREERef.PointsMaterial({
+                    color: 0x8ec6ff,
+                    size: 0.025,
+                    sizeAttenuation: true
+                });
+                subject.traverse((child) => {
+                    if (!child) return;
+                    if (child.isMesh || child.isSkinnedMesh || child.isLine || child.isPoints) {
+                        child.frustumCulled = false;
+                    }
+                    if (child.isMesh || child.isSkinnedMesh) {
+                        swappedMaterials.push({ child, original: child.material });
+                        child.material = previewMaterial;
+                    } else if (child.isLine) {
+                        swappedMaterials.push({ child, original: child.material });
+                        child.material = lineMaterial;
+                    } else if (child.isPoints) {
+                        swappedMaterials.push({ child, original: child.material });
+                        child.material = pointsMaterial;
+                    }
+                });
+
+                const box = computeRenderableBounds(subject, { includeLinesAndPoints: true, preferMeshOnly: true })
+                    || computeRenderableBounds(subject, { includeLinesAndPoints: true, preferMeshOnly: false });
+                if (!box || box.isEmpty()) return '';
+
+                const size = new THREERef.Vector3();
+                const center = new THREERef.Vector3();
+                box.getSize(size);
+                box.getCenter(center);
+
+                centerGroup.position.set(-center.x, -center.y, -center.z);
+                scaleGroup.scale.setScalar(1);
+                scaleGroup.updateMatrixWorld(true);
+
+                const maxDim = Math.max(size.x, size.y, size.z, 0.0001);
+                const radius = Math.max(maxDim * 0.5, 0.0001);
+                const fovRadians = (THREERef.MathUtils && typeof THREERef.MathUtils.degToRad === 'function')
+                    ? THREERef.MathUtils.degToRad(camera.fov)
+                    : (camera.fov * Math.PI / 180);
+                const distance = Math.max((radius / Math.sin(Math.max(0.0001, fovRadians * 0.5))) * 1.42, 0.6);
+                camera.near = Math.max(0.001, distance / 1024);
+                camera.far = Math.max(48, distance * 20);
+                camera.updateProjectionMatrix();
+                const cameraDirection = new THREERef.Vector3(1.2, 0.8, 1.5).normalize();
+                const candidateRotations = [
+                    [-0.2, 0.55],
+                    [-0.2, -0.55],
+                    [0.0, 0.0],
+                    [0.22, 0.0],
+                    [0.22, 1.05],
+                    [0.22, -1.05],
+                    [-0.35, 1.35],
+                    [-0.35, -1.35]
+                ];
+                const pixelBuffer = new Uint8Array(MATERIAL_PREVIEW_RENDER_SIZE * MATERIAL_PREVIEW_RENDER_SIZE * 4);
+                let bestRotation = candidateRotations[0];
+                let bestCoverage = null;
+                let bestCoverageArea = -1;
+                const renderForCoverage = (rotationX, rotationY, scaleScalar = 1) => {
+                    pivot.rotation.set(rotationX, rotationY, 0);
+                    scaleGroup.scale.setScalar(scaleScalar);
+                    pivot.updateMatrixWorld(true);
+                    camera.position.copy(cameraDirection).multiplyScalar(distance);
+                    camera.lookAt(0, 0, 0);
+                    renderer.clear();
+                    renderer.render(scene, camera);
+                    return measureModelPreviewCoverage(renderer, pixelBuffer);
+                };
+
+                for (let index = 0; index < candidateRotations.length; index += 1) {
+                    const [rotX, rotY] = candidateRotations[index];
+                    const coverage = renderForCoverage(rotX, rotY, 1);
+                    const area = coverage && Number.isFinite(coverage.area) ? coverage.area : 0;
+                    if (area > bestCoverageArea) {
+                        bestCoverageArea = area;
+                        bestCoverage = coverage;
+                        bestRotation = [rotX, rotY];
+                    }
+                }
+
+                let scaleScalar = 1;
+                const targetCoverageRatio = 0.34;
+                const targetCoverageArea = MATERIAL_PREVIEW_RENDER_SIZE * MATERIAL_PREVIEW_RENDER_SIZE * targetCoverageRatio;
+                const currentCoverageArea = bestCoverage && Number.isFinite(bestCoverage.area) ? bestCoverage.area : 0;
+                if (currentCoverageArea > 0) {
+                    const fitScale = Math.sqrt(targetCoverageArea / currentCoverageArea);
+                    scaleScalar = clampPreviewNumber(fitScale, 0.9, 18);
+                }
+
+                // Rescue pass for very tiny/empty renders: aggressively zoom by scaling the subject.
+                if (!bestCoverage || currentCoverageArea < 24) {
+                    const rescueScales = [2, 4, 8, 12, 16];
+                    for (let index = 0; index < rescueScales.length; index += 1) {
+                        const rescueScale = rescueScales[index];
+                        const coverage = renderForCoverage(bestRotation[0], bestRotation[1], rescueScale);
+                        const area = coverage && Number.isFinite(coverage.area) ? coverage.area : 0;
+                        if (area > bestCoverageArea) {
+                            bestCoverageArea = area;
+                            bestCoverage = coverage;
+                            scaleScalar = rescueScale;
+                        }
+                        if (area >= 80) break;
+                    }
+                }
+
+                // One more fit after rescue to keep icons consistent across different models.
+                if (bestCoverage && Number.isFinite(bestCoverage.area) && bestCoverage.area > 0) {
+                    const fitScale = Math.sqrt(targetCoverageArea / bestCoverage.area);
+                    scaleScalar = clampPreviewNumber(scaleScalar * fitScale, 0.9, 18);
+                }
+
+                pivot.rotation.set(bestRotation[0], bestRotation[1], 0);
+                scaleGroup.scale.setScalar(scaleScalar);
+                pivot.updateMatrixWorld(true);
+                camera.position.copy(cameraDirection).multiplyScalar(distance);
+                camera.lookAt(0, 0, 0);
+
+                renderer.clear();
+                renderer.render(scene, camera);
+                try {
+                    const gl = renderer.getContext();
+                    if (gl && typeof gl.finish === 'function') gl.finish();
+                } catch (_error) {
+                    // ignore sync errors and still attempt data extraction
+                }
+                return canvas.toDataURL('image/png');
+            } catch (_error) {
+                return '';
+            } finally {
+                swappedMaterials.forEach(({ child, original }) => {
+                    if (child) child.material = original;
+                });
+                if (previewMaterial && typeof previewMaterial.dispose === 'function') previewMaterial.dispose();
+                if (lineMaterial && typeof lineMaterial.dispose === 'function') lineMaterial.dispose();
+                if (pointsMaterial && typeof pointsMaterial.dispose === 'function') pointsMaterial.dispose();
+                try { if (centerGroup) centerGroup.remove(subject); } catch (_error) { /* no-op */ }
+                try { if (centerGroup) clearObjectChildren(centerGroup); } catch (_error) { /* no-op */ }
+                try { if (scaleGroup) clearObjectChildren(scaleGroup); } catch (_error) { /* no-op */ }
+                try { if (pivot) clearObjectChildren(pivot); } catch (_error) { /* no-op */ }
+                try { if (renderer) renderer.dispose(); } catch (_error) { /* no-op */ }
+                try { if (renderer && typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch (_error) { /* no-op */ }
+                disposeModelPreviewObject(subject);
+            }
+        });
+    }
+
+    async function resolveModelPreview(filePath, options = {}) {
+        const normalizedPath = normalizePath(filePath || '');
+        if (!normalizedPath) return { thumbnailUrl: '' };
+
+        const now = Date.now();
+        const forceRefresh = !!(options && options.force);
+        const cached = MODEL_PREVIEW_CACHE.get(normalizedPath);
+        const cacheVersionMatches = !!(cached && Number(cached.pipelineVersion || 0) === MODEL_PREVIEW_PIPELINE_VERSION);
+        const cachedPreviewUrl = cached && cached.ready && cached.preview && typeof cached.preview.thumbnailUrl === 'string'
+            ? cached.preview.thumbnailUrl
+            : '';
+        const freshnessWindowMs = cachedPreviewUrl ? MODEL_PREVIEW_REVALIDATE_MS : MODEL_PREVIEW_EMPTY_RETRY_MS;
+        const cacheIsFresh = !!(cached && cached.ready && (now - Number(cached.checkedAt || 0) < freshnessWindowMs));
+        if (!forceRefresh && cached && cached.ready && cacheIsFresh && cacheVersionMatches) return cached.preview;
+        if (cached && cached.promise) return cached.promise;
+
+        const promise = (async () => {
+            let sourceSignature = '';
+            try {
+                const response = await windowRef.fetch(getAssetFilePreviewUrl(normalizedPath));
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const text = await response.text();
+                sourceSignature = hashTextFNV1a(text);
+
+                const previous = MODEL_PREVIEW_CACHE.get(normalizedPath);
+                const previousReady = previous && previous.ready ? previous : null;
+                const previousVersionMatches = !!(previousReady && Number(previousReady.pipelineVersion || 0) === MODEL_PREVIEW_PIPELINE_VERSION);
+                const previousPreviewUrl = previousReady && previousReady.preview && typeof previousReady.preview.thumbnailUrl === 'string'
+                    ? previousReady.preview.thumbnailUrl
+                    : '';
+                if (!forceRefresh && previousReady && previousVersionMatches && previousReady.sourceSignature === sourceSignature && !!previousPreviewUrl) {
+                    const preview = previousReady.preview || { thumbnailUrl: '' };
+                    MODEL_PREVIEW_CACHE.set(normalizedPath, {
+                        ready: true,
+                        checkedAt: Date.now(),
+                        pipelineVersion: MODEL_PREVIEW_PIPELINE_VERSION,
+                        sourceSignature,
+                        preview
+                    });
+                    return preview;
+                }
+
+                const modelData = JSON.parse(text);
+                const parsedModel = await parseModelObjectForPreview(modelData);
+                const thumbnailUrl = parsedModel ? await renderModelPreviewThumbnail(parsedModel) : '';
+                const preview = { thumbnailUrl: thumbnailUrl || '' };
+
+                MODEL_PREVIEW_CACHE.set(normalizedPath, {
+                    ready: true,
+                    checkedAt: Date.now(),
+                    pipelineVersion: MODEL_PREVIEW_PIPELINE_VERSION,
+                    sourceSignature,
+                    preview
+                });
+                return preview;
+            } catch (_error) {
+                const fallback = { thumbnailUrl: '' };
+                MODEL_PREVIEW_CACHE.set(normalizedPath, {
+                    ready: true,
+                    checkedAt: Date.now(),
+                    pipelineVersion: MODEL_PREVIEW_PIPELINE_VERSION,
+                    sourceSignature: sourceSignature || '',
+                    preview: fallback
+                });
+                return fallback;
+            }
+        })();
+
+        MODEL_PREVIEW_CACHE.set(normalizedPath, { ready: false, promise });
+        return promise;
+    }
+
+    function applyModelIconPreview(item, filePath) {
+        if (!item) return;
+        const iconImage = item.querySelector('.file-icon-model-preview');
+        if (!iconImage) return;
+        installModelPreviewLifecycleHooks();
+
+        const normalizedPath = normalizePath(filePath || '');
+        if (!normalizedPath) return;
+
+        const applyPreview = (previewData) => {
+            if (!iconImage.isConnected) return;
+            const previewUrl = previewData && typeof previewData.thumbnailUrl === 'string'
+                ? previewData.thumbnailUrl
+                : '';
+            iconImage.src = previewUrl || MODEL_PREVIEW_FALLBACK_ICON;
+            iconImage.classList.toggle('is-model-preview-ready', !!previewUrl);
+        };
+
+        const cached = MODEL_PREVIEW_CACHE.get(normalizedPath);
+        if (cached && cached.ready) {
+            applyPreview(cached.preview);
+            const previewUrl = cached.preview && typeof cached.preview.thumbnailUrl === 'string'
+                ? cached.preview.thumbnailUrl
+                : '';
+            resolveModelPreview(normalizedPath, previewUrl ? {} : { force: true }).then((previewData) => {
+                applyPreview(previewData);
+            });
+            return;
+        }
+
+        resolveModelPreview(normalizedPath).then((previewData) => {
+            applyPreview(previewData);
+        });
+    }
+
+    function getVisibleModelPreviewTargets() {
+        const content = documentRef.getElementById('browser-content');
+        if (!content) return [];
+        const items = Array.from(content.querySelectorAll('.file-item[data-path]'));
+        return items.filter((item) => {
+            const pathValue = String(item.dataset.path || '').toLowerCase();
+            return pathValue.endsWith('.model') && !!item.querySelector('.file-icon-model-preview');
+        });
+    }
+
+    function refreshVisibleModelPreviews(options = {}) {
+        const force = !!(options && options.force);
+        const targets = getVisibleModelPreviewTargets();
+        if (!targets.length) return;
+
+        targets.forEach((target) => {
+            const pathValue = normalizePath(target.dataset.path || '');
+            if (!pathValue) return;
+            const iconImage = target.querySelector('.file-icon-model-preview');
+            if (!iconImage) return;
+
+            resolveModelPreview(pathValue, force ? { force: true } : {}).then((previewData) => {
+                if (!iconImage.isConnected) return;
+                const previewUrl = previewData && typeof previewData.thumbnailUrl === 'string'
+                    ? previewData.thumbnailUrl
+                    : '';
+                iconImage.src = previewUrl || MODEL_PREVIEW_FALLBACK_ICON;
+                iconImage.classList.toggle('is-model-preview-ready', !!previewUrl);
+            });
+        });
+    }
+
+    function scheduleVisibleModelPreviewRefresh(options = {}) {
+        const force = !!(options && options.force);
+        const delayMs = Math.max(0, Number(options && options.delayMs) || 140);
+        if (force && modelPreviewRefreshTimeout && typeof windowRef.clearTimeout === 'function') {
+            windowRef.clearTimeout(modelPreviewRefreshTimeout);
+            modelPreviewRefreshTimeout = null;
+        }
+        if (modelPreviewRefreshTimeout || typeof windowRef.setTimeout !== 'function') return;
+        modelPreviewRefreshTimeout = windowRef.setTimeout(() => {
+            modelPreviewRefreshTimeout = null;
+            refreshVisibleModelPreviews({ force });
+        }, delayMs);
+    }
+
+    function installModelPreviewLifecycleHooks() {
+        if (modelPreviewLifecycleInstalled) return;
+        modelPreviewLifecycleInstalled = true;
+
+        if (typeof windowRef.addEventListener === 'function') {
+            windowRef.addEventListener('focus', () => {
+                scheduleVisibleModelPreviewRefresh({ force: true, delayMs: 80 });
+            });
+            windowRef.addEventListener('asset-model-preview-invalidate', (event) => {
+                const detail = event && event.detail && typeof event.detail === 'object' ? event.detail : {};
+                const normalizedPath = normalizePath(detail.path || '');
+                if (normalizedPath) MODEL_PREVIEW_CACHE.delete(normalizedPath);
+                scheduleVisibleModelPreviewRefresh({
+                    force: true,
+                    delayMs: Number(detail.delayMs) || 60
+                });
+            });
+        }
+
+        if (typeof documentRef.addEventListener === 'function') {
+            documentRef.addEventListener('visibilitychange', () => {
+                if (documentRef.visibilityState !== 'visible') return;
+                scheduleVisibleModelPreviewRefresh({ force: true, delayMs: 80 });
+            });
+        }
     }
 
     const ASSET_VIEW_MODES = ['large', 'medium', 'list'];
@@ -1784,7 +2415,6 @@ export function createAssetDirectoryController(options = {}) {
                 if (!file.isDir) {
                     const customIcons = {
                         action: 'engine/editor/ui/icons/action.svg',
-                        model: 'engine/editor/ui/icons/model.svg',
                         scene: 'engine/editor/ui/icons/scene.svg',
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',
@@ -1796,6 +2426,8 @@ export function createAssetDirectoryController(options = {}) {
                         if (previewUrl) {
                             iconHTML = `<div class="file-icon file-icon-texture"><img src="${previewUrl}" class="file-icon-img" loading="lazy" decoding="async" alt="texture"></div>`;
                         }
+                    } else if (ext === 'model') {
+                        iconHTML = `<div class="file-icon file-icon-texture"><img src="${MODEL_PREVIEW_FALLBACK_ICON}" class="file-icon-img file-icon-model-preview" loading="lazy" decoding="async" alt="model"></div>`;
                     } else if (AUDIO_EXTENSIONS.has(ext)) {
                         iconHTML = buildMaskedAssetIcon('engine/editor/ui/icons/sound.svg');
                     } else if (ext === 'mat') {
@@ -1806,9 +2438,6 @@ export function createAssetDirectoryController(options = {}) {
                 }
 
                 item.innerHTML = `${iconHTML}<div class="file-name">${file.name}</div>`;
-                if (ext === 'mat' && !file.isDir) {
-                    applyMaterialSpherePreview(item, filePath);
-                }
                 item.onclick = (event) => {
                     event.stopPropagation();
                     if (file.isDir && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -1969,12 +2598,20 @@ export function createAssetDirectoryController(options = {}) {
                 };
 
                 contentDiv.appendChild(item);
+                if (ext === 'mat' && !file.isDir) {
+                    applyMaterialSpherePreview(item, filePath);
+                } else if (ext === 'model' && !file.isDir) {
+                    applyModelIconPreview(item, filePath);
+                }
                 renderedItemCount += 1;
             };
 
             contentDiv.renderFileItem = renderFileItem;
             data.items.forEach((file) => renderFileItem(file));
             scheduleVisibleMaterialPreviewRefresh({ force: false, delayMs: 30 });
+            scheduleVisibleModelPreviewRefresh({ force: true, delayMs: 40 });
+            scheduleVisibleModelPreviewRefresh({ force: true, delayMs: 420 });
+            scheduleVisibleModelPreviewRefresh({ force: true, delayMs: 1200 });
             if (renderedItemCount === 0) {
                 renderEmptyState(contentDiv, categoryName, normalizedResponsePath);
             }
@@ -2031,6 +2668,7 @@ export function createAssetDirectoryController(options = {}) {
         loadDirectory,
         invalidateMaterialPreview,
         refreshVisibleMaterialPreviews,
+        refreshVisibleModelPreviews,
         setAssetBrowserViewMode,
         cycleAssetBrowserViewMode,
         setAssetBrowserSearchCurrentCategoryOnly,
@@ -2045,6 +2683,7 @@ export function createAssetDirectoryController(options = {}) {
             windowRef.getAssetBrowserViewMode = () => sanitizeAssetViewMode(currentAssetViewMode);
             windowRef.invalidateMaterialAssetPreview = (pathValue, invalidateOptions = {}) => invalidateMaterialPreview(pathValue, invalidateOptions);
             windowRef.refreshVisibleMaterialAssetPreviews = (refreshOptions = {}) => scheduleVisibleMaterialPreviewRefresh(refreshOptions);
+            windowRef.refreshVisibleModelAssetPreviews = (refreshOptions = {}) => scheduleVisibleModelPreviewRefresh(refreshOptions);
             return controller;
         }
     };

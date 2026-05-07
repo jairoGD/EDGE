@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import * as THREE from 'three';
 
 export function createFileInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -12,8 +13,34 @@ export function createFileInspectorController(options = {}) {
     const getBuildSceneInspectorContent = () => (typeof options.buildSceneInspectorContent === 'function' ? options.buildSceneInspectorContent : windowRef.buildSceneInspectorContent);
     const getBindSceneInspectorControls = () => (typeof options.bindSceneInspectorControls === 'function' ? options.bindSceneInspectorControls : windowRef.bindSceneInspectorControls);
     const getRenderModelHierarchy = () => (typeof options.renderModelHierarchy === 'function' ? options.renderModelHierarchy : windowRef.uiRenderModelHierarchy);
+    const THREERef = options.THREE || windowRef.THREE || globalThis.THREE || THREE;
     const TEXTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tga', 'svg', 'avif']);
     const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac']);
+    const MODEL_PREVIEW_STRIP_TEXTURE_KEYS = [
+        'map',
+        'alphaMap',
+        'aoMap',
+        'bumpMap',
+        'displacementMap',
+        'emissiveMap',
+        'envMap',
+        'lightMap',
+        'metalnessMap',
+        'normalMap',
+        'roughnessMap',
+        'specularMap',
+        'clearcoatMap',
+        'clearcoatNormalMap',
+        'clearcoatRoughnessMap',
+        'sheenColorMap',
+        'sheenRoughnessMap',
+        'transmissionMap',
+        'thicknessMap',
+        'iridescenceMap',
+        'iridescenceThicknessMap',
+        'anisotropyMap',
+        'gradientMap'
+    ];
     let activeAudioObjectUrl = '';
 
     function getFilePreviewUrl(selectedFilePath) {
@@ -36,6 +63,240 @@ export function createFileInspectorController(options = {}) {
     function isActiveInspection(contentDiv, expectedPath) {
         if (!contentDiv) return false;
         return String(contentDiv.dataset.inspectedFilePath || '') === String(expectedPath || '');
+    }
+
+    function cleanupModelInspectorPreview(contentDiv) {
+        if (!contentDiv) return;
+        const cleanup = contentDiv.__modelFilePreviewCleanup;
+        if (typeof cleanup === 'function') {
+            try { cleanup(); } catch (_error) { /* ignore */ }
+        }
+        contentDiv.__modelFilePreviewCleanup = null;
+    }
+
+    function sanitizeModelPreviewJson(modelData) {
+        if (!modelData || typeof modelData !== 'object') return modelData;
+        const sanitized = { ...modelData };
+        if (Array.isArray(modelData.images)) sanitized.images = [];
+        if (Array.isArray(modelData.textures)) sanitized.textures = [];
+        if (Array.isArray(modelData.materials)) {
+            sanitized.materials = modelData.materials.map((material) => {
+                if (!material || typeof material !== 'object') return material;
+                const stripped = { ...material };
+                MODEL_PREVIEW_STRIP_TEXTURE_KEYS.forEach((key) => {
+                    if (key in stripped) delete stripped[key];
+                });
+                return stripped;
+            });
+        }
+        return sanitized;
+    }
+
+    function disposePreviewObject(root) {
+        if (!root || typeof root.traverse !== 'function') return;
+        root.traverse((child) => {
+            if (!child || (!child.isMesh && !child.isSkinnedMesh && !child.isPoints && !child.isLine)) return;
+            if (child.geometry && typeof child.geometry.dispose === 'function') {
+                child.geometry.dispose();
+            }
+            const materials = Array.isArray(child.material) ? child.material : [child.material];
+            materials.forEach((material) => {
+                if (!material || typeof material.dispose !== 'function') return;
+                try { material.dispose(); } catch (_error) { /* ignore */ }
+            });
+        });
+    }
+
+    async function parseModelForInspectorPreview(modelData) {
+        if (!THREERef || typeof THREERef.ObjectLoader !== 'function') return null;
+        const loader = new THREERef.ObjectLoader();
+        const sanitized = sanitizeModelPreviewJson(modelData);
+        if (typeof loader.parseAsync === 'function') {
+            return loader.parseAsync(sanitized);
+        }
+        return loader.parse(sanitized);
+    }
+
+    async function mountModelInspectorPreview({ contentDiv, selectedFilePath, modelData, hostId }) {
+        if (!contentDiv || !selectedFilePath || !modelData || !hostId) return;
+        cleanupModelInspectorPreview(contentDiv);
+
+        const host = contentDiv.querySelector(`#${hostId}`);
+        if (!host) return;
+        if (!THREERef || typeof THREERef.WebGLRenderer !== 'function') {
+            host.innerHTML = '<div style="font-size:11px; color: var(--editor-text-soft);">3D preview unavailable.</div>';
+            return;
+        }
+
+        const inspectedPath = normalizeInspectablePath(selectedFilePath);
+        const canvas = documentRef.createElement('canvas');
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.display = 'block';
+        host.innerHTML = '';
+        host.appendChild(canvas);
+
+        let renderer = null;
+        let rafId = 0;
+        let stopped = false;
+        let modelRoot = null;
+        let previewMeshMaterial = null;
+        let previewLineMaterial = null;
+        let previewPointsMaterial = null;
+        const swappedMaterials = [];
+
+        const stop = () => {
+            if (stopped) return;
+            stopped = true;
+            if (rafId) {
+                try { windowRef.cancelAnimationFrame(rafId); } catch (_error) { /* ignore */ }
+                rafId = 0;
+            }
+            try { windowRef.removeEventListener('resize', handleResize); } catch (_error) { /* ignore */ }
+            swappedMaterials.forEach(({ child, original }) => {
+                try {
+                    if (child) child.material = original;
+                } catch (_error) {
+                    // ignore
+                }
+            });
+            if (previewMeshMaterial && typeof previewMeshMaterial.dispose === 'function') previewMeshMaterial.dispose();
+            if (previewLineMaterial && typeof previewLineMaterial.dispose === 'function') previewLineMaterial.dispose();
+            if (previewPointsMaterial && typeof previewPointsMaterial.dispose === 'function') previewPointsMaterial.dispose();
+            if (modelRoot) {
+                try { pivot.remove(modelRoot); } catch (_error) { /* ignore */ }
+                disposePreviewObject(modelRoot);
+                modelRoot = null;
+            }
+            if (renderer) {
+                try { renderer.dispose(); } catch (_error) { /* ignore */ }
+                try { renderer.forceContextLoss(); } catch (_error) { /* ignore */ }
+            }
+            renderer = null;
+        };
+        contentDiv.__modelFilePreviewCleanup = stop;
+
+        const scene = new THREERef.Scene();
+        const camera = new THREERef.PerspectiveCamera(34, 1, 0.01, 200);
+        const ambient = new THREERef.AmbientLight(0xffffff, 1);
+        scene.add(ambient);
+        const pivot = new THREERef.Group();
+        scene.add(pivot);
+
+        const camDirection = new THREERef.Vector3(1.2, 0.8, 1.5).normalize();
+
+        const renderFrame = () => {
+            if (stopped || !renderer) return;
+            renderer.render(scene, camera);
+        };
+
+        const handleResize = () => {
+            if (!renderer) return;
+            const width = Math.max(1, Math.floor(host.clientWidth || 1));
+            const height = Math.max(1, Math.floor(host.clientHeight || 1));
+            const pixelRatio = Math.min(2, Math.max(1, Number(windowRef.devicePixelRatio) || 1));
+            renderer.setPixelRatio(pixelRatio);
+            renderer.setSize(width, height, false);
+            camera.aspect = width / Math.max(1, height);
+            camera.updateProjectionMatrix();
+            renderFrame();
+        };
+
+        try {
+            renderer = new THREERef.WebGLRenderer({
+                canvas,
+                alpha: true,
+                antialias: true,
+                powerPreference: 'low-power'
+            });
+            renderer.setClearColor(0x000000, 0);
+            if ('outputColorSpace' in renderer && THREERef.SRGBColorSpace !== undefined) {
+                renderer.outputColorSpace = THREERef.SRGBColorSpace;
+            } else if ('outputEncoding' in renderer && THREERef.sRGBEncoding !== undefined) {
+                renderer.outputEncoding = THREERef.sRGBEncoding;
+            }
+
+            modelRoot = await parseModelForInspectorPreview(modelData);
+            if (!modelRoot) {
+                host.innerHTML = '<div style="font-size:11px; color: var(--editor-text-soft);">Model preview unavailable.</div>';
+                stop();
+                return;
+            }
+
+            let hasRenderableGeometry = false;
+            modelRoot.traverse((child) => {
+                if (hasRenderableGeometry) return;
+                if (child && (child.isMesh || child.isSkinnedMesh || child.isPoints || child.isLine)) {
+                    hasRenderableGeometry = true;
+                }
+            });
+            if (!hasRenderableGeometry) {
+                host.innerHTML = '<div style="font-size:11px; color: var(--editor-text-soft);">Model has no renderable geometry.</div>';
+                stop();
+                return;
+            }
+
+            previewMeshMaterial = new THREERef.MeshNormalMaterial({ side: THREERef.DoubleSide });
+            previewLineMaterial = new THREERef.LineBasicMaterial({ color: 0x8ec6ff });
+            previewPointsMaterial = new THREERef.PointsMaterial({ color: 0x8ec6ff, size: 0.025, sizeAttenuation: true });
+
+            modelRoot.traverse((child) => {
+                if (!child) return;
+                if (child.isMesh || child.isSkinnedMesh) {
+                    swappedMaterials.push({ child, original: child.material });
+                    child.material = previewMeshMaterial;
+                } else if (child.isLine) {
+                    swappedMaterials.push({ child, original: child.material });
+                    child.material = previewLineMaterial;
+                } else if (child.isPoints) {
+                    swappedMaterials.push({ child, original: child.material });
+                    child.material = previewPointsMaterial;
+                }
+            });
+
+            pivot.add(modelRoot);
+            modelRoot.updateMatrixWorld(true);
+            const box = new THREERef.Box3().setFromObject(modelRoot);
+            if (box.isEmpty()) {
+                host.innerHTML = '<div style="font-size:11px; color: var(--editor-text-soft);">Could not frame model preview.</div>';
+                stop();
+                return;
+            }
+            const center = new THREERef.Vector3();
+            const size = new THREERef.Vector3();
+            box.getCenter(center);
+            box.getSize(size);
+            modelRoot.position.sub(center);
+            modelRoot.updateMatrixWorld(true);
+
+            const radius = Math.max(size.length() * 0.5, 0.0001);
+            const fovRad = (THREERef.MathUtils && typeof THREERef.MathUtils.degToRad === 'function')
+                ? THREERef.MathUtils.degToRad(camera.fov)
+                : camera.fov * Math.PI / 180;
+            const distance = Math.max((radius / Math.sin(Math.max(0.0001, fovRad * 0.5))) * 1.24, 0.6);
+            camera.position.copy(camDirection).multiplyScalar(distance);
+            camera.lookAt(0, 0, 0);
+            pivot.rotation.set(-0.2, 0.55, 0);
+
+            handleResize();
+            windowRef.addEventListener('resize', handleResize);
+
+            const animate = () => {
+                if (stopped) return;
+                if (!canvas.isConnected || !isActiveInspection(contentDiv, inspectedPath)) {
+                    stop();
+                    return;
+                }
+                pivot.rotation.y += 0.005;
+                renderFrame();
+                rafId = windowRef.requestAnimationFrame(animate);
+            };
+            animate();
+        } catch (error) {
+            console.warn('[FileInspector] Model 3D preview failed:', error);
+            host.innerHTML = '<div style="font-size:11px; color: var(--editor-text-soft);">Failed to render 3D preview.</div>';
+            stop();
+        }
     }
 
     function formatBytes(sizeInBytes) {
@@ -276,6 +537,7 @@ export function createFileInspectorController(options = {}) {
 
     function renderModelFileInspector(contentDiv, selectedFilePath, filename) {
         const renderModelHierarchy = getRenderModelHierarchy();
+        cleanupModelInspectorPreview(contentDiv);
         contentDiv.innerHTML = '<div style="padding:10px; color:var(--editor-text-muted); font-style: italic;">Loading model hierarchy...</div>';
 
         windowRef.fetch('/fs/read?path=' + encodeURIComponent(selectedFilePath), { cache: 'no-store' })
@@ -293,6 +555,7 @@ export function createFileInspectorController(options = {}) {
                     : String(rawText || '').length;
                 const stats = computeModelGeometryStats(data);
                 if (!isActiveInspection(contentDiv, normalizeInspectablePath(selectedFilePath))) return;
+                const previewHostId = `model-file-preview-${Math.random().toString(36).slice(2, 10)}`;
 
                 let hierarchyHtml = '';
                 if (data.object) {
@@ -311,6 +574,12 @@ export function createFileInspectorController(options = {}) {
                     <div style="padding: 10px;">
                         <div style="font-weight: bold; margin-bottom: 10px; color: #dcb67a;">Model Inspector</div>
                         <div style="font-size: 11px; margin-bottom: 5px; color: var(--editor-text-soft); border-bottom: 1px solid var(--editor-border); padding-bottom: 5px;">${filename}</div>
+                        <div style="margin-top:10px; margin-bottom:8px;">
+                            <div style="font-size: 11px; margin-bottom: 6px; color: var(--editor-text-muted); font-weight: bold;">3D Preview:</div>
+                            <div id="${previewHostId}" style="height: 180px; border:1px solid var(--editor-border); border-radius:6px; background: #10151e; overflow:hidden; position: relative;">
+                                <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color: var(--editor-text-soft); font-size:11px;">Preparing preview...</div>
+                            </div>
+                        </div>
                         <div style="background:#161616; border:1px solid var(--editor-border); border-radius:6px; padding:10px; margin-top:10px; margin-bottom:8px;">
                             <div style="font-size:11px; color:var(--editor-text); margin-bottom:4px;"><span style="color:var(--editor-text-muted);">Triangles:</span> <strong>${formatInteger(stats.triangleCount)}</strong></div>
                             <div style="font-size:11px; color:var(--editor-text); margin-bottom:4px;"><span style="color:var(--editor-text-muted);">Faces:</span> <strong>${formatInteger(stats.faceCount)}</strong></div>
@@ -326,9 +595,17 @@ export function createFileInspectorController(options = {}) {
                         </div>
                     </div>
                 `;
+
+                mountModelInspectorPreview({
+                    contentDiv,
+                    selectedFilePath,
+                    modelData: data,
+                    hostId: previewHostId
+                });
             })
             .catch((error) => {
                 console.error('[ModelInspector] Error:', error);
+                cleanupModelInspectorPreview(contentDiv);
                 contentDiv.innerHTML = '<div style="padding:10px; color:#f44;">Error parsing model hierarchy.</div>';
             });
     }
@@ -613,6 +890,7 @@ export function createFileInspectorController(options = {}) {
 
     function renderSelectedFileInspector({ contentDiv, selectedFilePath }) {
         if (!contentDiv || !selectedFilePath) return false;
+        cleanupModelInspectorPreview(contentDiv);
         if (activeAudioObjectUrl) {
             try { windowRef.URL.revokeObjectURL(activeAudioObjectUrl); } catch (_error) { /* ignore */ }
             activeAudioObjectUrl = '';
