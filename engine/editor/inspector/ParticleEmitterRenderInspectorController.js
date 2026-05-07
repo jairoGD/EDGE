@@ -31,6 +31,7 @@ export function createParticleEmitterRenderInspectorController(options = {}) {
         const isCircle = shapeType === 'circle';
         const isWorldSpace = String(obj.space || 'local') === 'world';
         const blendMode = String(obj.blendMode || 'normal').toLowerCase();
+        const animationMode = String(obj.spriteAnimationMode || 'lifetime').toLowerCase() === 'loop' ? 'loop' : 'lifetime';
 
         const content = `
             <div style="padding: 0;">
@@ -97,9 +98,17 @@ export function createParticleEmitterRenderInspectorController(options = {}) {
                 `)}
 
                 ${fieldset('Animation', `
-                    ${ui.row('Frames', ui.input('inspector-particle-frames', Math.max(1, Math.floor(Number(obj.spriteSheetFrames || 1))), 'number', 'step="1" min="1"'))}
-                    ${ui.row('Frame Speed', ui.input('inspector-particle-frame-speed', Number(obj.spriteFrameSpeed ?? 12).toFixed(2), 'number', 'step="0.1" min="0"'))}
-                    ${ui.row('Random Start', ui.checkbox('inspector-particle-random-start-frame', obj.spriteRandomStartFrame === true))}
+                    ${ui.row('Horizontal Frames', ui.input('inspector-particle-frames-horizontal', Math.max(1, Math.floor(Number(obj.spriteFrameHorizontal || 1))), 'number', 'step="1" min="1"'))}
+                    ${ui.row('Vertical Frames', ui.input('inspector-particle-frames-vertical', Math.max(1, Math.floor(Number(obj.spriteFrameVertical || 1))), 'number', 'step="1" min="1"'))}
+                    ${ui.row('Start Frame', ui.input('inspector-particle-frame-start', Math.max(0, Math.floor(Number(obj.spriteStartFrame || 0))), 'number', 'step="1" min="0"'))}
+                    ${ui.row('End Frame', ui.input('inspector-particle-frame-end', Math.max(0, Math.floor(Number(obj.spriteEndFrame || 0))), 'number', 'step="1" min="0"'))}
+                    ${ui.row('Mode', ui.select('inspector-particle-animation-mode', [
+                        { value: 'lifetime', label: 'LifeTime' },
+                        { value: 'loop', label: 'Loop' }
+                    ], animationMode))}
+                    ${animationMode === 'loop'
+                        ? ui.row('Animation Speed', ui.input('inspector-particle-animation-speed', Number(obj.spriteAnimationSpeed ?? 12).toFixed(2), 'number', 'step="0.1" min="0"'))
+                        : ''}
                 `)}
 
                 ${fieldset('Behavior', `

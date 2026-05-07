@@ -324,6 +324,31 @@ export function createRenderInspectorBindingController(options = {}) {
             return Number.isFinite(numeric) ? numeric : fallback;
         };
 
+        const normalizeParticleAnimationRange = () => {
+            const horizontal = Math.max(1, parseInteger(obj.spriteFrameHorizontal, 1));
+            const vertical = Math.max(1, parseInteger(obj.spriteFrameVertical, 1));
+            obj.spriteFrameHorizontal = horizontal;
+            obj.spriteFrameVertical = vertical;
+
+            const totalFrames = Math.max(1, horizontal * vertical);
+            const maxFrame = totalFrames - 1;
+            const startFrame = Math.max(0, Math.min(maxFrame, parseInteger(obj.spriteStartFrame, 0)));
+            const endFrame = Math.max(startFrame, Math.min(maxFrame, parseInteger(obj.spriteEndFrame, maxFrame)));
+            obj.spriteStartFrame = startFrame;
+            obj.spriteEndFrame = endFrame;
+        };
+
+        const syncParticleAnimationInputs = () => {
+            const horizontalInput = document.getElementById('inspector-particle-frames-horizontal');
+            const verticalInput = document.getElementById('inspector-particle-frames-vertical');
+            const startInput = document.getElementById('inspector-particle-frame-start');
+            const endInput = document.getElementById('inspector-particle-frame-end');
+            if (horizontalInput) horizontalInput.value = String(obj.spriteFrameHorizontal ?? 1);
+            if (verticalInput) verticalInput.value = String(obj.spriteFrameVertical ?? 1);
+            if (startInput) startInput.value = String(obj.spriteStartFrame ?? 0);
+            if (endInput) endInput.value = String(obj.spriteEndFrame ?? 0);
+        };
+
         const bindNumberInput = (id, callback) => {
             const input = document.getElementById(id);
             if (!input) return;
@@ -335,6 +360,9 @@ export function createRenderInspectorBindingController(options = {}) {
             if (!input) return;
             input.addEventListener('change', () => callback(input));
         };
+
+        normalizeParticleAnimationRange();
+        syncParticleAnimationInputs();
 
         bindCheckbox('inspector-particle-enabled', (input) => {
             obj.particleEnabled = input.checked;
@@ -560,16 +588,44 @@ export function createRenderInspectorBindingController(options = {}) {
             markSceneDirty();
         });
 
-        bindNumberInput('inspector-particle-frames', (input) => {
-            obj.spriteSheetFrames = Math.max(1, parseInteger(input.value, obj.spriteSheetFrames || 1));
+        bindNumberInput('inspector-particle-frames-horizontal', (input) => {
+            obj.spriteFrameHorizontal = Math.max(1, parseInteger(input.value, obj.spriteFrameHorizontal || 1));
+            normalizeParticleAnimationRange();
+            syncParticleAnimationInputs();
             markSceneDirty();
         });
-        bindNumberInput('inspector-particle-frame-speed', (input) => {
-            obj.spriteFrameSpeed = Math.max(0, parseNumber(input.value, obj.spriteFrameSpeed || 0));
+        bindNumberInput('inspector-particle-frames-vertical', (input) => {
+            obj.spriteFrameVertical = Math.max(1, parseInteger(input.value, obj.spriteFrameVertical || 1));
+            normalizeParticleAnimationRange();
+            syncParticleAnimationInputs();
             markSceneDirty();
         });
-        bindCheckbox('inspector-particle-random-start-frame', (input) => {
-            obj.spriteRandomStartFrame = input.checked;
+        bindNumberInput('inspector-particle-frame-start', (input) => {
+            obj.spriteStartFrame = Math.max(0, parseInteger(input.value, obj.spriteStartFrame || 0));
+            normalizeParticleAnimationRange();
+            syncParticleAnimationInputs();
+            markSceneDirty();
+        });
+        bindNumberInput('inspector-particle-frame-end', (input) => {
+            obj.spriteEndFrame = Math.max(0, parseInteger(input.value, obj.spriteEndFrame || 0));
+            normalizeParticleAnimationRange();
+            syncParticleAnimationInputs();
+            markSceneDirty();
+        });
+
+        const animationModeInput = document.getElementById('inspector-particle-animation-mode');
+        if (animationModeInput) {
+            animationModeInput.addEventListener('change', () => {
+                obj.spriteAnimationMode = String(animationModeInput.value || 'lifetime').toLowerCase() === 'loop'
+                    ? 'loop'
+                    : 'lifetime';
+                markSceneDirty();
+                refreshInspector();
+            });
+        }
+
+        bindNumberInput('inspector-particle-animation-speed', (input) => {
+            obj.spriteAnimationSpeed = Math.max(0, parseNumber(input.value, obj.spriteAnimationSpeed || 0));
             markSceneDirty();
         });
 
