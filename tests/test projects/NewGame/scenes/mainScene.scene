@@ -1575,77 +1575,6 @@
       "children": []
     },
     {
-      "name": "roses",
-      "uuid": "57be9fe5-a32b-4557-842f-be3f8bf6ec21",
-      "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 4.539366421010604,
-          "y": 0,
-          "z": 7.594596668829226
-        },
-        "rotation": {
-          "x": 0,
-          "y": -1.1170574217596902,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
       "name": "stairs",
       "uuid": "01a85800-096a-4fe1-be77-d7e0cb4b71d5",
       "type": "GameObject",
@@ -1691,7 +1620,7 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "MESH",
+        "colliderType": "CONVEX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
@@ -1723,8 +1652,8 @@
       "children": []
     },
     {
-      "name": "flowerSpawner",
-      "uuid": "24643f64-a08b-4eae-822f-c9cbd0d69e94",
+      "name": "roses",
+      "uuid": "16280619-b7b2-4d72-a26a-168bf08f6220",
       "type": "GameObject",
       "invisible": false,
       "editorUnpickable": false,
@@ -1739,19 +1668,19 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 8.543875732988326,
-          "y": 0.47132374688697154,
-          "z": 7.813397058979792
+          "x": 5.3758814428518,
+          "y": 1.0838804865063345,
+          "z": 7.831366749825131
         },
         "rotation": {
           "x": 0,
-          "y": 0,
+          "y": -1.1170574217596902,
           "z": 0
         },
         "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
+          "x": 2.5448345974541,
+          "y": 2.5448345974541,
+          "z": 2.5448345974541
         }
       },
       "physics": {
@@ -1788,13 +1717,7 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [
-        {
-          "path": "/logics/spawnFlower.logic",
-          "enabled": true,
-          "state": {}
-        }
-      ],
+      "scripts": [],
       "tags": [],
       "vars": [],
       "children": []

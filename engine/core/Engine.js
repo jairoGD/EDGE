@@ -1804,6 +1804,8 @@ export class Engine {
                     go.updateEditorViewportSuppression(this);
                 }
 
+                this._syncEditorEmptyGizmo(go);
+
                 if (go.editorHelper) {
                     // Safety: Ensure helper is in scene (handles cases where scene wasn't ready during construction)
                     if (!go.editorHelper.parent && this.scene) {
@@ -6189,6 +6191,118 @@ export class Engine {
         }
     }
 
+    _supportsEditorEmptyGizmo(go) {
+        if (!go || !go.mesh) return false;
+        const type = String(go.type || '');
+        return type === 'GameObject' || type === 'Empty' || type === 'PrefabActor';
+    }
+
+    _gameObjectHasOwnRenderableGeometry(go) {
+        if (!go || !go.mesh) return false;
+
+        const owner = go;
+        let hasRenderable = false;
+        const isInsideForeignGameObjectSubtree = (node) => {
+            let cursor = node;
+            while (cursor && cursor !== go.mesh) {
+                const linkedOwner = cursor.userData && cursor.userData.gameObject;
+                if (linkedOwner && linkedOwner !== owner && linkedOwner.mesh === cursor) {
+                    return true;
+                }
+                cursor = cursor.parent || null;
+            }
+            return false;
+        };
+
+        go.mesh.traverse((node) => {
+            if (hasRenderable || !node || node === go.mesh) return;
+            if (isInsideForeignGameObjectSubtree(node)) return;
+
+            const userData = node.userData || {};
+            if (userData.isHelper) return;
+
+            const isRenderableNode = !!(
+                node.isMesh
+                || node.isSkinnedMesh
+                || node.isLine
+                || node.isLineSegments
+                || node.isLineLoop
+                || node.isPoints
+                || node.isSprite
+            );
+
+            if (isRenderableNode && node.geometry) {
+                hasRenderable = true;
+            }
+        });
+
+        return hasRenderable;
+    }
+
+    _createEditorEmptyGizmo() {
+        const axisLength = 0.36;
+        const axisThickness = 0.01;
+        const helper = new THREE.Group();
+        helper.name = 'EmptyGizmo';
+
+        const buildAxis = (color, axis) => {
+            const sx = axis === 'x' ? axisLength : axisThickness;
+            const sy = axis === 'y' ? axisLength : axisThickness;
+            const sz = axis === 'z' ? axisLength : axisThickness;
+            const geometry = new THREE.BoxGeometry(sx, sy, sz);
+            const material = new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0.96,
+                depthWrite: false,
+                depthTest: false,
+                toneMapped: false
+            });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.renderOrder = 9000;
+            helper.add(mesh);
+        };
+
+        buildAxis(0x000000, 'x');
+        buildAxis(0x000000, 'y');
+        buildAxis(0x000000, 'z');
+
+        helper.traverse((node) => {
+            if (!node.userData) node.userData = {};
+            node.userData.isHelper = true;
+            node.userData._emptyGizmo = true;
+            node.layers.set(1);
+        });
+
+        return helper;
+    }
+
+    _syncEditorEmptyGizmo(go) {
+        if (!this.isEditorMode || !go || !go.mesh) return;
+
+        const existingHelper = go.mesh.getObjectByName('EmptyGizmo');
+        const supportsHelper = this._supportsEditorEmptyGizmo(go);
+        const type = String(go.type || '');
+        const hasConfiguredGeometry = type === 'PrefabActor'
+            ? !!String(go.prefabPath || '').trim()
+            : !!String(go.meshPath || '').trim();
+        const hasOwnGeometry = hasConfiguredGeometry || this._gameObjectHasOwnRenderableGeometry(go);
+        const shouldShow = supportsHelper && !hasOwnGeometry;
+
+        if (!shouldShow) {
+            if (existingHelper) existingHelper.visible = false;
+            return;
+        }
+
+        if (!existingHelper) {
+            const helper = this._createEditorEmptyGizmo();
+            go.mesh.add(helper);
+            return;
+        }
+
+        existingHelper.visible = true;
+    }
+
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
         go.__removedFromEngine = false;
@@ -6203,17 +6317,7 @@ export class Engine {
 
         if (go.meshPath) this.loadMeshForObject(go);
         if (go.type === 'PrefabActor') this.updatePrefabProxyVisuals(go);
-
-        // Add visual helper for Empty/Prefab objects in editor
-        if (this.isEditorMode && (go.type === 'Empty' || go.type === 'PrefabActor')) {
-            // Avoid double-adding if it's already there (e.g. from constructor or re-init)
-            if (!go.mesh.getObjectByName("EmptyGizmo")) {
-                const axesHelper = new THREE.AxesHelper(0.5);
-                axesHelper.name = "EmptyGizmo";
-                axesHelper.userData.isHelper = true;
-                go.mesh.add(axesHelper);
-            }
-        }
+        this._syncEditorEmptyGizmo(go);
 
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
         // Refresh Inspector/Hierarchy if in editor mode
@@ -7609,13 +7713,7 @@ export class Engine {
                     meshLoadPromises.push(this.updatePrefabProxyVisuals(go));
                 }
 
-                if (this.isEditorMode && (go.type === 'Empty' || go.type === 'PrefabActor')) {
-                    if (!go.mesh.getObjectByName('EmptyGizmo')) {
-                        const axesHelper = new THREE.AxesHelper(0.5);
-                        axesHelper.name = 'EmptyGizmo';
-                        go.mesh.add(axesHelper);
-                    }
-                }
+                this._syncEditorEmptyGizmo(go);
             });
 
             this.ensureUniqueGameObjectNames();
@@ -13176,6 +13274,8 @@ export class Engine {
 
         // 7. Apply Material Overrides (Slots System)
         this.applyMaterialsToMesh(gameObject);
+
+        this._syncEditorEmptyGizmo(gameObject);
 
         // (Logical Children and Traverse logic handled above)
 
