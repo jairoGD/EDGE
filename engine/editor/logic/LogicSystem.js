@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=83';
+import { NodeRegistry } from './NodeRegistry.js?v=84';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -7387,7 +7387,9 @@ const LogicUI = {
     _isSetStateLogicPickerPort(node, port) {
         if (!node || !port) return false;
         if (port.setStateLogicPicker === true) return true;
-        return String(node.type || '') === 'EDGE-set-state' && String(port.id || '') === 'logicPath';
+        const nodeType = String(node.type || '');
+        if (nodeType !== 'EDGE-set-state' && nodeType !== 'EDGE-get-state') return false;
+        return String(port.id || '') === 'logicPath';
     },
 
     _collectStateSuggestionsFromLogicData(logicData, originLabel = '') {

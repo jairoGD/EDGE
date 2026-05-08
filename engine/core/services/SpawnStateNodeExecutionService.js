@@ -89,6 +89,18 @@ export class SpawnStateNodeExecutionService {
         return loose || logicScripts[0];
     }
 
+    _resolveStateDisplayById(states, activeStateId) {
+        const safeStates = Array.isArray(states) ? states : [];
+        const activeId = String(activeStateId == null ? '' : activeStateId).trim();
+        if (!activeId) return '';
+        const stateEntry = safeStates.find((state) => (
+            state && String(state.id == null ? '' : state.id).trim() === activeId
+        )) || null;
+        if (!stateEntry) return activeId;
+        const safeName = String(stateEntry.name == null ? '' : stateEntry.name).trim();
+        return safeName || activeId;
+    }
+
     _switchStateInTargetScript(targetObject, targetScript, targetState, runtime) {
         if (!targetObject || !targetScript || !targetScript.instance) return false;
         const targetLogicData = targetScript.instance._json;
@@ -176,11 +188,85 @@ export class SpawnStateNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleGetState(node, runtime) {
+        const targetInput = runtime.resolveData(node, 'target');
+        const logicHint = runtime.resolveData(node, 'logicPath');
+
+        const hasTargetLink = typeof runtime.hasInputLink === 'function'
+            ? !!runtime.hasInputLink(node, 'target')
+            : false;
+        const hasTargetValue = typeof runtime.hasExplicitTargetValue === 'function'
+            ? !!runtime.hasExplicitTargetValue(targetInput)
+            : (
+                typeof targetInput === 'string'
+                    ? String(targetInput).trim() !== ''
+                    : !!(
+                        targetInput
+                        && typeof targetInput === 'object'
+                        && (
+                            targetInput.uuid
+                            || (typeof targetInput.name === 'string' && String(targetInput.name).trim() !== '')
+                            || targetInput.mesh
+                            || targetInput.body
+                        )
+                    )
+            );
+        const hasTargetIntent = hasTargetLink || hasTargetValue;
+
+        const data = this._ensureNodeData(node);
+        let outputState = '';
+
+        if (hasTargetIntent) {
+            const targetObject = typeof runtime.resolveTargetFromInput === 'function'
+                ? runtime.resolveTargetFromInput(node, 'target', targetInput, false)
+                : null;
+            if (targetObject) {
+                const targetScript = this._findTargetLogicScript(targetObject, logicHint);
+                const targetLogicData = targetScript && targetScript.instance ? targetScript.instance._json : null;
+                const targetStates = Array.isArray(targetLogicData && targetLogicData.states)
+                    ? targetLogicData.states
+                    : [];
+                const activeStateId = targetScript && targetScript.state
+                    ? targetScript.state.activeStateId
+                    : null;
+                outputState = this._resolveStateDisplayById(targetStates, activeStateId);
+            }
+        } else {
+            const localStates = typeof runtime.getLogicStates === 'function'
+                ? runtime.getLogicStates()
+                : [];
+            const activeStateId = typeof runtime.getActiveStateId === 'function'
+                ? runtime.getActiveStateId()
+                : null;
+            outputState = this._resolveStateDisplayById(localStates, activeStateId);
+        }
+
+        data.state = outputState;
+        data.output = outputState;
+        return { handled: true, stop: true };
+    }
+
+    _handleGetGlobalState(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const globalStates = typeof runtime.getGlobalLogicStates === 'function'
+            ? runtime.getGlobalLogicStates()
+            : [];
+        const activeStateId = typeof runtime.getGlobalLogicActiveStateId === 'function'
+            ? runtime.getGlobalLogicActiveStateId()
+            : null;
+        const outputState = this._resolveStateDisplayById(globalStates, activeStateId);
+        data.state = outputState;
+        data.output = outputState;
+        return { handled: true, stop: true };
+    }
+
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
         if (node.type === 'EDGE-add-objects') return this._handleAddObjects(node, runtime);
         if (node.type === 'EDGE-set-state') return this._handleSetState(node, runtime);
         if (node.type === 'EDGE-set-global-state') return this._handleSetGlobalState(node, runtime);
+        if (node.type === 'EDGE-get-state') return this._handleGetState(node, runtime);
+        if (node.type === 'EDGE-get-global-state') return this._handleGetGlobalState(node, runtime);
         return { handled: false, stop: false };
     }
 }

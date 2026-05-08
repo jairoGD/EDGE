@@ -2851,6 +2851,42 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-get-state': {
+                type: 'EDGE-get-state',
+                title: 'GET STATE',
+                category: 'Flow',
+                color: '#8e44ad',
+                inputs: [
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        description: 'Optional target object. When connected, reads state from that object logic.'
+                    },
+                    {
+                        id: 'logicPath',
+                        label: 'Logic',
+                        type: 'string',
+                        inline: true,
+                        setStateLogicPicker: true,
+                        placeholder: 'player.logic',
+                        visibleWhenLinked: { port: 'target' },
+                        description: 'Optional .logic name/path from the target object. If empty, uses the first attached logic.'
+                    }
+                ],
+                outputs: [
+                    { id: 'state', label: 'State', type: 'string' }
+                ]
+            },
+            'EDGE-get-global-state': {
+                type: 'EDGE-get-global-state',
+                title: 'GET GLOBAL STATE',
+                category: 'Flow',
+                color: '#8e44ad',
+                outputs: [
+                    { id: 'state', label: 'State', type: 'string' }
+                ]
+            },
             'EDGE-character-controller': {
                 type: 'EDGE-character-controller',
                 title: 'CHARACTER CONTROLLER',

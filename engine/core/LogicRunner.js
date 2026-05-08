@@ -19,7 +19,7 @@ import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
-import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=4';
+import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
 
 const _cache = Symbol('logicCache');
@@ -1739,6 +1739,57 @@ export class LogicRunner {
         code += `    __emitLogicDiagnostic("warn", "logic.getObject.notFound", { objectName }, nodeLabel);\n`;
         code += `    return null;\n`;
         code += `};\n`;
+        code += `const __normalizeLogicPathValue = (value) => String(value == null ? "" : value).trim().replace(/\\\\/g, "/");\n`;
+        code += `const __logicPathCandidates = (value) => {\n`;
+        code += `    const normalized = __normalizeLogicPathValue(value).toLowerCase().replace(/\\/+$/, "");\n`;
+        code += `    const out = new Set();\n`;
+        code += `    if (!normalized) return out;\n`;
+        code += `    out.add(normalized);\n`;
+        code += `    out.add(normalized.replace(/^\\/+/, ""));\n`;
+        code += `    const parts = normalized.split("/").filter(Boolean);\n`;
+        code += `    if (parts.length > 0) {\n`;
+        code += `        const fileName = parts[parts.length - 1];\n`;
+        code += `        out.add(fileName);\n`;
+        code += `        if (fileName.endsWith(".logic")) out.add(fileName.slice(0, -6));\n`;
+        code += `    }\n`;
+        code += `    return out;\n`;
+        code += `};\n`;
+        code += `const __logicPathMatches = (leftPath, rightPath) => {\n`;
+        code += `    const left = __logicPathCandidates(leftPath);\n`;
+        code += `    const right = __logicPathCandidates(rightPath);\n`;
+        code += `    if (!left.size || !right.size) return false;\n`;
+        code += `    for (const item of left) {\n`;
+        code += `        if (right.has(item)) return true;\n`;
+        code += `    }\n`;
+        code += `    return false;\n`;
+        code += `};\n`;
+        code += `const __findTargetLogicScript = (targetObject, logicHint) => {\n`;
+        code += `    if (!targetObject || !Array.isArray(targetObject.scripts)) return null;\n`;
+        code += `    const logicScripts = targetObject.scripts.filter((scriptEntry) => {\n`;
+        code += `        const path = String(scriptEntry && scriptEntry.path ? scriptEntry.path : "").trim().toLowerCase();\n`;
+        code += `        return !!path && path.endsWith(".logic");\n`;
+        code += `    });\n`;
+        code += `    if (logicScripts.length === 0) return null;\n`;
+        code += `    const safeHint = String(logicHint == null ? "" : logicHint).trim();\n`;
+        code += `    if (!safeHint) return logicScripts[0];\n`;
+        code += `    const exact = logicScripts.find((scriptEntry) => __logicPathMatches(scriptEntry.path, safeHint));\n`;
+        code += `    if (exact) return exact;\n`;
+        code += `    const lowerHint = safeHint.toLowerCase();\n`;
+        code += `    const loose = logicScripts.find((scriptEntry) => {\n`;
+        code += `        const scriptPath = String(scriptEntry && scriptEntry.path ? scriptEntry.path : "").trim().toLowerCase();\n`;
+        code += `        return scriptPath.endsWith("/" + lowerHint) || scriptPath.endsWith(lowerHint);\n`;
+        code += `    });\n`;
+        code += `    return loose || logicScripts[0];\n`;
+        code += `};\n`;
+        code += `const __resolveStateDisplay = (states, activeStateId) => {\n`;
+        code += `    const list = Array.isArray(states) ? states : [];\n`;
+        code += `    const safeId = String(activeStateId == null ? "" : activeStateId).trim();\n`;
+        code += `    if (!safeId) return "";\n`;
+        code += `    const stateEntry = list.find((entry) => entry && String(entry.id == null ? "" : entry.id).trim() === safeId) || null;\n`;
+        code += `    if (!stateEntry) return safeId;\n`;
+        code += `    const safeName = String(stateEntry.name == null ? "" : stateEntry.name).trim();\n`;
+        code += `    return safeName || safeId;\n`;
+        code += `};\n`;
 
         // Declare and retrieve node data from the gameObject to ensure persistence across frames
         code += `if (!gameObject._EDGE_node_data) gameObject._EDGE_node_data = new Map();\n`;
@@ -2513,6 +2564,67 @@ export class LogicRunner {
                 str += `let val_${nid} = globalVar_${nid} ? globalVar_${nid}.value : 0;\n`;
                 str += `node_${nid}_data["value"] = val_${nid};\n`;
                 str += `node_${nid}_data["output"] = val_${nid};\n`;
+            }
+
+            if (node.type === 'EDGE-get-state') {
+                const target = getVal('target');
+                const logicPath = getVal('logicPath');
+                const nid = node.id.replace(/-/g, '_');
+                const allowTargetFallback = resolveTargetPolicy(node, 'target', false);
+                const hasTargetInputLink = this._hasInputLink(node, 'target', index);
+                str += `{
+    const __targetInput_${nid} = ${target};
+    const __hasTargetIntent_${nid} = ${hasTargetInputLink}
+        || __hasExplicitTargetValue(__targetInput_${nid});
+    let __stateValue_${nid} = "";
+    if (__hasTargetIntent_${nid}) {
+        const __targetObject_${nid} = __resolveTarget(__targetInput_${nid}, ${allowTargetFallback});
+        if (__targetObject_${nid}) {
+            const __targetScript_${nid} = __findTargetLogicScript(__targetObject_${nid}, ${logicPath});
+            const __targetLogicData_${nid} = (__targetScript_${nid} && __targetScript_${nid}.instance)
+                ? __targetScript_${nid}.instance._json
+                : null;
+            const __states_${nid} = (__targetLogicData_${nid} && Array.isArray(__targetLogicData_${nid}.states))
+                ? __targetLogicData_${nid}.states
+                : [];
+            const __activeStateId_${nid} = (__targetScript_${nid} && __targetScript_${nid}.state)
+                ? __targetScript_${nid}.state.activeStateId
+                : null;
+            __stateValue_${nid} = __resolveStateDisplay(__states_${nid}, __activeStateId_${nid});
+        }
+    } else {
+        const __localStates_${nid} = (context && context.logicData && Array.isArray(context.logicData.states))
+            ? context.logicData.states
+            : [];
+        const __localStateId_${nid} = (context && context.script && context.script.state)
+            ? context.script.state.activeStateId
+            : ((gameObject && gameObject._logicStates) ? gameObject._logicStates.get(context && context.logicData ? context.logicData : null) : null);
+        __stateValue_${nid} = __resolveStateDisplay(__localStates_${nid}, __localStateId_${nid});
+    }
+    node_${nid}_data["state"] = __stateValue_${nid};
+    node_${nid}_data["output"] = __stateValue_${nid};
+}
+`;
+            }
+
+            if (node.type === 'EDGE-get-global-state') {
+                const nid = node.id.replace(/-/g, '_');
+                str += `{
+    const __runtimeScript_${nid} = (engine && engine.globalLogicRuntime) ? engine.globalLogicRuntime : null;
+    const __globalLogicData_${nid} = (__runtimeScript_${nid} && __runtimeScript_${nid}.instance)
+        ? __runtimeScript_${nid}.instance._json
+        : null;
+    const __states_${nid} = (__globalLogicData_${nid} && Array.isArray(__globalLogicData_${nid}.states))
+        ? __globalLogicData_${nid}.states
+        : [];
+    const __activeStateId_${nid} = (__runtimeScript_${nid} && __runtimeScript_${nid}.state)
+        ? __runtimeScript_${nid}.state.activeStateId
+        : null;
+    const __stateValue_${nid} = __resolveStateDisplay(__states_${nid}, __activeStateId_${nid});
+    node_${nid}_data["state"] = __stateValue_${nid};
+    node_${nid}_data["output"] = __stateValue_${nid};
+}
+`;
             }
 
             if (node.type === 'EDGE-set-var' || node.type === 'EDGE-set-object-var') {
@@ -4035,6 +4147,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this.spawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, nodeDataRef)
             ),
             getLogicStates: () => (logicData && Array.isArray(logicData.states) ? logicData.states : []),
+            getActiveStateId: () => (
+                (this.context && this.context.script && this.context.script.state)
+                    ? this.context.script.state.activeStateId
+                    : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+            ),
             setActiveStateId: (stateId) => {
                 this._setActiveStateForContextLogic(logicData, stateId);
             },
@@ -4057,6 +4174,12 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     ? runtimeScript.instance._json
                     : null;
                 return (globalLogicData && Array.isArray(globalLogicData.states)) ? globalLogicData.states : [];
+            },
+            getGlobalLogicActiveStateId: () => {
+                const runtimeScript = this.engine && this.engine.globalLogicRuntime
+                    ? this.engine.globalLogicRuntime
+                    : null;
+                return (runtimeScript && runtimeScript.state) ? runtimeScript.state.activeStateId : null;
             },
             setGlobalLogicActiveStateId: (stateId) => {
                 const runtimeScript = this.engine && this.engine.globalLogicRuntime
@@ -4201,7 +4324,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
-                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-2d-current-frame', 'EDGE-get-owner',
+                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-2d-current-frame', 'EDGE-get-owner',
                         'EDGE-gui-sprite',
                         'EDGE-gui-progress-bar',
                         'EDGE-gui-switch',
