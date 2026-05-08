@@ -2036,6 +2036,14 @@ export class NodeRegistry {
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object' },
                     { id: 'varName', label: 'Name', type: 'string', inline: true },
+                    {
+                        id: 'operation',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Assign', 'Add', 'Subtract', 'Multiply', 'Toggle'],
+                        defaultValue: 'Assign'
+                    },
                     { id: 'value', label: 'Value', type: 'object', inline: true }
                 ],
                 outputs: [
@@ -2062,6 +2070,14 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'varName', label: 'Name', type: 'string', inline: true },
+                    {
+                        id: 'operation',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Assign', 'Add', 'Subtract', 'Multiply', 'Toggle'],
+                        defaultValue: 'Assign'
+                    },
                     { id: 'value', label: 'Value', type: 'object', inline: true }
                 ],
                 outputs: [

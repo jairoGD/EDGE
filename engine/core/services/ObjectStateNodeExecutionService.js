@@ -53,10 +53,20 @@ export class ObjectStateNodeExecutionService {
             const targetName = runtime.resolveData(node, 'target');
             const varName = runtime.resolveData(node, 'varName');
             const value = runtime.resolveData(node, 'value');
+            const operation = runtime.resolveData(node, 'operation');
             const target = runtime.resolveTargetFromInput(node, 'target', targetName, true);
             if (target && target.vars) {
                 const variable = target.vars.find((entry) => entry && entry.name === varName);
-                if (variable) variable.value = runtime.coerceLogicVariableValue(variable.type, value);
+                if (variable) {
+                    if (typeof runtime.applyLogicVariableOperation === 'function') {
+                        runtime.applyLogicVariableOperation(variable, value, operation, {
+                            nodeLabel: runtime.describeNode(node),
+                            objectName: target && target.name ? String(target.name) : ''
+                        });
+                    } else {
+                        variable.value = runtime.coerceLogicVariableValue(variable.type, value);
+                    }
+                }
             }
             runtime.followExec('execOut');
             return { handled: true, stop: true };
@@ -111,7 +121,10 @@ export class ObjectStateNodeExecutionService {
         if (node.type === 'EDGE-set-global-var') {
             const varName = runtime.resolveData(node, 'varName');
             const value = runtime.resolveData(node, 'value');
-            runtime.setGlobalVariableValue(varName, value);
+            const operation = runtime.resolveData(node, 'operation');
+            runtime.setGlobalVariableValue(varName, value, operation, {
+                nodeLabel: runtime.describeNode(node)
+            });
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }

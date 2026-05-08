@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
 import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
-import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=3';
+import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=5';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
@@ -10,7 +10,7 @@ import { EventNodeExecutionService } from './services/EventNodeExecutionService.
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=5';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=6';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -621,11 +621,109 @@ export class LogicRunner {
         return variable ? variable.value : 0;
     }
 
-    _setGlobalVariableValue(varName, value) {
+    _normalizeLogicVariableMutationOperation(operation) {
+        const token = String(operation == null ? '' : operation).trim().toLowerCase();
+        if (!token || token === 'assign' || token === 'set') return 'assign';
+        if (token === 'add' || token === '+') return 'add';
+        if (token === 'subtract' || token === 'sub' || token === '-') return 'subtract';
+        if (token === 'multiply' || token === 'mul' || token === '*') return 'multiply';
+        if (token === 'toggle' || token === '!') return 'toggle';
+        return 'assign';
+    }
+
+    _isLogicNumericVariableType(typeName) {
+        const normalized = this._normalizeLogicVariableTypeName(typeName).toLowerCase();
+        return normalized === 'float' || normalized === 'int' || normalized === 'number' || normalized === 'integer';
+    }
+
+    _applyLogicVariableOperation(variable, inputValue, operation = 'Assign', options = {}) {
+        if (!variable || typeof variable !== 'object') return false;
+        const normalizedOperation = this._normalizeLogicVariableMutationOperation(operation);
+        const normalizedVarType = this._normalizeLogicVariableTypeName(variable.type);
+        const normalizedVarTypeLower = normalizedVarType.toLowerCase();
+
+        const emitMismatch = () => {
+            this._emitLogicDiagnostic('warn', 'logic.variable.operationTypeMismatch', {
+                operation: String(normalizedOperation || 'assign'),
+                variableType: normalizedVarType,
+                valueType: this._getLogicValueType(inputValue)
+            }, {
+                nodeLabel: options && options.nodeLabel ? String(options.nodeLabel) : '',
+                objectName: options && options.objectName ? String(options.objectName) : ''
+            });
+        };
+
+        if (normalizedOperation === 'assign') {
+            variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
+            return true;
+        }
+
+        if (normalizedOperation === 'toggle') {
+            if (normalizedVarTypeLower !== 'boolean' && normalizedVarTypeLower !== 'bool') {
+                emitMismatch();
+                return false;
+            }
+            const currentBool = this._coerceLogicVariableValue('Boolean', variable.value);
+            variable.value = !currentBool;
+            return true;
+        }
+
+        if (normalizedOperation === 'add') {
+            if (normalizedVarTypeLower === 'string') {
+                if (typeof inputValue !== 'string') {
+                    emitMismatch();
+                    return false;
+                }
+                const currentString = this._coerceLogicVariableValue('String', variable.value);
+                variable.value = this._coerceLogicVariableValue(variable.type, currentString + inputValue);
+                return true;
+            }
+            if (!this._isLogicNumericVariableType(normalizedVarType)) {
+                emitMismatch();
+                return false;
+            }
+            if (typeof inputValue !== 'number' || !Number.isFinite(inputValue)) {
+                emitMismatch();
+                return false;
+            }
+            const currentNumber = Number(this._coerceLogicVariableValue(normalizedVarType, variable.value));
+            if (!Number.isFinite(currentNumber)) {
+                emitMismatch();
+                return false;
+            }
+            variable.value = this._coerceLogicVariableValue(variable.type, currentNumber + inputValue);
+            return true;
+        }
+
+        if (normalizedOperation === 'subtract' || normalizedOperation === 'multiply') {
+            if (!this._isLogicNumericVariableType(normalizedVarType)) {
+                emitMismatch();
+                return false;
+            }
+            if (typeof inputValue !== 'number' || !Number.isFinite(inputValue)) {
+                emitMismatch();
+                return false;
+            }
+            const currentNumber = Number(this._coerceLogicVariableValue(normalizedVarType, variable.value));
+            if (!Number.isFinite(currentNumber)) {
+                emitMismatch();
+                return false;
+            }
+            const nextNumber = normalizedOperation === 'subtract'
+                ? (currentNumber - inputValue)
+                : (currentNumber * inputValue);
+            variable.value = this._coerceLogicVariableValue(variable.type, nextNumber);
+            return true;
+        }
+
+        variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
+        return true;
+    }
+
+    _setGlobalVariableValue(varName, value, operation = 'Assign', options = {}) {
         const variable = this._findGlobalVariable(varName);
         if (!variable) return false;
-        variable.value = this._coerceLogicVariableValue(variable.type, value);
-        return true;
+        return this._applyLogicVariableOperation(variable, value, operation, options);
     }
 
     _normalizeLogicVariableTypeName(typeName) {
@@ -2421,12 +2519,20 @@ export class LogicRunner {
                 const target = getVal('target');
                 const varName = getVal('varName');
                 const value = getVal('value');
+                const operation = getVal('operation');
                 const nid = node.id.replace(/-/g, '_');
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                const nodeLabel = JSON.stringify(this._describeNode(node));
                 str += `let target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});\n`;
                 str += `if (target_${nid} && target_${nid}.vars) {\n`;
                 str += `  const v = target_${nid}.vars.find(vv => vv.name === ${varName});\n`;
-                str += `  if (v) v.value = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function") ? engine.logicRunner._coerceLogicVariableValue(v.type, ${value}) : ${value};\n`;
+                str += `  if (v) {\n`;
+                str += `    if (engine.logicRunner && typeof engine.logicRunner._applyLogicVariableOperation === "function") {\n`;
+                str += `      engine.logicRunner._applyLogicVariableOperation(v, ${value}, ${operation}, { nodeLabel: ${nodeLabel}, objectName: target_${nid} && target_${nid}.name ? String(target_${nid}.name) : "" });\n`;
+                str += `    } else {\n`;
+                str += `      v.value = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function") ? engine.logicRunner._coerceLogicVariableValue(v.type, ${value}) : ${value};\n`;
+                str += `    }\n`;
+                str += `  }\n`;
                 str += `}\n`;
             }
 
@@ -2472,10 +2578,18 @@ export class LogicRunner {
             if (node.type === 'EDGE-set-global-var') {
                 const varName = getVal('varName');
                 const value = getVal('value');
+                const operation = getVal('operation');
                 const nid = node.id.replace(/-/g, '_');
+                const nodeLabel = JSON.stringify(this._describeNode(node));
                 str += `let globalVars_${nid} = (engine && typeof engine._getCurrentGlobalLogicVariables === 'function') ? engine._getCurrentGlobalLogicVariables() : ((engine && engine.globalLogicHost && Array.isArray(engine.globalLogicHost.vars)) ? engine.globalLogicHost.vars : ((typeof window !== 'undefined' && window.gcData && Array.isArray(window.gcData.globalVars)) ? window.gcData.globalVars : []));\n`;
                 str += `let globalVar_${nid} = Array.isArray(globalVars_${nid}) ? globalVars_${nid}.find(vv => vv && vv.name === ${varName}) : null;\n`;
-                str += `if (globalVar_${nid}) globalVar_${nid}.value = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function") ? engine.logicRunner._coerceLogicVariableValue(globalVar_${nid}.type, ${value}) : ${value};\n`;
+                str += `if (globalVar_${nid}) {\n`;
+                str += `  if (engine.logicRunner && typeof engine.logicRunner._applyLogicVariableOperation === "function") {\n`;
+                str += `    engine.logicRunner._applyLogicVariableOperation(globalVar_${nid}, ${value}, ${operation}, { nodeLabel: ${nodeLabel} });\n`;
+                str += `  } else {\n`;
+                str += `    globalVar_${nid}.value = (engine.logicRunner && typeof engine.logicRunner._coerceLogicVariableValue === "function") ? engine.logicRunner._coerceLogicVariableValue(globalVar_${nid}.type, ${value}) : ${value};\n`;
+                str += `  }\n`;
+                str += `}\n`;
             }
 
             if (node.type === 'EDGE-type') {
@@ -3735,7 +3849,12 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             emitLogicDiagnostic: (level, id, params = {}, meta = {}) => this._emitLogicDiagnostic(level, id, params, meta),
             coerceLogicVariableValue: (type, value) => this._coerceLogicVariableValue(type, value),
             normalizeLogicVariableTypeName: (typeName) => this._normalizeLogicVariableTypeName(typeName),
-            setGlobalVariableValue: (varName, value) => this._setGlobalVariableValue(varName, value),
+            setGlobalVariableValue: (varName, value, operation = 'Assign', options = {}) => (
+                this._setGlobalVariableValue(varName, value, operation, options)
+            ),
+            applyLogicVariableOperation: (variable, value, operation = 'Assign', options = {}) => (
+                this._applyLogicVariableOperation(variable, value, operation, options)
+            ),
             setSuspendState: (target, suspend) => this._setSuspendState(target, suspend),
             setGhostState: (target, ghost) => this._setGhostState(target, ghost),
             readValueFromTarget: (target, valueType) => this._readValueFromTarget(target, valueType),
