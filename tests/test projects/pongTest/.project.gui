@@ -1,0 +1,423 @@
+{
+  "metadata": {
+    "type": "EDGEProjectGUI",
+    "version": 1,
+    "viewportWidth": 400,
+    "viewportHeight": 800,
+    "widgetTemplates": []
+  },
+  "interfaces": [
+    {
+      "id": "interface-sp0cr7moku0bg3",
+      "name": "mainMenu",
+      "layer": 0,
+      "visible": true,
+      "interactive": true,
+      "widgets": [
+        {
+          "id": "widget-i35t7rmol10bwg",
+          "type": "button",
+          "parentId": null,
+          "name": "Button 1",
+          "x": -14,
+          "y": 72,
+          "width": 180,
+          "height": 48,
+          "anchor": [
+            0.5,
+            0.5,
+            0.5,
+            0.5
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            -104,
+            48,
+            -76,
+            -96
+          ],
+          "text": "Start",
+          "visible": true,
+          "enabled": true,
+          "logicName": "gameStartButton",
+          "action": "",
+          "color": "#ffffff",
+          "backgroundColor": "#3b82f6",
+          "borderColor": "#8db8ff",
+          "borderWidth": 1,
+          "radius": 8,
+          "fontSize": 18,
+          "fontWeight": 700,
+          "textLayout": "horizontal",
+          "textAlign": "left",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {},
+          "appearanceMode": "default",
+          "clickScale": 0.92,
+          "clickScaleAnimate": false,
+          "clickScaleSpeed": 12,
+          "buttonStates": {
+            "normal": {
+              "color": "#ffffff",
+              "backgroundColor": "#3b82f6",
+              "borderColor": "#8db8ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "over": {
+              "color": "#ffffff",
+              "backgroundColor": "#4d93ff",
+              "borderColor": "#a8caff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "click": {
+              "color": "#ffffff",
+              "backgroundColor": "#2f70dc",
+              "borderColor": "#75a9ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            }
+          },
+          "spriteSheet": {
+            "texturePath": "",
+            "columns": 1,
+            "rows": 1
+          },
+          "spriteStates": {
+            "idle": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "over": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "click": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            }
+          }
+        },
+        {
+          "id": "widget-72dsdtmol1ecpa",
+          "type": "label",
+          "parentId": null,
+          "name": "Label 1",
+          "x": -7.5,
+          "y": -57,
+          "width": 41,
+          "height": 106,
+          "anchor": [
+            0.5,
+            0.5,
+            0.5,
+            0.5
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            -28,
+            -110,
+            -13,
+            4
+          ],
+          "text": "0",
+          "visible": false,
+          "enabled": true,
+          "logicName": "startCounter",
+          "action": "",
+          "color": "#f4f6fb",
+          "backgroundColor": "transparent",
+          "borderColor": "#d9e4ff",
+          "borderWidth": 0,
+          "radius": 0,
+          "fontSize": 50,
+          "fontWeight": 700,
+          "textLayout": "horizontal",
+          "textAlign": "center",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {}
+        }
+      ]
+    },
+    {
+      "id": "interface-ii375amooflu76",
+      "name": "gameOver",
+      "layer": 1,
+      "visible": false,
+      "interactive": true,
+      "widgets": [
+        {
+          "id": "widget-ghpn7smoofmoa5",
+          "type": "label",
+          "parentId": null,
+          "name": "Label 1 Copy",
+          "x": -5,
+          "y": -30,
+          "width": 290,
+          "height": 64,
+          "anchor": [
+            0.5,
+            0.5,
+            0.5,
+            0.5
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            -150,
+            -62,
+            -140,
+            -2
+          ],
+          "text": "Game Over",
+          "visible": true,
+          "enabled": true,
+          "logicName": "",
+          "action": "",
+          "color": "#f4f6fb",
+          "backgroundColor": "transparent",
+          "borderColor": "#d9e4ff",
+          "borderWidth": 0,
+          "radius": 0,
+          "fontSize": 50,
+          "fontWeight": 700,
+          "textLayout": "horizontal",
+          "textAlign": "center",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {}
+        },
+        {
+          "id": "widget-e1rvrlmoofnko6",
+          "type": "button",
+          "parentId": null,
+          "name": "Button 1 Copy",
+          "x": -5,
+          "y": 84,
+          "width": 180,
+          "height": 48,
+          "anchor": [
+            0.5,
+            0.5,
+            0.5,
+            0.5
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            -95,
+            60,
+            -85,
+            -108
+          ],
+          "text": "Try Again",
+          "visible": true,
+          "enabled": true,
+          "logicName": "tryAgainButton",
+          "action": "",
+          "color": "#ffffff",
+          "backgroundColor": "#3b82f6",
+          "borderColor": "#8db8ff",
+          "borderWidth": 1,
+          "radius": 8,
+          "fontSize": 18,
+          "fontWeight": 700,
+          "textLayout": "horizontal",
+          "textAlign": "left",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {},
+          "appearanceMode": "default",
+          "clickScale": 0.92,
+          "clickScaleAnimate": false,
+          "clickScaleSpeed": 12,
+          "buttonStates": {
+            "normal": {
+              "color": "#ffffff",
+              "backgroundColor": "#3b82f6",
+              "borderColor": "#8db8ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "over": {
+              "color": "#ffffff",
+              "backgroundColor": "#4d93ff",
+              "borderColor": "#a8caff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            },
+            "click": {
+              "color": "#ffffff",
+              "backgroundColor": "#2f70dc",
+              "borderColor": "#75a9ff",
+              "borderWidth": 1,
+              "radius": 8,
+              "fontSize": 18,
+              "fontWeight": 700,
+              "textShadowColor": "rgba(0, 0, 0, 0)",
+              "textShadowX": 0,
+              "textShadowY": 0,
+              "textShadowBlur": 0,
+              "textStrokeColor": "rgba(0, 0, 0, 0)",
+              "textStrokeWidth": 0,
+              "boxShadowColor": "rgba(0, 0, 0, 0)",
+              "boxShadowX": 0,
+              "boxShadowY": 0,
+              "boxShadowBlur": 0,
+              "boxShadowSpread": 0
+            }
+          },
+          "spriteSheet": {
+            "texturePath": "",
+            "columns": 1,
+            "rows": 1
+          },
+          "spriteStates": {
+            "idle": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "over": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            },
+            "click": {
+              "startFrame": 1,
+              "endFrame": 1,
+              "speed": 8,
+              "loop": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

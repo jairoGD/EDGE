@@ -299,9 +299,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.8031902103310733,
+          "x": -5.275189679575985,
           "y": 0.590733283167838,
-          "z": 6.464775349600855
+          "z": 7.9325208521363155
         },
         "rotation": {
           "x": 0,
@@ -324,9 +324,9 @@
         "angularDamping": 1,
         "colliderType": "CAPSULE",
         "colliderOffset": {
-          "x": 0.1,
+          "x": 0.12,
           "y": 0,
-          "z": -0.1
+          "z": -0.16
         },
         "colliderScale": {
           "x": 0.3,
@@ -469,9 +469,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -2.490277966455338,
+          "x": -3.323358521038351,
           "y": 2.624266164789139,
-          "z": 0.519930862067171
+          "z": -6.600126021309998
         },
         "rotation": {
           "x": 0,
@@ -1354,9 +1354,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 3.4514274707719856,
-          "y": 2.112389858462696,
-          "z": 2.5944037846880996
+          "x": 3.3115371295097957,
+          "y": 2.2439533940562906,
+          "z": 2.600030183950624
         },
         "rotation": {
           "x": 0,
@@ -1575,52 +1575,52 @@
       "children": []
     },
     {
-      "name": "rose.001",
-      "uuid": "056ec132-7c6c-41e7-a577-11a28de237ff",
+      "name": "stairs",
+      "uuid": "01a85800-096a-4fe1-be77-d7e0cb4b71d5",
       "type": "GameObject",
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "/models/rose.model",
+      "meshPath": "/models/stairs.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "materials/rose_gradientColor.mat"
+        "materials/stairs_Material.mat"
       ],
       "materialSlotNames": [
-        "gradientColor"
+        "Material"
       ],
       "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
+        "be2d60be-4cd2-4e5d-918f-ce16be312718"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 0.9768692895386746,
-          "y": 0,
-          "z": 0.28540238455044964
+          "x": 1.5745130536202905,
+          "y": 0.3955597872772747,
+          "z": 6.413414546261091
         },
         "rotation": {
           "x": 0,
-          "y": 0,
+          "y": 1.453664298593973,
           "z": 0
         },
         "scale": {
           "x": 1,
           "y": 1,
-          "z": 1
+          "z": 3.781313760748685
         }
       },
       "physics": {
-        "type": "NONE",
+        "type": "STATIC",
         "triggerDetectionEnabled": false,
         "mass": 1,
         "friction": 1,
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "BOX",
+        "colliderType": "CONVEX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
@@ -1652,163 +1652,9 @@
       "children": []
     },
     {
-      "name": "rose.002",
-      "uuid": "41fa5f7a-7237-45b0-8514-04d3a236d46c",
+      "name": "roses",
+      "uuid": "16280619-b7b2-4d72-a26a-168bf08f6220",
       "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/rose.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/rose_gradientColor.mat"
-      ],
-      "materialSlotNames": [
-        "gradientColor"
-      ],
-      "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -0.7714984139447638,
-          "y": 0,
-          "z": -0.20328059990272762
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
-      "name": "rose.003",
-      "uuid": "a740d7e3-1678-4a73-a612-8a43189f52a2",
-      "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/rose.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/rose_gradientColor.mat"
-      ],
-      "materialSlotNames": [
-        "gradientColor"
-      ],
-      "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.7111579126278227,
-          "y": 0,
-          "z": 1.0018092794457072
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
-      "name": "roses.002",
-      "uuid": "f75e0232-9ed3-4887-b3e2-087cf29f6bf2",
-      "type": "PrefabActor",
       "invisible": false,
       "editorUnpickable": false,
       "parentUUID": null,
@@ -1822,9 +1668,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 0.1961386169494912,
-          "y": 0.49006338126279103,
-          "z": 3.266039967633074
+          "x": 6.300114194739908,
+          "y": 0.28710553266288685,
+          "z": 6.947303071434127
         },
         "rotation": {
           "x": 0,
@@ -1832,9 +1678,9 @@
           "z": 0
         },
         "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
+          "x": 2.5448345974541,
+          "y": 2.5448345974541,
+          "z": 2.5448345974541
         }
       },
       "physics": {
@@ -1871,527 +1717,13 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/roses.prefab"
-    },
-    {
-      "name": "roses.003",
-      "uuid": "3832b29b-fd9c-4bd9-837e-419c92c36f01",
-      "type": "PrefabActor",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.05193979028543749,
-          "y": 0.4739541717325423,
-          "z": 5.97928906805259
-        },
-        "rotation": {
-          "x": 0,
-          "y": -0.22001702904109816,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
+      "scripts": [
+        {
+          "path": "/logics/spawnFlower.logic",
+          "enabled": true,
+          "state": {}
         }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/roses.prefab"
-    },
-    {
-      "name": "roses.004",
-      "uuid": "24a751ff-1989-41d2-b3e6-116d0f409292",
-      "type": "PrefabActor",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 4.539366421010604,
-          "y": 0,
-          "z": 7.594596668829226
-        },
-        "rotation": {
-          "x": 0,
-          "y": -1.1170574217596902,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/roses.prefab"
-    },
-    {
-      "name": "roses.005",
-      "uuid": "6bd5b47f-9154-4890-8a21-1aaa69f615d0",
-      "type": "PrefabActor",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 3.69163468308955,
-          "y": 0,
-          "z": 5.568976353556302
-        },
-        "rotation": {
-          "x": -3.141592653589793,
-          "y": -0.41715531004739304,
-          "z": -3.141592653589793
-        },
-        "scale": {
-          "x": 0.9999999999999999,
-          "y": 1,
-          "z": 0.9999999999999999
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/roses.prefab"
-    },
-    {
-      "name": "roses.006",
-      "uuid": "31c71cb9-17ff-4003-ba79-c16444f55304",
-      "type": "PrefabActor",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 6.568038172559944,
-          "y": 0,
-          "z": 6.8541149406813275
-        },
-        "rotation": {
-          "x": -9.446540352324771e-17,
-          "y": 1.436527493481688,
-          "z": 9.347401958775667e-17
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/roses.prefab"
-    },
-    {
-      "name": "rose.004",
-      "uuid": "a9dda9c8-62d8-4383-9178-b3498bf3288c",
-      "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/rose.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/rose_gradientColor.mat"
       ],
-      "materialSlotNames": [
-        "gradientColor"
-      ],
-      "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.5969708024778219,
-          "y": 0,
-          "z": -0.5193430530510439
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
-      "name": "rose.005",
-      "uuid": "6b2fd953-f539-4bf7-9001-8a0b68039047",
-      "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/rose.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/rose_gradientColor.mat"
-      ],
-      "materialSlotNames": [
-        "gradientColor"
-      ],
-      "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.08669863867785799,
-          "y": 0,
-          "z": 0.14921174704230755
-        },
-        "rotation": {
-          "x": 0.25733810742346563,
-          "y": -0.12498394350161171,
-          "z": 0.25531874928672726
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
-      "name": "rose.006",
-      "uuid": "b062079e-ee77-4e21-9763-a7cf2729a579",
-      "type": "GameObject",
-      "invisible": false,
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/rose.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/rose_gradientColor.mat"
-      ],
-      "materialSlotNames": [
-        "gradientColor"
-      ],
-      "materialUUIDs": [
-        "487b72da-496b-43bb-b8b6-72b9874d85b2"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.033493861793915336,
-          "y": 0,
-          "z": -0.28953454722679717
-        },
-        "rotation": {
-          "x": -0.20191378373922836,
-          "y": 3.469446951953614e-18,
-          "z": 0.237648712117145
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
       "tags": [],
       "vars": [],
       "children": []

@@ -139,17 +139,30 @@ export function createEditorHotkeysController(options = {}) {
         if (!engine || !engine.editorCamera || selectedUUIDs.length === 0) return false;
 
         const combinedBox = new THREERef.Box3();
-        let hasObjects = false;
+        const objectBox = new THREERef.Box3();
+        const worldPosition = new THREERef.Vector3();
+        let hasTargets = false;
 
         selectedUUIDs.forEach((uuid) => {
             const go = engine.gameObjects && engine.gameObjects.find((g) => g.uuid === uuid);
-            if (go && go.mesh) {
-                combinedBox.expandByObject(go.mesh);
-                hasObjects = true;
+            if (!go || !go.mesh) return;
+
+            hasTargets = true;
+            go.mesh.updateMatrixWorld(true);
+            objectBox.setFromObject(go.mesh);
+
+            if (!objectBox.isEmpty()) {
+                combinedBox.union(objectBox);
+                return;
             }
+
+            // Empty objects (or objects without renderable geometry)
+            // still need a valid focus target.
+            go.mesh.getWorldPosition(worldPosition);
+            combinedBox.expandByPoint(worldPosition);
         });
 
-        if (hasObjects) {
+        if (hasTargets && !combinedBox.isEmpty()) {
             engine.editorCamera.focus(combinedBox);
             return true;
         }

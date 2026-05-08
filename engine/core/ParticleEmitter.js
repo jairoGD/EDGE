@@ -29,7 +29,8 @@ const PARTICLE_FRAGMENT_SHADER = `
 precision mediump float;
 uniform sampler2D uMap;
 uniform float uUseMap;
-uniform float uFrameCount;
+uniform float uFrameCols;
+uniform float uFrameRows;
 varying vec4 vParticleColor;
 varying float vFrame;
 
@@ -37,10 +38,17 @@ void main() {
     vec4 texColor;
     vec2 uv = gl_PointCoord;
 
-    if (uFrameCount > 1.5) {
-        float frameCount = max(1.0, floor(uFrameCount + 0.5));
+    if (uFrameCols > 1.5 || uFrameRows > 1.5) {
+        float frameCols = max(1.0, floor(uFrameCols + 0.5));
+        float frameRows = max(1.0, floor(uFrameRows + 0.5));
+        float frameCount = max(1.0, frameCols * frameRows);
         float frame = clamp(floor(vFrame + 0.5), 0.0, frameCount - 1.0);
-        uv.x = (uv.x + frame) / frameCount;
+        float col = mod(frame, frameCols);
+        float row = floor(frame / frameCols);
+        uv = vec2(
+            (uv.x + col) / frameCols,
+            (uv.y + row) / frameRows
+        );
     }
 
     if (uUseMap > 0.5) {
@@ -109,9 +117,12 @@ export class ParticleEmitter extends Empty {
         this.endOpacity = 0;
         this.spin = 0;
 
-        this.spriteSheetFrames = 1;
-        this.spriteFrameSpeed = 12;
-        this.spriteRandomStartFrame = false;
+        this.spriteFrameHorizontal = 1;
+        this.spriteFrameVertical = 1;
+        this.spriteStartFrame = 0;
+        this.spriteEndFrame = 0;
+        this.spriteAnimationMode = 'lifetime'; // lifetime | loop
+        this.spriteAnimationSpeed = 12;
 
         this.loop = true;
         this.space = 'local'; // local | world
@@ -159,7 +170,8 @@ export class ParticleEmitter extends Empty {
             uniforms: {
                 uMap: { value: null },
                 uUseMap: { value: 0 },
-                uFrameCount: { value: 1 },
+                uFrameCols: { value: 1 },
+                uFrameRows: { value: 1 },
                 uPointScale: { value: 300 }
             },
             vertexShader: PARTICLE_VERTEX_SHADER,
@@ -349,6 +361,59 @@ export class ParticleEmitter extends Empty {
         this._syncAttributes();
     }
 
+    _getSpriteFrameGrid() {
+        const horizontal = Math.max(1, Math.floor(clampNumber(this.spriteFrameHorizontal, 1, 1, 256)));
+        const vertical = Math.max(1, Math.floor(clampNumber(this.spriteFrameVertical, 1, 1, 256)));
+        return {
+            horizontal,
+            vertical,
+            totalFrames: Math.max(1, horizontal * vertical)
+        };
+    }
+
+    _getSpriteFrameRange(totalFrames) {
+        const maxFrame = Math.max(0, Math.floor(totalFrames) - 1);
+        const startFrame = Math.max(0, Math.min(maxFrame, Math.floor(clampNumber(this.spriteStartFrame, 0, 0, maxFrame))));
+        const endFrame = Math.max(startFrame, Math.min(maxFrame, Math.floor(clampNumber(this.spriteEndFrame, maxFrame, startFrame, maxFrame))));
+        return { startFrame, endFrame, frameCount: (endFrame - startFrame) + 1 };
+    }
+
+    _getSpriteAnimationMode() {
+        return String(this.spriteAnimationMode || '').toLowerCase() === 'loop' ? 'loop' : 'lifetime';
+    }
+
+    _buildSpriteAnimationState() {
+        const frameGrid = this._getSpriteFrameGrid();
+        const frameRange = this._getSpriteFrameRange(frameGrid.totalFrames);
+        return {
+            startFrame: frameRange.startFrame,
+            frameCount: frameRange.frameCount,
+            mode: this._getSpriteAnimationMode(),
+            speed: Math.max(0, clampNumber(this.spriteAnimationSpeed, 12, 0))
+        };
+    }
+
+    _resolveParticleFrame(particle, animationState = null) {
+        const state = animationState || this._buildSpriteAnimationState();
+        const startFrame = state.startFrame;
+        const frameCount = state.frameCount;
+
+        if (frameCount <= 1) return startFrame;
+
+        const mode = state.mode;
+        if (mode === 'loop') {
+            const speed = state.speed;
+            if (speed <= 0) return startFrame;
+            const stepped = Math.floor(Math.max(0, particle.age) * speed);
+            return startFrame + (stepped % frameCount);
+        }
+
+        const lifetime = Math.max(MIN_LIFETIME, clampNumber(particle.lifetime, this.particleLifetime || 1.2, MIN_LIFETIME));
+        const t = clampNumber(particle.age / lifetime, 0, 0, 1);
+        const offset = Math.min(frameCount - 1, Math.floor(t * frameCount));
+        return startFrame + offset;
+    }
+
     resetParticleEmitterRuntime(clearParticles = true) {
         this._spawnAccumulator = 0;
         this._emissionElapsed = 0;
@@ -455,7 +520,7 @@ export class ParticleEmitter extends Empty {
         outVelocity.multiplyScalar(startSpeed);
     }
 
-    _spawnParticle() {
+    _spawnParticle(animationState = null) {
         if (this._particles.length >= this._capacity) return;
 
         const lifetime = Math.max(MIN_LIFETIME, clampNumber(this.particleLifetime, 1.2, MIN_LIFETIME));
@@ -466,8 +531,7 @@ export class ParticleEmitter extends Empty {
             lifetime,
             rotation: Math.random() * Math.PI * 2,
             spin: clampNumber(this.spin, 0),
-            frame: 0,
-            frameBase: 0
+            frame: 0
         };
 
         this._setSpawnPosition(particle.position);
@@ -481,19 +545,16 @@ export class ParticleEmitter extends Empty {
             particle.velocity.applyQuaternion(this._worldQuaternion);
         }
 
-        if (this.spriteSheetFrames > 1 && this.spriteRandomStartFrame) {
-            const frameCount = Math.max(1, Math.floor(clampNumber(this.spriteSheetFrames, 1, 1, 4096)));
-            particle.frameBase = Math.floor(Math.random() * frameCount);
-            particle.frame = particle.frameBase;
-        }
+        particle.frame = this._resolveParticleFrame(particle, animationState);
 
         this._particles.push(particle);
     }
 
     _spawnMany(count) {
+        const animationState = this._buildSpriteAnimationState();
         const spawnCount = Math.min(Math.max(0, Math.floor(count)), this._capacity - this._particles.length);
         for (let i = 0; i < spawnCount; i++) {
-            this._spawnParticle();
+            this._spawnParticle(animationState);
         }
     }
 
@@ -573,18 +634,37 @@ export class ParticleEmitter extends Empty {
 
         if (this._nonLoopEmissionFinished) return;
 
-        const emissionRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
-        if (emissionRate <= 0) return;
+        const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
+        if (configuredRate <= 0) return;
 
-        this._spawnAccumulator += emissionRate * dt;
-        const amount = Math.floor(this._spawnAccumulator);
-        if (amount <= 0) return;
+        const lifetime = Math.max(MIN_LIFETIME, clampNumber(this.particleLifetime, 1.2, MIN_LIFETIME));
+        const maxStableRate = Math.max(0, this._capacity / lifetime);
+        const emissionRate = Math.min(configuredRate, maxStableRate);
+        if (!Number.isFinite(emissionRate) || emissionRate <= 0) return;
 
-        this._spawnAccumulator -= amount;
-        this._spawnMany(amount);
+        const spawnInterval = 1 / emissionRate;
+        this._spawnAccumulator += dt;
+
+        const availableSlots = Math.max(0, this._capacity - this._particles.length);
+        if (availableSlots <= 0) {
+            // Don't build a huge backlog while full, but keep one interval buffered
+            // so emission resumes smoothly as soon as a slot opens.
+            this._spawnAccumulator = Math.min(this._spawnAccumulator, spawnInterval);
+            return;
+        }
+
+        const spawnCount = Math.min(availableSlots, Math.floor(this._spawnAccumulator / spawnInterval));
+        if (spawnCount <= 0) return;
+
+        this._spawnAccumulator -= spawnCount * spawnInterval;
+        if (!Number.isFinite(this._spawnAccumulator) || this._spawnAccumulator < 0) {
+            this._spawnAccumulator = 0;
+        }
+        this._spawnMany(spawnCount);
     }
 
     _simulateParticles(dt) {
+        const animationState = this._buildSpriteAnimationState();
         const accelX = clampNumber(this.acceleration && this.acceleration.x, 0);
         const accelY = clampNumber(this.acceleration && this.acceleration.y, 0);
         const accelZ = clampNumber(this.acceleration && this.acceleration.z, 0);
@@ -615,12 +695,7 @@ export class ParticleEmitter extends Empty {
 
             particle.rotation += particle.spin * dt;
 
-            const frameCount = Math.max(1, Math.floor(clampNumber(this.spriteSheetFrames, 1, 1, 4096)));
-            if (frameCount > 1) {
-                const frameSpeed = Math.max(0, clampNumber(this.spriteFrameSpeed, 12, 0));
-                const frameDelta = particle.age * frameSpeed;
-                particle.frame = (particle.frameBase + Math.floor(frameDelta)) % frameCount;
-            }
+            particle.frame = this._resolveParticleFrame(particle, animationState);
         }
     }
 
@@ -672,8 +747,10 @@ export class ParticleEmitter extends Empty {
         if (attributes.aSize) attributes.aSize.needsUpdate = true;
         if (attributes.aAlpha) attributes.aAlpha.needsUpdate = true;
         if (attributes.aFrame) attributes.aFrame.needsUpdate = true;
-        if (this._material && this._material.uniforms && this._material.uniforms.uFrameCount) {
-            this._material.uniforms.uFrameCount.value = Math.max(1, this.spriteSheetFrames || 1);
+        if (this._material && this._material.uniforms) {
+            const frameGrid = this._getSpriteFrameGrid();
+            if (this._material.uniforms.uFrameCols) this._material.uniforms.uFrameCols.value = frameGrid.horizontal;
+            if (this._material.uniforms.uFrameRows) this._material.uniforms.uFrameRows.value = frameGrid.vertical;
         }
     }
 
@@ -760,9 +837,12 @@ export class ParticleEmitter extends Empty {
             endOpacity: this.endOpacity,
             spin: this.spin,
 
-            spriteSheetFrames: this.spriteSheetFrames,
-            spriteFrameSpeed: this.spriteFrameSpeed,
-            spriteRandomStartFrame: this.spriteRandomStartFrame,
+            spriteFrameHorizontal: this.spriteFrameHorizontal,
+            spriteFrameVertical: this.spriteFrameVertical,
+            spriteStartFrame: this.spriteStartFrame,
+            spriteEndFrame: this.spriteEndFrame,
+            spriteAnimationMode: this._getSpriteAnimationMode(),
+            spriteAnimationSpeed: this.spriteAnimationSpeed,
 
             loop: this.loop,
             space: this.space,
@@ -825,9 +905,18 @@ export class ParticleEmitter extends Empty {
         this.endOpacity = clampNumber(particle.endOpacity, this.endOpacity, 0, 1);
         this.spin = clampNumber(particle.spin, this.spin);
 
-        this.spriteSheetFrames = Math.max(1, Math.floor(clampNumber(particle.spriteSheetFrames, this.spriteSheetFrames, 1, 4096)));
-        this.spriteFrameSpeed = Math.max(0, clampNumber(particle.spriteFrameSpeed, this.spriteFrameSpeed, 0));
-        this.spriteRandomStartFrame = !!particle.spriteRandomStartFrame;
+        this.spriteFrameHorizontal = Math.max(1, Math.floor(clampNumber(particle.spriteFrameHorizontal, this.spriteFrameHorizontal, 1, 256)));
+        this.spriteFrameVertical = Math.max(1, Math.floor(clampNumber(particle.spriteFrameVertical, this.spriteFrameVertical, 1, 256)));
+        this.spriteStartFrame = Math.max(0, Math.floor(clampNumber(particle.spriteStartFrame, this.spriteStartFrame, 0)));
+        this.spriteEndFrame = Math.max(this.spriteStartFrame, Math.floor(clampNumber(particle.spriteEndFrame, this.spriteEndFrame, this.spriteStartFrame)));
+        this.spriteAnimationMode = String(particle.spriteAnimationMode || this.spriteAnimationMode || 'lifetime').toLowerCase() === 'loop'
+            ? 'loop'
+            : 'lifetime';
+        this.spriteAnimationSpeed = Math.max(0, clampNumber(particle.spriteAnimationSpeed, this.spriteAnimationSpeed, 0));
+        const loadedGrid = this._getSpriteFrameGrid();
+        const loadedRange = this._getSpriteFrameRange(loadedGrid.totalFrames);
+        this.spriteStartFrame = loadedRange.startFrame;
+        this.spriteEndFrame = loadedRange.endFrame;
 
         this.loop = particle.loop !== false;
         this.space = String(particle.space || this.space || 'local') === 'world' ? 'world' : 'local';

@@ -1,0 +1,656 @@
+{
+    "states": [
+        {
+            "id": "state_5z2w6cp",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_3nk3lb0",
+                    "type": "EDGE-start",
+                    "x": -119.32671047999682,
+                    "y": -144.3439440499962,
+                    "data": {}
+                },
+                {
+                    "id": "node_5btfcbu",
+                    "type": "EDGE-update",
+                    "x": -134.0937559999966,
+                    "y": 53.33346300000174,
+                    "data": {}
+                },
+                {
+                    "id": "node_kpm2neems",
+                    "type": "EDGE-on-gui-click",
+                    "x": 26.06384718464696,
+                    "y": 283.3123995269039,
+                    "data": {
+                        "state": "click",
+                        "logicName": "gameStartButton"
+                    }
+                },
+                {
+                    "id": "node_5r4jowxo2",
+                    "type": "EDGE-set-state",
+                    "x": 524.3350791630993,
+                    "y": -43.54888571791503,
+                    "data": {
+                        "state": "prepare"
+                    }
+                },
+                {
+                    "id": "node_80yfgcrl6",
+                    "type": "EDGE-set-widget-enabled",
+                    "x": 884.8585789763043,
+                    "y": 171.01948679471235,
+                    "data": {
+                        "enabled": false
+                    }
+                },
+                {
+                    "id": "node_3ztlinrlq",
+                    "type": "EDGE-set-widget-visible",
+                    "x": 1213.4379916763007,
+                    "y": 261.0674238947114,
+                    "data": {
+                        "visible": false
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_b7phr5idx",
+                    "sNode": "node_kpm2neems",
+                    "sPort": "widget",
+                    "tNode": "node_80yfgcrl6",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_s9ptxe4so",
+                    "sNode": "node_80yfgcrl6",
+                    "sPort": "execOut",
+                    "tNode": "node_3ztlinrlq",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_hfmguor1c",
+                    "sNode": "node_kpm2neems",
+                    "sPort": "widget",
+                    "tNode": "node_3ztlinrlq",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_1wzt5x062",
+                    "sNode": "node_kpm2neems",
+                    "sPort": "execOut",
+                    "tNode": "node_5r4jowxo2",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_p3ujcnibz",
+                    "sNode": "node_5r4jowxo2",
+                    "sPort": "execOut",
+                    "tNode": "node_80yfgcrl6",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        },
+        {
+            "id": "state_33iep5775",
+            "name": "prepare",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_lgxjy4zfq",
+                    "type": "EDGE-start",
+                    "x": -58.499489999998104,
+                    "y": -539.3994699999919,
+                    "data": {}
+                },
+                {
+                    "id": "node_gtiswf2nu",
+                    "type": "EDGE-update",
+                    "x": -800.9843158463596,
+                    "y": 175.72867334181797,
+                    "data": {}
+                },
+                {
+                    "id": "node_g5kwnfabi",
+                    "type": "EDGE-wait",
+                    "x": 280.3275096634783,
+                    "y": 140.56396198155298,
+                    "data": {
+                        "time": 1000,
+                        "repeat": true,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_874jnfeea",
+                    "type": "EDGE-set-widget-text",
+                    "x": 892.9776005725673,
+                    "y": 136.13578016337124,
+                    "data": {
+                        "widgetId": "startCounter"
+                    }
+                },
+                {
+                    "id": "node_gr5m6czbk",
+                    "type": "EDGE-new-var",
+                    "x": 353.81005136144944,
+                    "y": -192.32783366082026,
+                    "data": {
+                        "varName": "timer",
+                        "varType": "Int",
+                        "value": 0,
+                        "saveEnabled": false
+                    }
+                },
+                {
+                    "id": "node_vjpvc2znv",
+                    "type": "EDGE-add",
+                    "x": 412.53964798053283,
+                    "y": 399.41874169605256,
+                    "data": {
+                        "_dynamicPortCount": 2,
+                        "dyn_1": 1
+                    }
+                },
+                {
+                    "id": "node_ucank40ut",
+                    "type": "EDGE-print",
+                    "x": 1146.5948182374639,
+                    "y": 177.51240479529648,
+                    "data": {
+                        "value": ""
+                    }
+                },
+                {
+                    "id": "node_re97aqlcm",
+                    "type": "EDGE-set-global-var",
+                    "x": 619.1275768374655,
+                    "y": 124.39135860804703,
+                    "data": {
+                        "varName": "startCounter"
+                    }
+                },
+                {
+                    "id": "node_zogd46mvo",
+                    "type": "EDGE-get-global-var",
+                    "x": -805.5527043625275,
+                    "y": 453.8574791080459,
+                    "data": {
+                        "varName": "startCounter"
+                    }
+                },
+                {
+                    "id": "node_aa8y1rubd",
+                    "type": "EDGE-compare",
+                    "x": -230.1242708334609,
+                    "y": 256.7190936592594,
+                    "data": {
+                        "a": 0,
+                        "op": "<",
+                        "b": "4",
+                        "minValue": 0,
+                        "maxValue": 0
+                    }
+                },
+                {
+                    "id": "node_zhf6fo70i",
+                    "type": "EDGE-branch",
+                    "x": 12.83700156653861,
+                    "y": 121.18722355925848,
+                    "data": {}
+                },
+                {
+                    "id": "node_98bqbg3hh",
+                    "type": "EDGE-compare",
+                    "x": -586.3900540334582,
+                    "y": 687.7008121592555,
+                    "data": {
+                        "a": 0,
+                        "op": "==",
+                        "b": "4",
+                        "minValue": 0,
+                        "maxValue": 0
+                    }
+                },
+                {
+                    "id": "node_j73z3lvyk",
+                    "type": "EDGE-set-widget-text",
+                    "x": -75.82721699191572,
+                    "y": 605.3918388154501,
+                    "data": {
+                        "widgetId": "startCounter",
+                        "text": "start!"
+                    }
+                },
+                {
+                    "id": "node_zdddzu8t6",
+                    "type": "EDGE-sequence",
+                    "x": -595.2402779739054,
+                    "y": 187.7293569554948,
+                    "data": {
+                        "_dynamicPortCount": 3
+                    }
+                },
+                {
+                    "id": "node_tndjwnd4i",
+                    "type": "EDGE-branch",
+                    "x": -332.6820214334593,
+                    "y": 639.1571125592554,
+                    "data": {}
+                },
+                {
+                    "id": "node_er0x7zt6w",
+                    "type": "EDGE-set-state",
+                    "x": 456.90112711520135,
+                    "y": 634.3016151863538,
+                    "data": {
+                        "state": "start"
+                    }
+                },
+                {
+                    "id": "node_29o945q8c",
+                    "type": "EDGE-wait",
+                    "x": 220.54180713548743,
+                    "y": 609.6661842151975,
+                    "data": {
+                        "time": 1000,
+                        "repeat": false,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_9pyag1h6e",
+                    "type": "EDGE-set-cursor-visible",
+                    "x": 178.5521738496831,
+                    "y": -566.688132068296,
+                    "data": {
+                        "visible": false
+                    }
+                },
+                {
+                    "id": "node_fbf8fqwdg",
+                    "type": "EDGE-get-gui-widget",
+                    "x": 253.4783266795771,
+                    "y": -438.1871203407605,
+                    "data": {
+                        "logicName": "startCounter"
+                    }
+                },
+                {
+                    "id": "node_bt8379vc3",
+                    "type": "EDGE-set-widget-visible",
+                    "x": 530.4215779362111,
+                    "y": -559.8512227576699,
+                    "data": {
+                        "visible": true
+                    }
+                },
+                {
+                    "id": "node_xglanfuea",
+                    "type": "EDGE-print",
+                    "x": 847.332419283231,
+                    "y": -553.282554435335,
+                    "data": {
+                        "value": "startou"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_i8u2lo6vo",
+                    "sNode": "node_874jnfeea",
+                    "sPort": "execOut",
+                    "tNode": "node_ucank40ut",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_zuv0o3ip4",
+                    "sNode": "node_g5kwnfabi",
+                    "sPort": "execOut",
+                    "tNode": "node_re97aqlcm",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_6vq1pykc8",
+                    "sNode": "node_re97aqlcm",
+                    "sPort": "execOut",
+                    "tNode": "node_874jnfeea",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_7jtjq3dkt",
+                    "sNode": "node_vjpvc2znv",
+                    "sPort": "output",
+                    "tNode": "node_re97aqlcm",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_o5yko0m5q",
+                    "sNode": "node_zogd46mvo",
+                    "sPort": "value",
+                    "tNode": "node_vjpvc2znv",
+                    "tPort": "dyn_0"
+                },
+                {
+                    "id": "link_9qpuv0vx1",
+                    "sNode": "node_zogd46mvo",
+                    "sPort": "value",
+                    "tNode": "node_ucank40ut",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_ohncwqwja",
+                    "sNode": "node_zogd46mvo",
+                    "sPort": "value",
+                    "tNode": "node_874jnfeea",
+                    "tPort": "text"
+                },
+                {
+                    "id": "link_j1nr5qux5",
+                    "sNode": "node_zhf6fo70i",
+                    "sPort": "true",
+                    "tNode": "node_g5kwnfabi",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_eztnauikm",
+                    "sNode": "node_aa8y1rubd",
+                    "sPort": "output",
+                    "tNode": "node_zhf6fo70i",
+                    "tPort": "condition"
+                },
+                {
+                    "id": "link_089t2dbdb",
+                    "sNode": "node_zogd46mvo",
+                    "sPort": "value",
+                    "tNode": "node_aa8y1rubd",
+                    "tPort": "a"
+                },
+                {
+                    "id": "link_t156hh0mp",
+                    "sNode": "node_zogd46mvo",
+                    "sPort": "value",
+                    "tNode": "node_98bqbg3hh",
+                    "tPort": "a"
+                },
+                {
+                    "id": "link_uxp6u6p4k",
+                    "sNode": "node_gtiswf2nu",
+                    "sPort": "execOut",
+                    "tNode": "node_zdddzu8t6",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_cfm5ku7d1",
+                    "sNode": "node_zdddzu8t6",
+                    "sPort": "dyn_0",
+                    "tNode": "node_zhf6fo70i",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_34tp1dyr6",
+                    "sNode": "node_zdddzu8t6",
+                    "sPort": "dyn_1",
+                    "tNode": "node_tndjwnd4i",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_jxnwoxo6k",
+                    "sNode": "node_tndjwnd4i",
+                    "sPort": "true",
+                    "tNode": "node_j73z3lvyk",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_9i8ep1q64",
+                    "sNode": "node_98bqbg3hh",
+                    "sPort": "output",
+                    "tNode": "node_tndjwnd4i",
+                    "tPort": "condition"
+                },
+                {
+                    "id": "link_dt4db8h82",
+                    "sNode": "node_j73z3lvyk",
+                    "sPort": "execOut",
+                    "tNode": "node_29o945q8c",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_7hipld7zn",
+                    "sNode": "node_29o945q8c",
+                    "sPort": "execOut",
+                    "tNode": "node_er0x7zt6w",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_rmwfjv83b",
+                    "sNode": "node_fbf8fqwdg",
+                    "sPort": "output",
+                    "tNode": "node_bt8379vc3",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_i1zvsrv5z",
+                    "sNode": "node_9pyag1h6e",
+                    "sPort": "execOut",
+                    "tNode": "node_bt8379vc3",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_j7j1huf0c",
+                    "sNode": "node_bt8379vc3",
+                    "sPort": "execOut",
+                    "tNode": "node_xglanfuea",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_if1sh4idj",
+                    "sNode": "node_lgxjy4zfq",
+                    "sPort": "execOut",
+                    "tNode": "node_9pyag1h6e",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        },
+        {
+            "id": "state_sgez88kar",
+            "name": "start",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_07hb30ys2",
+                    "type": "EDGE-start",
+                    "x": -119.47299999999834,
+                    "y": 110.8459999999992,
+                    "data": {}
+                },
+                {
+                    "id": "node_bh9but3sv",
+                    "type": "EDGE-update",
+                    "x": -195.63499999999507,
+                    "y": 450.39099999999416,
+                    "data": {}
+                },
+                {
+                    "id": "node_wgx4jw3ry",
+                    "type": "EDGE-set-global-var",
+                    "x": 306.193260869321,
+                    "y": 150.21954168554694,
+                    "data": {
+                        "varName": "gameState",
+                        "value": "1"
+                    }
+                },
+                {
+                    "id": "node_4z9sj731r",
+                    "type": "EDGE-set-widget-visible",
+                    "x": 630.0933970432075,
+                    "y": 145.74377056831221,
+                    "data": {
+                        "visible": false
+                    }
+                },
+                {
+                    "id": "node_0q00w9zmt",
+                    "type": "EDGE-get-gui-widget",
+                    "x": 308.6097606795743,
+                    "y": 374.8446796592193,
+                    "data": {
+                        "logicName": "startCounter"
+                    }
+                },
+                {
+                    "id": "node_jgxq1xxr4",
+                    "type": "EDGE-compare",
+                    "x": -178.12248858244604,
+                    "y": 537.0413729583048,
+                    "data": {
+                        "a": 0,
+                        "op": "==",
+                        "b": "2",
+                        "minValue": 0,
+                        "maxValue": 0
+                    }
+                },
+                {
+                    "id": "node_qy41vs7rc",
+                    "type": "EDGE-get-global-var",
+                    "x": -541.4571642248106,
+                    "y": 641.4454137772352,
+                    "data": {
+                        "varName": "gameState"
+                    }
+                },
+                {
+                    "id": "node_ssvjt8n4y",
+                    "type": "EDGE-set-state",
+                    "x": 367.4546314175398,
+                    "y": 486.167802958306,
+                    "data": {
+                        "state": "gameOver"
+                    }
+                },
+                {
+                    "id": "node_11crxi5fh",
+                    "type": "EDGE-branch",
+                    "x": 61.6546314175478,
+                    "y": 446.5678029583071,
+                    "data": {}
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_94pimbi8x",
+                    "sNode": "node_wgx4jw3ry",
+                    "sPort": "execOut",
+                    "tNode": "node_4z9sj731r",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_wfz9mm0kr",
+                    "sNode": "node_07hb30ys2",
+                    "sPort": "execOut",
+                    "tNode": "node_wgx4jw3ry",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_0pyhx7f02",
+                    "sNode": "node_0q00w9zmt",
+                    "sPort": "output",
+                    "tNode": "node_4z9sj731r",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_ul1tsid1x",
+                    "sNode": "node_bh9but3sv",
+                    "sPort": "execOut",
+                    "tNode": "node_11crxi5fh",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_i9t59yj55",
+                    "sNode": "node_11crxi5fh",
+                    "sPort": "true",
+                    "tNode": "node_ssvjt8n4y",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_jss8x391e",
+                    "sNode": "node_qy41vs7rc",
+                    "sPort": "value",
+                    "tNode": "node_jgxq1xxr4",
+                    "tPort": "a"
+                },
+                {
+                    "id": "link_jr8jxlx6e",
+                    "sNode": "node_jgxq1xxr4",
+                    "sPort": "output",
+                    "tNode": "node_11crxi5fh",
+                    "tPort": "condition"
+                }
+            ],
+            "comment": ""
+        },
+        {
+            "id": "state_ecqk1vdhi",
+            "name": "gameOver",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_a28qsd65z",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_a493207f0",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_7c8m0ce32",
+                    "type": "EDGE-on-gui-click",
+                    "x": 77.1402865498934,
+                    "y": 324.35436238463353,
+                    "data": {
+                        "state": "click",
+                        "logicName": "tryAgainButton"
+                    }
+                },
+                {
+                    "id": "node_8wl9kaumc",
+                    "type": "EDGE-reload-scene",
+                    "x": 377.5836746076218,
+                    "y": 320.1361250822773,
+                    "data": {}
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_08r72i31b",
+                    "sNode": "node_7c8m0ce32",
+                    "sPort": "execOut",
+                    "tNode": "node_8wl9kaumc",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_5z2w6cp",
+    "startupStateId": "state_5z2w6cp",
+    "transform": {
+        "x": 148.51543429322874,
+        "y": 93.83369982784185,
+        "zoom": 0.5644739300537919
+    }
+}

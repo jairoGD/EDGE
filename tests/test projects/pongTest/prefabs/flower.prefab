@@ -1,0 +1,90 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "preserve"
+  },
+  "roots": [
+    {
+      "name": "blueFlower",
+      "type": "GameObject",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/blueFlower.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/blueFlower_vase.mat",
+        "materials/blueFlower_flower.mat"
+      ],
+      "materialSlotNames": [
+        "vase",
+        "flower"
+      ],
+      "materialUUIDs": [
+        "3c3339c9-ca36-45cb-b53f-bdbf11918b6b",
+        "5b4f1ecf-74b2-4b04-a216-d4e20cc3e361"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.08723101853394194,
+          "y": -0.06955494977074861,
+          "z": 0.11323364777077738
+        },
+        "rotation": {
+          "x": -0.2426753520795938,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 2.6659576964667315,
+          "y": 2.6659576964667315,
+          "z": 2.6659576964667315
+        }
+      },
+      "physics": {
+        "type": "DYNAMIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "CYLINDER",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "angularFactor": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [
+        "flower"
+      ],
+      "vars": [],
+      "children": []
+    }
+  ]
+}

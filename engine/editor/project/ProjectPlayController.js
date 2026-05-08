@@ -52,6 +52,7 @@ export function createProjectPlayController(options = {}) {
             // Open game window with rendering parameters
             const engine = getEngine();
             const showFPS = (engine && engine.showFPS) ? '&showFPS=true' : '';
+            const showColliders = (engine && engine.debugDrawer && engine.debugDrawer.enabled) ? '&showColliders=true' : '';
             const gc = getGameControllerData() || {};
             const width = gc.windowWidth || 1280;
             const height = gc.windowHeight || 720;
@@ -65,7 +66,7 @@ export function createProjectPlayController(options = {}) {
             const renderParams = `&res=${internalRes}&fps=${fpsLimit}&aa=${aa}&mip=${mip}&uimip=${uiMip}&vs=${vs}`;
             const scenePath = projectRoot + '/' + initialScene;
             const cacheBust = `&cv=${Date.now()}`;
-            const gameUrl = `game.html?scene=${encodeURIComponent(scenePath)}&project=${encodeURIComponent(projectRoot)}${showFPS}${renderParams}${cacheBust}`;
+            const gameUrl = `game.html?scene=${encodeURIComponent(scenePath)}&project=${encodeURIComponent(projectRoot)}${showFPS}${showColliders}${renderParams}${cacheBust}`;
             windowRef.open(gameUrl, 'EDGEGame', `width=${width},height=${height},noopener`);
         } catch (error) {
             console.error('Error starting game:', error);

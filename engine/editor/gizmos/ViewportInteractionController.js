@@ -103,6 +103,11 @@ export function createViewportInteractionController(options = {}) {
             const host = getViewportHostElement();
             if (!host || !event) return false;
 
+            const target = event.target;
+            if (target && typeof target.closest === 'function' && target.closest('#viewport-transform-controls')) {
+                return false;
+            }
+
             const clientX = Number(event.clientX);
             const clientY = Number(event.clientY);
             if (Number.isFinite(clientX) && Number.isFinite(clientY) && typeof host.getBoundingClientRect === 'function') {
@@ -121,7 +126,6 @@ export function createViewportInteractionController(options = {}) {
                 }
             }
 
-            const target = event.target;
             if (!target || typeof host.contains !== 'function') return false;
             return host.contains(target);
         }

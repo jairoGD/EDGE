@@ -190,6 +190,9 @@
 
             // Initialize Physics FIRST (before loading scene)
             engine.initPhysics();
+            if (params.get('showColliders') === 'true' && engine.debugDrawer && typeof engine.debugDrawer.enable === 'function') {
+                engine.debugDrawer.enable();
+            }
 
             // Load the scene and game controller data
             return loadGameScene(engine);

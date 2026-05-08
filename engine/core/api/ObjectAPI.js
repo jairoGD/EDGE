@@ -383,7 +383,12 @@ export class ObjectAPI {
 
         if (type === 'Scale') {
             object3d.scale.copy(vec);
-            if (typeof target.syncPhysicsToMesh === 'function') target.syncPhysicsToMesh();
+            object3d.updateMatrixWorld(true);
+            if (target.physicsType !== 'NONE' && typeof target.initPhysicsBody === 'function') {
+                target.initPhysicsBody(this.engine);
+            } else if (typeof target.syncPhysicsToMesh === 'function') {
+                target.syncPhysicsToMesh();
+            }
             return true;
         }
 

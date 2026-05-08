@@ -1783,6 +1783,14 @@ export class Engine {
                         go.syncPhysicsToMesh();
                     }
                 }
+                // Required for immediate debug-render fidelity in editor transforms:
+                // after manual body teleports, propagate updated body poses to colliders
+                // without advancing simulation time.
+                if (typeof this.physicsWorld.propagateModifiedBodyPositionsToColliders === 'function') {
+                    try {
+                        this.physicsWorld.propagateModifiedBodyPositionsToColliders();
+                    } catch (_error) { }
+                }
             }
 
             this.debugDrawer.update();
@@ -1795,6 +1803,8 @@ export class Engine {
                 if (typeof go.updateEditorViewportSuppression === 'function') {
                     go.updateEditorViewportSuppression(this);
                 }
+
+                this._syncEditorEmptyGizmo(go);
 
                 if (go.editorHelper) {
                     // Safety: Ensure helper is in scene (handles cases where scene wasn't ready during construction)
@@ -6181,6 +6191,118 @@ export class Engine {
         }
     }
 
+    _supportsEditorEmptyGizmo(go) {
+        if (!go || !go.mesh) return false;
+        const type = String(go.type || '');
+        return type === 'GameObject' || type === 'Empty' || type === 'PrefabActor';
+    }
+
+    _gameObjectHasOwnRenderableGeometry(go) {
+        if (!go || !go.mesh) return false;
+
+        const owner = go;
+        let hasRenderable = false;
+        const isInsideForeignGameObjectSubtree = (node) => {
+            let cursor = node;
+            while (cursor && cursor !== go.mesh) {
+                const linkedOwner = cursor.userData && cursor.userData.gameObject;
+                if (linkedOwner && linkedOwner !== owner && linkedOwner.mesh === cursor) {
+                    return true;
+                }
+                cursor = cursor.parent || null;
+            }
+            return false;
+        };
+
+        go.mesh.traverse((node) => {
+            if (hasRenderable || !node || node === go.mesh) return;
+            if (isInsideForeignGameObjectSubtree(node)) return;
+
+            const userData = node.userData || {};
+            if (userData.isHelper) return;
+
+            const isRenderableNode = !!(
+                node.isMesh
+                || node.isSkinnedMesh
+                || node.isLine
+                || node.isLineSegments
+                || node.isLineLoop
+                || node.isPoints
+                || node.isSprite
+            );
+
+            if (isRenderableNode && node.geometry) {
+                hasRenderable = true;
+            }
+        });
+
+        return hasRenderable;
+    }
+
+    _createEditorEmptyGizmo() {
+        const axisLength = 1.0;
+        const axisThickness = 0.01;
+        const helper = new THREE.Group();
+        helper.name = 'EmptyGizmo';
+
+        const buildAxis = (color, axis) => {
+            const sx = axis === 'x' ? axisLength : axisThickness;
+            const sy = axis === 'y' ? axisLength : axisThickness;
+            const sz = axis === 'z' ? axisLength : axisThickness;
+            const geometry = new THREE.BoxGeometry(sx, sy, sz);
+            const material = new THREE.MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0.96,
+                depthWrite: false,
+                depthTest: false,
+                toneMapped: false
+            });
+            const mesh = new THREE.Mesh(geometry, material);
+            mesh.renderOrder = 9000;
+            helper.add(mesh);
+        };
+
+        buildAxis(0x000000, 'x');
+        buildAxis(0x000000, 'y');
+        buildAxis(0x000000, 'z');
+
+        helper.traverse((node) => {
+            if (!node.userData) node.userData = {};
+            node.userData.isHelper = true;
+            node.userData._emptyGizmo = true;
+            node.layers.set(1);
+        });
+
+        return helper;
+    }
+
+    _syncEditorEmptyGizmo(go) {
+        if (!this.isEditorMode || !go || !go.mesh) return;
+
+        const existingHelper = go.mesh.getObjectByName('EmptyGizmo');
+        const supportsHelper = this._supportsEditorEmptyGizmo(go);
+        const type = String(go.type || '');
+        const hasConfiguredGeometry = type === 'PrefabActor'
+            ? !!String(go.prefabPath || '').trim()
+            : !!String(go.meshPath || '').trim();
+        const hasOwnGeometry = hasConfiguredGeometry || this._gameObjectHasOwnRenderableGeometry(go);
+        const shouldShow = supportsHelper && !hasOwnGeometry;
+
+        if (!shouldShow) {
+            if (existingHelper) existingHelper.visible = false;
+            return;
+        }
+
+        if (!existingHelper) {
+            const helper = this._createEditorEmptyGizmo();
+            go.mesh.add(helper);
+            return;
+        }
+
+        existingHelper.visible = true;
+    }
+
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
         go.__removedFromEngine = false;
@@ -6195,17 +6317,7 @@ export class Engine {
 
         if (go.meshPath) this.loadMeshForObject(go);
         if (go.type === 'PrefabActor') this.updatePrefabProxyVisuals(go);
-
-        // Add visual helper for Empty/Prefab objects in editor
-        if (this.isEditorMode && (go.type === 'Empty' || go.type === 'PrefabActor')) {
-            // Avoid double-adding if it's already there (e.g. from constructor or re-init)
-            if (!go.mesh.getObjectByName("EmptyGizmo")) {
-                const axesHelper = new THREE.AxesHelper(0.5);
-                axesHelper.name = "EmptyGizmo";
-                axesHelper.userData.isHelper = true;
-                go.mesh.add(axesHelper);
-            }
-        }
+        this._syncEditorEmptyGizmo(go);
 
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
         // Refresh Inspector/Hierarchy if in editor mode
@@ -6588,11 +6700,15 @@ export class Engine {
         this._expandPrefabsPromise = (async () => {
             // Expand in deterministic passes so nested PrefabActors spawned by a previous
             // expansion are handled in subsequent passes (instead of depending on timing).
-            const expandedActorUUIDs = new Set();
+            // Track by object identity, not UUID. Prefab files can occasionally contain
+            // repeated UUIDs, and UUID-based tracking may skip valid distinct proxies.
+            const expandedActors = new Set();
+            let stalledPasses = 0;
+            const maxStalledPasses = 24;
 
             while (true) {
                 const proxies = this.gameObjects.filter((go) => (
-                    go && go.type === 'PrefabActor' && !expandedActorUUIDs.has(go.uuid)
+                    go && go.type === 'PrefabActor' && !expandedActors.has(go)
                 ));
                 if (proxies.length === 0) break;
 
@@ -6600,18 +6716,41 @@ export class Engine {
                 for (const proxy of proxies) {
                     // The proxy may have been removed by a previous expansion in this pass.
                     if (!proxy || !this.gameObjects.includes(proxy)) {
-                        if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                        if (proxy) expandedActors.add(proxy);
                         continue;
                     }
 
                     const expanded = await this.expandPrefabActor(proxy);
-                    if (proxy && proxy.uuid) expandedActorUUIDs.add(proxy.uuid);
+                    const stillPresent = this.gameObjects.includes(proxy);
+                    if (expanded || !stillPresent) {
+                        expandedActors.add(proxy);
+                    }
                     if (expanded) expandedAny = true;
                 }
 
                 // Safety guard: if no proxy could be expanded in this pass, stop to avoid
                 // an infinite loop on broken prefab links/cycles.
-                if (!expandedAny) break;
+                // However, runtime spawn can hit transient states (e.g. async mesh/prefab
+                // pipelines) where a pass may fail and succeed on the next tick.
+                if (!expandedAny) {
+                    const pendingProxies = this.gameObjects.filter((go) => (
+                        go && go.type === 'PrefabActor' && !expandedActors.has(go)
+                    ));
+                    if (pendingProxies.length > 0) {
+                        stalledPasses += 1;
+                        if (stalledPasses >= maxStalledPasses) {
+                            console.warn('[EDGE] expandPrefabs stopped after repeated stalled passes.', {
+                                pendingCount: pendingProxies.length,
+                                pendingNames: pendingProxies.slice(0, 16).map((proxy) => String(proxy && proxy.name || ''))
+                            });
+                            break;
+                        }
+                        await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+                        continue;
+                    }
+                    break;
+                }
+                stalledPasses = 0;
             }
 
             // CRITICAL: Wait for ALL mesh operations to finish (Network, Cache, Pending Chain)
@@ -6659,14 +6798,23 @@ export class Engine {
         try {
             const pathForFetch = normalizedActorPath || actor.prefabPath;
             const absolutePath = this.absolutizePath(pathForFetch);
-            const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
-            if (!res.ok) {
-                console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
-                return false;
+            let prefabData = this.getCachedPrefabDefinition(pathForFetch);
+            if (!prefabData && typeof this.requestPrefabDefinition === 'function') {
+                try {
+                    prefabData = await this.requestPrefabDefinition(pathForFetch);
+                } catch (_preloadError) {
+                    // Fallback to direct read below.
+                }
             }
-
-            const content = await res.text();
-            const prefabData = JSON.parse(content);
+            if (!prefabData) {
+                const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
+                if (!res.ok) {
+                    console.error(`[EDGE] Failed to fetch prefab: ${absolutePath}, status: ${res.status}`);
+                    return false;
+                }
+                const content = await res.text();
+                prefabData = JSON.parse(content);
+            }
             const normalizedPrefab = this.normalizePrefabData(prefabData);
             const prefabRoots = Array.isArray(normalizedPrefab.roots) ? normalizedPrefab.roots : [];
             if (prefabRoots.length === 0) {
@@ -7565,13 +7713,7 @@ export class Engine {
                     meshLoadPromises.push(this.updatePrefabProxyVisuals(go));
                 }
 
-                if (this.isEditorMode && (go.type === 'Empty' || go.type === 'PrefabActor')) {
-                    if (!go.mesh.getObjectByName('EmptyGizmo')) {
-                        const axesHelper = new THREE.AxesHelper(0.5);
-                        axesHelper.name = 'EmptyGizmo';
-                        go.mesh.add(axesHelper);
-                    }
-                }
+                this._syncEditorEmptyGizmo(go);
             });
 
             this.ensureUniqueGameObjectNames();
@@ -13053,7 +13195,7 @@ export class Engine {
         // Update Gizmo if selected
         if (window.updateGizmoVisibility) {
             window.updateGizmoVisibility();
-        } else {
+        } else if (this.isEditorMode) {
             console.warn(`[Engine] replaceGameObjectMesh: updateGizmoVisibility not found!`);
         }
 
@@ -13132,6 +13274,8 @@ export class Engine {
 
         // 7. Apply Material Overrides (Slots System)
         this.applyMaterialsToMesh(gameObject);
+
+        this._syncEditorEmptyGizmo(gameObject);
 
         // (Logical Children and Traverse logic handled above)
 

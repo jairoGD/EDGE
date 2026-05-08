@@ -1,0 +1,80 @@
+{
+  "initialScene": "scenes/mainScene.scene",
+  "globalLogicPath": "logics/main.logic",
+  "useInterfaceMipmaps": false,
+  "projectTags": [
+    "Untagged",
+    "Player",
+    "Enemy",
+    "Projectile",
+    "Obstacle",
+    "platform",
+    "flower",
+    "upWall",
+    "spyke"
+  ],
+  "globalVars": [
+    {
+      "name": "gameState",
+      "type": "Int",
+      "value": 0,
+      "saveEnabled": false,
+      "debugEnabled": false
+    },
+    {
+      "name": "startCounter",
+      "type": "Int",
+      "value": 0,
+      "saveEnabled": false,
+      "debugEnabled": false
+    },
+    {
+      "name": "vaseCounter",
+      "type": "Int",
+      "value": 0,
+      "saveEnabled": false,
+      "debugEnabled": false
+    }
+  ],
+  "actions": [
+    {
+      "name": "right",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "d"
+        }
+      ]
+    },
+    {
+      "name": "left",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "a"
+        }
+      ]
+    }
+  ],
+  "axes": [
+    {
+      "name": "mouseX",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaX",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    }
+  ],
+  "axis2": [],
+  "windowWidth": 400,
+  "windowHeight": 800,
+  "internalRes": 1,
+  "fpsLimit": 0,
+  "antialias": false,
+  "useMipmaps": false,
+  "vsync": true
+}

@@ -79,7 +79,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
+          "parentUUID": "0990303b-7b21-4516-9dae-1f4cca9fa140",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -112,14 +112,14 @@
             }
           },
           "physics": {
-            "type": "NONE",
+            "type": "STATIC",
             "triggerDetectionEnabled": false,
             "mass": 1,
             "friction": 1,
             "restitution": 0,
             "linearDamping": 0.04,
             "angularDamping": 0.1,
-            "colliderType": "BOX",
+            "colliderType": "CYLINDER",
             "colliderOffset": {
               "x": 0,
               "y": 0,
@@ -155,7 +155,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
+          "parentUUID": "0990303b-7b21-4516-9dae-1f4cca9fa140",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -178,7 +178,7 @@
             },
             "rotation": {
               "x": 0.25733810742346563,
-              "y": -0.12498394350161171,
+              "y": -0.12498394350161168,
               "z": 0.25531874928672726
             },
             "scale": {
@@ -188,14 +188,14 @@
             }
           },
           "physics": {
-            "type": "NONE",
+            "type": "STATIC",
             "triggerDetectionEnabled": false,
             "mass": 1,
             "friction": 1,
             "restitution": 0,
             "linearDamping": 0.04,
             "angularDamping": 0.1,
-            "colliderType": "BOX",
+            "colliderType": "CYLINDER",
             "colliderOffset": {
               "x": 0,
               "y": 0,
@@ -231,7 +231,7 @@
           "type": "GameObject",
           "invisible": false,
           "editorUnpickable": false,
-          "parentUUID": "cf86c2fc-0192-436a-9c54-4f1c1714c8ad",
+          "parentUUID": "0990303b-7b21-4516-9dae-1f4cca9fa140",
           "meshPath": "/models/rose.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -253,7 +253,7 @@
               "z": -0.28953454722679717
             },
             "rotation": {
-              "x": -0.20191378373922836,
+              "x": -0.2019137837392283,
               "y": 3.469446951953614e-18,
               "z": 0.237648712117145
             },
@@ -264,14 +264,14 @@
             }
           },
           "physics": {
-            "type": "NONE",
+            "type": "STATIC",
             "triggerDetectionEnabled": false,
             "mass": 1,
             "friction": 1,
             "restitution": 0,
             "linearDamping": 0.04,
             "angularDamping": 0.1,
-            "colliderType": "BOX",
+            "colliderType": "CYLINDER",
             "colliderOffset": {
               "x": 0,
               "y": 0,

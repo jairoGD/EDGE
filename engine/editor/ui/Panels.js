@@ -712,6 +712,20 @@ function renderThemePreferenceControls(container) {
     render();
 }
 
+function ensureViewportTransformControls() {
+    let controls = document.getElementById('viewport-transform-controls');
+    if (controls) return controls;
+
+    const template = document.getElementById('tpl-viewport-transform-controls');
+    if (!template || !template.content) return null;
+
+    const root = template.content.firstElementChild;
+    if (!root) return null;
+
+    controls = root.cloneNode(true);
+    return controls;
+}
+
 export function createPanelContent(type, panel) {
     const databasePanel = createDatabasePanelContent(type, panel);
     if (databasePanel) return databasePanel;
@@ -742,6 +756,14 @@ export function createPanelContent(type, panel) {
             canvas.style.width = '100%';
             canvas.style.height = '100%';
             canvas.style.display = 'block';
+
+            const viewportTransformControls = ensureViewportTransformControls();
+            if (viewportTransformControls) {
+                container.appendChild(viewportTransformControls);
+                if (typeof window.refreshTransformToolbarButtons === 'function') {
+                    setTimeout(() => window.refreshTransformToolbarButtons(), 0);
+                }
+            }
         }
 
     } else if (type === 'outliner') {
