@@ -70,6 +70,7 @@ export class LogicSystem {
         this._runtimeFlowAnimIntervalMs = 50;
         this._runtimeFlowSpeedExec = 0.12;
         this._runtimeFlowSpeedData = 0.08;
+        this._stateDebugAutoSwitchEnabled = true;
 
         this.typeColors = {
             'exec': '#ffffff',
@@ -2644,9 +2645,18 @@ export class LogicSystem {
         return currentPath.endsWith(incomingPath) || incomingPath.endsWith(currentPath);
     }
 
+    setStateDebugAutoSwitchEnabled(enabled = true) {
+        this._stateDebugAutoSwitchEnabled = enabled !== false;
+    }
+
+    isStateDebugAutoSwitchEnabled() {
+        return this._stateDebugAutoSwitchEnabled !== false;
+    }
+
     applyRuntimeStateSync(sync) {
         if (!sync || typeof sync !== 'object') return false;
         if (sync.isPlaying === false) return false;
+        if (!this.isStateDebugAutoSwitchEnabled()) return false;
         if (!this._traceMatchesCurrentLogic(sync.scriptPath)) return false;
 
         const rawStateId = String(sync.stateId == null ? '' : sync.stateId).trim();

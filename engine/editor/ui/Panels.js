@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=109';
+import { LogicSystem } from '../logic/LogicSystem.js?v=110';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -1094,6 +1094,30 @@ export function createPanelContent(type, panel) {
         };
         toolbar.appendChild(collapseAllBtn);
 
+        const stateDebugWrap = document.createElement('label');
+        stateDebugWrap.className = 'logic-state-debug-toggle';
+        stateDebugWrap.style.display = 'inline-flex';
+        stateDebugWrap.style.alignItems = 'center';
+        stateDebugWrap.style.gap = '6px';
+        stateDebugWrap.style.marginLeft = '2px';
+        stateDebugWrap.style.marginRight = '6px';
+        stateDebugWrap.style.cursor = 'pointer';
+        stateDebugWrap.title = 'States change automatically while the game is running.';
+
+        const stateDebugCheckbox = document.createElement('input');
+        stateDebugCheckbox.type = 'checkbox';
+        stateDebugCheckbox.checked = true;
+        stateDebugCheckbox.style.cursor = 'pointer';
+        stateDebugWrap.appendChild(stateDebugCheckbox);
+
+        const stateDebugLabel = document.createElement('span');
+        stateDebugLabel.textContent = 'State Debug';
+        stateDebugLabel.style.fontSize = '12px';
+        stateDebugLabel.style.color = 'var(--editor-text)';
+        stateDebugWrap.appendChild(stateDebugLabel);
+
+        toolbar.appendChild(stateDebugWrap);
+
         const nodeSearchWrap = document.createElement('div');
         nodeSearchWrap.className = 'logic-node-search-wrap';
         toolbar.appendChild(nodeSearchWrap);
@@ -1556,6 +1580,16 @@ export function createPanelContent(type, panel) {
         };
         container._panelSetVisible(true);
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
+        if (typeof logicSystem.setStateDebugAutoSwitchEnabled === 'function') {
+            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
+        }
+        if (typeof logicSystem.isStateDebugAutoSwitchEnabled === 'function') {
+            stateDebugCheckbox.checked = logicSystem.isStateDebugAutoSwitchEnabled();
+        }
+        stateDebugCheckbox.onchange = () => {
+            if (!logicSystem || typeof logicSystem.setStateDebugAutoSwitchEnabled !== 'function') return;
+            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
+        };
         emitLogicTraceSubscription();
         if (typeof window.refreshLogicStates === 'function') {
             window.refreshLogicStates();
