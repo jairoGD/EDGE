@@ -2550,6 +2550,13 @@ export class LogicSystem {
         if (sType === 'any' || tType === 'any') return true;
         if (sType === 'object' || tType === 'object') return true;
 
+        // Prefab path is still a string path under the hood.
+        // Allow explicit string<->prefab links so dynamic prefab refs via vars/text work.
+        const stringLikeTypes = ['string', 'prefab'];
+        if (stringLikeTypes.includes(String(sType || '').toLowerCase()) && stringLikeTypes.includes(String(tType || '').toLowerCase())) {
+            return true;
+        }
+
         const numericTypes = ['float', 'int', 'number'];
         if (numericTypes.includes(sType) && numericTypes.includes(tType)) return true;
 
