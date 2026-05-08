@@ -105,6 +105,8 @@ export class LogicRunner {
         this.frameCounter = 0;
         this._deferredSpawnPrefabRequests = [];
         this._deferredSpawnPrefabFlushScheduled = false;
+        this._pendingSpawnPrefabRequestsByPath = new Map();
+        this._pendingSpawnPrefabEnsurePromises = new Map();
         this.spriteLayers = new SpriteLayerService(engine);
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
@@ -148,6 +150,134 @@ export class LogicRunner {
             y: Number(value.y) || 0,
             z: Number(value.z) || 0
         };
+    }
+
+    _buildQueuedSpawnPrefabRequest(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
+        return {
+            prefabRef,
+            atObjectInput: atObjectInput || null,
+            positionInput: this._cloneSpawnVectorInput(positionInput),
+            offsetInput: this._cloneSpawnVectorInput(offsetInput),
+            localEnabled: !!localEnabled,
+            lifeTimeMs,
+            runtimeState: runtimeState || null
+        };
+    }
+
+    _markSpawnPrefabRuntimeAwaitingState(runtimeState, normalizedPath) {
+        if (!runtimeState) return;
+        runtimeState._prefabAwaitingReadyQueued = true;
+        runtimeState._prefabAwaitingReadyPath = normalizedPath;
+        runtimeState._prefabPreloadRequested = true;
+    }
+
+    _releaseSpawnPrefabRuntimeAwaitingState(runtimeState) {
+        if (!runtimeState) return;
+        runtimeState._prefabAwaitingReadyQueued = false;
+        runtimeState._prefabAwaitingReadyPath = '';
+        runtimeState._prefabPreloadRequested = false;
+    }
+
+    _queueSpawnPrefabWhenReady(normalizedPath, prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
+        if (!normalizedPath || !this.engine) return;
+        const ensurePrefabReady = (typeof this.engine.ensurePrefabRuntimeReady === 'function')
+            ? this.engine.ensurePrefabRuntimeReady.bind(this.engine)
+            : (typeof this.engine.requestPrefabDefinition === 'function' ? this.engine.requestPrefabDefinition.bind(this.engine) : null);
+        if (!ensurePrefabReady) return;
+
+        if (runtimeState && runtimeState._prefabAwaitingReadyQueued && runtimeState._prefabAwaitingReadyPath === normalizedPath) {
+            return;
+        }
+
+        this._markSpawnPrefabRuntimeAwaitingState(runtimeState, normalizedPath);
+        if (!this._pendingSpawnPrefabRequestsByPath.has(normalizedPath)) {
+            this._pendingSpawnPrefabRequestsByPath.set(normalizedPath, []);
+        }
+
+        const queuedRequest = this._buildQueuedSpawnPrefabRequest(
+            prefabRef,
+            atObjectInput,
+            positionInput,
+            offsetInput,
+            localEnabled,
+            lifeTimeMs,
+            runtimeState
+        );
+        this._pendingSpawnPrefabRequestsByPath.get(normalizedPath).push(queuedRequest);
+
+        if (this._pendingSpawnPrefabEnsurePromises.has(normalizedPath)) return;
+
+        const ensurePromise = ensurePrefabReady(normalizedPath)
+            .then((prefabData) => {
+                const ready = !!prefabData;
+                this._flushPendingSpawnPrefabRequestsForPath(normalizedPath, ready);
+                return prefabData;
+            })
+            .catch((error) => {
+                const pendingRequests = this._pendingSpawnPrefabRequestsByPath.get(normalizedPath) || [];
+                pendingRequests.forEach((entry) => {
+                    if (entry && entry.runtimeState) {
+                        this._releaseSpawnPrefabRuntimeAwaitingState(entry.runtimeState);
+                    }
+                });
+                this._pendingSpawnPrefabRequestsByPath.delete(normalizedPath);
+                this._emitLogicDiagnostic('error', 'logic.spawnPrefab.preloadFailed', {
+                    prefabPath: normalizedPath
+                }, {
+                    details: error
+                });
+                return null;
+            })
+            .finally(() => {
+                this._pendingSpawnPrefabEnsurePromises.delete(normalizedPath);
+            });
+
+        this._pendingSpawnPrefabEnsurePromises.set(normalizedPath, ensurePromise);
+    }
+
+    _flushPendingSpawnPrefabRequestsForPath(normalizedPath, isReady = true) {
+        if (!normalizedPath) return;
+        const queuedRequests = this._pendingSpawnPrefabRequestsByPath.get(normalizedPath);
+        if (!queuedRequests || queuedRequests.length === 0) {
+            this._pendingSpawnPrefabRequestsByPath.delete(normalizedPath);
+            return;
+        }
+
+        // Never mutate scene/gameObjects while physics step/collision iteration is active.
+        if (this.engine && this.engine._physicsStepActive) {
+            globalThis.setTimeout(() => {
+                this._flushPendingSpawnPrefabRequestsForPath(normalizedPath, isReady);
+            }, 0);
+            return;
+        }
+
+        this._pendingSpawnPrefabRequestsByPath.delete(normalizedPath);
+        if (!isReady) {
+            queuedRequests.forEach((entry) => {
+                if (entry && entry.runtimeState) {
+                    this._releaseSpawnPrefabRuntimeAwaitingState(entry.runtimeState);
+                }
+            });
+            return;
+        }
+
+        queuedRequests.forEach((entry) => {
+            if (!entry) return;
+            this._releaseSpawnPrefabRuntimeAwaitingState(entry.runtimeState);
+            try {
+                this.spawnPrefabFromLogic(
+                    entry.prefabRef,
+                    entry.atObjectInput || null,
+                    entry.positionInput || null,
+                    entry.offsetInput || null,
+                    !!entry.localEnabled,
+                    entry.lifeTimeMs,
+                    entry.runtimeState || null
+                );
+            } catch (error) {
+                console.error('[EDGE] Deferred Spawn Prefab (prefab-ready queue) failed:', error);
+            }
+        });
     }
 
     _queueDeferredSpawnPrefabFromLogic(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
@@ -4509,6 +4639,19 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 stalledPasses = 0;
             }
 
+            const liveRootsAfterExpansion = this._collectRuntimeSpawnRootsByToken(spawnToken);
+            if (
+                liveRootsAfterExpansion.length > 0
+                && this.engine
+                && typeof this.engine.ensureRenderableGeometryForRoots === 'function'
+            ) {
+                try {
+                    await this.engine.ensureRenderableGeometryForRoots(liveRootsAfterExpansion);
+                } catch (error) {
+                    console.warn('[EDGE] Runtime spawn renderable integrity check failed:', error);
+                }
+            }
+
         })()
             .then(() => {
                 const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
@@ -4570,21 +4713,20 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         const prefabData = this.engine.getCachedPrefabDefinition(normalizedPath);
-        if (!prefabData) {
-            if (runtimeState && !runtimeState._prefabPreloadRequested) {
-                runtimeState._prefabPreloadRequested = true;
-                this.engine.requestPrefabDefinition(normalizedPath)
-                    .catch((error) => {
-                        this._emitLogicDiagnostic('error', 'logic.spawnPrefab.preloadFailed', {
-                            prefabPath: normalizedPath
-                        }, {
-                            details: error
-                        });
-                    })
-                    .finally(() => {
-                        if (runtimeState) runtimeState._prefabPreloadRequested = false;
-                    });
-            }
+        const prefabRuntimeReady = (typeof this.engine.isPrefabRuntimeReady === 'function')
+            ? this.engine.isPrefabRuntimeReady(normalizedPath)
+            : !!prefabData;
+        if (!prefabData || !prefabRuntimeReady) {
+            this._queueSpawnPrefabWhenReady(
+                normalizedPath,
+                prefabRef,
+                atObjectInput,
+                positionInput,
+                offsetInput,
+                localEnabled,
+                lifeTimeMs,
+                runtimeState
+            );
             if (runtimeState && !runtimeState._prefabNotReadyWarned) {
                 this._emitLogicDiagnostic('warn', 'logic.spawnPrefab.notReady', {
                     prefabPath: normalizedPath
@@ -4611,6 +4753,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveTokenForLifetime);
             this._scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs);
         } else {
+            if (this.engine && typeof this.engine.ensureRenderableGeometryForRoots === 'function' && createdRoots.length > 0) {
+                this.engine.ensureRenderableGeometryForRoots(createdRoots).catch((error) => {
+                    console.warn('[EDGE] Spawn renderable integrity check failed:', error);
+                });
+            }
             this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
             this._clearRuntimeSpawnToken(spawnToken);
         }
@@ -5731,6 +5878,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         });
 
         if (targetObject.mesh) targetObject.mesh.updateMatrixWorld(true);
+        targetObject.__edgeMeshReplaced = true;
         if (targetObject.syncPhysicsToMesh) targetObject.syncPhysicsToMesh();
         if (typeof window !== 'undefined' && window.refreshInspector) window.refreshInspector();
         return true;

@@ -115,9 +115,12 @@ export class Engine {
         this.pendingMaterials = new Map(); // Race Condition Fix: Track in-progress material loads
         this.pendingLoads = new Map(); // Track in-progress loads
         this.activeMeshOperations = new Set(); // Track active promises
+        this.modelRenderableCountCache = new Map(); // Path -> expected mesh/skinned-mesh count for .model integrity checks
         this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
+        this.prefabRuntimeReady = new Set(); // Prefab path -> runtime assets warmed (scripts + models + nested refs)
+        this.pendingPrefabRuntimeReady = new Map(); // Prefab path -> Promise
         this.directionalShadowOptimizer = new DirectionalShadowOptimizer(this);
         this.globalLogicHost = this._createGlobalLogicHost();
         this.globalLogicRuntime = null;
@@ -298,6 +301,7 @@ export class Engine {
         this.materialDiscoveryCache = new Map(); // Path -> { slots, names } for .model slot discovery
         this.companionMaterialLoadCache = new Map(); // Path -> Promise<Array<{ file, material }>>
         this.activeMeshOperations = new Set(); // Track active mesh loading promises
+        this.modelRenderableCountCache = new Map(); // Path -> expected mesh/skinned-mesh count for .model integrity checks
         this.showFPS = false;
         this.fps = 0;
         this._lastFpsUpdate = 0;
@@ -5748,6 +5752,134 @@ export class Engine {
         return result;
     }
 
+    _collectRenderableMeshCandidatesFromRoots(roots = []) {
+        const candidates = [];
+        const rootList = Array.isArray(roots) ? roots.filter(Boolean) : [];
+        rootList.forEach((root) => {
+            const hierarchy = this._collectGameObjectHierarchy(root);
+            hierarchy.forEach((go) => {
+                if (!go || go.__removedFromEngine) return;
+                if (!this.gameObjects.includes(go)) return;
+                const meshPath = typeof go.meshPath === 'string' ? go.meshPath.trim() : '';
+                if (!meshPath) return;
+                if (String(go.type || '') === 'PrefabActor') return;
+                candidates.push(go);
+            });
+        });
+        return candidates;
+    }
+
+    _getObjectsMissingRenderableGeometry(objects = []) {
+        return (Array.isArray(objects) ? objects : []).filter((go) => {
+            if (!go || go.__removedFromEngine) return false;
+            if (!this.gameObjects.includes(go)) return false;
+            const meshPath = typeof go.meshPath === 'string' ? go.meshPath.trim() : '';
+            if (!meshPath) return false;
+            return !this._gameObjectHasOwnRenderableGeometry(go);
+        });
+    }
+
+    _countRenderableNodesInObject3D(root) {
+        if (!root || typeof root.traverse !== 'function') return 0;
+        let count = 0;
+        root.traverse((node) => {
+            if (!node) return;
+            if (node.isMesh || node.isSkinnedMesh) count += 1;
+        });
+        return count;
+    }
+
+    _countOwnedRenderableNodes(gameObject) {
+        if (!gameObject || !gameObject.mesh || typeof gameObject.mesh.traverse !== 'function') return 0;
+        let count = 0;
+        gameObject.mesh.traverse((node) => {
+            if (!node) return;
+            if (!node.isMesh && !node.isSkinnedMesh) return;
+            if (node.userData && node.userData.gameObject && node.userData.gameObject !== gameObject) return;
+            count += 1;
+        });
+        return count;
+    }
+
+    _getExpectedRenderableCountForMeshPath(meshPath) {
+        const resolved = this._resolveMeshAssetPathForRuntimePreload(meshPath);
+        if (!resolved || resolved.isProcedural) return null;
+        const cacheKey = resolved.absolutePath;
+        if (!cacheKey) return null;
+
+        if (this.modelRenderableCountCache && this.modelRenderableCountCache.has(cacheKey)) {
+            return this.modelRenderableCountCache.get(cacheKey);
+        }
+
+        const cachedModel = this.assetCache && this.assetCache.has(cacheKey)
+            ? this.assetCache.get(cacheKey)
+            : null;
+        if (!cachedModel) return null;
+
+        const count = this._countRenderableNodesInObject3D(cachedModel);
+        if (this.modelRenderableCountCache) {
+            this.modelRenderableCountCache.set(cacheKey, count);
+        }
+        return count;
+    }
+
+    _getObjectsWithRenderableCountMismatch(objects = []) {
+        return (Array.isArray(objects) ? objects : []).filter((go) => {
+            if (!go || go.__removedFromEngine) return false;
+            if (!this.gameObjects.includes(go)) return false;
+            if (go.__edgeMeshReplaced === true) return false; // Intentional runtime mesh mutation.
+
+            const meshPath = typeof go.meshPath === 'string' ? go.meshPath.trim() : '';
+            if (!meshPath || !meshPath.toLowerCase().endsWith('.model')) return false;
+
+            const expectedCount = this._getExpectedRenderableCountForMeshPath(meshPath);
+            if (!Number.isFinite(expectedCount) || expectedCount <= 0) return false;
+
+            const ownedCount = this._countOwnedRenderableNodes(go);
+            return ownedCount > 0 && ownedCount < expectedCount;
+        });
+    }
+
+    async ensureRenderableGeometryForRoots(roots = [], options = {}) {
+        const candidates = this._collectRenderableMeshCandidatesFromRoots(roots);
+        if (candidates.length === 0) return { attempted: 0, repaired: 0, remaining: 0 };
+
+        const attemptLoadForObjects = async (objects, forceReload) => {
+            if (!Array.isArray(objects) || objects.length === 0) return;
+            const loadPromises = objects.map((go) => this.loadMeshForObject(go, forceReload)).filter(Boolean);
+            if (loadPromises.length > 0) {
+                await Promise.allSettled(loadPromises);
+            }
+            if (this.activeMeshOperations && this.activeMeshOperations.size > 0) {
+                await Promise.allSettled(Array.from(this.activeMeshOperations));
+            }
+        };
+
+        const initialMissing = this._getObjectsMissingRenderableGeometry(candidates);
+        const initialCountMismatch = this._getObjectsWithRenderableCountMismatch(candidates);
+        const initialRepairSet = Array.from(new Set([...initialMissing, ...initialCountMismatch]));
+        if (initialRepairSet.length === 0) {
+            return { attempted: 0, repaired: 0, remaining: 0 };
+        }
+
+        await attemptLoadForObjects(initialRepairSet, false);
+        let remainingMissing = this._getObjectsMissingRenderableGeometry(candidates);
+        let remainingCountMismatch = this._getObjectsWithRenderableCountMismatch(candidates);
+        const remainingRepairSet = Array.from(new Set([...remainingMissing, ...remainingCountMismatch]));
+        if (remainingRepairSet.length > 0 && options && options.forceRetry !== false) {
+            await attemptLoadForObjects(remainingRepairSet, true);
+            remainingMissing = this._getObjectsMissingRenderableGeometry(candidates);
+            remainingCountMismatch = this._getObjectsWithRenderableCountMismatch(candidates);
+        }
+
+        const repaired = initialRepairSet.length - (remainingMissing.length + remainingCountMismatch.length);
+        return {
+            attempted: initialRepairSet.length,
+            repaired: Math.max(0, repaired),
+            remaining: remainingMissing.length + remainingCountMismatch.length
+        };
+    }
+
     _instantiatePrefabNode(prefabData, position = null, parent = null, options = {}) {
         if (!prefabData || typeof prefabData !== 'object') return null;
 
@@ -5877,6 +6009,8 @@ export class Engine {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.preloader) return false;
         const absolutePath = this.absolutizePath(normalizedPath);
+        if (this.prefabRuntimeReady) this.prefabRuntimeReady.delete(normalizedPath);
+        if (this.pendingPrefabRuntimeReady) this.pendingPrefabRuntimeReady.delete(normalizedPath);
 
         if (typeof this.preloader.invalidateAsset === 'function') {
             return this.preloader.invalidateAsset(absolutePath, options);
@@ -5919,6 +6053,7 @@ export class Engine {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.preloader) return Promise.resolve(null);
         const forceReload = options && options.forceReload === true;
+        const preloadContext = options && options.preloadContext ? options.preloadContext : null;
 
         const absolutePath = this.absolutizePath(normalizedPath);
         return this.preloader.loadAsset(
@@ -5926,11 +6061,68 @@ export class Engine {
             absolutePath,
             async (res) => {
                 const prefabJson = JSON.parse(await res.text());
-                await this.preloadPrefabRuntimeAssets(prefabJson);
+                await this.preloadPrefabRuntimeAssets(prefabJson, {
+                    prefabPath: normalizedPath,
+                    preloadContext
+                });
+                if (this.prefabRuntimeReady) this.prefabRuntimeReady.add(normalizedPath);
                 return prefabJson;
             },
             { forceReload }
         );
+    }
+
+    isPrefabRuntimeReady(prefabRef) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabRuntimeReady) return false;
+        return this.prefabRuntimeReady.has(normalizedPath);
+    }
+
+    ensurePrefabRuntimeReady(prefabRef, options = {}) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath) return Promise.resolve(null);
+
+        const forceReload = options && options.forceReload === true;
+        if (!forceReload && this.pendingPrefabRuntimeReady && this.pendingPrefabRuntimeReady.has(normalizedPath)) {
+            return this.pendingPrefabRuntimeReady.get(normalizedPath);
+        }
+
+        const preloadContext = options && options.preloadContext ? options.preloadContext : null;
+        const ensurePromise = (async () => {
+            const cachedDefinition = this.getCachedPrefabDefinition(normalizedPath);
+            if (cachedDefinition && !forceReload) {
+                if (!this.isPrefabRuntimeReady(normalizedPath)) {
+                    await this.preloadPrefabRuntimeAssets(cachedDefinition, {
+                        prefabPath: normalizedPath,
+                        preloadContext
+                    });
+                    if (this.prefabRuntimeReady) this.prefabRuntimeReady.add(normalizedPath);
+                }
+                return cachedDefinition;
+            }
+
+            const requestedDefinition = await this.requestPrefabDefinition(normalizedPath, {
+                forceReload,
+                preloadContext
+            });
+            if (requestedDefinition && this.prefabRuntimeReady) {
+                this.prefabRuntimeReady.add(normalizedPath);
+            }
+            return requestedDefinition;
+        })()
+            .catch((error) => {
+                if (this.prefabRuntimeReady) this.prefabRuntimeReady.delete(normalizedPath);
+                throw error;
+            })
+            .finally(() => {
+                if (this.pendingPrefabRuntimeReady) this.pendingPrefabRuntimeReady.delete(normalizedPath);
+            });
+
+        if (this.pendingPrefabRuntimeReady) {
+            this.pendingPrefabRuntimeReady.set(normalizedPath, ensurePromise);
+        }
+
+        return ensurePromise;
     }
 
     _collectPrefabReferencePathsFromNode(prefabNode, result = new Set()) {
@@ -7823,6 +8015,7 @@ export class Engine {
         if (!this._isMeshLoadResultStillValid(gameObject, meshLoadToken)) return false;
         this.discoverMaterialSlots(gameObject, mesh);
         this.replaceGameObjectMesh(gameObject, mesh);
+        gameObject.__edgeMeshReplaced = false;
         return true;
     }
 
@@ -7927,9 +8120,13 @@ export class Engine {
             absolutePath = meshPath; // Use the trimmed path
             isEngineResource = true;
         } else {
-            // Project resources: use full file system path
-            const root = window.projectRoot || '';
-            absolutePath = root + '/' + gameObject.meshPath;
+            // Project resources: canonical absolute path.
+            // Important: do not string-concatenate root + meshPath here because
+            // leading-slash mesh paths ("/models/foo.model") produce double slashes
+            // and break cache-key matching against preload/asset cache entries.
+            const meshPath = gameObject.meshPath ? gameObject.meshPath.trim() : '';
+            absolutePath = this.absolutizePath(meshPath);
+            absolutePath = String(absolutePath || meshPath).replace(/\\/g, '/');
         }
 
 
@@ -8245,6 +8442,9 @@ export class Engine {
                     }
 
                     this.assetCache.set(absolutePath, model);
+                    if (this.modelRenderableCountCache) {
+                        this.modelRenderableCountCache.set(absolutePath, this._countRenderableNodesInObject3D(model));
+                    }
                     if (foundSlots.length > 0) {
                         this.materialDiscoveryCache.set(absolutePath, { slots: foundSlots, names: foundSlotNames });
                     }
@@ -14198,13 +14398,236 @@ export class Engine {
         return result;
     }
 
-    async preloadPrefabRuntimeAssets(prefabData) {
-        const normalizedPrefab = this.normalizePrefabData(prefabData);
-        const scriptPaths = new Set();
-        (normalizedPrefab.roots || []).forEach((root) => this._collectPrefabDefinitionScriptPaths(root, scriptPaths));
-        if (scriptPaths.size === 0) return normalizedPrefab;
+    _collectPrefabDefinitionModelPaths(prefabNode, result = new Set()) {
+        if (!prefabNode || typeof prefabNode !== 'object') return result;
 
-        await Promise.all(Array.from(scriptPaths, (scriptPath) => this.loadProjectScriptAsset(scriptPath)));
+        const meshPath = typeof prefabNode.meshPath === 'string'
+            ? prefabNode.meshPath.trim().replace(/\\/g, '/')
+            : '';
+        if (meshPath.toLowerCase().endsWith('.model')) {
+            result.add(meshPath);
+        }
+
+        if (Array.isArray(prefabNode.children)) {
+            prefabNode.children.forEach((child) => this._collectPrefabDefinitionModelPaths(child, result));
+        }
+        return result;
+    }
+
+    _collectPrefabDefinitionMaterialPaths(prefabNode, result = new Set()) {
+        if (!prefabNode || typeof prefabNode !== 'object') return result;
+
+        const pushPath = (value) => {
+            if (typeof value !== 'string') return;
+            const normalized = value.trim().replace(/\\/g, '/');
+            if (!normalized) return;
+            if (!normalized.toLowerCase().endsWith('.mat')) return;
+            result.add(normalized);
+        };
+
+        pushPath(prefabNode.materialPath);
+        if (Array.isArray(prefabNode.materialSlots)) {
+            prefabNode.materialSlots.forEach((slotPath) => pushPath(slotPath));
+        }
+
+        if (Array.isArray(prefabNode.children)) {
+            prefabNode.children.forEach((child) => this._collectPrefabDefinitionMaterialPaths(child, result));
+        }
+        return result;
+    }
+
+    _createPrefabRuntimePreloadContext() {
+        return {
+            processingPaths: new Set(),
+            completedPaths: new Set(),
+            modelLoads: new Map()
+        };
+    }
+
+    _resolveMeshAssetPathForRuntimePreload(meshPath) {
+        if (typeof meshPath !== 'string') return null;
+        const normalizedPath = meshPath.trim().replace(/\\/g, '/');
+        if (!normalizedPath) return null;
+
+        const extension = normalizedPath.toLowerCase().split('.').pop();
+        if (extension !== 'model') return null;
+
+        const isEngineResource = normalizedPath.includes('/engine/') || normalizedPath.startsWith('engine/');
+        const isProcedural = normalizedPath.includes('engine/editor/basicGeometry/');
+        let absolutePath = normalizedPath;
+
+        if (isEngineResource) {
+            const engineMatch = normalizedPath.match(/engine\/.+$/);
+            if (engineMatch) absolutePath = engineMatch[0];
+        } else {
+            absolutePath = this.absolutizePath(normalizedPath);
+        }
+
+        return {
+            meshPath: normalizedPath,
+            absolutePath: String(absolutePath || normalizedPath).replace(/\\/g, '/'),
+            isEngineResource,
+            isProcedural
+        };
+    }
+
+    async _preloadModelAssetForRuntime(meshPath, preloadContext = null) {
+        const resolved = this._resolveMeshAssetPathForRuntimePreload(meshPath);
+        if (!resolved || resolved.isProcedural) return null;
+
+        const cacheKey = resolved.absolutePath;
+        const normalizedMeshPath = resolved.meshPath || String(meshPath || '').replace(/\\/g, '/');
+        const prewarmCompanionAndSlotMaterials = async (persistedSlots = null) => {
+            // Warm convention materials (e.g. materials/Model_*.mat).
+            await this.ensureCompanionMaterialsLoaded(normalizedMeshPath).catch(() => null);
+            // Warm explicit persisted slot materials from .model metadata.
+            if (persistedSlots && Array.isArray(persistedSlots.slots) && persistedSlots.slots.length > 0) {
+                await Promise.all(
+                    persistedSlots.slots.map((slotPath) => {
+                        if (typeof slotPath !== 'string' || !slotPath.trim()) return null;
+                        return this.loadMaterial(slotPath).catch(() => null);
+                    })
+                );
+            }
+        };
+        if (this.assetCache.has(cacheKey)) {
+            const cachedModel = this.assetCache.get(cacheKey);
+            await prewarmCompanionAndSlotMaterials(null);
+            return cachedModel;
+        }
+
+        if (this.pendingLoads.has(cacheKey)) {
+            await this.pendingLoads.get(cacheKey);
+            const cachedModel = this.assetCache.get(cacheKey) || null;
+            await prewarmCompanionAndSlotMaterials(null);
+            return cachedModel;
+        }
+
+        if (preloadContext && preloadContext.modelLoads && preloadContext.modelLoads.has(cacheKey)) {
+            return preloadContext.modelLoads.get(cacheKey);
+        }
+
+        const loadPromise = (async () => {
+            const isAbsoluteEnginePath = /^[a-zA-Z]:/.test(cacheKey) && cacheKey.includes('/engine/');
+            const fetchUrl = (resolved.isEngineResource && !isAbsoluteEnginePath)
+                ? cacheKey
+                : `/fs/read?path=${encodeURIComponent(cacheKey)}`;
+
+            const response = await fetch(fetchUrl);
+            if (!response.ok) throw new Error(`HTTP ${response.status} loading .model ${cacheKey}`);
+
+            const modelData = await response.json();
+            const persistedSlots = this._extractModelSlotReferences(modelData);
+            const loader = new THREE.ObjectLoader();
+            const model = loader.parse(modelData);
+
+            this.assetCache.set(cacheKey, model);
+            if (this.modelRenderableCountCache) {
+                this.modelRenderableCountCache.set(cacheKey, this._countRenderableNodesInObject3D(model));
+            }
+            if (persistedSlots && Array.isArray(persistedSlots.slots) && Array.isArray(persistedSlots.names)) {
+                this.materialDiscoveryCache.set(cacheKey, {
+                    slots: [...persistedSlots.slots],
+                    names: [...persistedSlots.names]
+                });
+            }
+            await prewarmCompanionAndSlotMaterials(persistedSlots);
+
+            return model;
+        })();
+
+        if (preloadContext && preloadContext.modelLoads) {
+            preloadContext.modelLoads.set(cacheKey, loadPromise);
+        }
+
+        try {
+            return await loadPromise;
+        } finally {
+            if (preloadContext && preloadContext.modelLoads) {
+                preloadContext.modelLoads.delete(cacheKey);
+            }
+        }
+    }
+
+    async preloadPrefabRuntimeAssets(prefabData, options = {}) {
+        const normalizedPrefab = this.normalizePrefabData(prefabData);
+        const preloadContext = options && options.preloadContext
+            ? options.preloadContext
+            : this._createPrefabRuntimePreloadContext();
+        const currentPrefabPath = this.normalizePrefabAssetPath((options && options.prefabPath) || '');
+
+        if (currentPrefabPath && preloadContext.processingPaths.has(currentPrefabPath)) {
+            return normalizedPrefab;
+        }
+        if (currentPrefabPath && preloadContext.completedPaths.has(currentPrefabPath)) {
+            return normalizedPrefab;
+        }
+        if (currentPrefabPath) preloadContext.processingPaths.add(currentPrefabPath);
+
+        const scriptPaths = new Set();
+        const modelPaths = new Set();
+        const materialPaths = new Set();
+        (normalizedPrefab.roots || []).forEach((root) => {
+            this._collectPrefabDefinitionScriptPaths(root, scriptPaths);
+            this._collectPrefabDefinitionModelPaths(root, modelPaths);
+            this._collectPrefabDefinitionMaterialPaths(root, materialPaths);
+        });
+
+        const referencedPrefabPaths = this.collectPrefabReferencePaths(normalizedPrefab);
+
+        try {
+            const preloadJobs = [];
+
+            if (scriptPaths.size > 0) {
+                preloadJobs.push(
+                    Promise.all(
+                        Array.from(scriptPaths, (scriptPath) => this.loadProjectScriptAsset(scriptPath))
+                    )
+                );
+            }
+
+            if (modelPaths.size > 0) {
+                preloadJobs.push(
+                    Promise.all(
+                        Array.from(modelPaths, (modelPath) => (
+                            this._preloadModelAssetForRuntime(modelPath, preloadContext)
+                        ))
+                    )
+                );
+            }
+
+            if (materialPaths.size > 0) {
+                preloadJobs.push(
+                    Promise.all(
+                        Array.from(materialPaths, (materialPath) => this.loadMaterial(materialPath).catch(() => null))
+                    )
+                );
+            }
+
+            if (referencedPrefabPaths.length > 0) {
+                preloadJobs.push(
+                    Promise.all(
+                        referencedPrefabPaths.map((prefabPath) => {
+                            const normalizedPath = this.normalizePrefabAssetPath(prefabPath);
+                            if (!normalizedPath) return null;
+                            if (preloadContext.processingPaths.has(normalizedPath)) return null;
+                            if (preloadContext.completedPaths.has(normalizedPath)) return null;
+                            return this.ensurePrefabRuntimeReady(normalizedPath, { preloadContext });
+                        })
+                    )
+                );
+            }
+
+            if (preloadJobs.length > 0) {
+                await Promise.all(preloadJobs);
+            }
+        } finally {
+            if (currentPrefabPath) {
+                preloadContext.processingPaths.delete(currentPrefabPath);
+                preloadContext.completedPaths.add(currentPrefabPath);
+            }
+        }
+
         return normalizedPrefab;
     }
 
