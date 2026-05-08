@@ -3375,12 +3375,31 @@
             display: flex;
             cursor: pointer;
             box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
-            transition: border-color 0.2s;
+            transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
             height: 24px;
+            position: relative;
         }
 
         .logic-state-item.is-active {
             border-color: var(--editor-accent);
+            background: color-mix(in srgb, var(--editor-surface-1) 76%, var(--editor-accent) 24%);
+            box-shadow:
+                0 0 0 1px color-mix(in srgb, var(--editor-accent) 42%, transparent),
+                0 3px 10px rgba(0, 0, 0, 0.34);
+        }
+
+        .logic-state-item.is-active::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+            background: var(--editor-accent);
+        }
+
+        .logic-state-item.is-active .logic-state-item-header {
+            filter: brightness(1.36) saturate(1.36);
         }
 
         .logic-state-item-header {
@@ -4826,8 +4845,6 @@
 </body>
 
 </html>
-
-
 
 
 
