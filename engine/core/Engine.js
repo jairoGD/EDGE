@@ -306,6 +306,7 @@ export class Engine {
         this.fps = 0;
         this._lastFpsUpdate = 0;
         this._framesSinceUpdate = 0;
+        this._cachedStatsPanelMainHtml = '';
 
         this.stats = {
             physics: 0,
@@ -1080,56 +1081,68 @@ export class Engine {
         if (this.showFPS) {
             this._framesSinceUpdate++;
             const now = performance.now();
-            if (now - this._lastFpsUpdate > 500) { // Update every 500ms
-                this.fps = Math.round((this._framesSinceUpdate * 1000) / (now - this._lastFpsUpdate));
-
-                const frameTime = (now - this._lastFpsUpdate) / this._framesSinceUpdate;
-
+            const shouldRefreshMainStats = !this._cachedStatsPanelMainHtml
+                || !Number.isFinite(this._lastFpsUpdate)
+                || this._lastFpsUpdate <= 0
+                || (now - this._lastFpsUpdate) >= 500;
+            if (shouldRefreshMainStats) {
+                const elapsedSinceLast = this._lastFpsUpdate > 0 ? (now - this._lastFpsUpdate) : 0;
+                const measuredFrames = Math.max(1, this._framesSinceUpdate);
+                const frameTimeFromDelta = Number.isFinite(this.time?.deltaTime) && this.time.deltaTime > 0
+                    ? (this.time.deltaTime * 1000)
+                    : 0;
+                const frameTime = elapsedSinceLast > 0
+                    ? (elapsedSinceLast / measuredFrames)
+                    : Math.max(0.0001, frameTimeFromDelta || 16.67);
+                this.fps = Math.round(1000 / frameTime);
                 this._lastFpsUpdate = now;
                 this._framesSinceUpdate = 0;
 
-                const fpsEl = document.getElementById('fps-counter');
-                if (fpsEl) {
-                    const info = this.renderer.info;
-                    const debugRows = this._collectDebugStatsVariableRows();
-                    const maxDebugRows = 18;
-                    const debugRowsHtml = debugRows
-                        .slice(0, maxDebugRows)
-                        .map((entry) => (
-                            `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
-                            `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
-                            `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
-                            `</div>`
-                        ))
-                        .join('');
-                    const debugOverflowHtml = debugRows.length > maxDebugRows
-                        ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
-                        : '';
-                    const debugSectionHtml = debugRowsHtml
-                        ? `
-                            <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
-                            ${debugRowsHtml}
-                            ${debugOverflowHtml}
-                        `
-                        : '';
-                    fpsEl.innerHTML = `
-                        <div style="color: #fff; font-weight: bold; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.2); padding-bottom: 2px;">Engine Stats</div>
-                        <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
-                            <span>Frametime:</span><span style="color: #4ec9b0;">${frameTime.toFixed(2)}ms (${this.fps} fps)</span>
-                            <span>Physics:</span><span>${this.stats.physics.toFixed(2)}ms</span>
-                            <span>Logic:</span><span>${this.stats.logic.toFixed(2)}ms</span>
-                            <span>Scripts:</span><span>${this.stats.scripts.toFixed(2)}ms</span>
-                            <span>Anims:</span><span>${this.stats.animations.toFixed(2)}ms</span>
-                            <span>Render:</span><span>${this.stats.render.toFixed(2)}ms</span>
-                            <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px;"></div>
-                            <span>DrawCalls:</span><span style="color: #dcb67a;">${info.render.calls}</span>
-                            <span>Tris:</span><span>${info.render.triangles}</span>
-                            <span>Geometries:</span><span>${info.memory.geometries}</span>
-                            <span>Textures:</span><span>${info.memory.textures}</span>
-                            ${debugSectionHtml}
-                        </div>
-                    `;
-                }
+                const info = this.renderer.info;
+                this._cachedStatsPanelMainHtml = `
+                    <span>Frametime:</span><span style="color: #4ec9b0;">${frameTime.toFixed(2)}ms (${this.fps} fps)</span>
+                    <span>Physics:</span><span>${this.stats.physics.toFixed(2)}ms</span>
+                    <span>Logic:</span><span>${this.stats.logic.toFixed(2)}ms</span>
+                    <span>Scripts:</span><span>${this.stats.scripts.toFixed(2)}ms</span>
+                    <span>Anims:</span><span>${this.stats.animations.toFixed(2)}ms</span>
+                    <span>Render:</span><span>${this.stats.render.toFixed(2)}ms</span>
+                    <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px;"></div>
+                    <span>DrawCalls:</span><span style="color: #dcb67a;">${info.render.calls}</span>
+                    <span>Tris:</span><span>${info.render.triangles}</span>
+                    <span>Geometries:</span><span>${info.memory.geometries}</span>
+                    <span>Textures:</span><span>${info.memory.textures}</span>
+                `;
+            }
+
+            const fpsEl = document.getElementById('fps-counter');
+            if (fpsEl) {
+                const debugRows = this._collectDebugStatsVariableRows();
+                const maxDebugRows = 18;
+                const debugRowsHtml = debugRows
+                    .slice(0, maxDebugRows)
+                    .map((entry) => (
+                        `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+                        `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
+                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
+                        `</div>`
+                    ))
+                    .join('');
+                const debugOverflowHtml = debugRows.length > maxDebugRows
+                    ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
+                    : '';
+                const debugSectionHtml = debugRowsHtml
+                    ? `
+                        <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
+                        ${debugRowsHtml}
+                        ${debugOverflowHtml}
+                    `
+                    : '';
+                fpsEl.innerHTML = `
+                    <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
+                        ${this._cachedStatsPanelMainHtml}
+                        ${debugSectionHtml}
+                    </div>
+                `;
             }
         }
 
