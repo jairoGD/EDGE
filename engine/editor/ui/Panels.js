@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=108';
+import { LogicSystem } from '../logic/LogicSystem.js?v=109';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -41,6 +41,10 @@ function ensureEditorConsoleBridge() {
             }
             if (payload.type === 'logic-link-trace' && payload.trace) {
                 dispatchLogicLinkTrace(payload.trace);
+                return;
+            }
+            if (payload.type === 'logic-state-sync' && payload.state) {
+                dispatchLogicStateSync(payload.state);
             }
         };
         window.__editorConsoleBridge = channel;
@@ -73,6 +77,13 @@ function dispatchLogicLinkTrace(trace) {
     const logicSystem = window.logicSystemInstance;
     if (!logicSystem || typeof logicSystem.applyRuntimeExecutionTrace !== 'function') return;
     logicSystem.applyRuntimeExecutionTrace(trace);
+}
+
+function dispatchLogicStateSync(sync) {
+    if (typeof window === 'undefined' || !sync) return;
+    const logicSystem = window.logicSystemInstance;
+    if (!logicSystem || typeof logicSystem.applyRuntimeStateSync !== 'function') return;
+    logicSystem.applyRuntimeStateSync(sync);
 }
 
 function ensureEditorConsoleStore() {
@@ -558,6 +569,13 @@ if (typeof window !== 'undefined') {
         window.addEventListener('logic-link-trace', (event) => {
             const trace = event && event.detail ? event.detail : null;
             dispatchLogicLinkTrace(trace);
+        });
+    }
+    if (!window.__logicStateSyncEventBridgeInstalled) {
+        window.__logicStateSyncEventBridgeInstalled = true;
+        window.addEventListener('logic-state-sync', (event) => {
+            const sync = event && event.detail ? event.detail : null;
+            dispatchLogicStateSync(sync);
         });
     }
     window.refreshDebugPanel = refreshDebugPanel;

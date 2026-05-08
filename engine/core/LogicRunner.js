@@ -19,7 +19,7 @@ import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
 import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
-import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=3';
+import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=4';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
 
 const _cache = Symbol('logicCache');
@@ -141,6 +141,7 @@ export class LogicRunner {
                     : ''
             )
         });
+        this._lastLogicStateSyncByPath = new Map();
     }
 
     _cloneSpawnVectorInput(value) {
@@ -415,6 +416,8 @@ export class LogicRunner {
             try {
                 if (payload.type === 'logic-link-trace' && payload.trace) {
                     window.dispatchEvent(new CustomEvent('logic-link-trace', { detail: payload.trace }));
+                } else if (payload.type === 'logic-state-sync' && payload.state) {
+                    window.dispatchEvent(new CustomEvent('logic-state-sync', { detail: payload.state }));
                 }
             } catch (_error) {
                 // Ignore dispatch failures.
@@ -488,6 +491,109 @@ export class LogicRunner {
                 tPort
             }
         });
+    }
+
+    _normalizeLogicStateSyncPath(pathValue) {
+        return String(pathValue == null ? '' : pathValue)
+            .trim()
+            .replace(/\\/g, '/')
+            .replace(/\/+$/, '')
+            .toLowerCase();
+    }
+
+    _emitEditorLogicStateSync(scriptPath, stateId, options = {}) {
+        if (!this.engine || !this.engine.isPlaying) return false;
+
+        const safePath = String(scriptPath == null ? '' : scriptPath).trim().replace(/\\/g, '/');
+        const safeStateId = String(stateId == null ? '' : stateId).trim();
+        if (!safePath || !safeStateId) return false;
+
+        const normalizedPath = this._normalizeLogicStateSyncPath(safePath);
+        if (!normalizedPath) return false;
+
+        const now = Date.now();
+        const previous = this._lastLogicStateSyncByPath.get(normalizedPath) || null;
+        if (
+            previous
+            && previous.stateId === safeStateId
+            && (now - Number(previous.time || 0)) < 150
+        ) {
+            return false;
+        }
+        this._lastLogicStateSyncByPath.set(normalizedPath, { stateId: safeStateId, time: now });
+
+        this._postEditorBridgeMessage({
+            type: 'logic-state-sync',
+            state: {
+                time: now,
+                scriptPath: safePath,
+                stateId: safeStateId,
+                objectName: String(options.objectName || ''),
+                isGlobal: options.isGlobal === true,
+                isPlaying: true
+            }
+        });
+        return true;
+    }
+
+    _setRuntimeScriptActiveState(script, stateId, options = {}) {
+        if (!script) return false;
+        const safeStateId = String(stateId == null ? '' : stateId).trim();
+        if (!safeStateId) return false;
+
+        if (!script.state || typeof script.state !== 'object') {
+            script.state = {};
+        }
+
+        const previousStateId = String(script.state.activeStateId == null ? '' : script.state.activeStateId).trim();
+        script.state.activeStateId = safeStateId;
+        const changed = previousStateId !== safeStateId;
+        if (changed) {
+            const resolvedPath = String(
+                script.path
+                || options.scriptPath
+                || (this.context && this.context.script && this.context.script.path ? this.context.script.path : '')
+            ).trim();
+            if (resolvedPath) {
+                this._emitEditorLogicStateSync(resolvedPath, safeStateId, {
+                    objectName: options.objectName || (options.object && options.object.name ? String(options.object.name) : '') || (this.gameObject && this.gameObject.name ? String(this.gameObject.name) : ''),
+                    isGlobal: options.isGlobal === true
+                });
+            }
+        }
+        return changed;
+    }
+
+    _setActiveStateForContextLogic(logicData, stateId) {
+        const safeStateId = String(stateId == null ? '' : stateId).trim();
+        if (!safeStateId) return false;
+
+        if (this.context && this.context.script) {
+            this._setRuntimeScriptActiveState(this.context.script, safeStateId, {
+                objectName: this.gameObject && this.gameObject.name ? String(this.gameObject.name) : ''
+            });
+            return true;
+        }
+
+        if (!this.gameObject) return false;
+        if (!this.gameObject._logicStates) this.gameObject._logicStates = new Map();
+        this.gameObject._logicStates.set(logicData, safeStateId);
+        return true;
+    }
+
+    _setGlobalLogicActiveState(stateId) {
+        const runtimeScript = this.engine && this.engine.globalLogicRuntime
+            ? this.engine.globalLogicRuntime
+            : null;
+        if (!runtimeScript) return false;
+
+        this._setRuntimeScriptActiveState(runtimeScript, stateId, {
+            objectName: this.engine && this.engine.globalLogicHost && this.engine.globalLogicHost.name
+                ? String(this.engine.globalLogicHost.name)
+                : 'Global Logic',
+            isGlobal: true
+        });
+        return true;
     }
 
     _getCurrentGlobalVariables() {
@@ -1487,6 +1593,35 @@ export class LogicRunner {
         code += `    }\n`;
         code += `    const method = level === "error" ? "error" : "warn";\n`;
         code += `    console[method](diagnosticId, params || {}, details || "");\n`;
+        code += `};\n`;
+        code += `const __setScriptActiveState = (scriptRef, nextStateId, ownerObject = null, options = null) => {\n`;
+        code += `    const safeStateId = nextStateId == null ? "" : String(nextStateId).trim();\n`;
+        code += `    if (!scriptRef || !safeStateId) return false;\n`;
+        code += `    if (engine.logicRunner && typeof engine.logicRunner._setRuntimeScriptActiveState === "function") {\n`;
+        code += `        return !!engine.logicRunner._setRuntimeScriptActiveState(scriptRef, safeStateId, {\n`;
+        code += `            objectName: ownerObject && ownerObject.name ? String(ownerObject.name) : "",\n`;
+        code += `            isGlobal: !!(options && options.isGlobal)\n`;
+        code += `        });\n`;
+        code += `    }\n`;
+        code += `    if (!scriptRef.state || typeof scriptRef.state !== "object") scriptRef.state = {};\n`;
+        code += `    const prevState = scriptRef.state.activeStateId;\n`;
+        code += `    scriptRef.state.activeStateId = safeStateId;\n`;
+        code += `    return prevState !== safeStateId;\n`;
+        code += `};\n`;
+        code += `const __setContextActiveState = (nextStateId) => {\n`;
+        code += `    const safeStateId = nextStateId == null ? "" : String(nextStateId).trim();\n`;
+        code += `    if (!safeStateId) return false;\n`;
+        code += `    if (engine.logicRunner && typeof engine.logicRunner._setActiveStateForContextLogic === "function") {\n`;
+        code += `        return !!engine.logicRunner._setActiveStateForContextLogic(context && context.logicData ? context.logicData : null, safeStateId);\n`;
+        code += `    }\n`;
+        code += `    if (context && context.script) {\n`;
+        code += `        if (!context.script.state || typeof context.script.state !== "object") context.script.state = {};\n`;
+        code += `        context.script.state.activeStateId = safeStateId;\n`;
+        code += `        return true;\n`;
+        code += `    }\n`;
+        code += `    if (!gameObject._logicStates) gameObject._logicStates = new Map();\n`;
+        code += `    gameObject._logicStates.set(context && context.logicData ? context.logicData : null, safeStateId);\n`;
+        code += `    return true;\n`;
         code += `};\n`;
         code += `const __resolveNamedObject = (rawName, nodeData, nodeLabel) => {\n`;
         code += `    const objectName = rawName == null ? "" : String(rawName).trim();\n`;
@@ -2548,10 +2683,7 @@ export class LogicRunner {
                 : null;
             const __targetStateObj_${nid} = __matchState_${nid}(__targetLogicData_${nid} && __targetLogicData_${nid}.states, __stateKey_${nid});
             if (__targetStateObj_${nid} && __targetScript_${nid}) {
-                if (!__targetScript_${nid}.state || typeof __targetScript_${nid}.state !== 'object') {
-                    __targetScript_${nid}.state = {};
-                }
-                __targetScript_${nid}.state.activeStateId = __targetStateObj_${nid}.id;
+                __setScriptActiveState(__targetScript_${nid}, __targetStateObj_${nid}.id, __targetObject_${nid});
                 engine.logicRunner.execute(__targetObject_${nid}, __targetLogicData_${nid}, 'start', { script: __targetScript_${nid} });
                 __switched_${nid} = true;
             }
@@ -2560,13 +2692,7 @@ export class LogicRunner {
         if (!__switched_${nid} && !__hasTargetIntent_${nid}) {
             const __localStateObj_${nid} = __matchState_${nid}(context.logicData && context.logicData.states, __stateKey_${nid});
             if (__localStateObj_${nid}) {
-                if (context.script) {
-                    if (!context.script.state || typeof context.script.state !== 'object') context.script.state = {};
-                    context.script.state.activeStateId = __localStateObj_${nid}.id;
-                } else {
-                    if (!gameObject._logicStates) gameObject._logicStates = new Map();
-                    gameObject._logicStates.set(context.logicData, __localStateObj_${nid}.id);
-                }
+                __setContextActiveState(__localStateObj_${nid}.id);
                 engine.logicRunner.execute(gameObject, context.logicData, 'start', context);
             }
         }
@@ -2600,10 +2726,12 @@ export class LogicRunner {
             return (name && name === __stateKey_${nid}) || (id && id === __stateKey_${nid});
         }) || null;
         if (__runtimeScript_${nid} && __stateObj_${nid}) {
-            if (!__runtimeScript_${nid}.state || typeof __runtimeScript_${nid}.state !== 'object') {
-                __runtimeScript_${nid}.state = {};
-            }
-            __runtimeScript_${nid}.state.activeStateId = __stateObj_${nid}.id;
+            __setScriptActiveState(
+                __runtimeScript_${nid},
+                __stateObj_${nid}.id,
+                engine.globalLogicHost || null,
+                { isGlobal: true }
+            );
             if (engine.logicRunner && engine.globalLogicHost && __globalLogicData_${nid}) {
                 engine.logicRunner.execute(engine.globalLogicHost, __globalLogicData_${nid}, 'start', { script: __runtimeScript_${nid} });
             }
@@ -3789,17 +3917,19 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             getLogicStates: () => (logicData && Array.isArray(logicData.states) ? logicData.states : []),
             setActiveStateId: (stateId) => {
-                if (this.context && this.context.script && this.context.script.state) {
-                    this.context.script.state.activeStateId = stateId;
-                } else if (this.gameObject && this.gameObject._logicStates) {
-                    this.gameObject._logicStates.set(logicData, stateId);
-                }
+                this._setActiveStateForContextLogic(logicData, stateId);
             },
             executeStartForState: () => this.execute(this.gameObject, logicData, 'start', this.context),
             executeStartForTargetLogic: (targetObject, targetLogicData, targetScript) => {
                 if (!targetObject || !targetLogicData || !targetScript) return;
                 this.execute(targetObject, targetLogicData, 'start', { script: targetScript });
             },
+            setTargetLogicActiveStateId: (targetScript, stateId, targetObject = null) => (
+                this._setRuntimeScriptActiveState(targetScript, stateId, {
+                    object: targetObject || null,
+                    objectName: targetObject && targetObject.name ? String(targetObject.name) : ''
+                })
+            ),
             getGlobalLogicStates: () => {
                 const runtimeScript = this.engine && this.engine.globalLogicRuntime
                     ? this.engine.globalLogicRuntime
@@ -3814,11 +3944,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     ? this.engine.globalLogicRuntime
                     : null;
                 if (!runtimeScript) return false;
-                if (!runtimeScript.state || typeof runtimeScript.state !== 'object') {
-                    runtimeScript.state = {};
-                }
-                runtimeScript.state.activeStateId = stateId;
-                return true;
+                return this._setGlobalLogicActiveState(stateId);
             },
             executeStartForGlobalLogic: () => {
                 const runtimeScript = this.engine && this.engine.globalLogicRuntime

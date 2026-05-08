@@ -96,10 +96,14 @@ export class SpawnStateNodeExecutionService {
         const stateObj = this._resolveStateByNameOrId(targetStates, targetState);
         if (!stateObj) return false;
 
-        if (!targetScript.state || typeof targetScript.state !== 'object') {
-            targetScript.state = {};
+        if (typeof runtime.setTargetLogicActiveStateId === 'function') {
+            runtime.setTargetLogicActiveStateId(targetScript, stateObj.id, targetObject);
+        } else {
+            if (!targetScript.state || typeof targetScript.state !== 'object') {
+                targetScript.state = {};
+            }
+            targetScript.state.activeStateId = stateObj.id;
         }
-        targetScript.state.activeStateId = stateObj.id;
 
         if (typeof runtime.executeStartForTargetLogic === 'function') {
             runtime.executeStartForTargetLogic(targetObject, targetLogicData, targetScript);

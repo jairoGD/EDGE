@@ -2644,6 +2644,25 @@ export class LogicSystem {
         return currentPath.endsWith(incomingPath) || incomingPath.endsWith(currentPath);
     }
 
+    applyRuntimeStateSync(sync) {
+        if (!sync || typeof sync !== 'object') return false;
+        if (sync.isPlaying === false) return false;
+        if (!this._traceMatchesCurrentLogic(sync.scriptPath)) return false;
+
+        const rawStateId = String(sync.stateId == null ? '' : sync.stateId).trim();
+        if (!rawStateId) return false;
+
+        const targetState = this.states.find((state) => state && String(state.id || '') === rawStateId) || null;
+        if (!targetState) return false;
+
+        if (this.activeStateId === targetState.id && this.viewContext && this.viewContext.mode === 'state') {
+            return false;
+        }
+
+        this.switchState(targetState.id);
+        return true;
+    }
+
     applyRuntimeExecutionTrace(trace) {
         if (!trace || typeof trace !== 'object') return false;
         if (!this._traceMatchesCurrentLogic(trace.scriptPath)) return false;
