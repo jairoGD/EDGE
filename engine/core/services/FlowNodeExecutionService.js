@@ -22,7 +22,8 @@ export class FlowNodeExecutionService {
 
     _handleWait(node, runtime) {
         const timeMs = runtime.resolveData(node, 'time') || 0;
-        const repeat = runtime.resolveData(node, 'repeat');
+        const interval = runtime.resolveData(node, 'repeat');
+        const holdTrigger = !!runtime.resolveData(node, 'holdTrigger');
         const once = runtime.resolveData(node, 'once');
         const gameObject = runtime.gameObject || null;
         if (!gameObject) return { handled: true, stop: true };
@@ -32,9 +33,30 @@ export class FlowNodeExecutionService {
         const activeState = this._getActiveStateId(runtime);
 
         if (!timerData || timerData.stateId !== activeState) {
-            timerData = { acc: 0, hasTriggered: false, stateId: activeState };
+            timerData = { acc: 0, hasTriggered: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
             gameObject._EDGE_timers.set(node.id, timerData);
         }
+
+        const data = this._ensureNodeData(node);
+        if (timerData.holdOutputPendingClear) {
+            data.output = false;
+            timerData.holdOutputPendingClear = false;
+        }
+
+        if (holdTrigger) {
+            timerData.holdTrigger = true;
+            const onceLocked = !!once && !!timerData.hasTriggered;
+            if (!onceLocked && !timerData.holdRunning) {
+                timerData.acc = 0;
+                timerData.holdRunning = true;
+                if (!once) timerData.hasTriggered = false;
+            }
+            data.output = false;
+            return { handled: true, stop: true };
+        }
+
+        timerData.holdTrigger = false;
+        timerData.holdRunning = false;
 
         const dt = (this.engine && this.engine.time) ? ((Number(this.engine.time.deltaTime) || 0) * 1000) : 0;
         timerData.acc += dt;
@@ -43,7 +65,7 @@ export class FlowNodeExecutionService {
         let outputVal = false;
 
         if (timerData.acc >= timeMs) {
-            if (repeat) {
+            if (interval) {
                 shouldTrigger = true;
                 outputVal = true;
                 timerData.acc = timeMs > 0 ? (timerData.acc % timeMs) : 0;
@@ -59,7 +81,6 @@ export class FlowNodeExecutionService {
             }
         }
 
-        const data = this._ensureNodeData(node);
         data.output = outputVal;
 
         if (shouldTrigger && !runtime.skipFollow) {

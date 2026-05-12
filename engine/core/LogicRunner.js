@@ -2494,6 +2494,7 @@ export class LogicRunner {
             if (node.type === 'EDGE-wait') {
                 const timeStr = getVal('time');
                 const repeatStr = getVal('repeat');
+                const holdTriggerStr = getVal('holdTrigger');
                 const onceStr = getVal('once');
 
                 str += `
@@ -2502,31 +2503,49 @@ export class LogicRunner {
                     const activeState = (context && context.script && context.script.state) ? context.script.state.activeStateId : (self._logicStates ? self._logicStates.get(context.logicData) : null);
                     
                     if (!timerData || timerData.stateId !== activeState) {
-                        timerData = { acc: 0, hasTriggered: false, stateId: activeState };
+                        timerData = { acc: 0, hasTriggered: false, holdRunning: false, holdTrigger: false, holdOutputPendingClear: false, stateId: activeState };
                         self._EDGE_timers.set("${node.id}", timerData);
                     }
-
-                    const dt = (engine.time.deltaTime || 0) * 1000;
-                    timerData.acc += dt;
 
                     let shouldTrigger = false;
                     let outputVal = false;
                     const timeMs = parseFloat(${timeStr}) || 0;
+                    const holdTriggerEnabled = !!(${holdTriggerStr});
 
-                    if (timerData.acc >= timeMs) {
-                        if (${repeatStr}) {
-                            shouldTrigger = true;
-                            outputVal = true;
-                            timerData.acc -= timeMs;
-                        } else if (${onceStr}) {
-                            if (!timerData.hasTriggered) {
+                    if (timerData.holdOutputPendingClear) {
+                        outputVal = false;
+                        timerData.holdOutputPendingClear = false;
+                    }
+
+                    if (holdTriggerEnabled) {
+                        timerData.holdTrigger = true;
+                        const onceLocked = (!!(${onceStr})) && !!timerData.hasTriggered;
+                        if (!onceLocked && !timerData.holdRunning) {
+                            timerData.acc = 0;
+                            timerData.holdRunning = true;
+                            if (!(${onceStr})) timerData.hasTriggered = false;
+                        }
+                    } else {
+                        timerData.holdTrigger = false;
+                        timerData.holdRunning = false;
+                        const dt = (engine.time.deltaTime || 0) * 1000;
+                        timerData.acc += dt;
+
+                        if (timerData.acc >= timeMs) {
+                            if (${repeatStr}) {
                                 shouldTrigger = true;
                                 outputVal = true;
-                                timerData.hasTriggered = true;
+                                timerData.acc -= timeMs;
+                            } else if (${onceStr}) {
+                                if (!timerData.hasTriggered) {
+                                    shouldTrigger = true;
+                                    outputVal = true;
+                                    timerData.hasTriggered = true;
+                                }
+                            } else {
+                                shouldTrigger = true;
+                                outputVal = true;
                             }
-                        } else {
-                            shouldTrigger = true;
-                            outputVal = true;
                         }
                     }
 
@@ -3738,6 +3757,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (eventType === 'start') {
             logicData.__stateEntryCounter = (Number(logicData.__stateEntryCounter) || 0) + 1;
             this._resetStateTimers(gameObject, logicData, stateId);
+        }
+        if (eventType === 'update') {
+            this._processHeldWaitTimers(gameObject, logicData, index, stateId);
         }
 
         // Keep interpreter path when wire-trace debug is active so links can be highlighted precisely.
@@ -6636,6 +6658,49 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this._emitLogicLinkTrace(link, 'exec');
             const targetNode = index.nodes.get(link.tNode);
             if (targetNode) this._executeNodeSafely(targetNode, logicData, index, false, link.tPort);
+        });
+    }
+
+    _processHeldWaitTimers(gameObject, logicData, index, activeStateId) {
+        if (!gameObject || !index || !gameObject._EDGE_timers) return;
+        const dtMs = (this.engine && this.engine.time)
+            ? ((Number(this.engine.time.deltaTime) || 0) * 1000)
+            : 0;
+        if (!(dtMs > 0)) return;
+
+        const waitsToFire = [];
+        for (const [nodeId, timerData] of gameObject._EDGE_timers.entries()) {
+            if (!timerData || !timerData.holdTrigger) continue;
+            if (String(timerData.stateId || '') !== String(activeStateId || '')) continue;
+
+            const waitNode = index.nodes.get(nodeId);
+            if (!waitNode || waitNode.type !== 'EDGE-wait') continue;
+            if (!waitNode.data) waitNode.data = {};
+
+            if (timerData.holdOutputPendingClear) {
+                waitNode.data.output = false;
+                timerData.holdOutputPendingClear = false;
+            }
+            if (!timerData.holdRunning) continue;
+
+            const timeResolved = Number(this.resolveData(waitNode, 'time', logicData, null, index));
+            const timeMs = Number.isFinite(timeResolved) ? Math.max(0, timeResolved) : 0;
+            timerData.acc = (Number(timerData.acc) || 0) + Math.max(0, dtMs);
+
+            if (timerData.acc >= timeMs) {
+                timerData.acc = timeMs;
+                timerData.holdRunning = false;
+                timerData.hasTriggered = true;
+                waitNode.data.output = true;
+                timerData.holdOutputPendingClear = true;
+                waitsToFire.push(waitNode);
+            } else {
+                waitNode.data.output = false;
+            }
+        }
+
+        waitsToFire.forEach((waitNode) => {
+            this._followExec(waitNode, 'execOut', logicData, index);
         });
     }
 

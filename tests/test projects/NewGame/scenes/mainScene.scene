@@ -618,7 +618,7 @@
       "vars": [
         {
           "name": "newVar",
-          "type": "Float",
+          "type": "Int",
           "saveEnabled": false,
           "debugEnabled": false,
           "value": 0
@@ -1591,7 +1591,7 @@
         "Material"
       ],
       "materialUUIDs": [
-        "be2d60be-4cd2-4e5d-918f-ce16be312718"
+        "a1ca7db4-730c-426d-a93e-7244b47b0939"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
@@ -1727,6 +1727,91 @@
       "tags": [],
       "vars": [],
       "children": []
+    },
+    {
+      "name": "New Speaker",
+      "uuid": "5ccb73ec-ca47-4192-9fc9-d175f9a63262",
+      "type": "Speaker",
+      "invisible": false,
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 1.3913942972424913,
+          "z": 0
+        },
+        "rotation": {
+          "x": -0.1947482991361714,
+          "y": -0.4225807963631974,
+          "z": 0.11478347093449173
+        },
+        "scale": {
+          "x": 1.959434349196513,
+          "y": 1.959434349196513,
+          "z": 1.959434349196513
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "soundPath": "/sounds/紫苑_-追憶-.mp3",
+      "audio": {
+        "autoplay": true,
+        "loop": true,
+        "volume": 0.2,
+        "playbackRate": 1,
+        "refDistance": 2,
+        "maxDistance": 30,
+        "rolloffFactor": 1,
+        "distanceModel": "exponential",
+        "coneInner": 360,
+        "coneOuter": 360,
+        "coneOuterGain": 0
+      }
     }
   ],
   "initialCamera": "Main Camera"
