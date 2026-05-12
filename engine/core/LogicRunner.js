@@ -1628,7 +1628,13 @@ export class LogicRunner {
         if (this.engine && this.engine.isEditorMode) {
             jitUnsupportedTypes.add('EDGE-get-object');
         }
-        if (Array.from(index.nodes.values()).some(node => GUI_NODE_TYPES.has(node.type) || jitUnsupportedTypes.has(node.type))) return null;
+        if (Array.from(index.nodes.values()).some(node => (
+            GUI_NODE_TYPES.has(node.type)
+            || jitUnsupportedTypes.has(node.type)
+            || String(node.type || '').startsWith('EDGE-array-')
+            || String(node.type || '').startsWith('EDGE-dict-')
+            || String(node.type || '') === 'EDGE-get-database'
+        ))) return null;
 
         const entryNodes = index.entryNodesByEvent.get(eventType) || [];
 
@@ -4356,6 +4362,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-distance', 'EDGE-lerp-float', 'EDGE-lerp-vector',
                         'EDGE-random-int', 'EDGE-random-float', 'EDGE-normalize-vector',
                         'EDGE-vector-length', 'EDGE-dot-product', 'EDGE-get-active-camera',
+                        'EDGE-array-length', 'EDGE-array-get', 'EDGE-array-contains', 'EDGE-array-index-of',
+                        'EDGE-array-slice', 'EDGE-array-concat', 'EDGE-array-filter', 'EDGE-array-map',
+                        'EDGE-array-sort', 'EDGE-array-shuffle', 'EDGE-array-reverse', 'EDGE-array-unique',
+                        'EDGE-dict-get', 'EDGE-dict-has-key', 'EDGE-dict-keys', 'EDGE-dict-values', 'EDGE-dict-length',
+                        'EDGE-get-database',
                         'EDGE-get-time-scale', 'EDGE-is-valid', 'EDGE-reroute'
                     ];
                     if (dataTypes.includes(sNode.type) && !sourceNodeIsResolving) {

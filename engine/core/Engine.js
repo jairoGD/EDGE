@@ -6011,11 +6011,56 @@ export class Engine {
         return normalized;
     }
 
+    normalizeDatabaseAssetPath(databaseRef) {
+        if (typeof databaseRef !== 'string') return '';
+
+        let normalized = databaseRef.trim().replace(/\\/g, '/');
+        if (!normalized) return '';
+        if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('//')) return normalized;
+        if (!normalized.toLowerCase().endsWith('.db')) normalized += '.db';
+        if (!normalized.includes('/')) normalized = 'others/' + normalized;
+        return normalized;
+    }
+
     getCachedPrefabDefinition(prefabRef) {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.preloader) return null;
         const absolutePath = this.absolutizePath(normalizedPath);
         return this.preloader.getAsset(absolutePath);
+    }
+
+    getCachedDatabaseAsset(databaseRef) {
+        const normalizedPath = this.normalizeDatabaseAssetPath(databaseRef);
+        if (!normalizedPath || !this.preloader) return null;
+        const absolutePath = this.absolutizePath(normalizedPath);
+        const cached = this.preloader.getAsset(absolutePath);
+        return Array.isArray(cached) ? cached : null;
+    }
+
+    requestDatabaseAsset(databaseRef, options = {}) {
+        const normalizedPath = this.normalizeDatabaseAssetPath(databaseRef);
+        if (!normalizedPath || !this.preloader) return Promise.resolve(null);
+        const absolutePath = this.absolutizePath(normalizedPath);
+        if (!absolutePath) return Promise.resolve(null);
+        const forceReload = options && options.forceReload === true;
+
+        return this.preloader.loadAsset(
+            `/fs/read?path=${encodeURIComponent(absolutePath)}`,
+            absolutePath,
+            async (res) => {
+                const text = await res.text();
+                const content = String(text || '').trim();
+                if (!content) return [];
+                let parsed = null;
+                try {
+                    parsed = JSON.parse(content);
+                } catch (_jsonError) {
+                    parsed = Function('"use strict"; return (' + content + ');')();
+                }
+                return Array.isArray(parsed) ? parsed : [];
+            },
+            { forceReload }
+        );
     }
 
     invalidatePrefabDefinition(prefabRef, options = {}) {

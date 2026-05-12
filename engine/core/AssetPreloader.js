@@ -51,6 +51,29 @@ export class AssetPreloader {
                 }
             }];
         });
+        this.registerHandler('EDGE-get-database', (node) => {
+            const databaseRef = node && node.data ? node.data.path : '';
+            const normalizedPath = this.engine.normalizeDatabaseAssetPath(databaseRef);
+            if (!normalizedPath) return [];
+
+            const absolutePath = this.engine.absolutizePath(normalizedPath);
+            return [{
+                url: `/fs/read?path=${encodeURIComponent(absolutePath)}`,
+                cacheKey: absolutePath,
+                parser: async (res) => {
+                    const text = await res.text();
+                    const content = String(text || '').trim();
+                    if (!content) return [];
+                    let parsed = null;
+                    try {
+                        parsed = JSON.parse(content);
+                    } catch (_jsonError) {
+                        parsed = Function('"use strict"; return (' + content + ');')();
+                    }
+                    return Array.isArray(parsed) ? parsed : [];
+                }
+            }];
+        });
     }
 
     /**

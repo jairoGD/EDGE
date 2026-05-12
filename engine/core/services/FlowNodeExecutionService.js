@@ -274,6 +274,162 @@ export class FlowNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _toArrayReference(value) {
+        return Array.isArray(value) ? value : null;
+    }
+
+    _toDictionaryReference(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        return value;
+    }
+
+    _toDictionaryKey(rawKey) {
+        if (rawKey === null || rawKey === undefined) return '';
+        return String(rawKey);
+    }
+
+    _handleArraySet(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        const rawIndex = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
+        const value = runtime.resolveData(node, 'value');
+        if (list && rawIndex >= 0) {
+            list[rawIndex] = value;
+            data.arrayOut = list;
+        } else {
+            data.arrayOut = list || [];
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayPush(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        const value = runtime.resolveData(node, 'value');
+        if (list) {
+            list.push(value);
+            data.arrayOut = list;
+            data.length = list.length;
+        } else {
+            data.arrayOut = [];
+            data.length = 0;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayPop(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        if (list && list.length > 0) {
+            data.item = list.pop();
+            data.arrayOut = list;
+            data.length = list.length;
+        } else {
+            data.item = undefined;
+            data.arrayOut = list || [];
+            data.length = list ? list.length : 0;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayInsert(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        const rawIndex = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
+        const value = runtime.resolveData(node, 'value');
+        if (list) {
+            const index = Math.max(0, Math.min(list.length, rawIndex));
+            list.splice(index, 0, value);
+            data.arrayOut = list;
+            data.length = list.length;
+        } else {
+            data.arrayOut = [];
+            data.length = 0;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayRemoveAt(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        const rawIndex = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
+        if (list && rawIndex >= 0 && rawIndex < list.length) {
+            const removed = list.splice(rawIndex, 1);
+            data.item = removed.length > 0 ? removed[0] : undefined;
+            data.success = removed.length > 0;
+            data.arrayOut = list;
+            data.length = list.length;
+        } else {
+            data.item = undefined;
+            data.success = false;
+            data.arrayOut = list || [];
+            data.length = list ? list.length : 0;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayClear(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        if (list) list.length = 0;
+        data.arrayOut = list || [];
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleDictSet(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const dict = this._toDictionaryReference(runtime.resolveData(node, 'dict'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const value = runtime.resolveData(node, 'value');
+        if (dict && key) {
+            dict[key] = value;
+            data.dictOut = dict;
+            data.valueOut = value;
+        } else {
+            data.dictOut = dict || {};
+            data.valueOut = value;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleDictRemove(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const dict = this._toDictionaryReference(runtime.resolveData(node, 'dict'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        let removedValue = undefined;
+        let removed = false;
+        if (dict && key && Object.prototype.hasOwnProperty.call(dict, key)) {
+            removedValue = dict[key];
+            delete dict[key];
+            removed = true;
+        }
+        data.dictOut = dict || {};
+        data.value = removedValue;
+        data.success = removed;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleDictClear(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const dict = this._toDictionaryReference(runtime.resolveData(node, 'dict'));
+        if (dict) {
+            Object.keys(dict).forEach((key) => {
+                delete dict[key];
+            });
+        }
+        data.dictOut = dict || {};
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
 
@@ -288,6 +444,15 @@ export class FlowNodeExecutionService {
         if (node.type === 'EDGE-not-flow') return this._handleNotFlow(runtime);
         if (node.type === 'EDGE-sequence') return this._handleSequence(node, runtime);
         if (node.type === 'EDGE-for-each') return this._handleForEach(node, runtime);
+        if (node.type === 'EDGE-array-set') return this._handleArraySet(node, runtime);
+        if (node.type === 'EDGE-array-push') return this._handleArrayPush(node, runtime);
+        if (node.type === 'EDGE-array-pop') return this._handleArrayPop(node, runtime);
+        if (node.type === 'EDGE-array-insert') return this._handleArrayInsert(node, runtime);
+        if (node.type === 'EDGE-array-remove-at') return this._handleArrayRemoveAt(node, runtime);
+        if (node.type === 'EDGE-array-clear') return this._handleArrayClear(node, runtime);
+        if (node.type === 'EDGE-dict-set') return this._handleDictSet(node, runtime);
+        if (node.type === 'EDGE-dict-remove') return this._handleDictRemove(node, runtime);
+        if (node.type === 'EDGE-dict-clear') return this._handleDictClear(node, runtime);
 
         return { handled: false, stop: false };
     }

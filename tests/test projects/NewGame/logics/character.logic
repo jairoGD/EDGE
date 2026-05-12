@@ -89,7 +89,7 @@
                     "x": -219.93696984267842,
                     "y": 150.83057452824625,
                     "data": {
-                        "_dynamicPortCount": 5
+                        "_dynamicPortCount": 4
                     }
                 },
                 {
@@ -170,15 +170,6 @@
                         "level": false,
                         "state": "pressed",
                         "keyName": "jump"
-                    }
-                },
-                {
-                    "id": "node_kfboyn6dx",
-                    "type": "EDGE-print",
-                    "x": -228.8149484651405,
-                    "y": 475.34976765650913,
-                    "data": {
-                        "value": "seila"
                     }
                 },
                 {
@@ -296,13 +287,6 @@
                     "sPort": "output",
                     "tNode": "node_t8eicqm1y",
                     "tPort": "condition"
-                },
-                {
-                    "id": "link_bzck3viwm",
-                    "sNode": "node_vnimsauwh",
-                    "sPort": "dyn_3",
-                    "tNode": "node_kfboyn6dx",
-                    "tPort": "execIn"
                 },
                 {
                     "id": "link_v51a6mo1f",
@@ -1240,8 +1224,8 @@
     "activeStateId": "state_1777091344924",
     "startupStateId": "state_1777091344924",
     "transform": {
-        "x": 143.12831596961863,
-        "y": 220.00243103395644,
-        "zoom": 1.0514816984441995
+        "x": 480.06919654632844,
+        "y": -123.40164131437507,
+        "zoom": 0.7181761481075061
     }
 }

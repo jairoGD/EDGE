@@ -1730,7 +1730,8 @@ export class NodeRegistry {
             'EDGE-for-each': {
                 type: 'EDGE-for-each',
                 title: 'FOR EACH',
-                category: 'Logic',
+                category: 'Array',
+                description: 'Iterates through each array item and exposes the current item/index.',
                 color: '#444',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
@@ -1745,6 +1746,409 @@ export class NodeRegistry {
                     { id: 'execOut', label: 'Out', type: 'exec' },
                     { id: 'item', label: 'Item', type: 'object' },
                     { id: 'index', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-array-length': {
+                type: 'EDGE-array-length',
+                title: 'ARRAY LENGTH',
+                category: 'Array',
+                description: 'Returns the total number of items in an array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Length', type: 'int' }
+                ]
+            },
+            'EDGE-array-get': {
+                type: 'EDGE-array-get',
+                title: 'ARRAY GET',
+                category: 'Array',
+                description: 'Reads an item from the array by index.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Item', type: 'object' }
+                ]
+            },
+            'EDGE-array-set': {
+                type: 'EDGE-array-set',
+                title: 'ARRAY SET',
+                category: 'Array',
+                description: 'Writes a value to a specific index in the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-push': {
+                type: 'EDGE-array-push',
+                title: 'ARRAY PUSH',
+                category: 'Array',
+                description: 'Adds a value to the end of the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'length', label: 'Length', type: 'int' }
+                ]
+            },
+            'EDGE-array-pop': {
+                type: 'EDGE-array-pop',
+                title: 'ARRAY POP',
+                category: 'Array',
+                description: 'Removes and returns the last item of the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'length', label: 'Length', type: 'int' }
+                ]
+            },
+            'EDGE-array-insert': {
+                type: 'EDGE-array-insert',
+                title: 'ARRAY INSERT',
+                category: 'Array',
+                description: 'Inserts a value at the given index.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'length', label: 'Length', type: 'int' }
+                ]
+            },
+            'EDGE-array-remove-at': {
+                type: 'EDGE-array-remove-at',
+                title: 'ARRAY REMOVE AT',
+                category: 'Array',
+                description: 'Removes and returns the item at a specific index.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'length', label: 'Length', type: 'int' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-array-clear': {
+                type: 'EDGE-array-clear',
+                title: 'ARRAY CLEAR',
+                category: 'Array',
+                description: 'Removes all items from the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-contains': {
+                type: 'EDGE-array-contains',
+                title: 'ARRAY CONTAINS',
+                category: 'Array',
+                description: 'Checks whether the array contains a given value.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-array-index-of': {
+                type: 'EDGE-array-index-of',
+                title: 'ARRAY INDEX OF',
+                category: 'Array',
+                description: 'Returns the index of the value, or -1 when not found.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-array-slice': {
+                type: 'EDGE-array-slice',
+                title: 'ARRAY SLICE',
+                category: 'Array',
+                description: 'Creates a sub-array from start to end index.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'start', label: 'Start', type: 'int', inline: true, defaultValue: 0, step: 1 },
+                    { id: 'end', label: 'End', type: 'int', inline: true, defaultValue: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-concat': {
+                type: 'EDGE-array-concat',
+                title: 'ARRAY CONCAT',
+                category: 'Array',
+                description: 'Merges two arrays into a new array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'a', label: 'A', type: 'object' },
+                    { id: 'b', label: 'B', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-filter': {
+                type: 'EDGE-array-filter',
+                title: 'ARRAY FILTER',
+                category: 'Array',
+                description: 'Returns a new array containing only matching items.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['==', '!=', '>', '<', '>=', '<=', 'Contains'], defaultValue: '==' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-map': {
+                type: 'EDGE-array-map',
+                title: 'ARRAY MAP',
+                category: 'Array',
+                description: 'Transforms items and returns a new mapped array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Identity', 'To String', 'To Int', 'To Float', 'Uppercase', 'Lowercase', 'Negate Number', 'Not Boolean', 'Add', 'Subtract', 'Multiply', 'Divide'], defaultValue: 'Identity' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-sort': {
+                type: 'EDGE-array-sort',
+                title: 'ARRAY SORT',
+                category: 'Array',
+                description: 'Returns a sorted copy of the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'mode', label: 'Order', type: 'select', inline: true, options: ['Asc', 'Desc'], defaultValue: 'Asc' },
+                    { id: 'valueType', label: 'Type', type: 'select', inline: true, options: ['Auto', 'Number', 'String'], defaultValue: 'Auto' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-shuffle': {
+                type: 'EDGE-array-shuffle',
+                title: 'ARRAY SHUFFLE',
+                category: 'Array',
+                description: 'Returns a shuffled copy of the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-reverse': {
+                type: 'EDGE-array-reverse',
+                title: 'ARRAY REVERSE',
+                category: 'Array',
+                description: 'Returns a reversed copy of the array.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-array-unique': {
+                type: 'EDGE-array-unique',
+                title: 'ARRAY UNIQUE',
+                category: 'Array',
+                description: 'Returns a new array without duplicate values.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-get-database': {
+                type: 'EDGE-get-database',
+                title: 'GET DATABASE',
+                category: 'Array',
+                description: 'Loads an array from a .db file in the project.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'path', label: 'Path', type: 'database', inline: true, placeholder: 'others/data.db', description: 'Database path relative to project root.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Array', type: 'object' }
+                ]
+            },
+            'EDGE-dict-get': {
+                type: 'EDGE-dict-get',
+                title: 'DICT GET',
+                category: 'Dictionary',
+                description: 'Gets a value from a dictionary by key.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
+                    { id: 'defaultValue', label: 'Default', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-dict-set': {
+                type: 'EDGE-dict-set',
+                title: 'DICT SET',
+                category: 'Dictionary',
+                description: 'Sets a dictionary key to a value.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'dictOut', label: 'Dict', type: 'object' },
+                    { id: 'valueOut', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-dict-has-key': {
+                type: 'EDGE-dict-has-key',
+                title: 'DICT HAS KEY',
+                category: 'Dictionary',
+                description: 'Checks whether the dictionary contains a key.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-dict-remove': {
+                type: 'EDGE-dict-remove',
+                title: 'DICT REMOVE',
+                category: 'Dictionary',
+                description: 'Removes a key from the dictionary.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'dictOut', label: 'Dict', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'object' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-dict-keys': {
+                type: 'EDGE-dict-keys',
+                title: 'DICT KEYS',
+                category: 'Dictionary',
+                description: 'Returns an array with all dictionary keys.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'dict', label: 'Dict', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Keys', type: 'object' }
+                ]
+            },
+            'EDGE-dict-values': {
+                type: 'EDGE-dict-values',
+                title: 'DICT VALUES',
+                category: 'Dictionary',
+                description: 'Returns an array with all dictionary values.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'dict', label: 'Dict', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Values', type: 'object' }
+                ]
+            },
+            'EDGE-dict-length': {
+                type: 'EDGE-dict-length',
+                title: 'DICT LENGTH',
+                category: 'Dictionary',
+                description: 'Returns the number of keys in the dictionary.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'dict', label: 'Dict', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Length', type: 'int' }
+                ]
+            },
+            'EDGE-dict-clear': {
+                type: 'EDGE-dict-clear',
+                title: 'DICT CLEAR',
+                category: 'Dictionary',
+                description: 'Removes all keys from the dictionary.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'dict', label: 'Dict', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'dictOut', label: 'Dict', type: 'object' }
                 ]
             },
             'EDGE-compare': {
