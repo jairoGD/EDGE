@@ -45,6 +45,11 @@ export function createDebugDisplayController(options = {}) {
         if (!engine) return;
 
         engine.showFPS = !engine.showFPS;
+        if (engine.showFPS) {
+            engine._lastFpsUpdate = 0;
+            engine._framesSinceUpdate = 0;
+            engine._cachedStatsPanelMainHtml = '';
+        }
 
         // Per product decision, FPS counter stays hidden in editor window.
         const fpsEl = documentRef.getElementById('fps-counter');

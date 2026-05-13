@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=82';
+import { NodeRegistry } from './NodeRegistry.js?v=84';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
 
@@ -70,12 +70,14 @@ export class LogicSystem {
         this._runtimeFlowAnimIntervalMs = 50;
         this._runtimeFlowSpeedExec = 0.12;
         this._runtimeFlowSpeedData = 0.08;
+        this._stateDebugAutoSwitchEnabled = true;
 
         this.typeColors = {
             'exec': '#ffffff',
             'float': '#4fc1ff',
             'int': '#9cdcfe',
             'string': '#ce9178',
+            'database': '#ce9178',
             'sound': '#ce9178',
             'scene': '#ce9178',
             'prefab': '#ce9178',
@@ -2550,6 +2552,13 @@ export class LogicSystem {
         if (sType === 'any' || tType === 'any') return true;
         if (sType === 'object' || tType === 'object') return true;
 
+        // Prefab path is still a string path under the hood.
+        // Allow explicit string<->prefab links so dynamic prefab refs via vars/text work.
+        const stringLikeTypes = ['string', 'prefab'];
+        if (stringLikeTypes.includes(String(sType || '').toLowerCase()) && stringLikeTypes.includes(String(tType || '').toLowerCase())) {
+            return true;
+        }
+
         const numericTypes = ['float', 'int', 'number'];
         if (numericTypes.includes(sType) && numericTypes.includes(tType)) return true;
 
@@ -2635,6 +2644,34 @@ export class LogicSystem {
         if (!currentPath || !incomingPath) return true;
         if (currentPath === incomingPath) return true;
         return currentPath.endsWith(incomingPath) || incomingPath.endsWith(currentPath);
+    }
+
+    setStateDebugAutoSwitchEnabled(enabled = true) {
+        this._stateDebugAutoSwitchEnabled = enabled !== false;
+    }
+
+    isStateDebugAutoSwitchEnabled() {
+        return this._stateDebugAutoSwitchEnabled !== false;
+    }
+
+    applyRuntimeStateSync(sync) {
+        if (!sync || typeof sync !== 'object') return false;
+        if (sync.isPlaying === false) return false;
+        if (!this.isStateDebugAutoSwitchEnabled()) return false;
+        if (!this._traceMatchesCurrentLogic(sync.scriptPath)) return false;
+
+        const rawStateId = String(sync.stateId == null ? '' : sync.stateId).trim();
+        if (!rawStateId) return false;
+
+        const targetState = this.states.find((state) => state && String(state.id || '') === rawStateId) || null;
+        if (!targetState) return false;
+
+        if (this.activeStateId === targetState.id && this.viewContext && this.viewContext.mode === 'state') {
+            return false;
+        }
+
+        this.switchState(targetState.id);
+        return true;
     }
 
     applyRuntimeExecutionTrace(trace) {
@@ -4649,7 +4686,7 @@ export class LogicSystem {
                 matches.forEach(config => {
                     const label = getSearchLabel(config);
                     const item = this.createMenuItem(label);
-                    item.title = label;
+                    item.title = this._getNodeMenuItemTooltip(config, label);
                     item.onclick = () => { this.addNode(config.type, x, y); menu.remove(); };
                     listContainer.appendChild(item);
                 });
@@ -4684,6 +4721,7 @@ export class LogicSystem {
                     } else {
                         categories[catName].forEach((config) => {
                             const item = this.createMenuItem(config.title);
+                            item.title = this._getNodeMenuItemTooltip(config, config.title);
                             item.onclick = (e) => {
                                 e.stopPropagation();
                                 this.addNode(config.type, x, y);
@@ -4764,6 +4802,7 @@ export class LogicSystem {
             } else {
                 categories[catName].forEach((config) => {
                     const item = this.createMenuItem(config.title);
+                    item.title = this._getNodeMenuItemTooltip(config, config.title);
                     item.onclick = (e) => {
                         e.stopPropagation();
                         this.addNodeAtCenter(config.type);
@@ -4794,6 +4833,14 @@ export class LogicSystem {
         item.onmouseover = () => item.style.background = '#094771';
         item.onmouseout = () => item.style.background = 'transparent';
         return item;
+    }
+
+    _getNodeMenuItemTooltip(config, fallbackLabel = '') {
+        const safeFallback = String(fallbackLabel || '').trim();
+        const description = String(config && config.description ? config.description : '').trim();
+        if (description) return description;
+        if (safeFallback) return safeFallback;
+        return String(config && config.type ? config.type : '').trim();
     }
     deleteNodes(nodes, options = {}) {
         const recordHistory = options.recordHistory !== false;
@@ -6459,6 +6506,7 @@ const LogicUI = {
             else if (effectivePortType === 'material') container = this.createMaterialField(node, port);
             else if (effectivePortType === 'model') container = this.createModelField(node, port);
             else if (effectivePortType === 'prefab') container = this.createPrefabField(node, { ...port, type: 'prefab' });
+            else if (effectivePortType === 'database') container = this.createDatabaseField(node, { ...port, type: 'database' });
             else container = this.createStringField(node, { ...port, type: effectivePortType });
         } else {
             container = this.createBaseContainer();
@@ -7351,7 +7399,9 @@ const LogicUI = {
     _isSetStateLogicPickerPort(node, port) {
         if (!node || !port) return false;
         if (port.setStateLogicPicker === true) return true;
-        return String(node.type || '') === 'EDGE-set-state' && String(port.id || '') === 'logicPath';
+        const nodeType = String(node.type || '');
+        if (nodeType !== 'EDGE-set-state' && nodeType !== 'EDGE-get-state') return false;
+        return String(port.id || '') === 'logicPath';
     },
 
     _collectStateSuggestionsFromLogicData(logicData, originLabel = '') {
@@ -9790,6 +9840,72 @@ const LogicUI = {
                 input.value = finalPath;
                 this.notifyNodeDataChanged(node);
             }, ['.prefab']);
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createDatabaseField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'others/data.db';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) return;
+
+            const rootPath = window.projectRoot ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '') : 'C:/';
+            const othersRoot = rootPath + '/others';
+            window.showPicker('Select Database (.db)', othersRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, othersRoot)) {
+                    if (window.showToast) window.showToast('Only files inside the others folder can be selected.', 'warning');
+                    return;
+                }
+                if (!String(normalizedPickedPath).toLowerCase().endsWith('.db')) {
+                    if (window.showToast) window.showToast('Select a .db file', 'warning');
+                    return;
+                }
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, ['.db'], { rootPath: othersRoot });
         });
         container.appendChild(button);
 

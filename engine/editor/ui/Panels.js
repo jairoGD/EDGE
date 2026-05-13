@@ -1,5 +1,5 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=108';
+import { LogicSystem } from '../logic/LogicSystem.js?v=112';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=88';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=1';
 
@@ -41,6 +41,10 @@ function ensureEditorConsoleBridge() {
             }
             if (payload.type === 'logic-link-trace' && payload.trace) {
                 dispatchLogicLinkTrace(payload.trace);
+                return;
+            }
+            if (payload.type === 'logic-state-sync' && payload.state) {
+                dispatchLogicStateSync(payload.state);
             }
         };
         window.__editorConsoleBridge = channel;
@@ -73,6 +77,13 @@ function dispatchLogicLinkTrace(trace) {
     const logicSystem = window.logicSystemInstance;
     if (!logicSystem || typeof logicSystem.applyRuntimeExecutionTrace !== 'function') return;
     logicSystem.applyRuntimeExecutionTrace(trace);
+}
+
+function dispatchLogicStateSync(sync) {
+    if (typeof window === 'undefined' || !sync) return;
+    const logicSystem = window.logicSystemInstance;
+    if (!logicSystem || typeof logicSystem.applyRuntimeStateSync !== 'function') return;
+    logicSystem.applyRuntimeStateSync(sync);
 }
 
 function ensureEditorConsoleStore() {
@@ -558,6 +569,13 @@ if (typeof window !== 'undefined') {
         window.addEventListener('logic-link-trace', (event) => {
             const trace = event && event.detail ? event.detail : null;
             dispatchLogicLinkTrace(trace);
+        });
+    }
+    if (!window.__logicStateSyncEventBridgeInstalled) {
+        window.__logicStateSyncEventBridgeInstalled = true;
+        window.addEventListener('logic-state-sync', (event) => {
+            const sync = event && event.detail ? event.detail : null;
+            dispatchLogicStateSync(sync);
         });
     }
     window.refreshDebugPanel = refreshDebugPanel;
@@ -1076,6 +1094,30 @@ export function createPanelContent(type, panel) {
         };
         toolbar.appendChild(collapseAllBtn);
 
+        const stateDebugWrap = document.createElement('label');
+        stateDebugWrap.className = 'logic-state-debug-toggle';
+        stateDebugWrap.style.display = 'inline-flex';
+        stateDebugWrap.style.alignItems = 'center';
+        stateDebugWrap.style.gap = '6px';
+        stateDebugWrap.style.marginLeft = '2px';
+        stateDebugWrap.style.marginRight = '6px';
+        stateDebugWrap.style.cursor = 'pointer';
+        stateDebugWrap.title = 'States change automatically while the game is running.';
+
+        const stateDebugCheckbox = document.createElement('input');
+        stateDebugCheckbox.type = 'checkbox';
+        stateDebugCheckbox.checked = true;
+        stateDebugCheckbox.style.cursor = 'pointer';
+        stateDebugWrap.appendChild(stateDebugCheckbox);
+
+        const stateDebugLabel = document.createElement('span');
+        stateDebugLabel.textContent = 'State Debug';
+        stateDebugLabel.style.fontSize = '12px';
+        stateDebugLabel.style.color = 'var(--editor-text)';
+        stateDebugWrap.appendChild(stateDebugLabel);
+
+        toolbar.appendChild(stateDebugWrap);
+
         const nodeSearchWrap = document.createElement('div');
         nodeSearchWrap.className = 'logic-node-search-wrap';
         toolbar.appendChild(nodeSearchWrap);
@@ -1538,6 +1580,16 @@ export function createPanelContent(type, panel) {
         };
         container._panelSetVisible(true);
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
+        if (typeof logicSystem.setStateDebugAutoSwitchEnabled === 'function') {
+            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
+        }
+        if (typeof logicSystem.isStateDebugAutoSwitchEnabled === 'function') {
+            stateDebugCheckbox.checked = logicSystem.isStateDebugAutoSwitchEnabled();
+        }
+        stateDebugCheckbox.onchange = () => {
+            if (!logicSystem || typeof logicSystem.setStateDebugAutoSwitchEnabled !== 'function') return;
+            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
+        };
         emitLogicTraceSubscription();
         if (typeof window.refreshLogicStates === 'function') {
             window.refreshLogicStates();

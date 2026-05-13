@@ -15,40 +15,104 @@
                 {
                     "id": "node_o67zluvm2",
                     "type": "EDGE-update",
-                    "x": 105,
-                    "y": 270,
+                    "x": 333.53136899999913,
+                    "y": 204.4522430000003,
                     "data": {}
                 },
                 {
-                    "id": "node_fk5pxzc5y",
-                    "type": "EDGE-key",
-                    "x": 360.89749753900617,
-                    "y": 360.66112322236313,
+                    "id": "node_kndke24if",
+                    "type": "EDGE-get-database",
+                    "x": 470.2980217650466,
+                    "y": 501.0390770380655,
                     "data": {
-                        "level": false,
-                        "state": "pressed"
+                        "path": "/others/itens.db"
                     }
                 },
                 {
-                    "id": "node_v91mtplr0",
-                    "type": "EDGE-on-input",
-                    "x": 376.8415465390061,
-                    "y": 516.5584912223632,
+                    "id": "node_hsok60dat",
+                    "type": "EDGE-print",
+                    "x": 1185.9593527650438,
+                    "y": 276.54099003806635,
                     "data": {
-                        "level": false,
-                        "state": "pressed"
+                        "value": ""
+                    }
+                },
+                {
+                    "id": "node_q90mzywdu",
+                    "type": "EDGE-wait",
+                    "x": 575.7139917650463,
+                    "y": 202.04966188334248,
+                    "data": {
+                        "time": 1000,
+                        "repeat": true,
+                        "holdTrigger": false,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_25lra3dd1",
+                    "type": "EDGE-array-get",
+                    "x": 699.212505765046,
+                    "y": 460.4174771149091,
+                    "data": {
+                        "index": 0
+                    }
+                },
+                {
+                    "id": "node_rtodkwv9d",
+                    "type": "EDGE-dict-get",
+                    "x": 956.0757262402267,
+                    "y": 418.95504022257745,
+                    "data": {
+                        "key": "info"
                     }
                 }
             ],
-            "links": [],
+            "links": [
+                {
+                    "id": "link_9fq76aq9a",
+                    "sNode": "node_o67zluvm2",
+                    "sPort": "execOut",
+                    "tNode": "node_q90mzywdu",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_jb3n8xvz4",
+                    "sNode": "node_q90mzywdu",
+                    "sPort": "execOut",
+                    "tNode": "node_hsok60dat",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_r6edmxsjd",
+                    "sNode": "node_kndke24if",
+                    "sPort": "output",
+                    "tNode": "node_25lra3dd1",
+                    "tPort": "array"
+                },
+                {
+                    "id": "link_roa17wcxl",
+                    "sNode": "node_25lra3dd1",
+                    "sPort": "output",
+                    "tNode": "node_rtodkwv9d",
+                    "tPort": "dict"
+                },
+                {
+                    "id": "link_dlt8wlw5i",
+                    "sNode": "node_rtodkwv9d",
+                    "sPort": "output",
+                    "tNode": "node_hsok60dat",
+                    "tPort": "value"
+                }
+            ],
             "comment": ""
         }
     ],
     "activeStateId": "state_ih63pyw",
     "startupStateId": "state_ih63pyw",
     "transform": {
-        "x": -154.28838916010056,
-        "y": -373.8739818000005,
-        "zoom": 1.0000000000000009
+        "x": -135.9906812959623,
+        "y": -63.63354230711039,
+        "zoom": 0.6209213230591581
     }
 }

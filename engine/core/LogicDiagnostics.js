@@ -141,6 +141,7 @@ registerLogicDiagnosticMessages('en', {
     'logic.setActionSpeed.missingAction': 'SET ACTION SPEED could not find the requested action on "{objectName}".',
     'logic.variable.overwritten': 'NEW VAR found existing variable "{varName}" on "{objectName}" and overwrote it.',
     'logic.variable.alreadyExists': 'The variable "{varName}" already exists in the object "{objectName}".',
+    'logic.variable.operationTypeMismatch': '{nodeLabel} cannot apply "{operation}" to variable type "{variableType}" with value type "{valueType}".',
     'logic.trigger.invalidOwnerType': 'ON TRIGGER nodes only run on objects whose Physics Type is Trigger. "{objectName}" is not Trigger.',
     'logic.playSound.missingPath': 'PLAY SOUND requires a sound asset path.',
     'logic.replaceMesh.failed': 'REPLACE MESH failed.',

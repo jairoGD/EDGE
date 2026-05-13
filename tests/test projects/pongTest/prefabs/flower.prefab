@@ -79,7 +79,13 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/logics/flower.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [
         "flower"
       ],

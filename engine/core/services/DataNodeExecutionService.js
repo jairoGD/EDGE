@@ -53,6 +53,383 @@ export class DataNodeExecutionService {
         return min + (Math.random() * (max - min));
     }
 
+    _toArray(value) {
+        if (Array.isArray(value)) return value;
+        if (value === null || value === undefined) return [];
+        return [value];
+    }
+
+    _toArrayIndex(rawIndex, length = 0) {
+        const index = Math.trunc(Number(rawIndex) || 0);
+        if (length <= 0) return index;
+        return Math.max(0, Math.min(length - 1, index));
+    }
+
+    _toDictionary(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        return value;
+    }
+
+    _toDictionaryKey(rawKey) {
+        if (rawKey === null || rawKey === undefined) return '';
+        return String(rawKey);
+    }
+
+    _cloneArrayShallow(list) {
+        return Array.isArray(list) ? list.slice() : [];
+    }
+
+    _isEqualValue(a, b, runtime) {
+        const aNum = runtime.toComparableNumber(a);
+        const bNum = runtime.toComparableNumber(b);
+        if (aNum !== null && bNum !== null) return aNum === bNum;
+        return runtime.toComparableString(a) === runtime.toComparableString(b);
+    }
+
+    _handleArrayLength(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const data = this._ensureNodeData(node);
+        data.output = array.length;
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayGet(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const index = this._toArrayIndex(runtime.resolveData(node, 'index'), array.length);
+        const data = this._ensureNodeData(node);
+        data.output = array[index];
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayContains(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const value = runtime.resolveData(node, 'value');
+        const data = this._ensureNodeData(node);
+        data.output = array.some((item) => this._isEqualValue(item, value, runtime));
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayIndexOf(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const value = runtime.resolveData(node, 'value');
+        const data = this._ensureNodeData(node);
+        let foundIndex = -1;
+        for (let i = 0; i < array.length; i++) {
+            if (this._isEqualValue(array[i], value, runtime)) {
+                foundIndex = i;
+                break;
+            }
+        }
+        data.output = foundIndex;
+        return { handled: true, stop: false };
+    }
+
+    _handleArraySlice(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const startRaw = Math.trunc(Number(runtime.resolveData(node, 'start')) || 0);
+        const endRaw = Math.trunc(Number(runtime.resolveData(node, 'end')) || 0);
+        const data = this._ensureNodeData(node);
+        if (!Number.isFinite(endRaw) || endRaw === 0) {
+            data.output = array.slice(startRaw);
+        } else {
+            data.output = array.slice(startRaw, endRaw);
+        }
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayConcat(node, runtime) {
+        const a = this._toArray(runtime.resolveData(node, 'a'));
+        const b = this._toArray(runtime.resolveData(node, 'b'));
+        const data = this._ensureNodeData(node);
+        data.output = a.concat(b);
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayFilter(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const mode = String(runtime.resolveData(node, 'mode') || '==');
+        const value = runtime.resolveData(node, 'value');
+        const valueNum = runtime.toComparableNumber(value);
+        const valueStr = runtime.toComparableString(value);
+        const data = this._ensureNodeData(node);
+
+        data.output = array.filter((item) => {
+            const itemNum = runtime.toComparableNumber(item);
+            const itemStr = runtime.toComparableString(item);
+            switch (mode) {
+                case '==':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum === valueNum) : (itemStr === valueStr);
+                case '!=':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum !== valueNum) : (itemStr !== valueStr);
+                case '>':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum > valueNum) : (itemStr > valueStr);
+                case '<':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum < valueNum) : (itemStr < valueStr);
+                case '>=':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum >= valueNum) : (itemStr >= valueStr);
+                case '<=':
+                    return (itemNum !== null && valueNum !== null) ? (itemNum <= valueNum) : (itemStr <= valueStr);
+                case 'Contains':
+                    return itemStr.includes(valueStr);
+                default:
+                    return false;
+            }
+        });
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayMap(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const mode = String(runtime.resolveData(node, 'mode') || 'Identity');
+        const valueRaw = runtime.resolveData(node, 'value');
+        const valueNumber = Number(valueRaw);
+        const data = this._ensureNodeData(node);
+
+        data.output = array.map((item) => {
+            switch (mode) {
+                case 'To String':
+                    return item == null ? '' : String(item);
+                case 'To Int': {
+                    const n = Number(item);
+                    return Number.isFinite(n) ? Math.trunc(n) : 0;
+                }
+                case 'To Float': {
+                    const n = Number(item);
+                    return Number.isFinite(n) ? n : 0;
+                }
+                case 'Uppercase':
+                    return String(item == null ? '' : item).toUpperCase();
+                case 'Lowercase':
+                    return String(item == null ? '' : item).toLowerCase();
+                case 'Negate Number': {
+                    const n = Number(item);
+                    return Number.isFinite(n) ? -n : 0;
+                }
+                case 'Not Boolean':
+                    return !item;
+                case 'Add': {
+                    const n = Number(item);
+                    return Number.isFinite(n) && Number.isFinite(valueNumber) ? (n + valueNumber) : n;
+                }
+                case 'Subtract': {
+                    const n = Number(item);
+                    return Number.isFinite(n) && Number.isFinite(valueNumber) ? (n - valueNumber) : n;
+                }
+                case 'Multiply': {
+                    const n = Number(item);
+                    return Number.isFinite(n) && Number.isFinite(valueNumber) ? (n * valueNumber) : n;
+                }
+                case 'Divide': {
+                    const n = Number(item);
+                    if (!Number.isFinite(n) || !Number.isFinite(valueNumber) || valueNumber === 0) return n;
+                    return n / valueNumber;
+                }
+                case 'Identity':
+                default:
+                    return item;
+            }
+        });
+        return { handled: true, stop: false };
+    }
+
+    _handleArraySort(node, runtime) {
+        const array = this._cloneArrayShallow(this._toArray(runtime.resolveData(node, 'array')));
+        const mode = String(runtime.resolveData(node, 'mode') || 'Asc');
+        const valueType = String(runtime.resolveData(node, 'valueType') || 'Auto');
+        const dir = mode === 'Desc' ? -1 : 1;
+        const data = this._ensureNodeData(node);
+
+        array.sort((a, b) => {
+            if (valueType === 'Number') {
+                const na = Number(a);
+                const nb = Number(b);
+                const av = Number.isFinite(na) ? na : 0;
+                const bv = Number.isFinite(nb) ? nb : 0;
+                if (av === bv) return 0;
+                return av > bv ? dir : -dir;
+            }
+            if (valueType === 'String') {
+                const av = String(a == null ? '' : a);
+                const bv = String(b == null ? '' : b);
+                if (av === bv) return 0;
+                return av > bv ? dir : -dir;
+            }
+
+            const na = runtime.toComparableNumber(a);
+            const nb = runtime.toComparableNumber(b);
+            if (na !== null && nb !== null) {
+                if (na === nb) return 0;
+                return na > nb ? dir : -dir;
+            }
+            const av = runtime.toComparableString(a);
+            const bv = runtime.toComparableString(b);
+            if (av === bv) return 0;
+            return av > bv ? dir : -dir;
+        });
+
+        data.output = array;
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayShuffle(node, runtime) {
+        const array = this._cloneArrayShallow(this._toArray(runtime.resolveData(node, 'array')));
+        for (let i = array.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const temp = array[i];
+            array[i] = array[j];
+            array[j] = temp;
+        }
+        const data = this._ensureNodeData(node);
+        data.output = array;
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayReverse(node, runtime) {
+        const array = this._cloneArrayShallow(this._toArray(runtime.resolveData(node, 'array')));
+        const data = this._ensureNodeData(node);
+        data.output = array.reverse();
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayUnique(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const output = [];
+        for (let i = 0; i < array.length; i++) {
+            const item = array[i];
+            if (!output.some((existing) => this._isEqualValue(existing, item, runtime))) {
+                output.push(item);
+            }
+        }
+        const data = this._ensureNodeData(node);
+        data.output = output;
+        return { handled: true, stop: false };
+    }
+
+    _handleDictGet(node, runtime) {
+        const dict = this._toDictionary(runtime.resolveData(node, 'dict'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const fallback = runtime.resolveData(node, 'defaultValue');
+        const data = this._ensureNodeData(node);
+        if (!dict || !key) {
+            data.output = fallback;
+            return { handled: true, stop: false };
+        }
+        data.output = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : fallback;
+        return { handled: true, stop: false };
+    }
+
+    _handleDictHasKey(node, runtime) {
+        const dict = this._toDictionary(runtime.resolveData(node, 'dict'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const data = this._ensureNodeData(node);
+        data.output = !!(dict && key && Object.prototype.hasOwnProperty.call(dict, key));
+        return { handled: true, stop: false };
+    }
+
+    _handleDictKeys(node, runtime) {
+        const dict = this._toDictionary(runtime.resolveData(node, 'dict'));
+        const data = this._ensureNodeData(node);
+        data.output = dict ? Object.keys(dict) : [];
+        return { handled: true, stop: false };
+    }
+
+    _handleDictValues(node, runtime) {
+        const dict = this._toDictionary(runtime.resolveData(node, 'dict'));
+        const data = this._ensureNodeData(node);
+        data.output = dict ? Object.values(dict) : [];
+        return { handled: true, stop: false };
+    }
+
+    _handleDictLength(node, runtime) {
+        const dict = this._toDictionary(runtime.resolveData(node, 'dict'));
+        const data = this._ensureNodeData(node);
+        data.output = dict ? Object.keys(dict).length : 0;
+        return { handled: true, stop: false };
+    }
+
+    _parseDatabaseContent(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return [];
+        let parsed = null;
+        try {
+            parsed = JSON.parse(text);
+        } catch (_jsonError) {
+            parsed = Function('"use strict"; return (' + text + ');')();
+        }
+        if (!Array.isArray(parsed)) return [];
+        return parsed;
+    }
+
+    _handleGetDatabase(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const rawPath = String(runtime.resolveData(node, 'path') || '').trim();
+        const normalizedPath = this.engine && typeof this.engine.normalizeDatabaseAssetPath === 'function'
+            ? this.engine.normalizeDatabaseAssetPath(rawPath)
+            : rawPath.replace(/\\/g, '/');
+
+        if (!normalizedPath) {
+            data.output = [];
+            data._dbPath = '';
+            data._dbAbsolutePath = '';
+            data._dbCache = [];
+            data._dbLoadPromise = null;
+            return { handled: true, stop: false };
+        }
+
+        const absolutePath = this.engine && typeof this.engine.absolutizePath === 'function'
+            ? this.engine.absolutizePath(normalizedPath)
+            : normalizedPath;
+        const shouldReload = data._dbAbsolutePath !== absolutePath;
+
+        const cachedAsset = this.engine && typeof this.engine.getCachedDatabaseAsset === 'function'
+            ? this.engine.getCachedDatabaseAsset(normalizedPath)
+            : null;
+        if (Array.isArray(cachedAsset)) {
+            data._dbCache = cachedAsset;
+            data._dbAbsolutePath = absolutePath;
+            data._dbPath = normalizedPath;
+            data._dbLoading = false;
+            data._dbLoadPromise = null;
+            data.output = cachedAsset;
+            return { handled: true, stop: false };
+        }
+
+        if (shouldReload) {
+            data._dbAbsolutePath = absolutePath;
+            data._dbPath = normalizedPath;
+            data._dbCache = Array.isArray(data._dbCache) ? data._dbCache : [];
+            data._dbLoading = false;
+            data._dbLoadPromise = null;
+        }
+
+        if (!data._dbLoadPromise && !data._dbLoading) {
+            data._dbLoading = true;
+            const loadPromise = (this.engine && typeof this.engine.requestDatabaseAsset === 'function')
+                ? this.engine.requestDatabaseAsset(normalizedPath)
+                : fetch('/fs/read?path=' + encodeURIComponent(absolutePath))
+                    .then((response) => {
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        return response.text();
+                    })
+                    .then((content) => this._parseDatabaseContent(content));
+
+            data._dbLoadPromise = Promise.resolve(loadPromise)
+                .then((loaded) => {
+                    data._dbCache = Array.isArray(loaded) ? loaded : [];
+                })
+                .catch((_error) => {
+                    data._dbCache = [];
+                })
+                .finally(() => {
+                    data._dbLoading = false;
+                    data._dbLoadPromise = null;
+                });
+        }
+
+        data.output = Array.isArray(data._dbCache) ? data._dbCache : [];
+        return { handled: true, stop: false };
+    }
+
     _handleCompare(node, runtime) {
         const a = runtime.resolveData(node, 'a');
         const op = runtime.resolveData(node, 'op');
@@ -527,6 +904,24 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-normalize-vector') return this._handleNormalizeVector(node, runtime);
         if (node.type === 'EDGE-vector-length') return this._handleVectorLength(node, runtime);
         if (node.type === 'EDGE-dot-product') return this._handleDotProduct(node, runtime);
+        if (node.type === 'EDGE-array-length') return this._handleArrayLength(node, runtime);
+        if (node.type === 'EDGE-array-get') return this._handleArrayGet(node, runtime);
+        if (node.type === 'EDGE-array-contains') return this._handleArrayContains(node, runtime);
+        if (node.type === 'EDGE-array-index-of') return this._handleArrayIndexOf(node, runtime);
+        if (node.type === 'EDGE-array-slice') return this._handleArraySlice(node, runtime);
+        if (node.type === 'EDGE-array-concat') return this._handleArrayConcat(node, runtime);
+        if (node.type === 'EDGE-array-filter') return this._handleArrayFilter(node, runtime);
+        if (node.type === 'EDGE-array-map') return this._handleArrayMap(node, runtime);
+        if (node.type === 'EDGE-array-sort') return this._handleArraySort(node, runtime);
+        if (node.type === 'EDGE-array-shuffle') return this._handleArrayShuffle(node, runtime);
+        if (node.type === 'EDGE-array-reverse') return this._handleArrayReverse(node, runtime);
+        if (node.type === 'EDGE-array-unique') return this._handleArrayUnique(node, runtime);
+        if (node.type === 'EDGE-get-database') return this._handleGetDatabase(node, runtime);
+        if (node.type === 'EDGE-dict-get') return this._handleDictGet(node, runtime);
+        if (node.type === 'EDGE-dict-has-key') return this._handleDictHasKey(node, runtime);
+        if (node.type === 'EDGE-dict-keys') return this._handleDictKeys(node, runtime);
+        if (node.type === 'EDGE-dict-values') return this._handleDictValues(node, runtime);
+        if (node.type === 'EDGE-dict-length') return this._handleDictLength(node, runtime);
 
         return { handled: false, stop: false };
     }

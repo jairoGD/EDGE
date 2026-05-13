@@ -1270,7 +1270,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             position: fixed;
             top: 10px;
             right: 10px;
-            background: rgba(30, 30, 30, 0.85);
+            background: rgba(20, 20, 20, 0.4);
             color: #ddd;
             padding: 10px;
             border-radius: 4px;
