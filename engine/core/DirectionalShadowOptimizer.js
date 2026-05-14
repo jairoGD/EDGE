@@ -208,7 +208,7 @@ export class DirectionalShadowOptimizer {
 
         for (let i = 0; i < this.engine.gameObjects.length; i++) {
             const go = this.engine.gameObjects[i];
-            if (!go || !go.mesh || go.invisible) continue;
+            if (!go || !go.mesh || go.runtimeInvisible || go.invisible) continue;
 
             let priority = 0;
             if (Array.isArray(go.tags) && go.tags.some((tag) => String(tag).trim().toLowerCase() === 'player')) {
@@ -680,7 +680,7 @@ export class DirectionalShadowOptimizer {
 
         for (let i = 0; i < this.engine.gameObjects.length; i++) {
             const go = this.engine.gameObjects[i];
-            if (!go || !go.mesh || go.invisible) continue;
+            if (!go || !go.mesh || go.runtimeInvisible || go.invisible) continue;
             const dynamicPhysics = go.physicsType && !['NONE', 'STATIC', 'TRIGGER'].includes(go.physicsType);
             const dynamicAnimation = !!go.mixer;
             const dynamicScripts = Array.isArray(go.scripts) && go.scripts.some((script) => script && script.enabled);

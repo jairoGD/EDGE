@@ -34,6 +34,10 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                     </div>
                     <button class="gc-btn-small" onclick="window.updateModelList().then(refreshInspector)" title="Refresh Model List" style="font-size: 10px;">?</button>
                 </div>
+                <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
+                    <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Invisible</label>
+                    <input type="checkbox" id="inspector-model-invisible" ${obj.runtimeInvisible ? 'checked' : ''} style="cursor: pointer;" title="Set Visibility Ingame">
+                </div>
             </div>
         `;
 

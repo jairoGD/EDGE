@@ -1822,6 +1822,7 @@ export class Engine {
                 }
 
                 this._syncEditorEmptyGizmo(go);
+                this.syncGameObjectEditorRenderMode(go);
 
                 if (go.editorHelper) {
                     // Safety: Ensure helper is in scene (handles cases where scene wasn't ready during construction)
@@ -5228,10 +5229,10 @@ export class Engine {
             }
         }
 
-        // Apply object invisibility
+        // Apply object invisibility (editor/runtime use independent flags)
         for (let i = 0; i < this.gameObjects.length; i++) {
             const go = this.gameObjects[i];
-            if (go.mesh) go.mesh.visible = go.enabled !== false && !go.invisible;
+            if (go.mesh) go.mesh.visible = go.enabled !== false && !this._isGameObjectHiddenForCurrentMode(go);
         }
 
         // Reset stats at the start of the frame (autoReset is false)
@@ -6553,6 +6554,265 @@ export class Engine {
         existingHelper.visible = true;
     }
 
+    _isGameObjectHiddenForCurrentMode(go) {
+        if (!go) return false;
+        if (this.isPlaying) return !!go.runtimeInvisible;
+        return !!go.invisible;
+    }
+
+    _normalizeEditorRenderMode(value) {
+        const token = String(value || 'Shaded').trim().toLowerCase();
+        if (token === 'wire') return 'Wire';
+        if (token === 'bounds') return 'Bounds';
+        return 'Shaded';
+    }
+
+    _isInsideForeignGameObjectSubtree(owner, node) {
+        let cursor = node;
+        while (cursor && owner && owner.mesh && cursor !== owner.mesh) {
+            const linkedOwner = cursor.userData && cursor.userData.gameObject;
+            if (linkedOwner && linkedOwner !== owner && linkedOwner.mesh === cursor) return true;
+            cursor = cursor.parent || null;
+        }
+        return false;
+    }
+
+    _collectOwnedRenderableNodes(go) {
+        if (!go || !go.mesh) return [];
+        const nodes = [];
+        go.mesh.traverse((node) => {
+            if (!node) return;
+            if (node.userData && node.userData.isHelper) return;
+            if (!(node.isMesh || node.isSkinnedMesh) || !node.geometry) return;
+            if (this._isInsideForeignGameObjectSubtree(go, node)) return;
+            nodes.push(node);
+        });
+        return nodes;
+    }
+
+    _ensureEditorRenderModeCache(go) {
+        if (!go) return null;
+        if (!go.__editorRenderModeCache) {
+            go.__editorRenderModeCache = {
+                mode: 'Shaded',
+                wireOriginalMaterials: new Map(),
+                wireOverrideMaterials: new Map(),
+                boundsOriginalMaterials: new Map(),
+                boundsHiddenMaterials: new Map(),
+                boundsOriginalVisibility: new Map(),
+                boundsHelper: null
+            };
+        }
+        return go.__editorRenderModeCache;
+    }
+
+    _disposeMaterialOverride(materialOverride) {
+        if (!materialOverride) return;
+        if (Array.isArray(materialOverride)) {
+            materialOverride.forEach((entry) => {
+                if (entry && typeof entry.dispose === 'function') entry.dispose();
+            });
+            return;
+        }
+        if (typeof materialOverride.dispose === 'function') materialOverride.dispose();
+    }
+
+    _createWireMaterialOverride(sourceMaterial) {
+        const cloneOne = (material) => {
+            if (material && typeof material.clone === 'function') {
+                const cloned = material.clone();
+                cloned.wireframe = true;
+                return cloned;
+            }
+            return new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true });
+        };
+        if (Array.isArray(sourceMaterial)) return sourceMaterial.map((entry) => cloneOne(entry));
+        return cloneOne(sourceMaterial);
+    }
+
+    _createBoundsHiddenMaterialOverride(sourceMaterial) {
+        const cloneOne = (material) => {
+            if (material && typeof material.clone === 'function') {
+                const cloned = material.clone();
+                cloned.visible = false;
+                return cloned;
+            }
+            return new THREE.MeshBasicMaterial({ visible: false });
+        };
+        if (Array.isArray(sourceMaterial)) return sourceMaterial.map((entry) => cloneOne(entry));
+        return cloneOne(sourceMaterial);
+    }
+
+    _restoreEditorRenderModeVisuals(go, cache) {
+        if (!go || !cache) return;
+
+        cache.wireOriginalMaterials.forEach((originalMaterial, node) => {
+            if (!node) return;
+            node.material = originalMaterial;
+        });
+        cache.wireOverrideMaterials.forEach((overrideMaterial) => this._disposeMaterialOverride(overrideMaterial));
+        cache.wireOriginalMaterials.clear();
+        cache.wireOverrideMaterials.clear();
+
+        cache.boundsOriginalMaterials.forEach((originalMaterial, node) => {
+            if (!node) return;
+            node.material = originalMaterial;
+        });
+        cache.boundsHiddenMaterials.forEach((overrideMaterial) => this._disposeMaterialOverride(overrideMaterial));
+        cache.boundsOriginalMaterials.clear();
+        cache.boundsHiddenMaterials.clear();
+
+        cache.boundsOriginalVisibility.forEach((wasVisible, node) => {
+            if (!node) return;
+            node.visible = wasVisible !== false;
+        });
+        cache.boundsOriginalVisibility.clear();
+
+        if (cache.boundsHelper) cache.boundsHelper.visible = false;
+        cache.mode = 'Shaded';
+    }
+
+    _syncWireRenderMode(go, cache) {
+        const ownedNodes = this._collectOwnedRenderableNodes(go);
+        if (cache.mode !== 'Wire') {
+            this._restoreEditorRenderModeVisuals(go, cache);
+        }
+
+        ownedNodes.forEach((node) => {
+            if (!cache.wireOriginalMaterials.has(node)) {
+                cache.wireOriginalMaterials.set(node, node.material);
+                const overrideMaterial = this._createWireMaterialOverride(node.material);
+                cache.wireOverrideMaterials.set(node, overrideMaterial);
+                node.material = overrideMaterial;
+            }
+        });
+
+        cache.boundsOriginalVisibility.forEach((wasVisible, node) => {
+            if (!node) return;
+            node.visible = wasVisible !== false;
+        });
+        cache.boundsOriginalVisibility.clear();
+        if (cache.boundsHelper) cache.boundsHelper.visible = false;
+
+        cache.mode = 'Wire';
+    }
+
+    _ensureBoundsRenderHelper(go, cache) {
+        if (cache.boundsHelper) return cache.boundsHelper;
+        const geometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+        const material = new THREE.LineBasicMaterial({
+            color: 0xffffff,
+            depthTest: false,
+            depthWrite: false,
+            toneMapped: false
+        });
+        const helper = new THREE.LineSegments(geometry, material);
+        helper.name = '__EditorBoundsHelper';
+        helper.renderOrder = 9000;
+        helper.matrixAutoUpdate = true;
+        helper.frustumCulled = false;
+        helper.layers.set(1);
+        helper.userData = helper.userData || {};
+        helper.userData.isHelper = true;
+        helper.userData._editorRenderModeBounds = true;
+        go.mesh.add(helper);
+        cache.boundsHelper = helper;
+        return helper;
+    }
+
+    _syncBoundsRenderMode(go, cache) {
+        const ownedNodes = this._collectOwnedRenderableNodes(go);
+        if (cache.mode !== 'Bounds') {
+            this._restoreEditorRenderModeVisuals(go, cache);
+        }
+
+        ownedNodes.forEach((node) => {
+            if (!cache.boundsOriginalMaterials.has(node)) {
+                cache.boundsOriginalMaterials.set(node, node.material);
+                const hiddenMaterial = this._createBoundsHiddenMaterialOverride(node.material);
+                cache.boundsHiddenMaterials.set(node, hiddenMaterial);
+                node.material = hiddenMaterial;
+            }
+        });
+
+        const helper = this._ensureBoundsRenderHelper(go, cache);
+        if (!helper) return;
+
+        go.mesh.updateMatrixWorld(true);
+        const inverseRootWorld = new THREE.Matrix4().copy(go.mesh.matrixWorld).invert();
+        const bounds = new THREE.Box3();
+        const tempBounds = new THREE.Box3();
+        let hasBounds = false;
+
+        ownedNodes.forEach((node) => {
+            if (!node || !node.geometry) return;
+            if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+            if (!node.geometry.boundingBox) return;
+            tempBounds.copy(node.geometry.boundingBox)
+                .applyMatrix4(node.matrixWorld)
+                .applyMatrix4(inverseRootWorld);
+            if (!hasBounds) {
+                bounds.copy(tempBounds);
+                hasBounds = true;
+            } else {
+                bounds.union(tempBounds);
+            }
+        });
+
+        if (!hasBounds) {
+            helper.visible = false;
+            cache.mode = 'Bounds';
+            return;
+        }
+
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        bounds.getSize(size);
+        bounds.getCenter(center);
+
+        const minSize = 0.0001;
+        helper.position.copy(center);
+        helper.scale.set(
+            Math.max(size.x, minSize),
+            Math.max(size.y, minSize),
+            Math.max(size.z, minSize)
+        );
+        helper.visible = true;
+        helper.updateMatrixWorld(true);
+
+        cache.mode = 'Bounds';
+    }
+
+    syncGameObjectEditorRenderMode(go) {
+        if (!go || !go.mesh) return;
+        const cache = this._ensureEditorRenderModeCache(go);
+        if (!cache) return;
+
+        const shouldApplyEditorModes = !!(this.isEditorMode && !this.isPlaying);
+        const mode = shouldApplyEditorModes ? this._normalizeEditorRenderMode(go.editorRenderMode) : 'Shaded';
+        if (!shouldApplyEditorModes || mode === 'Shaded') {
+            if (cache.mode !== 'Shaded'
+                || cache.wireOriginalMaterials.size > 0
+                || cache.boundsOriginalVisibility.size > 0
+                || (cache.boundsHelper && cache.boundsHelper.visible)) {
+                this._restoreEditorRenderModeVisuals(go, cache);
+            }
+            return;
+        }
+
+        if (mode === 'Wire') {
+            this._syncWireRenderMode(go, cache);
+            return;
+        }
+
+        if (mode === 'Bounds') {
+            this._syncBoundsRenderMode(go, cache);
+            return;
+        }
+
+        this._restoreEditorRenderModeVisuals(go, cache);
+    }
+
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
         go.__removedFromEngine = false;
@@ -6770,7 +7030,7 @@ export class Engine {
             target.enabled = nextEnabled;
 
             if (target.mesh) {
-                target.mesh.visible = nextEnabled && !target.invisible;
+                target.mesh.visible = nextEnabled && !this._isGameObjectHiddenForCurrentMode(target);
             }
 
             if (nextEnabled) {
@@ -13601,6 +13861,7 @@ export class Engine {
             parentBoneName: null,
             physicsType: 'NONE',
             invisible: false,
+            runtimeInvisible: false,
             _isMeshLoading: false,
             _logicStates: new Map(),
             _EDGE_timers: new Map(),
@@ -13626,6 +13887,7 @@ export class Engine {
         host.parentBoneName = null;
         host.physicsType = 'NONE';
         host.invisible = false;
+        host.runtimeInvisible = false;
         host._isMeshLoading = false;
         host._logicStates = new Map();
         host._EDGE_timers = new Map();

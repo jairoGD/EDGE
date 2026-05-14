@@ -2277,7 +2277,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
                 str += `{
     const target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
-    node_${nid}_data["output"] = !!(target_${nid} && target_${nid}.mesh && target_${nid}.mesh.visible !== false && !target_${nid}.invisible);
+    node_${nid}_data["output"] = !!(target_${nid} && target_${nid}.mesh && target_${nid}.mesh.visible !== false && !(target_${nid}.runtimeInvisible === true || target_${nid}.invisible === true));
 }\n`;
             }
 
@@ -4564,7 +4564,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             if (!node || (!node.isMesh && !node.isSkinnedMesh && !node.isSprite)) return;
             if (node.visible === false) return;
             const gameObject = this._resolveHitGameObjectFromIntersection(node);
-            if (!gameObject || gameObject.enabled === false || gameObject.invisible) return;
+            if (!gameObject || gameObject.enabled === false || gameObject.runtimeInvisible === true || gameObject.invisible === true) return;
             pickables.push(node);
         });
 
@@ -4655,7 +4655,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             if (!node || (!node.isMesh && !node.isSkinnedMesh && !node.isSprite)) return;
             if (node.visible === false) return;
             const gameObject = this._resolveHitGameObjectFromIntersection(node);
-            if (!gameObject || gameObject.enabled === false || gameObject.invisible) return;
+            if (!gameObject || gameObject.enabled === false || gameObject.runtimeInvisible === true || gameObject.invisible === true) return;
             pickables.push(node);
         });
 
@@ -5340,7 +5340,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const applyObjectVisibility = (go) => {
             const goObject3D = this._getTargetObject3D(go);
             if (!goObject3D) return;
-            if (go && Object.prototype.hasOwnProperty.call(go, 'invisible')) go.invisible = invisible;
+            if (go && Object.prototype.hasOwnProperty.call(go, 'runtimeInvisible')) go.runtimeInvisible = invisible;
+            else if (go && Object.prototype.hasOwnProperty.call(go, 'invisible')) go.invisible = invisible;
             goObject3D.visible = !invisible;
         };
 

@@ -73,6 +73,10 @@ export function createInspectorValueSyncController(options = {}) {
                 input.value = value;
             }
         };
+        const updateCheckbox = (id, checked) => {
+            const checkbox = document.getElementById(id);
+            if (checkbox) checkbox.checked = !!checked;
+        };
 
         updateInput('inspector-name', go.name);
         updateInput('inspector-pos-x', go.position.x.toFixed(2));
@@ -88,6 +92,9 @@ export function createInspectorValueSyncController(options = {}) {
         updateInput('inspector-dim-x', dimensions.x.toFixed(2));
         updateInput('inspector-dim-y', dimensions.y.toFixed(2));
         updateInput('inspector-dim-z', dimensions.z.toFixed(2));
+        updateCheckbox('inspector-invisible', go.invisible === true);
+        updateCheckbox('inspector-lock', go.editorUnpickable === true);
+        updateInput('inspector-render-mode', go.editorRenderMode || 'Shaded');
 
         if (go.type === 'GameObject') {
             updateInput('inspector-physics-type', go.physicsType);
@@ -111,11 +118,6 @@ export function createInspectorValueSyncController(options = {}) {
             if (staticProps) {
                 staticProps.style.display = go.physicsType === 'STATIC' ? 'block' : 'none';
             }
-
-            const updateCheckbox = (id, checked) => {
-                const checkbox = document.getElementById(id);
-                if (checkbox) checkbox.checked = checked;
-            };
 
             updateCheckbox('inspector-lock-lin-x', go.linearFactor && go.linearFactor.x === 0);
             updateCheckbox('inspector-lock-lin-y', go.linearFactor && go.linearFactor.y === 0);
