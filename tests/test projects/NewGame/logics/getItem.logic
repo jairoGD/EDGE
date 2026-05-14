@@ -93,27 +93,6 @@
                     "x": 15.244283943739731,
                     "y": 262.3687617907362,
                     "data": {}
-                },
-                {
-                    "id": "node_bo9or40pw",
-                    "type": "EDGE-on-input",
-                    "x": 128.38107120034832,
-                    "y": 585.5488005435985,
-                    "data": {
-                        "state": "pressed",
-                        "any": false,
-                        "level": false,
-                        "keyName": "teste"
-                    }
-                },
-                {
-                    "id": "node_y5lhh4nfj",
-                    "type": "EDGE-print",
-                    "x": 413.17382853843793,
-                    "y": 603.013276542628,
-                    "data": {
-                        "value": ""
-                    }
                 }
             ],
             "links": [
@@ -186,20 +165,6 @@
                     "sPort": "other",
                     "tNode": "node_kra2zvng6",
                     "tPort": "target"
-                },
-                {
-                    "id": "link_ju9ww339w",
-                    "sNode": "node_bo9or40pw",
-                    "sPort": "execOut",
-                    "tNode": "node_y5lhh4nfj",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_0phb4y2j0",
-                    "sNode": "node_ieb9meslk",
-                    "sPort": "value",
-                    "tNode": "node_y5lhh4nfj",
-                    "tPort": "value"
                 }
             ],
             "comment": ""
@@ -208,8 +173,8 @@
     "activeStateId": "state_1778736477981",
     "startupStateId": null,
     "transform": {
-        "x": -96.88433863502894,
-        "y": -481.08806766834243,
-        "zoom": 1.2100000000000082
+        "x": -55.040308404891505,
+        "y": -399.26335284191475,
+        "zoom": 1.1000000000000076
     }
 }

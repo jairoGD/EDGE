@@ -5229,10 +5229,10 @@ export class Engine {
             }
         }
 
-        // Apply object invisibility (editor/runtime use independent flags)
+        // Apply object visibility (editor/runtime use independent flags)
         for (let i = 0; i < this.gameObjects.length; i++) {
             const go = this.gameObjects[i];
-            if (go.mesh) go.mesh.visible = go.enabled !== false && !this._isGameObjectHiddenForCurrentMode(go);
+            this._applyGameObjectVisibilityForCurrentMode(go);
         }
 
         // Reset stats at the start of the frame (autoReset is false)
@@ -6579,15 +6579,106 @@ export class Engine {
 
     _collectOwnedRenderableNodes(go) {
         if (!go || !go.mesh) return [];
+        const hierarchy = this._collectGameObjectHierarchy(go);
+        const foreignRootSet = new Set(
+            hierarchy
+                .slice(1)
+                .map((entry) => entry && entry.mesh)
+                .filter((mesh) => !!mesh)
+        );
+
+        const isInsideChildGameObjectRoot = (node) => {
+            let cursor = node;
+            while (cursor && cursor !== go.mesh) {
+                if (foreignRootSet.has(cursor)) return true;
+                cursor = cursor.parent || null;
+            }
+            return false;
+        };
+
         const nodes = [];
         go.mesh.traverse((node) => {
             if (!node) return;
             if (node.userData && node.userData.isHelper) return;
             if (!(node.isMesh || node.isSkinnedMesh) || !node.geometry) return;
+            if (node.userData && node.userData.gameObject && node.userData.gameObject !== go) return;
+            if (isInsideChildGameObjectRoot(node)) return;
             if (this._isInsideForeignGameObjectSubtree(go, node)) return;
             nodes.push(node);
         });
         return nodes;
+    }
+
+    _ensureRuntimeOwnedVisibilityCache(go) {
+        if (!go) return null;
+        if (!go.__runtimeOwnedVisibilityCache) {
+            go.__runtimeOwnedVisibilityCache = {
+                materialVisible: new Map()
+            };
+        }
+        return go.__runtimeOwnedVisibilityCache;
+    }
+
+    _restoreRuntimeOwnedRenderableVisibility(go) {
+        const cache = go && go.__runtimeOwnedVisibilityCache;
+        if (!cache || !cache.materialVisible) return;
+        cache.materialVisible.forEach((wasVisible, material) => {
+            if (!material) return;
+            material.visible = wasVisible !== false;
+        });
+        cache.materialVisible.clear();
+    }
+
+    _setOwnedRenderablesRuntimeVisible(go, visible) {
+        if (!go) return;
+        const ownedNodes = this._collectOwnedRenderableNodes(go);
+
+        if (visible) {
+            this._restoreRuntimeOwnedRenderableVisibility(go);
+            ownedNodes.forEach((node) => {
+                if (!node) return;
+                node.visible = true;
+            });
+            return;
+        }
+
+        const cache = this._ensureRuntimeOwnedVisibilityCache(go);
+        if (!cache) return;
+
+        ownedNodes.forEach((node) => {
+            if (!node || !node.material) return;
+            node.visible = true;
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            materials.forEach((material) => {
+                if (!material) return;
+                if (!cache.materialVisible.has(material)) {
+                    cache.materialVisible.set(material, material.visible !== false);
+                }
+                material.visible = false;
+            });
+        });
+    }
+
+    _applyGameObjectVisibilityForCurrentMode(go) {
+        if (!go || !go.mesh) return;
+
+        const enabled = go.enabled !== false;
+        if (!this.isPlaying) {
+            this._restoreRuntimeOwnedRenderableVisibility(go);
+            go.mesh.visible = enabled && !this._isGameObjectHiddenForCurrentMode(go);
+            const ownedNodes = this._collectOwnedRenderableNodes(go);
+            ownedNodes.forEach((node) => {
+                if (!node) return;
+                node.visible = true;
+            });
+            return;
+        }
+
+        // In play mode, runtimeInvisible hides only this object's own renderables.
+        go.mesh.visible = enabled;
+
+        const ownRenderablesVisible = enabled && !(go.runtimeInvisible === true);
+        this._setOwnedRenderablesRuntimeVisible(go, ownRenderablesVisible);
     }
 
     _ensureEditorRenderModeCache(go) {
@@ -7028,10 +7119,7 @@ export class Engine {
         targets.forEach((target) => {
             if (!target) return;
             target.enabled = nextEnabled;
-
-            if (target.mesh) {
-                target.mesh.visible = nextEnabled && !this._isGameObjectHiddenForCurrentMode(target);
-            }
+            this._applyGameObjectVisibilityForCurrentMode(target);
 
             if (nextEnabled) {
                 if (!target.body && this.physicsWorld && target.physicsType && target.physicsType !== 'NONE' && typeof target.initPhysicsBody === 'function') {
