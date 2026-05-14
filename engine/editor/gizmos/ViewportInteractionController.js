@@ -27,6 +27,9 @@ export function createViewportInteractionController(options = {}) {
     const window = windowRef;
     const document = documentRef;
     const raycaster = getRaycaster();
+    const VIEWPORT_INTERACTION_DEFAULT_BINDINGS = Object.freeze({
+        select_object: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['MouseLeft']) }])
+    });
     const rightClickContextState = {
         active: false,
         startTime: 0,
@@ -37,6 +40,72 @@ export function createViewportInteractionController(options = {}) {
     };
 
     if (!raycaster) return null;
+
+        function getMouseButtonToken(button) {
+            if (button === 0) return 'mouseleft';
+            if (button === 1) return 'mousemiddle';
+            if (button === 2) return 'mouseright';
+            return '';
+        }
+
+        function getEventBindingTokens(event) {
+            const tokens = [];
+            const seen = new Set();
+            const addToken = (value) => {
+                const token = String(value || '').trim().toLowerCase();
+                if (!token || seen.has(token)) return;
+                seen.add(token);
+                tokens.push(token);
+            };
+            if (event) {
+                addToken(event.code);
+                addToken(event.key);
+                addToken(getMouseButtonToken(event.button));
+                if (event.shiftKey) addToken('shift');
+                if (event.ctrlKey) addToken('control');
+                if (event.altKey) addToken('alt');
+                if (event.metaKey) addToken('meta');
+            }
+            return tokens;
+        }
+
+        function getViewportBindings(action) {
+            const prefs = window.editorPreferences
+                && window.editorPreferences.viewportNavigation
+                && window.editorPreferences.viewportNavigation.bindings
+                && typeof window.editorPreferences.viewportNavigation.bindings === 'object'
+                ? window.editorPreferences.viewportNavigation.bindings
+                : {};
+            const defaults = VIEWPORT_INTERACTION_DEFAULT_BINDINGS[action] || [];
+            const raw = Object.prototype.hasOwnProperty.call(prefs, action) ? prefs[action] : defaults;
+            if (Array.isArray(raw) && raw.length === 0) return [];
+            const source = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+            return source
+                .map((entry) => {
+                    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+                        const trigger = String(entry.trigger || 'press').trim().toLowerCase();
+                        const tokens = Array.isArray(entry.tokens) ? entry.tokens.map((token) => String(token || '').trim()).filter(Boolean) : [];
+                        if (!tokens.length) return null;
+                        return { trigger, tokens };
+                    }
+                    const token = String(entry || '').trim();
+                    if (!token) return null;
+                    return { trigger: 'press', tokens: [token] };
+                })
+                .filter(Boolean);
+        }
+
+        function isViewportActionTriggered(event, action, trigger = 'press') {
+            const bindings = getViewportBindings(action);
+            if (!bindings.length) return false;
+            const eventTokens = new Set(getEventBindingTokens(event));
+            const normalizedTrigger = String(trigger || 'press').trim().toLowerCase();
+            return bindings.some((binding) => {
+                const bindingTrigger = String(binding.trigger || 'press').trim().toLowerCase();
+                if (bindingTrigger !== normalizedTrigger && bindingTrigger !== 'hold') return false;
+                return binding.tokens.every((token) => eventTokens.has(String(token || '').trim().toLowerCase()));
+            });
+        }
 
         function captureTransform(go) {
             return {
@@ -324,7 +393,7 @@ export function createViewportInteractionController(options = {}) {
             }
 
             // 2. IF NO GIZMO, CHECK OBJECT INTERSECTION (Left Click Selection)
-            if (event.button === 0) { // Left click only
+            if (isViewportActionTriggered(event, 'select_object', 'press')) {
                 const foundGO = raycastViewportGameObject(event);
                 if (foundGO) {
                     console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);

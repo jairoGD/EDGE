@@ -50,6 +50,89 @@ export function createEditorHotkeysController(options = {}) {
     const DuplicateObjectCommand = options.DuplicateObjectCommand;
     const SetTransformCommand = options.SetTransformCommand;
     let saveProjectHotkeyInFlight = null;
+    const VIEWPORT_HOTKEY_DEFAULT_BINDINGS = Object.freeze({
+        mode_translate: Object.freeze([]),
+        mode_rotate: Object.freeze([]),
+        mode_scale: Object.freeze([]),
+        focus_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyF']) }]),
+        pilot_selected_camera: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyF']) }]),
+        toggle_visibility_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyH']) }]),
+        reveal_hidden_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) }]),
+        toggle_selection_lock_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyL']) }]),
+        unlock_selection_lock_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) }]),
+        duplicate_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) }]),
+        delete_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Delete']) }]),
+        reset_position: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) }]),
+        reset_rotation: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) }]),
+        reset_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) }])
+    });
+
+    function getEventBindingTokens(event) {
+        const tokens = [];
+        const seen = new Set();
+        const addToken = (value) => {
+            const token = String(value || '').trim();
+            if (!token) return;
+            const signature = token.toLowerCase();
+            if (seen.has(signature)) return;
+            seen.add(signature);
+            tokens.push(signature);
+        };
+        const code = String(event && event.code || '').trim();
+        const key = String(event && event.key || '').trim();
+        if (code) addToken(code);
+        if (key) addToken(key);
+        if (event && event.shiftKey) addToken('shift');
+        if (event && event.ctrlKey) addToken('control');
+        if (event && event.altKey) addToken('alt');
+        if (event && event.metaKey) addToken('meta');
+        return tokens;
+    }
+
+    function normalizeBindingEntry(entry) {
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+            const trigger = String(entry.trigger || 'press').trim().toLowerCase();
+            const tokenSource = Array.isArray(entry.tokens) ? entry.tokens : [];
+            const tokens = tokenSource
+                .map((token) => String(token || '').trim())
+                .filter(Boolean);
+            if (tokens.length === 0) return null;
+            return { trigger, tokens };
+        }
+        const token = String(entry || '').trim();
+        if (!token) return null;
+        return { trigger: 'press', tokens: [token] };
+    }
+
+    function getViewportHotkeyBindings(action) {
+        const defaults = VIEWPORT_HOTKEY_DEFAULT_BINDINGS[action] || [];
+        const prefs = windowRef.editorPreferences
+            && windowRef.editorPreferences.viewportNavigation
+            && windowRef.editorPreferences.viewportNavigation.bindings
+            && typeof windowRef.editorPreferences.viewportNavigation.bindings === 'object'
+            ? windowRef.editorPreferences.viewportNavigation.bindings
+            : {};
+        const raw = Object.prototype.hasOwnProperty.call(prefs, action) ? prefs[action] : defaults;
+        if (Array.isArray(raw) && raw.length === 0) return [];
+        const source = Array.isArray(raw) ? raw : (raw != null ? [raw] : []);
+        const normalized = source
+            .map((entry) => normalizeBindingEntry(entry))
+            .filter(Boolean);
+        return normalized;
+    }
+
+    function isViewportHotkeyActionTriggered(event, action, trigger = 'press') {
+        const bindings = getViewportHotkeyBindings(action);
+        if (!bindings.length) return false;
+        const eventTokens = new Set(getEventBindingTokens(event));
+        const normalizedTrigger = String(trigger || 'press').trim().toLowerCase();
+        return bindings.some((binding) => {
+            if (!binding || !Array.isArray(binding.tokens) || binding.tokens.length === 0) return false;
+            const bindingTrigger = String(binding.trigger || 'press').trim().toLowerCase();
+            if (bindingTrigger !== normalizedTrigger && bindingTrigger !== 'hold') return false;
+            return binding.tokens.every((token) => eventTokens.has(String(token || '').trim().toLowerCase()));
+        });
+    }
 
     function handleSaveProjectHotkey(event) {
         if (!(event.ctrlKey || event.metaKey)) return false;
@@ -111,15 +194,13 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleModeHotkeys(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (key === 'w') setMode('translate');
-        if (key === 'e') setMode('rotate');
-        if (key === 'r') setMode('scale');
+        if (isViewportHotkeyActionTriggered(event, 'mode_translate', 'press')) setMode('translate');
+        if (isViewportHotkeyActionTriggered(event, 'mode_rotate', 'press')) setMode('rotate');
+        if (isViewportHotkeyActionTriggered(event, 'mode_scale', 'press')) setMode('scale');
     }
 
     function handleSelectedCameraViewShortcut(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (!(event.shiftKey && key === 'f')) return false;
+        if (!isViewportHotkeyActionTriggered(event, 'pilot_selected_camera', 'press')) return false;
 
         const pilotCheckbox = documentRef.getElementById('chk-pilot');
         if (!pilotCheckbox || typeof windowRef.togglePilotCamera !== 'function') return false;
@@ -131,8 +212,7 @@ export function createEditorHotkeysController(options = {}) {
         return true;
     }
     function handleFocusSelected(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (event.shiftKey || key !== 'f') return false;
+        if (!isViewportHotkeyActionTriggered(event, 'focus_selected', 'press')) return false;
 
         const selectedUUIDs = getSelectedObjectUUIDs() || [];
         const engine = getEngine();
@@ -184,16 +264,16 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleVisibilityHotkeys(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (key !== 'h') return false;
-        if (event.ctrlKey || event.metaKey || event.shiftKey) return false;
+        const toggleSelected = isViewportHotkeyActionTriggered(event, 'toggle_visibility_selected', 'press');
+        const revealAll = isViewportHotkeyActionTriggered(event, 'reveal_hidden_all', 'press');
+        if (!toggleSelected && !revealAll) return false;
 
         const engine = getEngine();
         if (!engine || !Array.isArray(engine.gameObjects)) return false;
 
         event.preventDefault();
 
-        if (event.altKey) {
+        if (revealAll) {
             let changed = false;
             engine.gameObjects.forEach((go) => {
                 if (!go || !go.invisible) return;
@@ -226,16 +306,16 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleViewportSelectionLockHotkeys(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (key !== 'l') return false;
-        if (event.ctrlKey || event.metaKey || event.shiftKey) return false;
+        const toggleSelected = isViewportHotkeyActionTriggered(event, 'toggle_selection_lock_selected', 'press');
+        const unlockAll = isViewportHotkeyActionTriggered(event, 'unlock_selection_lock_all', 'press');
+        if (!toggleSelected && !unlockAll) return false;
 
         const engine = getEngine();
         if (!engine || !Array.isArray(engine.gameObjects)) return false;
 
         event.preventDefault();
 
-        if (event.altKey) {
+        if (unlockAll) {
             let changed = false;
             engine.gameObjects.forEach((go) => {
                 if (!go || !go.editorUnpickable) return;
@@ -266,7 +346,7 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleDelete(event) {
-        if (event.key !== 'Delete') return false;
+        if (!isViewportHotkeyActionTriggered(event, 'delete_selected', 'press')) return false;
 
         const layoutMgr = getLayoutManager();
         const hoveredType = layoutMgr && layoutMgr.hoveredPanel ? layoutMgr.hoveredPanel.type : null;
@@ -352,8 +432,7 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleDuplicate(event) {
-        const key = String(event.key || '').toLowerCase();
-        if (!(event.shiftKey && key === 'd')) return false;
+        if (!isViewportHotkeyActionTriggered(event, 'duplicate_selected', 'press')) return false;
 
         const layoutMgr = getLayoutManager();
         const hoveredType = layoutMgr && layoutMgr.hoveredPanel ? String(layoutMgr.hoveredPanel.type || '').toLowerCase() : '';
@@ -403,10 +482,10 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleTransformReset(event) {
-        if (!event.shiftKey) return false;
-
-        const key = String(event.key || '').toLowerCase();
-        if (key !== 'w' && key !== 'e' && key !== 'r') return false;
+        const resetPosition = isViewportHotkeyActionTriggered(event, 'reset_position', 'press');
+        const resetRotation = isViewportHotkeyActionTriggered(event, 'reset_rotation', 'press');
+        const resetScale = isViewportHotkeyActionTriggered(event, 'reset_scale', 'press');
+        if (!resetPosition && !resetRotation && !resetScale) return false;
 
         const selectedUUID = getSingleSelectedUUID();
         const engine = getEngine();
@@ -421,9 +500,9 @@ export function createEditorHotkeysController(options = {}) {
         const beforeTransform = captureTransform(go);
         if (!beforeTransform) return false;
 
-        if (key === 'w') go.position.set(0, 0, 0);
-        if (key === 'e') go.rotation.set(0, 0, 0);
-        if (key === 'r') go.scale.set(1, 1, 1);
+        if (resetPosition) go.position.set(0, 0, 0);
+        if (resetRotation) go.rotation.set(0, 0, 0);
+        if (resetScale) go.scale.set(1, 1, 1);
 
         const afterTransform = captureTransform(go);
         if (!afterTransform) return false;

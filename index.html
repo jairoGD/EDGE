@@ -4380,6 +4380,175 @@
             color: var(--editor-text);
             border: 1px solid var(--editor-danger-strong);
         }
+
+        .pref-keymap-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .pref-keymap-profilebox {
+            margin-bottom: 8px;
+            padding: 8px;
+            border: 1px solid var(--editor-border);
+            border-radius: 8px;
+            background: color-mix(in srgb, var(--editor-surface-2) 70%, transparent);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .pref-keymap-profilebox-title {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: var(--editor-text-soft);
+            text-transform: uppercase;
+        }
+
+        .pref-keymap-profilebox-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .pref-keymap-profile-select {
+            min-width: 190px;
+            max-width: 340px;
+            height: 26px;
+        }
+
+        .pref-keymap-tipbox {
+            margin-bottom: 8px;
+            padding: 6px 8px;
+            border: 1px solid var(--editor-border);
+            border-radius: 6px;
+            background: color-mix(in srgb, var(--editor-surface-2) 80%, transparent);
+            color: var(--editor-text-soft);
+            font-size: 11px;
+            line-height: 1.35;
+            letter-spacing: 0.01em;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .pref-keymap-tipbox-icon {
+            width: 13px;
+            height: 13px;
+            flex: 0 0 13px;
+            background-color: var(--editor-text-soft);
+            -webkit-mask-image: url('engine/editor/ui/icons/warning.svg');
+            -webkit-mask-repeat: no-repeat;
+            -webkit-mask-position: center;
+            -webkit-mask-size: contain;
+            mask-image: url('engine/editor/ui/icons/warning.svg');
+            mask-repeat: no-repeat;
+            mask-position: center;
+            mask-size: contain;
+        }
+
+        .pref-keymap-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 24px;
+            padding: 1px 0;
+            flex-wrap: nowrap;
+            overflow: hidden;
+        }
+
+        .pref-keymap-label {
+            flex: 1;
+            min-width: 150px;
+            color: var(--editor-text);
+            font-size: 12px;
+            line-height: 24px;
+        }
+
+        .pref-keymap-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+            flex-wrap: nowrap;
+            min-width: 0;
+        }
+
+        .pref-keymap-bindings-wrap {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: nowrap;
+            max-width: 460px;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        .pref-keymap-binding-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .pref-keymap-trigger-select {
+            width: 74px;
+            min-width: 74px;
+            height: 24px;
+            padding: 0 18px 0 6px;
+            font-size: 11px;
+            line-height: 1;
+        }
+
+        .pref-keymap-timing-input {
+            width: 66px;
+            min-width: 66px;
+            height: 24px;
+            padding: 0 6px;
+            font-size: 11px;
+            line-height: 1;
+            text-align: center;
+        }
+
+        .pref-keymap-timing-input.pref-keymap-timing-hidden {
+            display: none;
+        }
+
+        .pref-keymap-binding-chip {
+            min-width: 118px;
+            max-width: 220px;
+            height: 24px;
+            text-align: center;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .pref-keymap-binding-remove {
+            width: 22px;
+            min-width: 22px;
+            height: 24px;
+            line-height: 1;
+            padding: 0;
+            font-size: 15px;
+        }
+
+        .pref-keymap-add {
+            height: 24px;
+            min-width: 64px;
+        }
+
+        .pref-keymap-reset {
+            min-width: 64px;
+            height: 24px;
+        }
+
+        .pref-keymap-row-capturing .pref-keymap-label {
+            color: var(--editor-accent-strong);
+        }
     </style>
 
     <!-- Import Map ... -->
@@ -4785,47 +4954,64 @@
                     </div>
                 </div>
             </div>
-            <div id="tpl-preferences" class="pref-page">
-                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="editor-appearance">
-                    <div class="gc-section-title">Gizmos</div>
-
-                    <div class="gc-field pref-scale-row">
-                        <label class="gc-label pref-scale-label">Object Gizmos Scale</label>
-                        <input type="range" id="pref-object-scale" min="1.0" max="10" step="0.1"
-                            class="pref-scale-slider">
-                        <span id="pref-object-scale-val" class="pref-scale-value">1.0</span>
+            <div id="tpl-preferences" class="pref-page" data-pref-active-tab="interface">
+                <div class="gc-layout">
+                    <div class="gc-sidebar" role="tablist" aria-label="Preferences tabs">
+                        <button type="button" class="gc-nav-item is-active" data-pref-tab="interface" role="tab"
+                            aria-selected="true" tabindex="0">Interface</button>
+                        <button type="button" class="gc-nav-item" data-pref-tab="keymap" role="tab"
+                            aria-selected="false" tabindex="-1">Keymap</button>
                     </div>
 
-                    <div class="gc-field pref-scale-row">
-                        <label class="gc-label pref-scale-label">Transform Gizmos Scale</label>
-                        <input type="range" id="pref-transform-scale" min="1.0" max="10" step="0.1"
-                            class="pref-scale-slider">
-                        <span id="pref-transform-scale-val" class="pref-scale-value">1.0</span>
-                    </div>
-                </div>
+                    <div class="gc-tab-panels gc-content-scrollable">
+                        <section class="gc-tab-panel is-active" data-pref-panel="interface">
+                            <div class="gc-section pref-collapsible-section ui-card" data-pref-section="editor-appearance">
+                                <div class="gc-section-title">Gizmos</div>
 
-                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="interface-theme">
-                    <div class="gc-section-title">Theme</div>
-                    <div class="pref-theme-toolbar">
-                        <div class="gc-field pref-theme-field">
-                            <label class="gc-label pref-theme-label">Base Theme</label>
-                            <select id="pref-theme-preset" class="gc-input pref-theme-select"></select>
-                        </div>
-                        <button id="pref-theme-reset-overrides" class="gc-btn-small">Reset Colors</button>
-                        <button id="pref-theme-apply" class="gc-btn-small">Apply</button>
-                    </div>
-                    <div class="pref-theme-help">Any changed swatch becomes a custom override over the selected base
-                        theme.</div>
-                    <div id="pref-theme-colors" class="pref-theme-grid"></div>
-                </div>
+                                <div class="gc-field pref-scale-row">
+                                    <label class="gc-label pref-scale-label">Object Gizmos Scale</label>
+                                    <input type="range" id="pref-object-scale" min="1.0" max="10" step="0.1"
+                                        class="pref-scale-slider">
+                                    <span id="pref-object-scale-val" class="pref-scale-value">1.0</span>
+                                </div>
 
-                <div class="gc-section pref-collapsible-section ui-card" data-pref-section="workspace-layout">
-                    <div class="gc-section-title">Layout</div>
-                    <div class="pref-layout-actions">
-                        <button class="tool-btn pref-layout-btn pref-layout-btn-save"
-                            onclick="window.saveLayoutToStorage()">Save Current Layout</button>
-                        <button class="tool-btn pref-layout-btn pref-layout-btn-danger"
-                            onclick="window.restoreDefaultLayout()">Restore Default Layout</button>
+                                <div class="gc-field pref-scale-row">
+                                    <label class="gc-label pref-scale-label">Transform Gizmos Scale</label>
+                                    <input type="range" id="pref-transform-scale" min="1.0" max="10" step="0.1"
+                                        class="pref-scale-slider">
+                                    <span id="pref-transform-scale-val" class="pref-scale-value">1.0</span>
+                                </div>
+                            </div>
+
+                            <div class="gc-section pref-collapsible-section ui-card" data-pref-section="interface-theme">
+                                <div class="gc-section-title">Theme</div>
+                                <div class="pref-theme-toolbar">
+                                    <div class="gc-field pref-theme-field">
+                                        <label class="gc-label pref-theme-label">Base Theme</label>
+                                        <select id="pref-theme-preset" class="gc-input pref-theme-select"></select>
+                                    </div>
+                                    <button id="pref-theme-reset-overrides" class="gc-btn-small">Reset Colors</button>
+                                    <button id="pref-theme-apply" class="gc-btn-small">Apply</button>
+                                </div>
+                                <div class="pref-theme-help">Any changed swatch becomes a custom override over the selected base
+                                    theme.</div>
+                                <div id="pref-theme-colors" class="pref-theme-grid"></div>
+                            </div>
+
+                            <div class="gc-section pref-collapsible-section ui-card" data-pref-section="workspace-layout">
+                                <div class="gc-section-title">Layout</div>
+                                <div class="pref-layout-actions">
+                                    <button class="tool-btn pref-layout-btn pref-layout-btn-save"
+                                        onclick="window.saveLayoutToStorage()">Save Current Layout</button>
+                                    <button class="tool-btn pref-layout-btn pref-layout-btn-danger"
+                                        onclick="window.restoreDefaultLayout()">Restore Default Layout</button>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section class="gc-tab-panel" data-pref-panel="keymap" hidden>
+                            <div id="pref-keymap-sections"></div>
+                        </section>
                     </div>
                 </div>
             </div>
