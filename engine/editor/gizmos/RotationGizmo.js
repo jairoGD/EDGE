@@ -13,7 +13,15 @@ export class RotationGizmo extends THREE.Group {
 
         // 1. Central Sphere (Context)
         const sphereGeo = new THREE.SphereGeometry(radius * 0.95, 32, 32);
-        const sphereMat = new THREE.MeshBasicMaterial({ visible: false, depthTest: true, depthWrite: false });
+        // Keep it raycastable even when visually subtle; do not use visible:false here.
+        const sphereMat = new THREE.MeshBasicMaterial({
+            color: 0x66d9ff,
+            transparent: true,
+            opacity: 0.05,
+            depthTest: false,
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
         this.sphereXYZ = new THREE.Mesh(sphereGeo, sphereMat);
         this.sphereXYZ.renderOrder = 9998; // Behind lines
         this.sphereXYZ.userData = { axis: 'XYZ', parentGizmo: this }; // Allow clicking center? maybe for trackball later

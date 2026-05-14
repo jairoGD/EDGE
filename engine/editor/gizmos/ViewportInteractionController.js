@@ -38,6 +38,30 @@ export function createViewportInteractionController(options = {}) {
         exceededMove: false,
         hitObjectUUID: null
     };
+    const MODAL_DEFAULT_AXIS_BY_MODE = Object.freeze({
+        translate: 'XYZ',
+        rotate: 'SCREEN',
+        scale: 'XYZ'
+    });
+    const modalTransformState = {
+        active: false,
+        mode: null,
+        axis: null,
+        axisSpace: 'global',
+        lastViewportPointerEvent: null,
+        axisGuide: null,
+        axisGuideSecondary: null,
+        gizmosHidden: false
+    };
+    const centerRotateState = {
+        active: false,
+        startClientX: 0,
+        startClientY: 0,
+        sensitivity: 0.005,
+        pivotWorld: new THREE.Vector3(),
+        axisCameraRight: new THREE.Vector3(1, 0, 0),
+        entries: []
+    };
 
     if (!raycaster) return null;
 
@@ -226,6 +250,468 @@ export function createViewportInteractionController(options = {}) {
             rightClickContextState.hitObjectUUID = null;
         }
 
+        function isScaleRestrictedType(type) {
+            return type === 'Camera' || type === 'GlobalLight' || type === 'DirectionalLight';
+        }
+
+        function rememberViewportPointerEvent(event) {
+            if (!event || !isEventInsideViewport(event)) return;
+            modalTransformState.lastViewportPointerEvent = {
+                clientX: Number(event.clientX) || 0,
+                clientY: Number(event.clientY) || 0,
+                shiftKey: !!event.shiftKey,
+                ctrlKey: !!event.ctrlKey,
+                altKey: !!event.altKey,
+                metaKey: !!event.metaKey,
+                target: event.target || null
+            };
+        }
+
+
+        function resolveViewportSeedEvent(preferredEvent = null) {
+            if (preferredEvent && isEventInsideViewport(preferredEvent)) return preferredEvent;
+            if (modalTransformState.lastViewportPointerEvent) return modalTransformState.lastViewportPointerEvent;
+
+            const host = getViewportHostElement();
+            if (!host || typeof host.getBoundingClientRect !== 'function') return null;
+            const rect = host.getBoundingClientRect();
+            return {
+                clientX: rect.left + (rect.width * 0.5),
+                clientY: rect.top + (rect.height * 0.5),
+                shiftKey: false,
+                ctrlKey: false,
+                altKey: false,
+                metaKey: false,
+                target: host
+            };
+        }
+
+        function syncActiveGizmoFromMode() {
+            if (window.currentMode === 'translate') window.activeGizmo = window.positionGizmo;
+            else if (window.currentMode === 'rotate') window.activeGizmo = window.rotationGizmo;
+            else if (window.currentMode === 'scale') window.activeGizmo = window.scaleGizmo;
+        }
+
+        function captureActiveDragStartState() {
+            if (!window.activeGizmo || !window.activeGizmo.target) return;
+            const selected = getSelectedObjects();
+            if (selected.length === 1) {
+                window.startTransform = captureTransform(selected[0]);
+            } else if (selected.length > 1) {
+                window.startTransform = selected.map((obj) => ({
+                    uuid: obj.uuid,
+                    data: captureTransform(obj),
+                    offsetFromProxy: new THREE.Vector3().subVectors((obj.mesh || obj).position, window.activeGizmo.target.position)
+                }));
+            }
+        }
+
+        function resetActiveDragSnapState() {
+            if (window.activeGizmo && window.activeGizmo.target) {
+                window.dragStartTargetPosition = window.activeGizmo.target.position.clone();
+                window.dragStartTargetScale = window.activeGizmo.target.scale.clone();
+                window.dragSnapMoveAccum = { axis: 0, x: 0, y: 0, z: 0 };
+                window.dragSnapScaleAccum = { axis: 0, x: 0, y: 0, z: 0, uniform: 0 };
+            } else {
+                window.dragStartTargetPosition = null;
+                window.dragStartTargetScale = null;
+                window.dragSnapMoveAccum = null;
+                window.dragSnapScaleAccum = null;
+            }
+            window.dragSnapRotation = {
+                singleAccum: 0,
+                singleApplied: 0,
+                xyzAccumX: 0,
+                xyzAccumY: 0,
+                xyzAppliedX: 0,
+                xyzAppliedY: 0
+            };
+        }
+
+        function configureActiveDragPlane() {
+            if (!window.activeGizmo) return;
+            if (window.selectedAxis === 'XZ' || window.selectedAxis === 'XY' || window.selectedAxis === 'YZ') {
+                const planeNormal = new THREE.Vector3(0, 1, 0);
+                if (window.selectedAxis === 'XY') planeNormal.set(0, 0, 1);
+                if (window.selectedAxis === 'YZ') planeNormal.set(1, 0, 0);
+                if (window.isLocal) planeNormal.applyQuaternion(window.activeGizmo.target.quaternion);
+
+                const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
+                    window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
+                } else {
+                    window.dragPlane.setFromNormalAndCoplanarPoint(planeNormal, window.activeGizmo.position);
+                }
+            } else if (window.selectedAxis === 'SCREEN') {
+                const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
+                window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
+            } else {
+                window.dragPlane.setFromNormalAndCoplanarPoint(
+                    window.engineRef.camera.getWorldDirection(new THREE.Vector3()),
+                    window.activeGizmo.position
+                );
+            }
+        }
+
+        function setAxisGuideVisible(visible) {
+            const nextVisible = !!visible;
+            if (modalTransformState.axisGuide) {
+                modalTransformState.axisGuide.visible = nextVisible;
+            }
+            if (!nextVisible && modalTransformState.axisGuideSecondary) {
+                modalTransformState.axisGuideSecondary.visible = false;
+            }
+        }
+
+        function setSingleGuideLine(guide, start, end, axisName) {
+            if (!guide || !guide.geometry || !start || !end) return;
+            const positions = guide.geometry.getAttribute('position');
+            if (!positions) return;
+            positions.setXYZ(0, start.x, start.y, start.z);
+            positions.setXYZ(1, end.x, end.y, end.z);
+            positions.needsUpdate = true;
+
+            if (guide.material && guide.material.color) {
+                if (axisName === 'X') guide.material.color.setHex(0xff4d4d);
+                if (axisName === 'Y') guide.material.color.setHex(0x5cff5c);
+                if (axisName === 'Z') guide.material.color.setHex(0x66a3ff);
+            }
+            guide.visible = true;
+        }
+
+        function ensureAxisGuide() {
+            if (modalTransformState.axisGuide) return modalTransformState.axisGuide;
+            if (!window.engineRef || !window.engineRef.gizmoScene) return null;
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+            const material = new THREE.LineBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.9,
+                depthTest: false,
+                depthWrite: false
+            });
+            const line = new THREE.Line(geometry, material);
+            line.renderOrder = 2200;
+            line.visible = false;
+            modalTransformState.axisGuide = line;
+            window.engineRef.gizmoScene.add(line);
+            return line;
+        }
+
+        function ensureAxisGuideSecondary() {
+            if (modalTransformState.axisGuideSecondary) return modalTransformState.axisGuideSecondary;
+            if (!window.engineRef || !window.engineRef.gizmoScene) return null;
+
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+            const material = new THREE.LineBasicMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.9,
+                depthTest: false,
+                depthWrite: false
+            });
+            const line = new THREE.Line(geometry, material);
+            line.renderOrder = 2200;
+            line.visible = false;
+            modalTransformState.axisGuideSecondary = line;
+            window.engineRef.gizmoScene.add(line);
+            return line;
+        }
+
+        function getGuideAxesForModalAxis(axis) {
+            const normalized = String(axis || '').trim().toUpperCase();
+            if (normalized === 'X' || normalized === 'Y' || normalized === 'Z') return [normalized];
+            if (normalized === 'XY') return ['X', 'Y'];
+            if (normalized === 'XZ') return ['X', 'Z'];
+            if (normalized === 'YZ') return ['Y', 'Z'];
+            return [];
+        }
+
+        function updateModalAxisGuide() {
+            const guidePrimary = ensureAxisGuide();
+            const guideSecondary = ensureAxisGuideSecondary();
+            if (!guidePrimary || !modalTransformState.active || !window.activeGizmo || !window.activeGizmo.target) {
+                setAxisGuideVisible(false);
+                return;
+            }
+
+            const guideAxes = getGuideAxesForModalAxis(modalTransformState.axis);
+            if (!Array.isArray(guideAxes) || guideAxes.length === 0) {
+                setAxisGuideVisible(false);
+                return;
+            }
+
+            const useLocalAxis = modalTransformState.axisSpace === 'local';
+            const targetPosition = new THREE.Vector3();
+            window.activeGizmo.target.getWorldPosition(targetPosition);
+            const cameraPosition = window.engineRef && window.engineRef.camera
+                ? window.engineRef.camera.position
+                : null;
+            const distance = cameraPosition ? cameraPosition.distanceTo(targetPosition) : 8;
+            const halfLength = Math.max(3, distance * 0.8);
+
+            const buildDirection = (axisName) => {
+                const direction = new THREE.Vector3(
+                    axisName === 'X' ? 1 : 0,
+                    axisName === 'Y' ? 1 : 0,
+                    axisName === 'Z' ? 1 : 0
+                );
+                if (useLocalAxis) direction.applyQuaternion(window.activeGizmo.target.quaternion);
+                if (direction.lengthSq() < 1e-8) return null;
+                direction.normalize();
+                return direction;
+            };
+
+            const dirA = buildDirection(guideAxes[0]);
+            if (!dirA) {
+                setAxisGuideVisible(false);
+                return;
+            }
+            const startA = targetPosition.clone().addScaledVector(dirA, -halfLength);
+            const endA = targetPosition.clone().addScaledVector(dirA, halfLength);
+            setSingleGuideLine(guidePrimary, startA, endA, guideAxes[0]);
+
+            if (guideAxes.length > 1 && guideSecondary) {
+                const dirB = buildDirection(guideAxes[1]);
+                if (dirB) {
+                    const startB = targetPosition.clone().addScaledVector(dirB, -halfLength);
+                    const endB = targetPosition.clone().addScaledVector(dirB, halfLength);
+                    setSingleGuideLine(guideSecondary, startB, endB, guideAxes[1]);
+                } else {
+                    guideSecondary.visible = false;
+                }
+            } else if (guideSecondary) {
+                guideSecondary.visible = false;
+            }
+
+            guidePrimary.visible = true;
+        }
+
+        function hideModalAxisGuide() {
+            setAxisGuideVisible(false);
+        }
+
+        function setTransformGizmosVisible(visible) {
+            const nextVisible = !!visible;
+            const gizmos = [window.positionGizmo, window.rotationGizmo, window.scaleGizmo];
+            gizmos.forEach((gizmo) => {
+                if (!gizmo) return;
+                gizmo.visible = nextVisible;
+            });
+        }
+
+        function hideTransformGizmosForModal() {
+            if (modalTransformState.gizmosHidden) return;
+            setTransformGizmosVisible(false);
+            modalTransformState.gizmosHidden = true;
+        }
+
+        function restoreTransformGizmosAfterModal() {
+            if (!modalTransformState.gizmosHidden) return;
+            syncActiveGizmoFromMode();
+            if (window.activeGizmo && window.activeGizmo.target) {
+                window.activeGizmo.visible = true;
+                if (typeof window.activeGizmo.updatePosition === 'function') {
+                    window.activeGizmo.updatePosition(window.isLocal);
+                }
+            } else {
+                setTransformGizmosVisible(true);
+            }
+            modalTransformState.gizmosHidden = false;
+        }
+
+        function computeScreenOrbitRotationDelta(event) {
+            if (!window.activeGizmo || !window.engineRef || !window.engineRef.camera) return null;
+            const canvas = document.querySelector('#gl-canvas');
+            if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+
+            const screenPos = window.activeGizmo.position.clone().project(window.engineRef.camera);
+            const rect = canvas.getBoundingClientRect();
+            const centerX = rect.left + (screenPos.x * 0.5 + 0.5) * rect.width;
+            const centerY = rect.top + ((-screenPos.y) * 0.5 + 0.5) * rect.height;
+
+            const currentAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX);
+            if (window.isFirstDragFrame || !Number.isFinite(window.lastRotationAngle)) {
+                window.lastRotationAngle = currentAngle;
+                window.isFirstDragFrame = false;
+                return null;
+            }
+
+            let delta = currentAngle - window.lastRotationAngle;
+            if (delta > Math.PI) delta -= Math.PI * 2;
+            if (delta < -Math.PI) delta += Math.PI * 2;
+            window.lastRotationAngle = currentAngle;
+            return delta;
+        }
+
+        function beginActiveDragOnAxis(axis, sourceEvent = null) {
+            const seedEvent = resolveViewportSeedEvent(sourceEvent);
+            if (!seedEvent) return false;
+            const rayReady = getMouseRay(seedEvent);
+            if (rayReady === false) return false;
+            if (!window.activeGizmo || !window.activeGizmo.target) return false;
+
+            window.selectedAxis = axis;
+            window.isDragging = true;
+            window.isFirstDragFrame = true;
+            window.lastRotationAngle = null;
+            captureActiveDragStartState();
+            window.dragContextAction = {
+                mode: window.currentMode,
+                snapApplied: false
+            };
+            window.dragRotationAxisWorld = null;
+            centerRotateState.active = false;
+            centerRotateState.entries = [];
+            if (window.currentMode === 'rotate' && (axis === 'X' || axis === 'Y' || axis === 'Z')) {
+                const baseAxis = new THREE.Vector3(
+                    axis === 'X' ? 1 : 0,
+                    axis === 'Y' ? 1 : 0,
+                    axis === 'Z' ? 1 : 0
+                );
+                const useLocalAxis = (window.isLocal === true)
+                    || (modalTransformState.active && modalTransformState.axisSpace === 'local');
+                if (useLocalAxis && window.activeGizmo.target && window.activeGizmo.target.quaternion) {
+                    baseAxis.applyQuaternion(window.activeGizmo.target.quaternion);
+                }
+                if (baseAxis.lengthSq() > 1e-8) {
+                    window.dragRotationAxisWorld = baseAxis.normalize();
+                }
+            }
+            if (window.currentMode === 'rotate' && axis === 'XYZ') {
+                const startX = Number(seedEvent.clientX);
+                const startY = Number(seedEvent.clientY);
+                if (Number.isFinite(startX) && Number.isFinite(startY)) {
+                    centerRotateState.active = true;
+                    centerRotateState.startClientX = startX;
+                    centerRotateState.startClientY = startY;
+
+                    const camDir = new THREE.Vector3();
+                    window.engineRef.camera.getWorldDirection(camDir);
+                    centerRotateState.axisCameraRight.copy(
+                        new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up)
+                    );
+                    if (centerRotateState.axisCameraRight.lengthSq() < 1e-8) {
+                        centerRotateState.axisCameraRight.set(1, 0, 0);
+                    } else {
+                        centerRotateState.axisCameraRight.normalize();
+                    }
+
+                    window.activeGizmo.target.getWorldPosition(centerRotateState.pivotWorld);
+
+                    const selected = getSelectedObjects();
+                    centerRotateState.entries = selected
+                        .filter((go) => go && go.mesh)
+                        .map((go) => {
+                            const mesh = go.mesh;
+                            const startWorldPos = new THREE.Vector3();
+                            const startWorldQuat = new THREE.Quaternion();
+                            mesh.getWorldPosition(startWorldPos);
+                            mesh.getWorldQuaternion(startWorldQuat);
+                            return {
+                                go,
+                                mesh,
+                                parent: mesh.parent || null,
+                                startWorldPos,
+                                startWorldQuat
+                            };
+                        });
+                }
+            }
+            resetActiveDragSnapState();
+            configureActiveDragPlane();
+            raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+            return true;
+        }
+
+        function applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep) {
+            if (!centerRotateState.active || window.selectedAxis !== 'XYZ') return false;
+            if (!event) return false;
+
+            const clientX = Number(event.clientX);
+            const clientY = Number(event.clientY);
+            if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+
+            let yaw = (clientX - centerRotateState.startClientX) * centerRotateState.sensitivity;
+            let pitch = (clientY - centerRotateState.startClientY) * centerRotateState.sensitivity;
+
+            if (snapEnabled) {
+                yaw = Math.round(yaw / rotateSnapStep) * rotateSnapStep;
+                pitch = Math.round(pitch / rotateSnapStep) * rotateSnapStep;
+                if (Math.abs(yaw) > 1e-8 || Math.abs(pitch) > 1e-8) {
+                    markSnapActionApplied();
+                }
+            }
+
+            const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+            const qPitch = new THREE.Quaternion().setFromAxisAngle(centerRotateState.axisCameraRight, pitch);
+            const qDelta = new THREE.Quaternion().multiplyQuaternions(qPitch, qYaw);
+            const parentWorldQuat = new THREE.Quaternion();
+
+            centerRotateState.entries.forEach((entry) => {
+                if (!entry || !entry.mesh) return;
+                const mesh = entry.mesh;
+
+                const nextWorldQuat = qDelta.clone().multiply(entry.startWorldQuat);
+                const nextWorldPos = entry.startWorldPos.clone()
+                    .sub(centerRotateState.pivotWorld)
+                    .applyQuaternion(qDelta)
+                    .add(centerRotateState.pivotWorld);
+
+                if (entry.parent) {
+                    entry.parent.updateMatrixWorld(true);
+                    const localPos = entry.parent.worldToLocal(nextWorldPos.clone());
+                    entry.parent.getWorldQuaternion(parentWorldQuat);
+                    const localQuat = parentWorldQuat.clone().invert().multiply(nextWorldQuat);
+                    mesh.position.copy(localPos);
+                    mesh.quaternion.copy(localQuat);
+                } else {
+                    mesh.position.copy(nextWorldPos);
+                    mesh.quaternion.copy(nextWorldQuat);
+                }
+                mesh.updateMatrixWorld(true);
+            });
+
+            if (window.activeGizmo && window.activeGizmo.target) {
+                window.activeGizmo.target.updateMatrixWorld(true);
+            }
+            return true;
+        }
+
+        function applyCapturedTransform(target, capturedData) {
+            if (!target || !capturedData) return;
+            if (capturedData.position) target.position.copy(capturedData.position);
+            if (capturedData.rotation) target.rotation.copy(capturedData.rotation);
+            if (capturedData.scale) target.scale.copy(capturedData.scale);
+            if (target.updateMatrixWorld) target.updateMatrixWorld(true);
+        }
+
+        function restoreStartTransformState() {
+            const engine = window.engineRef;
+            if (!engine) return;
+
+            if (Array.isArray(window.startTransform)) {
+                window.startTransform.forEach((entry) => {
+                    if (!entry || !entry.uuid || !entry.data) return;
+                    const go = engine.gameObjects && engine.gameObjects.find((obj) => obj && obj.uuid === entry.uuid);
+                    if (!go || !go.mesh) return;
+                    applyCapturedTransform(go.mesh, entry.data);
+                    if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+                });
+                return;
+            }
+
+            const selected = getSelectedObjects();
+            if (selected.length !== 1 || !window.startTransform) return;
+            const go = selected[0];
+            if (!go || !go.mesh) return;
+            applyCapturedTransform(go.mesh, window.startTransform);
+            if (go.syncPhysicsToMesh) go.syncPhysicsToMesh();
+        }
+
         function findGameObjectFromHit(hitObject) {
             if (!hitObject) return null;
             let foundGO = null;
@@ -289,7 +775,232 @@ export function createViewportInteractionController(options = {}) {
             if (!foundGO) return false;
             if (typeof window.showGameObjectContextMenu !== 'function') return false;
 
-            return window.showGameObjectContextMenu(event, foundGO) === true;
+            return window.showGameObjectContextMenu(event, foundGO, { selectOnOpen: false }) === true;
+        }
+
+        function finishActiveDrag(applyChanges = true) {
+            if (!window.isDragging || !window.activeGizmo || !window.activeGizmo.target) {
+                window.selectedAxis = null;
+                window.isDragging = false;
+                return false;
+            }
+
+            if (applyChanges) {
+                if (window.activeGizmo.target.name === 'MultiSelectionProxy') {
+                    if (window.startTransform && Array.isArray(window.startTransform)) {
+                        const commands = [];
+                        const selected = getSelectedObjects();
+                        window.startTransform.forEach((item) => {
+                            const obj = selected.find((s) => s.uuid === item.uuid);
+                            if (!obj) return;
+                            const startData = item.data;
+                            const endData = captureTransform(obj);
+                            if (!startData.position.equals(endData.position)
+                                || !startData.rotation.equals(endData.rotation)
+                                || !startData.scale.equals(endData.scale)) {
+                                commands.push(new SetTransformCommand(window.engineRef, obj.uuid, startData, endData));
+                                if (!obj.isVirtual
+                                    && !startData.scale.equals(endData.scale)
+                                    && obj.physicsType !== 'NONE'
+                                    && obj.initPhysicsBody) {
+                                    obj.initPhysicsBody(window.engineRef);
+                                }
+                            }
+                        });
+                        if (commands.length > 0) {
+                            window.historyRef.execute(new CompositeCommand('Multi-Transform', commands));
+                        }
+                    }
+                } else {
+                    const selectedObjs = getSelectedObjects();
+                    if (selectedObjs.length === 1 && window.startTransform && !Array.isArray(window.startTransform)) {
+                        const obj = selectedObjs[0];
+                        const endTransform = captureTransform(obj);
+                        if (!window.startTransform.position.equals(endTransform.position)
+                            || !window.startTransform.rotation.equals(endTransform.rotation)
+                            || !window.startTransform.scale.equals(endTransform.scale)) {
+                            const cmd = new SetTransformCommand(window.engineRef, obj.uuid, window.startTransform, endTransform);
+                            window.historyRef.execute(cmd);
+                            if (!obj.isVirtual
+                                && !window.startTransform.scale.equals(endTransform.scale)
+                                && obj.physicsType !== 'NONE'
+                                && obj.initPhysicsBody) {
+                                obj.initPhysicsBody(window.engineRef);
+                            }
+                        }
+                    }
+                }
+            } else {
+                restoreStartTransformState();
+            }
+
+            window.startTransform = null;
+            window.dragStartTargetPosition = null;
+            window.dragStartTargetScale = null;
+            window.dragSnapRotation = null;
+            window.dragSnapMoveAccum = null;
+            window.dragSnapScaleAccum = null;
+            window.dragRotationAxisWorld = null;
+            centerRotateState.active = false;
+            centerRotateState.entries = [];
+            if (applyChanges && window.dragContextAction && window.dragContextAction.snapApplied) {
+                const snapSettings = (typeof window.getSnapSettings === 'function')
+                    ? (window.getSnapSettings() || null)
+                    : (window.snapSettings || null);
+                emitContextActionShow({
+                    action: 'snap',
+                    mode: window.dragContextAction.mode,
+                    settings: snapSettings
+                });
+            }
+            window.dragContextAction = null;
+            window.selectedAxis = null;
+            window.isDragging = false;
+
+            if (window.activeGizmo && typeof window.activeGizmo.updatePosition === 'function') {
+                window.activeGizmo.updatePosition(window.isLocal);
+            }
+            if (typeof window.refreshInspector === 'function') window.refreshInspector();
+            if (typeof window.updateInspectorValues === 'function') window.updateInspectorValues();
+            return true;
+        }
+
+        function setModalAxis(axisToken) {
+            if (!modalTransformState.active) return false;
+            hideTransformGizmosForModal();
+            const axis = String(axisToken || '').trim().toUpperCase();
+            if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN'].includes(axis)) return false;
+            modalTransformState.axis = axis;
+            window.selectedAxis = axis;
+
+            if (window.isDragging) {
+                const seedEvent = resolveViewportSeedEvent();
+                if (seedEvent) {
+                    getMouseRay(seedEvent);
+                    configureActiveDragPlane();
+                    raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                }
+                if (window.currentMode === 'rotate') {
+                    window.isFirstDragFrame = true;
+                    window.lastRotationAngle = null;
+                }
+            }
+            updateModalAxisGuide();
+            return true;
+        }
+
+        function setModalAxisConstraint(axisToken) {
+            if (!modalTransformState.active) return false;
+            const axis = String(axisToken || '').trim().toUpperCase();
+            if (axis !== 'X' && axis !== 'Y' && axis !== 'Z') return false;
+
+            const sameAxis = modalTransformState.axis === axis;
+            if (sameAxis) {
+                modalTransformState.axisSpace = modalTransformState.axisSpace === 'global' ? 'local' : 'global';
+            } else {
+                modalTransformState.axisSpace = 'global';
+            }
+            return setModalAxis(axis);
+        }
+
+        function setModalAxisExclusion(axisToken) {
+            if (!modalTransformState.active) return false;
+            const axis = String(axisToken || '').trim().toUpperCase();
+            const planeByExcludedAxis = {
+                X: 'YZ',
+                Y: 'XZ',
+                Z: 'XY'
+            };
+            const plane = planeByExcludedAxis[axis];
+            if (!plane) return false;
+            modalTransformState.axisSpace = 'global';
+            return setModalAxis(plane);
+        }
+
+        function confirmModalTransform() {
+            if (!modalTransformState.active) return false;
+            finishActiveDrag(true);
+            modalTransformState.active = false;
+            modalTransformState.mode = null;
+            modalTransformState.axis = null;
+            modalTransformState.axisSpace = 'global';
+            hideModalAxisGuide();
+            restoreTransformGizmosAfterModal();
+            return true;
+        }
+
+        function cancelModalTransform() {
+            if (!modalTransformState.active) return false;
+            finishActiveDrag(false);
+            modalTransformState.active = false;
+            modalTransformState.mode = null;
+            modalTransformState.axis = null;
+            modalTransformState.axisSpace = 'global';
+            hideModalAxisGuide();
+            restoreTransformGizmosAfterModal();
+            return true;
+        }
+
+        function startModalTransform(mode, triggerEvent = null) {
+            const normalizedMode = String(mode || '').trim().toLowerCase();
+            if (normalizedMode !== 'translate' && normalizedMode !== 'rotate' && normalizedMode !== 'scale') return false;
+            const selected = getSelectedObjects();
+            if (!Array.isArray(selected) || selected.length === 0) return false;
+            if (normalizedMode === 'scale' && selected.some((go) => isScaleRestrictedType(go && go.type))) {
+                if (typeof window.showToast === 'function') {
+                    window.showToast('Scale mode is not available for cameras/lights.', 'warning');
+                }
+                return false;
+            }
+
+            if (modalTransformState.active) {
+                // Commit previous modal transform before starting another mode.
+                confirmModalTransform();
+            }
+
+            if (typeof window.setMode === 'function') window.setMode(normalizedMode);
+            syncActiveGizmoFromMode();
+            if (!window.activeGizmo || !window.activeGizmo.target) return false;
+
+            const axis = MODAL_DEFAULT_AXIS_BY_MODE[normalizedMode] || 'XYZ';
+            const seedEvent = resolveViewportSeedEvent(triggerEvent);
+            if (!beginActiveDragOnAxis(axis, seedEvent)) return false;
+
+            modalTransformState.active = true;
+            modalTransformState.mode = normalizedMode;
+            modalTransformState.axis = axis;
+            modalTransformState.axisSpace = 'global';
+            hideTransformGizmosForModal();
+            updateModalAxisGuide();
+            return true;
+        }
+
+        function openViewportContextMenuFromKeyboard(triggerEvent = null) {
+            if (typeof window.showGameObjectContextMenu !== 'function') return false;
+
+            const seed = resolveViewportSeedEvent(triggerEvent);
+            if (!seed) return false;
+
+            const fakeEvent = {
+                clientX: Number(seed.clientX) || 0,
+                clientY: Number(seed.clientY) || 0,
+                pageX: Number(seed.clientX) || 0,
+                pageY: Number(seed.clientY) || 0,
+                target: seed.target || null,
+                preventDefault() {},
+                stopPropagation() {}
+            };
+
+            let targetGO = raycastViewportGameObject(fakeEvent);
+            if (!targetGO) {
+                const selected = getSelectedObjects();
+                if (Array.isArray(selected) && selected.length > 0) {
+                    targetGO = selected[0];
+                }
+            }
+            if (!targetGO) return false;
+
+            return window.showGameObjectContextMenu(fakeEvent, targetGO, { selectOnOpen: false }) === true;
         }
 
         window.addEventListener('contextmenu', (event) => {
@@ -302,17 +1013,50 @@ export function createViewportInteractionController(options = {}) {
 
         window.addEventListener('mousedown', (event) => {
             if (!isEventInsideViewport(event)) return;
+            rememberViewportPointerEvent(event);
 
+            if (modalTransformState.active) {
+                if (event.button === 0) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    confirmModalTransform();
+                    return;
+                }
+                if (event.button === 2) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelModalTransform();
+                    return;
+                }
+            }
+
+            const selectRequested = isViewportActionTriggered(event, 'select_object', 'press');
             if (event.button === 2) {
+                if (selectRequested) {
+                    const foundGO = raycastViewportGameObject(event);
+                    if (foundGO) {
+                        if (window.selectGameObject) {
+                            window.selectGameObject(foundGO.uuid, event.shiftKey);
+                        }
+                        event.preventDefault();
+                        event.stopPropagation();
+                        return;
+                    }
+                    emitContextActionHide({ reason: 'viewport-empty-click' });
+                    if (!event.shiftKey) {
+                        clearObjectAndAssetSelection(true);
+                    }
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                }
                 beginRightClickContextTracking(event);
                 const rightClickTarget = raycastViewportGameObject(event);
                 rightClickContextState.hitObjectUUID = rightClickTarget ? rightClickTarget.uuid : null;
                 return;
             }
 
-            if (window.currentMode === 'translate') window.activeGizmo = window.positionGizmo;
-            else if (window.currentMode === 'rotate') window.activeGizmo = window.rotationGizmo;
-            else if (window.currentMode === 'scale') window.activeGizmo = window.scaleGizmo;
+            syncActiveGizmoFromMode();
 
             getMouseRay(event);
 
@@ -322,78 +1066,14 @@ export function createViewportInteractionController(options = {}) {
                 for (let i = 0; i < intersects.length; i++) {
                     const object = intersects[i].object;
                     if (object.userData && object.userData.axis) {
-                        window.selectedAxis = object.userData.axis;
-                        window.isDragging = true;
-                        window.isFirstDragFrame = true; // Mark start of drag for angle-based logic
-
-                        // CAPTURE START STATE
-                        if (window.activeGizmo.target) {
-                            const selected = getSelectedObjects();
-                            if (selected.length === 1) {
-                                window.startTransform = captureTransform(selected[0]);
-                            } else if (selected.length > 1) {
-                                // Capture all selected objects
-                                window.startTransform = selected.map(obj => ({
-                                    uuid: obj.uuid,
-                                    data: captureTransform(obj),
-                                    offsetFromProxy: new THREE.Vector3().subVectors((obj.mesh || obj).position, window.activeGizmo.target.position)
-                                }));
-                            }
-                        }
-                        window.dragContextAction = {
-                            mode: window.currentMode,
-                            snapApplied: false
-                        };
-
-                        // Drag snap context
-                        if (window.activeGizmo.target) {
-                            window.dragStartTargetPosition = window.activeGizmo.target.position.clone();
-                            window.dragStartTargetScale = window.activeGizmo.target.scale.clone();
-                            window.dragSnapMoveAccum = { axis: 0, x: 0, y: 0, z: 0 };
-                            window.dragSnapScaleAccum = { axis: 0, x: 0, y: 0, z: 0, uniform: 0 };
-                        } else {
-                            window.dragStartTargetPosition = null;
-                            window.dragStartTargetScale = null;
-                            window.dragSnapMoveAccum = null;
-                            window.dragSnapScaleAccum = null;
-                        }
-                        window.dragSnapRotation = {
-                            singleAccum: 0,
-                            singleApplied: 0,
-                            xyzAccumX: 0,
-                            xyzAccumY: 0,
-                            xyzAppliedX: 0,
-                            xyzAppliedY: 0
-                        };
-
-                        if (window.selectedAxis === 'XZ') {
-                            const planeNormal = new THREE.Vector3(0, 1, 0);
-                            if (window.isLocal) planeNormal.applyQuaternion(window.activeGizmo.target.quaternion);
-
-                            // If camera is too parallel to the plane, fallback to camera-facing plane for stability
-                            const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
-                            if (Math.abs(camDir.dot(planeNormal)) < 0.15) {
-                                window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
-                            } else {
-                                window.dragPlane.setFromNormalAndCoplanarPoint(planeNormal, window.activeGizmo.position);
-                            }
-                        } else if (window.selectedAxis === 'SCREEN') {
-                            const camDir = window.engineRef.camera.getWorldDirection(new THREE.Vector3());
-                            window.dragPlane.setFromNormalAndCoplanarPoint(camDir, window.activeGizmo.position);
-                        } else {
-                            window.dragPlane.setFromNormalAndCoplanarPoint(
-                                window.engineRef.camera.getWorldDirection(new THREE.Vector3()),
-                                window.activeGizmo.position
-                            );
-                        }
-                        raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+                        beginActiveDragOnAxis(object.userData.axis, event);
                         return; // Found gizmo, stop here
                     }
                 }
             }
 
             // 2. IF NO GIZMO, CHECK OBJECT INTERSECTION (Left Click Selection)
-            if (isViewportActionTriggered(event, 'select_object', 'press')) {
+            if (selectRequested) {
                 const foundGO = raycastViewportGameObject(event);
                 if (foundGO) {
                     console.log("Viewport Selected (Hierarchy Sync):", foundGO.name, foundGO.uuid);
@@ -471,7 +1151,6 @@ export function createViewportInteractionController(options = {}) {
                     // The logic above already sets hex, but let's ensure it's visible if it's a mesh
                 }
                 if (gizmo.sphereXYZ) {
-                    gizmo.sphereXYZ.material.visible = isXYZ;
                     gizmo.sphereXYZ.material.color.setHex(highlightColor);
                     gizmo.sphereXYZ.material.transparent = true;
                     gizmo.sphereXYZ.material.opacity = isXYZ ? 0.2 : 0.05;
@@ -484,10 +1163,18 @@ export function createViewportInteractionController(options = {}) {
                 gizmo.planeXY.material.opacity = isXY ? 0.8 : 0.3;
                 gizmo.planeXY.material.color.setHex(isXY ? 0xffffff : 0xffff00);
             }
+
+            // Handle YZ Plane Highlight (if available on gizmo implementation)
+            if (gizmo.planeYZ) {
+                const isYZ = (activeAxis === 'YZ');
+                gizmo.planeYZ.material.opacity = isYZ ? 0.8 : 0.3;
+                gizmo.planeYZ.material.color.setHex(isYZ ? 0xffffff : 0xffff00);
+            }
         }
 
         window.addEventListener('mousemove', (event) => {
             updateRightClickContextTracking(event);
+            rememberViewportPointerEvent(event);
 
             // Update Raycaster for both Dragging and Hover
             getMouseRay(event);
@@ -548,122 +1235,46 @@ export function createViewportInteractionController(options = {}) {
                 const camRight = new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up).normalize();
                 window.axisVector.copy(camRight);
             }
+            if (window.currentMode === 'scale' && (window.selectedAxis === 'XY' || window.selectedAxis === 'YZ')) {
+                const camDir = new THREE.Vector3();
+                window.engineRef.camera.getWorldDirection(camDir);
+                const camRight = new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up).normalize();
+                window.axisVector.copy(camRight);
+            }
 
             // Apply Local Orientation for standard axes (Not SCREEN, Not XYZ)
-            if (window.isLocal && window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'SCREEN') {
+            const useLocalAxis = (window.isLocal === true)
+                || (modalTransformState.active && modalTransformState.axisSpace === 'local');
+            if (useLocalAxis && window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'SCREEN') {
                 window.axisVector.applyQuaternion(window.activeGizmo.target.quaternion);
             }
+            if (window.currentMode === 'rotate'
+                && (window.selectedAxis === 'X' || window.selectedAxis === 'Y' || window.selectedAxis === 'Z')
+                && window.dragRotationAxisWorld
+                && window.dragRotationAxisWorld.lengthSq() > 1e-8) {
+                window.axisVector.copy(window.dragRotationAxisWorld);
+            }
             if (window.currentMode === 'rotate') {
-                // IMPROVED ROTATION
-                const viewDir = new THREE.Vector3().subVectors(window.engineRef.camera.position, window.activeGizmo.target.position).normalize();
-                const tangent = new THREE.Vector3().crossVectors(window.axisVector, viewDir).normalize();
-
-                const p1 = window.activeGizmo.target.position.clone();
-                p1.project(window.engineRef.camera);
-                const p2 = window.activeGizmo.target.position.clone().add(tangent);
-                p2.project(window.engineRef.camera);
-                const screenTangent = new THREE.Vector2(p2.x - p1.x, p2.y - p1.y).normalize();
-
-                const mouseDelta = new THREE.Vector2(event.movementX, -event.movementY).normalize();
-                const magnitude = Math.sqrt(event.movementX * event.movementX + event.movementY * event.movementY);
-
-                const influence = mouseDelta.dot(screenTangent);
-                const amount = influence * magnitude * 0.005;
-
-                let rotationAmount = amount;
+                let rotationAmount = 0;
 
                 if (window.selectedAxis === 'XYZ') {
-                    // TRACKBALL ROTATION: Rotate around camera Up and Right axes
-                    const camUp = new THREE.Vector3().copy(window.engineRef.camera.up).normalize();
-                    const camDir = new THREE.Vector3();
-                    window.engineRef.camera.getWorldDirection(camDir);
-                    const camRight = new THREE.Vector3().crossVectors(camDir, camUp).normalize();
-
-                    const sensitivity = 0.005;
-                    let rotX = event.movementX * sensitivity;
-                    let rotY = event.movementY * sensitivity;
-
-                    if (snapEnabled) {
-                        if (!window.dragSnapRotation) {
-                            window.dragSnapRotation = {
-                                singleAccum: 0,
-                                singleApplied: 0,
-                                xyzAccumX: 0,
-                                xyzAccumY: 0,
-                                xyzAppliedX: 0,
-                                xyzAppliedY: 0
-                            };
-                        }
-                        const snapState = window.dragSnapRotation;
-                        snapState.xyzAccumX += rotX;
-                        snapState.xyzAccumY += rotY;
-                        const snappedX = Math.round(snapState.xyzAccumX / rotateSnapStep) * rotateSnapStep;
-                        const snappedY = Math.round(snapState.xyzAccumY / rotateSnapStep) * rotateSnapStep;
-                        rotX = snappedX - snapState.xyzAppliedX;
-                        rotY = snappedY - snapState.xyzAppliedY;
-                        snapState.xyzAppliedX = snappedX;
-                        snapState.xyzAppliedY = snappedY;
-                    }
-
-                    if (Math.abs(rotX) < 1e-8 && Math.abs(rotY) < 1e-8) return;
-                    if (snapEnabled) markSnapActionApplied();
-
-                    // Apply to target (or MultiSelectionProxy)
-                    window.activeGizmo.target.rotateOnWorldAxis(camUp, rotX);
-                    window.activeGizmo.target.rotateOnWorldAxis(camRight, rotY);
-
-                    // Multi-selection Propagator
-                    if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
-                        const selected = getSelectedObjects();
-                        const pivot = window.activeGizmo.target.position;
-
-                        selected.forEach(go => {
-                            // 1. Rotate Orientation
-                            go.mesh.rotateOnWorldAxis(camUp, rotX);
-                            go.mesh.rotateOnWorldAxis(camRight, rotY);
-
-                            // 2. Orbit Position around Pivot
-                            const worldPos = new THREE.Vector3();
-                            go.mesh.getWorldPosition(worldPos);
-
-                            let relative = worldPos.sub(pivot);
-                            relative.applyAxisAngle(camUp, rotX);
-                            relative.applyAxisAngle(camRight, rotY);
-
-                            const newWorldPos = pivot.clone().add(relative);
-                            if (go.mesh.parent) {
-                                go.mesh.parent.worldToLocal(newWorldPos);
-                            }
-                            go.mesh.position.copy(newWorldPos);
-                        });
-                    }
-
+                    if (!applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep)) return;
                     return;
                 }
 
+                // Blender-style rotate: cursor orbits around pivot in screen space.
+                const orbitDelta = computeScreenOrbitRotationDelta(event);
+                if (orbitDelta == null) return;
                 if (window.selectedAxis === 'SCREEN') {
-                    // SCREEN Axis: Angle-based "Wheel" tracking
-                    const screenPos = window.activeGizmo.position.clone().project(window.engineRef.camera);
-                    const canvas = document.querySelector('#gl-canvas');
-                    const rect = canvas.getBoundingClientRect();
-                    const centerX = rect.left + (screenPos.x * 0.5 + 0.5) * rect.width;
-                    const centerY = rect.top + ((-screenPos.y) * 0.5 + 0.5) * rect.height;
-
-                    const currentAngle = Math.atan2(event.clientY - centerY, event.clientX - centerX);
-
-                    if (window.isFirstDragFrame) {
-                        window.lastRotationAngle = currentAngle;
-                        window.isFirstDragFrame = false;
-                        return;
-                    }
-
-                    rotationAmount = -(currentAngle - window.lastRotationAngle);
-
-                    // Handle wrapping
-                    if (rotationAmount > Math.PI) rotationAmount -= Math.PI * 2;
-                    if (rotationAmount < -Math.PI) rotationAmount += Math.PI * 2;
-
-                    window.lastRotationAngle = currentAngle;
+                    rotationAmount = -orbitDelta;
+                } else {
+                    const axisDir = window.axisVector.clone().normalize();
+                    const toCamera = new THREE.Vector3().subVectors(
+                        window.engineRef.camera.position,
+                        window.activeGizmo.target.position
+                    ).normalize();
+                    const facingSign = axisDir.dot(toCamera) >= 0 ? 1 : -1;
+                    rotationAmount = -orbitDelta * facingSign;
                 }
 
                 if (snapEnabled) {
@@ -725,9 +1336,11 @@ export function createViewportInteractionController(options = {}) {
                     if (window.selectedAxis === 'XYZ') {
                         // SCREEN-SPACE PAN: Use full 3D world delta
                         moveVector = window.worldDelta.clone();
-                    } else if (window.selectedAxis === 'XZ') {
+                    } else if (window.selectedAxis === 'XZ' || window.selectedAxis === 'XY' || window.selectedAxis === 'YZ') {
                         // Horizontal plane movement (Local or World)
                         const upVector = new THREE.Vector3(0, 1, 0);
+                        if (window.selectedAxis === 'XY') upVector.set(0, 0, 1);
+                        if (window.selectedAxis === 'YZ') upVector.set(1, 0, 0);
                         if (window.isLocal) upVector.applyQuaternion(window.activeGizmo.target.quaternion);
 
                         // Movement is the full worldDelta minus the component along the normal (upVector)
@@ -755,7 +1368,7 @@ export function createViewportInteractionController(options = {}) {
                             } else {
                                 moveVector.set(0, 0, 0);
                             }
-                        } else if (window.selectedAxis === 'XZ') {
+                        } else if (window.selectedAxis === 'XZ' || window.selectedAxis === 'XY' || window.selectedAxis === 'YZ') {
                             const snappedX = consumeSnapDelta(moveSnap, 'x', moveVector.x, moveSnapStep, moveSnapResponsiveness);
                             const snappedY = consumeSnapDelta(moveSnap, 'y', moveVector.y, moveSnapStep, moveSnapResponsiveness);
                             const snappedZ = consumeSnapDelta(moveSnap, 'z', moveVector.z, moveSnapStep, moveSnapResponsiveness);
@@ -812,6 +1425,16 @@ export function createViewportInteractionController(options = {}) {
                             if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
                             window.activeGizmo.target.scale.x += axisAmount;
                             window.activeGizmo.target.scale.z += axisAmount;
+                        } else if (window.selectedAxis === 'XY') {
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
+                            window.activeGizmo.target.scale.x += axisAmount;
+                            window.activeGizmo.target.scale.y += axisAmount;
+                        } else if (window.selectedAxis === 'YZ') {
+                            const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
+                            if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
+                            window.activeGizmo.target.scale.y += axisAmount;
+                            window.activeGizmo.target.scale.z += axisAmount;
                         } else if (window.selectedAxis === 'X') {
                             const axisAmount = consumeSnapDelta(scaleSnap, 'axis', moveAmount, scaleSnapStep, scaleSnapResponsiveness);
                             if (Math.abs(axisAmount) > 1e-8) markSnapActionApplied();
@@ -834,6 +1457,12 @@ export function createViewportInteractionController(options = {}) {
                         } else if (window.selectedAxis === 'XZ') {
                             // XZ PLANE SCALE
                             window.activeGizmo.target.scale.x += moveAmount;
+                            window.activeGizmo.target.scale.z += moveAmount;
+                        } else if (window.selectedAxis === 'XY') {
+                            window.activeGizmo.target.scale.x += moveAmount;
+                            window.activeGizmo.target.scale.y += moveAmount;
+                        } else if (window.selectedAxis === 'YZ') {
+                            window.activeGizmo.target.scale.y += moveAmount;
                             window.activeGizmo.target.scale.z += moveAmount;
                         } else {
                             if (window.selectedAxis === 'X') window.activeGizmo.target.scale.x += moveAmount;
@@ -884,6 +1513,9 @@ export function createViewportInteractionController(options = {}) {
                 }
 
                 window.activeGizmo.updatePosition(window.isLocal);
+                if (modalTransformState.active) {
+                    updateModalAxisGuide();
+                }
 
                 // Sync physics while dragging so debug wireframes follow instantly
                 if (window.activeGizmo.target.name === 'MultiSelectionProxy' && getSelectedObjectUUIDs().length > 1) {
@@ -916,99 +1548,43 @@ export function createViewportInteractionController(options = {}) {
 
             // End Dragging
             if (window.isDragging && window.activeGizmo && window.activeGizmo.target) {
-                // Multi-Selection Logic
-                if (window.activeGizmo.target.name === 'MultiSelectionProxy') {
-                    if (window.startTransform && Array.isArray(window.startTransform)) {
-                        const commands = [];
-                        // startTransform is array of {uuid, data, offsetFromProxy}
-                        const selected = getSelectedObjects(); // Use list for efficient lookup
-                        window.startTransform.forEach(item => {
-                            const obj = selected.find(s => s.uuid === item.uuid);
-                            if (obj) {
-                                const startData = item.data;
-                                const endData = captureTransform(obj);
-
-                                if (!startData.position.equals(endData.position) ||
-                                    !startData.rotation.equals(endData.rotation) ||
-                                    !startData.scale.equals(endData.scale)) {
-
-                                    commands.push(new SetTransformCommand(window.engineRef, obj.uuid, startData, endData));
-
-                                    // CRITICAL: Reinitialize physics if scale changed (only for standard GameObjects)
-                                    if (!obj.isVirtual && !startData.scale.equals(endData.scale) && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
-                                        console.log(`Gizmo scale changed for "${obj.name}" (${obj.physicsType}), reinitializing physics...`);
-                                        obj.initPhysicsBody(window.engineRef);
-                                    }
-                                }
-                            }
-                        });
-
-                        if (commands.length > 0) {
-                            window.historyRef.execute(new CompositeCommand("Multi-Transform", commands));
-                        }
-                    }
+                if (modalTransformState.active) {
+                    confirmModalTransform();
+                } else {
+                    finishActiveDrag(true);
                 }
-                // Single Object Logic
-                else {
-                    const selectedObjs = getSelectedObjects();
-                    if (selectedObjs.length === 1 && window.startTransform && !Array.isArray(window.startTransform)) {
-                        const obj = selectedObjs[0];
-                        const endTransform = captureTransform(obj);
-
-                        // Check if changed
-                        if (!window.startTransform.position.equals(endTransform.position) ||
-                            !window.startTransform.rotation.equals(endTransform.rotation) ||
-                            !window.startTransform.scale.equals(endTransform.scale)) {
-
-                            // Push Command
-                            const cmd = new SetTransformCommand(window.engineRef, obj.uuid, window.startTransform, endTransform);
-                            window.historyRef.execute(cmd);
-
-                            // CRITICAL: Reinitialize physics if scale changed (only for standard GameObjects)
-                            if (!obj.isVirtual && !window.startTransform.scale.equals(endTransform.scale) && obj.physicsType !== 'NONE' && obj.initPhysicsBody) {
-                                console.log(`Gizmo scale changed for "${obj.name}" (${obj.physicsType}), reinitializing physics...`);
-                                obj.initPhysicsBody(window.engineRef);
-                            }
-                        }
-                    }
-                }
-
-                window.startTransform = null;
-                window.dragStartTargetPosition = null;
-                window.dragStartTargetScale = null;
-                window.dragSnapRotation = null;
-                window.dragSnapMoveAccum = null;
-                window.dragSnapScaleAccum = null;
-                if (window.dragContextAction && window.dragContextAction.snapApplied) {
-                    const snapSettings = (typeof window.getSnapSettings === 'function')
-                        ? (window.getSnapSettings() || null)
-                        : (window.snapSettings || null);
-                    emitContextActionShow({
-                        action: 'snap',
-                        mode: window.dragContextAction.mode,
-                        settings: snapSettings
-                    });
-                }
-                window.dragContextAction = null;
-
-                // Final Inspector refresh after manipulation ends
-                if (window.refreshInspector) window.refreshInspector();
+            } else {
+                window.selectedAxis = null;
+                window.isDragging = false;
             }
-            window.selectedAxis = null;
-            window.isDragging = false;
         });
 
         window.addEventListener('blur', () => {
             clearRightClickContextTracking();
+            if (modalTransformState.active) {
+                cancelModalTransform();
+            }
         });
-
-
 
     const controller = {
         captureTransform,
         setGizmoHighlight,
+        startModalTransform: (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent),
+        confirmModalTransform: () => confirmModalTransform(),
+        cancelModalTransform: () => cancelModalTransform(),
+        setModalAxisConstraint: (axisToken) => setModalAxisConstraint(axisToken),
+        setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
+        openViewportContextMenuFromKeyboard: (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent),
+        isModalTransformActive: () => modalTransformState.active === true,
         installGlobals() {
             windowRef.captureTransform = captureTransform;
+            windowRef.startViewportModalTransform = (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent);
+            windowRef.confirmViewportModalTransform = () => confirmModalTransform();
+            windowRef.cancelViewportModalTransform = () => cancelModalTransform();
+            windowRef.setViewportModalTransformAxis = (axisToken) => setModalAxisConstraint(axisToken);
+            windowRef.setViewportModalTransformAxisExclusion = (axisToken) => setModalAxisExclusion(axisToken);
+            windowRef.openViewportObjectContextMenuFromKey = (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent);
+            windowRef.isViewportModalTransformActive = () => modalTransformState.active === true;
             return controller;
         }
     };

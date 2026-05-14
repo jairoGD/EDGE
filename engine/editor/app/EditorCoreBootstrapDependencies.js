@@ -15,7 +15,7 @@ import {
     clearEditorThemeColorOverride,
     resetEditorThemeOverrides
 } from '../theme/ThemeController.js?v=2';
-import { loadEditorPreferences, saveEditorPreferences } from '../state/PreferencesStore.js?v=6';
+import { loadEditorPreferences, saveEditorPreferences } from '../state/PreferencesStore.js?v=11';
 import {
     getSelectedObjectUUIDs,
     replaceSelectedObjectUUIDs,

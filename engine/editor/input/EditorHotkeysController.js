@@ -50,10 +50,37 @@ export function createEditorHotkeysController(options = {}) {
     const DuplicateObjectCommand = options.DuplicateObjectCommand;
     const SetTransformCommand = options.SetTransformCommand;
     let saveProjectHotkeyInFlight = null;
+    const hotkeySequenceState = {
+        tokens: [],
+        times: [],
+        lastStamp: null,
+        maxLength: 16
+    };
     const VIEWPORT_HOTKEY_DEFAULT_BINDINGS = Object.freeze({
-        mode_translate: Object.freeze([]),
-        mode_rotate: Object.freeze([]),
-        mode_scale: Object.freeze([]),
+        mode_translate: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyW']) }]),
+        mode_rotate: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyE']) }]),
+        mode_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyR']) }]),
+        modal_translate: Object.freeze([]),
+        modal_rotate: Object.freeze([]),
+        modal_scale: Object.freeze([]),
+        modal_confirm: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Enter']) }]),
+        modal_cancel: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Escape']) }]),
+        modal_constraint_x: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyX']) }]),
+        modal_constraint_y: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyY']) }]),
+        modal_constraint_z: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyZ']) }]),
+        modal_exclude_x: Object.freeze([]),
+        modal_exclude_y: Object.freeze([]),
+        modal_exclude_z: Object.freeze([]),
+        modal_translate_constraint_x_sequence: Object.freeze([]),
+        modal_translate_constraint_y_sequence: Object.freeze([]),
+        modal_translate_constraint_z_sequence: Object.freeze([]),
+        modal_rotate_constraint_x_sequence: Object.freeze([]),
+        modal_rotate_constraint_y_sequence: Object.freeze([]),
+        modal_rotate_constraint_z_sequence: Object.freeze([]),
+        modal_scale_constraint_x_sequence: Object.freeze([]),
+        modal_scale_constraint_y_sequence: Object.freeze([]),
+        modal_scale_constraint_z_sequence: Object.freeze([]),
+        open_context_menu: Object.freeze([]),
         focus_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyF']) }]),
         pilot_selected_camera: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyF']) }]),
         toggle_visibility_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyH']) }]),
@@ -97,11 +124,85 @@ export function createEditorHotkeysController(options = {}) {
                 .map((token) => String(token || '').trim())
                 .filter(Boolean);
             if (tokens.length === 0) return null;
-            return { trigger, tokens };
+            return {
+                trigger,
+                tokens,
+                holdMs: Number(entry.holdMs) || 0,
+                doubleClickMs: Number(entry.doubleClickMs) || 0,
+                sequenceGapMs: Number(entry.sequenceGapMs) || 0
+            };
         }
         const token = String(entry || '').trim();
         if (!token) return null;
-        return { trigger: 'press', tokens: [token] };
+        return { trigger: 'press', tokens: [token], holdMs: 0, doubleClickMs: 0, sequenceGapMs: 0 };
+    }
+
+    function getPrimaryEventToken(event) {
+        if (!event) return '';
+        const code = String(event.code || '').trim();
+        if (code) return code.toLowerCase();
+        const key = String(event.key || '').trim();
+        if (key) return key.toLowerCase();
+        return '';
+    }
+
+    function appendSequenceTokenFromEvent(event) {
+        if (!event) return;
+        const stamp = Number(event.timeStamp) || Date.now();
+        if (hotkeySequenceState.lastStamp === stamp) return;
+        hotkeySequenceState.lastStamp = stamp;
+
+        const token = getPrimaryEventToken(event);
+        if (!token) return;
+        hotkeySequenceState.tokens.push(token);
+        hotkeySequenceState.times.push(stamp);
+
+        while (hotkeySequenceState.tokens.length > hotkeySequenceState.maxLength) {
+            hotkeySequenceState.tokens.shift();
+            hotkeySequenceState.times.shift();
+        }
+    }
+
+    function isSequenceBindingMatch(binding) {
+        if (!binding || !Array.isArray(binding.tokens) || binding.tokens.length === 0) return false;
+        const expected = binding.tokens.map((token) => String(token || '').trim().toLowerCase()).filter(Boolean);
+        if (expected.length === 0) return false;
+        if (hotkeySequenceState.tokens.length < expected.length) return false;
+
+        const start = hotkeySequenceState.tokens.length - expected.length;
+        for (let i = 0; i < expected.length; i += 1) {
+            if (hotkeySequenceState.tokens[start + i] !== expected[i]) return false;
+        }
+
+        const maxGap = Math.max(1, Number(binding.sequenceGapMs) || 450);
+        for (let i = start + 1; i < hotkeySequenceState.times.length; i += 1) {
+            if ((hotkeySequenceState.times[i] - hotkeySequenceState.times[i - 1]) > maxGap) return false;
+        }
+        return true;
+    }
+
+    function bindingIncludesModifier(tokens, modifier) {
+        if (!Array.isArray(tokens)) return false;
+        const target = String(modifier || '').trim().toLowerCase();
+        return tokens.some((token) => {
+            const normalized = String(token || '').trim().toLowerCase();
+            if (target === 'control') return normalized === 'control' || normalized === 'ctrl';
+            return normalized === target;
+        });
+    }
+
+    function bindingMatchesModifierState(binding, event) {
+        const tokens = binding && Array.isArray(binding.tokens) ? binding.tokens : [];
+        const requiresShift = bindingIncludesModifier(tokens, 'shift');
+        const requiresControl = bindingIncludesModifier(tokens, 'control');
+        const requiresAlt = bindingIncludesModifier(tokens, 'alt');
+        const requiresMeta = bindingIncludesModifier(tokens, 'meta');
+
+        if (!!event.shiftKey !== requiresShift) return false;
+        if (!!event.ctrlKey !== requiresControl) return false;
+        if (!!event.altKey !== requiresAlt) return false;
+        if (!!event.metaKey !== requiresMeta) return false;
+        return true;
     }
 
     function getViewportHotkeyBindings(action) {
@@ -126,9 +227,15 @@ export function createEditorHotkeysController(options = {}) {
         if (!bindings.length) return false;
         const eventTokens = new Set(getEventBindingTokens(event));
         const normalizedTrigger = String(trigger || 'press').trim().toLowerCase();
+        appendSequenceTokenFromEvent(event);
         return bindings.some((binding) => {
             if (!binding || !Array.isArray(binding.tokens) || binding.tokens.length === 0) return false;
             const bindingTrigger = String(binding.trigger || 'press').trim().toLowerCase();
+            if (bindingTrigger === 'sequence') {
+                if (normalizedTrigger !== 'press') return false;
+                return isSequenceBindingMatch(binding);
+            }
+            if (!bindingMatchesModifierState(binding, event)) return false;
             if (bindingTrigger !== normalizedTrigger && bindingTrigger !== 'hold') return false;
             return binding.tokens.every((token) => eventTokens.has(String(token || '').trim().toLowerCase()));
         });
@@ -194,9 +301,155 @@ export function createEditorHotkeysController(options = {}) {
     }
 
     function handleModeHotkeys(event) {
-        if (isViewportHotkeyActionTriggered(event, 'mode_translate', 'press')) setMode('translate');
-        if (isViewportHotkeyActionTriggered(event, 'mode_rotate', 'press')) setMode('rotate');
-        if (isViewportHotkeyActionTriggered(event, 'mode_scale', 'press')) setMode('scale');
+        const startModalWithAxis = (mode, axis) => {
+            if (typeof windowRef.startViewportModalTransform !== 'function'
+                || typeof windowRef.setViewportModalTransformAxis !== 'function') {
+                return false;
+            }
+            const started = windowRef.startViewportModalTransform(mode, event) === true;
+            const modalActive = typeof windowRef.isViewportModalTransformActive === 'function'
+                ? windowRef.isViewportModalTransformActive() === true
+                : false;
+            if (!started && !modalActive) return false;
+            windowRef.setViewportModalTransformAxis(axis);
+            return true;
+        };
+        if (isViewportHotkeyActionTriggered(event, 'modal_translate_constraint_x_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('translate', 'X')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_translate_constraint_y_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('translate', 'Y')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_translate_constraint_z_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('translate', 'Z')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate_constraint_x_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('rotate', 'X')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate_constraint_y_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('rotate', 'Y')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate_constraint_z_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('rotate', 'Z')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_scale_constraint_x_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('scale', 'X')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_scale_constraint_y_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('scale', 'Y')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_scale_constraint_z_sequence', 'press')) {
+            event.preventDefault();
+            if (startModalWithAxis('scale', 'Z')) return true;
+        }
+
+        const beginModal = (mode) => {
+            if (typeof windowRef.startViewportModalTransform !== 'function') return false;
+            return windowRef.startViewportModalTransform(mode, event) === true;
+        };
+        if (isViewportHotkeyActionTriggered(event, 'modal_translate', 'press')) {
+            event.preventDefault();
+            if (beginModal('translate')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate', 'press')) {
+            event.preventDefault();
+            if (beginModal('rotate')) return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_scale', 'press')) {
+            event.preventDefault();
+            if (beginModal('scale')) return true;
+        }
+
+        if (isViewportHotkeyActionTriggered(event, 'mode_translate', 'press')) {
+            setMode('translate');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'mode_rotate', 'press')) {
+            setMode('rotate');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'mode_scale', 'press')) {
+            setMode('scale');
+            return true;
+        }
+        return false;
+    }
+
+    function handleModalTransformHotkeys(event) {
+        if (typeof windowRef.isViewportModalTransformActive !== 'function'
+            || windowRef.isViewportModalTransformActive() !== true) {
+            return false;
+        }
+
+        if (isViewportHotkeyActionTriggered(event, 'modal_confirm', 'press')
+            && typeof windowRef.confirmViewportModalTransform === 'function') {
+            event.preventDefault();
+            windowRef.confirmViewportModalTransform();
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_cancel', 'press')
+            && typeof windowRef.cancelViewportModalTransform === 'function') {
+            event.preventDefault();
+            windowRef.cancelViewportModalTransform();
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_exclude_x', 'press')
+            && typeof windowRef.setViewportModalTransformAxisExclusion === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxisExclusion('X');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_exclude_y', 'press')
+            && typeof windowRef.setViewportModalTransformAxisExclusion === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxisExclusion('Y');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_exclude_z', 'press')
+            && typeof windowRef.setViewportModalTransformAxisExclusion === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxisExclusion('Z');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_constraint_x', 'press')
+            && typeof windowRef.setViewportModalTransformAxis === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxis('X');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_constraint_y', 'press')
+            && typeof windowRef.setViewportModalTransformAxis === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxis('Y');
+            return true;
+        }
+        if (isViewportHotkeyActionTriggered(event, 'modal_constraint_z', 'press')
+            && typeof windowRef.setViewportModalTransformAxis === 'function') {
+            event.preventDefault();
+            windowRef.setViewportModalTransformAxis('Z');
+            return true;
+        }
+
+        return false;
+    }
+
+    function handleViewportContextMenuHotkey(event) {
+        if (!isViewportHotkeyActionTriggered(event, 'open_context_menu', 'press')) return false;
+        if (typeof windowRef.openViewportObjectContextMenuFromKey !== 'function') return false;
+        if (windowRef.openViewportObjectContextMenuFromKey(event) === true) {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        }
+        return false;
     }
 
     function handleSelectedCameraViewShortcut(event) {
@@ -523,10 +776,12 @@ export function createEditorHotkeysController(options = {}) {
         if (handleSaveProjectHotkey(event)) return;
         if (isTypingInInput()) return;
         if (shouldBlockForViewportNavigation(event)) return;
+        if (handleModalTransformHotkeys(event)) return;
+        if (handleViewportContextMenuHotkey(event)) return;
 
         if (handleUndoRedo(event)) return;
         if (handleSelectedCameraViewShortcut(event)) return;
-        handleModeHotkeys(event);
+        if (handleModeHotkeys(event)) return;
         if (handleFocusSelected(event)) return;
         if (handleVisibilityHotkeys(event)) return;
         if (handleViewportSelectionLockHotkeys(event)) return;
