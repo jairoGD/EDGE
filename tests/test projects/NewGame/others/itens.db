@@ -1,12 +1,17 @@
 [
   {
     "id": 0,
-    "nome": "seila",
-    "info": "seila vai se fude"
+    "nome": "Potion",
+    "info": "regain some health"
   },
   {
     "id": 1,
     "nome": "espada",
-    "info": "espada de ferrp"
+    "info": "espada de ferro"
+  },
+  {
+    "id": 2,
+    "nome": "",
+    "info": ""
   }
 ]

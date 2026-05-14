@@ -40,8 +40,8 @@
                 {
                     "id": "node_q90mzywdu",
                     "type": "EDGE-wait",
-                    "x": 575.7139917650463,
-                    "y": 202.04966188334248,
+                    "x": 654.2429917650461,
+                    "y": 195.3946618833425,
                     "data": {
                         "time": 1000,
                         "repeat": true,
@@ -69,13 +69,6 @@
                 }
             ],
             "links": [
-                {
-                    "id": "link_9fq76aq9a",
-                    "sNode": "node_o67zluvm2",
-                    "sPort": "execOut",
-                    "tNode": "node_q90mzywdu",
-                    "tPort": "execIn"
-                },
                 {
                     "id": "link_jb3n8xvz4",
                     "sNode": "node_q90mzywdu",
@@ -111,8 +104,8 @@
     "activeStateId": "state_ih63pyw",
     "startupStateId": "state_ih63pyw",
     "transform": {
-        "x": -135.9906812959623,
-        "y": -63.63354230711039,
-        "zoom": 0.6209213230591581
+        "x": -95.75542308637608,
+        "y": -20.13538523029979,
+        "zoom": 0.7513148009015814
     }
 }

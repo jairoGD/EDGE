@@ -10,7 +10,15 @@
     "Obstacle",
     "obstacle"
   ],
-  "globalVars": [],
+  "globalVars": [
+    {
+      "name": "inventory",
+      "type": "Array",
+      "value": [],
+      "saveEnabled": false,
+      "debugEnabled": true
+    }
+  ],
   "actions": [
     {
       "name": "up",
@@ -68,7 +76,12 @@
     },
     {
       "name": "teste",
-      "bindings": []
+      "bindings": [
+        {
+          "type": "key",
+          "value": "x"
+        }
+      ]
     }
   ],
   "axes": [

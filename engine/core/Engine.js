@@ -14063,6 +14063,15 @@ export class Engine {
             const rounded = Math.round(n * 1000) / 1000;
             return String(rounded);
         };
+        const stringifyWithLimit = (raw, maxLength = 160) => {
+            try {
+                const serialized = JSON.stringify(raw);
+                if (serialized.length <= maxLength) return serialized;
+                return `${serialized.slice(0, Math.max(0, maxLength - 3))}...`;
+            } catch (_error) {
+                return null;
+            }
+        };
 
         if (type === 'Vector2') {
             const x = value && typeof value === 'object' ? value.x : 0;
@@ -14078,7 +14087,10 @@ export class Engine {
         }
 
         if (type === 'Array') {
-            return `[${Array.isArray(value) ? value.length : 0}]`;
+            const list = Array.isArray(value) ? value : [];
+            const serialized = stringifyWithLimit(list);
+            if (serialized !== null) return serialized;
+            return `[${list.length}]`;
         }
 
         if (type === 'Object') {
@@ -14087,6 +14099,8 @@ export class Engine {
             if (objectName) return objectName;
             const objectUUID = String(value.uuid || '').trim();
             if (objectUUID) return `#${objectUUID.slice(0, 8)}`;
+            const serialized = stringifyWithLimit(value);
+            if (serialized !== null) return serialized;
             return 'Object';
         }
 
@@ -14103,12 +14117,8 @@ export class Engine {
         if (typeof value === 'number') return formatNumber(value);
         if (typeof value === 'boolean') return value ? 'true' : 'false';
 
-        try {
-            const serialized = JSON.stringify(value);
-            return serialized.length > 60 ? `${serialized.slice(0, 57)}...` : serialized;
-        } catch (_error) {
-            return '[Object]';
-        }
+        const serialized = stringifyWithLimit(value, 60);
+        return serialized === null ? '[Object]' : serialized;
     }
 
     _collectDebugStatsVariableRows() {
