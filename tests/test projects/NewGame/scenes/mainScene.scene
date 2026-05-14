@@ -401,7 +401,7 @@
       "transform": {
         "position": {
           "x": 1.7478057170322812,
-          "y": 0.1517549767352655,
+          "y": 0.3103443945685813,
           "z": -0.10118432873465188
         },
         "rotation": {
@@ -1771,85 +1771,6 @@
       "children": []
     },
     {
-      "name": "ItemIcon",
-      "uuid": "5143cdc6-72b6-473c-90db-25be00645e82",
-      "type": "GameObject",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": "853fafed-daf7-4476-a88f-65e6fb1c9ef5",
-      "meshPath": "engine/editor/basicGeometry/Plane.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "/materials/Potion.mat"
-      ],
-      "materialSlotNames": [
-        "DefaultMaterial"
-      ],
-      "materialUUIDs": [
-        "54fd490a-4866-47cd-8c6f-9b5a3594a0a6"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0,
-          "y": 0.21048614203525529,
-          "z": 0
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
       "name": "Item_Potion.001",
       "uuid": "1b325a75-8bad-48c3-bb8a-402845bcdbb0",
       "type": "PrefabActor",
@@ -2019,6 +1940,154 @@
           "x": -1.9652569000546654,
           "y": 0,
           "z": 0.12084320897180745
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.004",
+      "uuid": "73597a26-89a8-454c-8701-4be9c34faa06",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 3.1943673187065627,
+          "y": 0,
+          "z": -1.7894560206528414
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.005",
+      "uuid": "dcc40f73-73e3-48e4-8bdb-dbff16dcbc0f",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.12111656636941337,
+          "y": 0,
+          "z": 1.0004368147742662
         },
         "rotation": {
           "x": 0,

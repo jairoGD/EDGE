@@ -43,7 +43,7 @@
         }
       },
       "physics": {
-        "type": "DYNAMIC",
+        "type": "TRIGGER",
         "triggerDetectionEnabled": false,
         "mass": 1,
         "friction": 1,
@@ -93,7 +93,7 @@
           "runtimeInvisible": false,
           "editorRenderMode": "Shaded",
           "editorUnpickable": false,
-          "parentUUID": "3707ef6b-2cbf-44d4-a01a-e6d6b7fd89d6",
+          "parentUUID": "0e97f03f-7874-42f9-8892-b16622988480",
           "meshPath": "engine/editor/basicGeometry/Plane.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -171,7 +171,7 @@
           "runtimeInvisible": false,
           "editorRenderMode": "Shaded",
           "editorUnpickable": false,
-          "parentUUID": "3707ef6b-2cbf-44d4-a01a-e6d6b7fd89d6",
+          "parentUUID": "0e97f03f-7874-42f9-8892-b16622988480",
           "meshPath": "engine/editor/basicGeometry/Sphere.model",
           "meshAssetUUID": null,
           "materialPath": null,

@@ -1267,6 +1267,21 @@ export class Engine {
 
             // 2A. Kinematic Character Controller (Rapier)
             const characterController = this.characterController;
+            const kccExcludeSensorsFlag = (
+                RAPIER
+                && RAPIER.QueryFilterFlags
+                && Number.isFinite(Number(RAPIER.QueryFilterFlags.EXCLUDE_SENSORS))
+            )
+                ? Number(RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
+                : null;
+            const computeKccMovement = (controller, colliderRef, wantedMove) => {
+                if (!controller || typeof controller.computeColliderMovement !== 'function') return;
+                if (kccExcludeSensorsFlag === null) {
+                    controller.computeColliderMovement(colliderRef, wantedMove);
+                    return;
+                }
+                controller.computeColliderMovement(colliderRef, wantedMove, kccExcludeSensorsFlag);
+            };
             const isFullyLockedDynamicForKcc = (obj) => {
                 if (!obj || String(obj.physicsType || '').toUpperCase() !== 'DYNAMIC') return false;
                 const lf = obj.linearFactor;
@@ -1514,7 +1529,7 @@ export class Engine {
                     characterController.setCharacterMass(kccMass);
                 }
 
-                characterController.computeColliderMovement(collider, desiredMove);
+                computeKccMovement(characterController, collider, desiredMove);
                 let corrected = characterController.computedMovement();
 
                 // Immediate compensation for locked rotating/moving platforms based on
@@ -1612,7 +1627,7 @@ export class Engine {
                     const secondDesiredMove = desiredMove.clone();
                     secondDesiredMove.x += compensationX * compScale;
                     secondDesiredMove.z += compensationZ * compScale;
-                    characterController.computeColliderMovement(collider, secondDesiredMove);
+                    computeKccMovement(characterController, collider, secondDesiredMove);
                     corrected = characterController.computedMovement();
                 }
                 let groundedNow = !!characterController.computedGrounded();
@@ -6917,7 +6932,9 @@ export class Engine {
         }
 
         if (go.meshPath) this.loadMeshForObject(go);
-        if (go.type === 'PrefabActor') this.updatePrefabProxyVisuals(go);
+        // Prefab proxy visuals are editor-only. Building them in runtime can leave
+        // transient duplicate visuals around play-start expansion.
+        if (go.type === 'PrefabActor' && this.isEditorMode) this.updatePrefabProxyVisuals(go);
         this._syncEditorEmptyGizmo(go);
 
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
@@ -8307,7 +8324,7 @@ export class Engine {
                     meshLoadPromises.push(this.loadMeshForObject(go));
                 }
 
-                if (go.type === 'PrefabActor') {
+                if (go.type === 'PrefabActor' && this.isEditorMode) {
                     meshLoadPromises.push(this.updatePrefabProxyVisuals(go));
                 }
 
