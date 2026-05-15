@@ -71,7 +71,7 @@ export class ObjectAPI {
         return !!(
             target
             && target.enabled !== false
-            && !target.invisible
+            && !(target.runtimeInvisible === true || target.invisible === true)
         );
     }
 
@@ -200,7 +200,9 @@ export class ObjectAPI {
         const object3d = this._getObject3D(target);
         if (!object3d) return false;
 
-        if (target && Object.prototype.hasOwnProperty.call(target, 'invisible')) {
+        if (target && Object.prototype.hasOwnProperty.call(target, 'runtimeInvisible')) {
+            target.runtimeInvisible = !!invisible;
+        } else if (target && Object.prototype.hasOwnProperty.call(target, 'invisible')) {
             target.invisible = !!invisible;
         }
         object3d.visible = !invisible;

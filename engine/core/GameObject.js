@@ -8,6 +8,8 @@ export class GameObject {
         this.type = 'GameObject';
         this.enabled = true;
         this.invisible = false;
+        this.runtimeInvisible = false;
+        this.editorRenderMode = 'Shaded';
         this.editorUnpickable = false;
         this.meshPath = null; // Path to the 3D model file (e.g., .fbx)
         this.meshAssetUUID = null; // UUID of the source asset file (for rescue)
@@ -1135,6 +1137,8 @@ export class GameObject {
             uuid: this.uuid,
             type: this.type,
             invisible: this.invisible,
+            runtimeInvisible: this.runtimeInvisible,
+            editorRenderMode: this.editorRenderMode,
             editorUnpickable: this.editorUnpickable,
             parentUUID: this.parent ? this.parent.uuid : null,
             meshPath: this.meshPath,
@@ -1203,6 +1207,8 @@ export class GameObject {
         this.name = data.name || this.name;
         this.type = data.type || 'GameObject';
         this.invisible = data.invisible !== undefined ? data.invisible : false;
+        this.runtimeInvisible = data.runtimeInvisible !== undefined ? data.runtimeInvisible : false;
+        this.editorRenderMode = data.editorRenderMode || 'Shaded';
         this.editorUnpickable = data.editorUnpickable !== undefined ? data.editorUnpickable : false;
         this.meshPath = data.meshPath || null;
         this.meshAssetUUID = data.meshAssetUUID || null;

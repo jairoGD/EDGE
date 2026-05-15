@@ -30,6 +30,8 @@
       "uuid": "67d700f7-609c-4c77-9bbb-f203fa667927",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -115,6 +117,8 @@
       "uuid": "70ac17fa-e9b7-4414-8d42-bdbbc2582a48",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -275,6 +279,8 @@
       "uuid": "43396099-6f08-4cb5-927a-894585ded7d3",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "/models/hero.model",
@@ -355,7 +361,9 @@
           "state": {}
         }
       ],
-      "tags": [],
+      "tags": [
+        "Player"
+      ],
       "vars": [
         {
           "name": "checkComboHit",
@@ -372,6 +380,8 @@
       "uuid": "913115d8-cd47-4d2a-836c-286cb3a237b0",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -391,7 +401,7 @@
       "transform": {
         "position": {
           "x": 1.7478057170322812,
-          "y": 0.1517549767352655,
+          "y": 0.3103443945685813,
           "z": -0.10118432873465188
         },
         "rotation": {
@@ -451,6 +461,8 @@
       "uuid": "17ca671b-79b6-4ce0-8e1b-88dc0c4bb93d",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -544,6 +556,8 @@
       "uuid": "e2391037-efb4-4b29-99d9-a83799d89952",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -631,6 +645,8 @@
       "uuid": "26c00dc5-e1da-4fe0-8326-ba7c9923d0c7",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -708,6 +724,8 @@
       "uuid": "669b5ca2-419a-4b9c-a5d1-33ade28e3b82",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -785,6 +803,8 @@
       "uuid": "df7a74c6-d234-4de5-bfdb-5dbf2079514a",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -862,6 +882,8 @@
       "uuid": "aef6e16f-bf32-43c0-a589-851d5ac12635",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -939,6 +961,8 @@
       "uuid": "99f91127-a789-4007-b7c7-e453c5bd8ef1",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -1016,6 +1040,8 @@
       "uuid": "a569df5a-063d-4fe7-b945-e68941987645",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -1093,6 +1119,8 @@
       "uuid": "03bce02a-92da-4fed-b99e-1a3e5d2ccf9e",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -1170,6 +1198,8 @@
       "uuid": "f3bc7040-28e7-4487-9f42-1017ae9d06e6",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -1247,6 +1277,8 @@
       "uuid": "e38d4809-5430-45a5-9089-3e4e5c0d1d57",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Cube.model",
@@ -1338,6 +1370,8 @@
       "uuid": "a86a4203-1295-4764-bce7-1522fa47cebb",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "engine/editor/basicGeometry/Sphere.model",
@@ -1413,6 +1447,8 @@
       "uuid": "dc528547-51a6-40f9-9872-1fb54acdac60",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "/models/rose.model",
@@ -1496,6 +1532,8 @@
       "uuid": "e326bb5c-3b51-433d-8b08-9116a9b32acf",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "/models/marg.model",
@@ -1579,6 +1617,8 @@
       "uuid": "01a85800-096a-4fe1-be77-d7e0cb4b71d5",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": "/models/stairs.model",
@@ -1656,6 +1696,8 @@
       "uuid": "16280619-b7b2-4d72-a26a-168bf08f6220",
       "type": "GameObject",
       "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
       "meshPath": null,
@@ -1727,6 +1769,376 @@
       "tags": [],
       "vars": [],
       "children": []
+    },
+    {
+      "name": "Item_Potion.001",
+      "uuid": "1b325a75-8bad-48c3-bb8a-402845bcdbb0",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.1975010512536486,
+          "y": 0,
+          "z": -1.9458185918598123
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.002",
+      "uuid": "020648e1-43d6-4e43-b462-ffa76c74479d",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 1.3014500681791663,
+          "y": 0.5675845775114978,
+          "z": -1.4601242816054922
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.003",
+      "uuid": "6508b0ac-5aea-4e03-a43e-23ec4c31bb21",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.9652569000546654,
+          "y": 0,
+          "z": 0.12084320897180745
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.004",
+      "uuid": "73597a26-89a8-454c-8701-4be9c34faa06",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 3.1943673187065627,
+          "y": 0,
+          "z": -1.7894560206528414
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
+    },
+    {
+      "name": "Item_Potion.005",
+      "uuid": "dcc40f73-73e3-48e4-8bdb-dbff16dcbc0f",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.12111656636941337,
+          "y": 0,
+          "z": 1.0004368147742662
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/Item_Potion.prefab"
     }
   ],
   "initialCamera": "Main Camera"

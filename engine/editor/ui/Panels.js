@@ -590,6 +590,1315 @@ function formatPreferenceScale(value) {
     return (Number(value) || 0).toFixed(1);
 }
 
+function setActivePreferenceTab(container, tabId, panel = null) {
+    if (!container) return false;
+    const normalizedTabId = String(tabId || '').trim();
+    if (!normalizedTabId) return false;
+
+    const navItems = Array.from(container.querySelectorAll('.gc-nav-item[data-pref-tab]'));
+    const tabPanels = Array.from(container.querySelectorAll('.gc-tab-panel[data-pref-panel]'));
+    if (!navItems.length || !tabPanels.length) return false;
+
+    let found = false;
+    navItems.forEach((item) => {
+        const itemTab = String(item.getAttribute('data-pref-tab') || '').trim();
+        const isActive = itemTab === normalizedTabId;
+        if (isActive) found = true;
+        item.classList.toggle('is-active', isActive);
+        item.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        item.setAttribute('tabindex', isActive ? '0' : '-1');
+    });
+    if (!found) return false;
+
+    tabPanels.forEach((section) => {
+        const sectionTab = String(section.getAttribute('data-pref-panel') || '').trim();
+        const isActive = sectionTab === normalizedTabId;
+        section.classList.toggle('is-active', isActive);
+        section.hidden = !isActive;
+    });
+
+    container.setAttribute('data-pref-active-tab', normalizedTabId);
+    if (panel && panel.state) {
+        panel.state.preferencesActiveTab = normalizedTabId;
+    }
+    return true;
+}
+
+function initializePreferenceTabs(container, panel = null) {
+    if (!container) return false;
+    const navItems = Array.from(container.querySelectorAll('.gc-nav-item[data-pref-tab]'));
+    if (!navItems.length) return false;
+
+    if (container.dataset.prefTabsInitialized !== 'true') {
+        container.addEventListener('click', (event) => {
+            const tabButton = event.target.closest('.gc-nav-item[data-pref-tab]');
+            if (!tabButton || !container.contains(tabButton)) return;
+            event.preventDefault();
+            const tabId = tabButton.getAttribute('data-pref-tab');
+            if (tabId) setActivePreferenceTab(container, tabId, panel);
+        });
+        container.dataset.prefTabsInitialized = 'true';
+    }
+
+    const requestedTab = String(
+        (panel && panel.state && panel.state.preferencesActiveTab)
+        || container.getAttribute('data-pref-active-tab')
+        || ''
+    ).trim();
+    const defaultTab = String(navItems[0].getAttribute('data-pref-tab') || '').trim();
+    const targetTab = requestedTab || defaultTab;
+    if (!targetTab) return false;
+
+    if (setActivePreferenceTab(container, targetTab, panel)) return true;
+    return setActivePreferenceTab(container, defaultTab, panel);
+}
+
+const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
+    forward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyW']) })]),
+    backward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyS']) })]),
+    left: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyA']) })]),
+    right: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyD']) })]),
+    up: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyE']) })]),
+    down: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyQ']) })]),
+    boost: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift']) })]),
+    mode_translate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyW']) })]),
+    mode_rotate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyE']) })]),
+    mode_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })]),
+    modal_translate: Object.freeze([]),
+    modal_rotate: Object.freeze([]),
+    modal_scale: Object.freeze([]),
+    modal_confirm: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Enter']) })]),
+    modal_cancel: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Escape']) })]),
+    modal_constraint_x: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyX']) })]),
+    modal_constraint_y: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyY']) })]),
+    modal_constraint_z: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyZ']) })]),
+    modal_exclude_x: Object.freeze([]),
+    modal_exclude_y: Object.freeze([]),
+    modal_exclude_z: Object.freeze([]),
+    modal_translate_constraint_x_sequence: Object.freeze([]),
+    modal_translate_constraint_y_sequence: Object.freeze([]),
+    modal_translate_constraint_z_sequence: Object.freeze([]),
+    modal_rotate_constraint_x_sequence: Object.freeze([]),
+    modal_rotate_constraint_y_sequence: Object.freeze([]),
+    modal_rotate_constraint_z_sequence: Object.freeze([]),
+    modal_scale_constraint_x_sequence: Object.freeze([]),
+    modal_scale_constraint_y_sequence: Object.freeze([]),
+    modal_scale_constraint_z_sequence: Object.freeze([]),
+    open_context_menu: Object.freeze([]),
+    focus_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyF']) })]),
+    pilot_selected_camera: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyF']) })]),
+    toggle_visibility_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyH']) })]),
+    reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
+    toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
+    unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
+    duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
+    delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
+    reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) })]),
+    reset_rotation: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) })]),
+    reset_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) })]),
+    select_object: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['MouseLeft']) })]),
+    orbit_view: Object.freeze([
+        Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseMiddle']) }),
+        Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Alt', 'MouseLeft']) })
+    ]),
+    pan_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift', 'MouseMiddle']) })]),
+    look_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseRight']) })]),
+    zoom_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseWheel']) })])
+});
+const PREFERENCE_KEYMAP_MAX_BINDINGS_PER_ACTION = 3;
+const PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING = 4;
+const PREFERENCE_KEYMAP_DEFAULT_TRIGGER = 'hold';
+const PREFERENCE_KEYMAP_ALLOWED_TRIGGERS = Object.freeze(['hold', 'press', 'release', 'double_click', 'hold_time', 'sequence']);
+const PREFERENCE_KEYMAP_HOLD_TIME_DEFAULT_MS = 350;
+const PREFERENCE_KEYMAP_HOLD_TIME_MIN_MS = 100;
+const PREFERENCE_KEYMAP_HOLD_TIME_MAX_MS = 3000;
+const PREFERENCE_KEYMAP_DOUBLE_CLICK_DEFAULT_MS = 260;
+const PREFERENCE_KEYMAP_DOUBLE_CLICK_MIN_MS = 120;
+const PREFERENCE_KEYMAP_DOUBLE_CLICK_MAX_MS = 1000;
+const PREFERENCE_KEYMAP_SEQUENCE_DEFAULT_GAP_MS = 450;
+const PREFERENCE_KEYMAP_SEQUENCE_MIN_GAP_MS = 120;
+const PREFERENCE_KEYMAP_SEQUENCE_MAX_GAP_MS = 2500;
+const PREFERENCE_KEYMAP_TRIGGER_LABELS = Object.freeze({
+    hold: 'Hold',
+    press: 'Press',
+    release: 'Release',
+    double_click: 'Double Click',
+    hold_time: 'Hold Time',
+    sequence: 'Sequence'
+});
+
+const PREFERENCE_KEYMAP_SECTIONS = Object.freeze([
+    Object.freeze({
+        id: '3d-viewport',
+        label: '3D Viewport',
+        entries: Object.freeze([
+            Object.freeze({ action: 'forward', label: 'Move Forward' }),
+            Object.freeze({ action: 'backward', label: 'Move Backward' }),
+            Object.freeze({ action: 'left', label: 'Move Left' }),
+            Object.freeze({ action: 'right', label: 'Move Right' }),
+            Object.freeze({ action: 'up', label: 'Move Up' }),
+            Object.freeze({ action: 'down', label: 'Move Down' }),
+            Object.freeze({ action: 'boost', label: 'Speed Boost' }),
+            Object.freeze({ action: 'mode_translate', label: 'Mode Translate' }),
+            Object.freeze({ action: 'mode_rotate', label: 'Mode Rotate' }),
+            Object.freeze({ action: 'mode_scale', label: 'Mode Scale' }),
+            Object.freeze({ action: 'modal_translate', label: 'Transform Move (Modal)' }),
+            Object.freeze({ action: 'modal_rotate', label: 'Transform Rotate (Modal)' }),
+            Object.freeze({ action: 'modal_scale', label: 'Transform Scale (Modal)' }),
+            Object.freeze({ action: 'modal_confirm', label: 'Transform Confirm (Modal)' }),
+            Object.freeze({ action: 'modal_cancel', label: 'Transform Cancel (Modal)' }),
+            Object.freeze({ action: 'modal_constraint_x', label: 'Transform Constraint X (Modal)' }),
+            Object.freeze({ action: 'modal_constraint_y', label: 'Transform Constraint Y (Modal)' }),
+            Object.freeze({ action: 'modal_constraint_z', label: 'Transform Constraint Z (Modal)' }),
+            Object.freeze({ action: 'modal_exclude_x', label: 'Transform Exclude X (Modal)' }),
+            Object.freeze({ action: 'modal_exclude_y', label: 'Transform Exclude Y (Modal)' }),
+            Object.freeze({ action: 'modal_exclude_z', label: 'Transform Exclude Z (Modal)' }),
+            Object.freeze({ action: 'modal_translate_constraint_x_sequence', label: 'Transform Move X' }),
+            Object.freeze({ action: 'modal_translate_constraint_y_sequence', label: 'Transform Move Y' }),
+            Object.freeze({ action: 'modal_translate_constraint_z_sequence', label: 'Transform Move Z' }),
+            Object.freeze({ action: 'modal_rotate_constraint_x_sequence', label: 'Transform Rotate X' }),
+            Object.freeze({ action: 'modal_rotate_constraint_y_sequence', label: 'Transform Rotate Y' }),
+            Object.freeze({ action: 'modal_rotate_constraint_z_sequence', label: 'Transform Rotate Z' }),
+            Object.freeze({ action: 'modal_scale_constraint_x_sequence', label: 'Transform Scale X' }),
+            Object.freeze({ action: 'modal_scale_constraint_y_sequence', label: 'Transform Scale Y' }),
+            Object.freeze({ action: 'modal_scale_constraint_z_sequence', label: 'Transform Scale Z' }),
+            Object.freeze({ action: 'open_context_menu', label: 'Object Context Menu' }),
+            Object.freeze({ action: 'focus_selected', label: 'Focus Selected' }),
+            Object.freeze({ action: 'pilot_selected_camera', label: 'Pilot Selected Camera' }),
+            Object.freeze({ action: 'toggle_visibility_selected', label: 'Toggle Visibility (Selected)' }),
+            Object.freeze({ action: 'reveal_hidden_all', label: 'Reveal Hidden (All)' }),
+            Object.freeze({ action: 'toggle_selection_lock_selected', label: 'Toggle Selection Lock (Selected)' }),
+            Object.freeze({ action: 'unlock_selection_lock_all', label: 'Unlock Selection Lock (All)' }),
+            Object.freeze({ action: 'duplicate_selected', label: 'Duplicate Selected' }),
+            Object.freeze({ action: 'delete_selected', label: 'Delete Selected' }),
+            Object.freeze({ action: 'reset_position', label: 'Reset Position' }),
+            Object.freeze({ action: 'reset_rotation', label: 'Reset Rotation' }),
+            Object.freeze({ action: 'reset_scale', label: 'Reset Scale' }),
+            Object.freeze({ action: 'select_object', label: 'Select Object (Viewport)' }),
+            Object.freeze({ action: 'orbit_view', label: 'Orbit View' }),
+            Object.freeze({ action: 'pan_view', label: 'Pan View' }),
+            Object.freeze({ action: 'look_view', label: 'Look View' }),
+            Object.freeze({ action: 'zoom_view', label: 'Zoom View' })
+        ])
+    })
+]);
+const PREFERENCE_KEYMAP_ACTION_KEYS = Object.freeze(Object.keys(DEFAULT_PREFERENCE_KEYMAP_BINDINGS));
+const PREFERENCE_KEYMAP_PROFILE_DEFAULT_ID = 'builtin:default';
+const PREFERENCE_KEYMAP_PROFILE_IMPORT_FORMAT = 'KEYMAP_PROFILE';
+const PREFERENCE_KEYMAP_PROFILE_VERSION = 1;
+const BUILTIN_KEYMAP_PROFILES = Object.freeze([
+    Object.freeze({
+        id: 'builtin:default',
+        name: 'Default',
+        viewportNavigation: Object.freeze({
+            enabled: true,
+            speed: 8.0,
+            boostMultiplier: 2.0,
+            bindings: Object.freeze({
+                forward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyW']) })]),
+                backward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyS']) })]),
+                left: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyA']) })]),
+                right: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyD']) })]),
+                up: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyE']) })]),
+                down: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyQ']) })]),
+                boost: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift']) })]),
+                mode_translate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyW']) })]),
+                mode_rotate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyE']) })]),
+                mode_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })])
+            })
+        })
+    }),
+    Object.freeze({
+        id: 'builtin:space-ctrl',
+        name: 'Space/Ctrl',
+        viewportNavigation: Object.freeze({
+            enabled: true,
+            speed: 8.0,
+            boostMultiplier: 2.0,
+            bindings: Object.freeze({
+                forward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyW']) })]),
+                backward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyS']) })]),
+                left: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyA']) })]),
+                right: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyD']) })]),
+                up: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Space']) })]),
+                down: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Control']) })]),
+                boost: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift']) })]),
+                mode_translate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyW']) })]),
+                mode_rotate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyE']) })]),
+                mode_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })])
+            })
+        })
+    }),
+    Object.freeze({
+        id: 'builtin:blender-27x',
+        name: 'Blender 2.7x',
+        viewportNavigation: Object.freeze({
+            enabled: true,
+            speed: 8.0,
+            boostMultiplier: 2.0,
+            bindings: Object.freeze({
+                forward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyW']) })]),
+                backward: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyS']) })]),
+                left: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyA']) })]),
+                right: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyD']) })]),
+                up: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyE']) })]),
+                down: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['KeyQ']) })]),
+                boost: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift']) })]),
+                mode_translate: Object.freeze([]),
+                mode_rotate: Object.freeze([]),
+                mode_scale: Object.freeze([]),
+                modal_translate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyG']) })]),
+                modal_rotate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })]),
+                modal_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyS']) })]),
+                modal_confirm: Object.freeze([
+                    Object.freeze({ trigger: 'press', tokens: Object.freeze(['Enter']) }),
+                    Object.freeze({ trigger: 'press', tokens: Object.freeze(['NumpadEnter']) })
+                ]),
+                modal_cancel: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Escape']) })]),
+                modal_constraint_x: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyX']) })]),
+                modal_constraint_y: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyZ']) })]),
+                modal_constraint_z: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyY']) })]),
+                modal_exclude_x: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyX']) })]),
+                modal_exclude_y: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyZ']) })]),
+                modal_exclude_z: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyY']) })]),
+                modal_translate_constraint_x_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyG', 'KeyX']) })]),
+                modal_translate_constraint_y_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyG', 'KeyZ']) })]),
+                modal_translate_constraint_z_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyG', 'KeyY']) })]),
+                modal_rotate_constraint_x_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyR', 'KeyX']) })]),
+                modal_rotate_constraint_y_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyR', 'KeyZ']) })]),
+                modal_rotate_constraint_z_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyR', 'KeyY']) })]),
+                modal_scale_constraint_x_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyS', 'KeyX']) })]),
+                modal_scale_constraint_y_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyS', 'KeyZ']) })]),
+                modal_scale_constraint_z_sequence: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyS', 'KeyY']) })]),
+                open_context_menu: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyW']) })]),
+                select_object: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['MouseRight']) })]),
+                orbit_view: Object.freeze([
+                    Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseMiddle']) }),
+                    Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Alt', 'MouseLeft']) })
+                ]),
+                pan_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['Shift', 'MouseMiddle']) })]),
+                look_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseRight']) })]),
+                zoom_view: Object.freeze([Object.freeze({ trigger: 'hold', tokens: Object.freeze(['MouseWheel']) })]),
+                focus_selected: Object.freeze([
+                    Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyF']) }),
+                    Object.freeze({ trigger: 'press', tokens: Object.freeze(['NumpadDecimal']) })
+                ]),
+                pilot_selected_camera: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyF']) })]),
+                toggle_visibility_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyH']) })]),
+                reveal_hidden_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyH']) })]),
+                toggle_selection_lock_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyL']) })]),
+                unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
+                duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
+                delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
+                reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyG']) })]),
+                reset_rotation: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyR']) })]),
+                reset_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyS']) })])
+            })
+        })
+    })
+]);
+
+function splitBindingTokenString(value) {
+    const source = String(value || '').trim();
+    if (!source) return [];
+    return source
+        .split('+')
+        .map((entry) => String(entry || '').trim())
+        .filter(Boolean);
+}
+
+function normalizeKeymapBindingTokenList(value, fallback = [], options = {}) {
+    const preserveOrder = options.preserveOrder === true;
+    const source = Array.isArray(value)
+        ? value
+        : (typeof value === 'string' ? splitBindingTokenString(value) : []);
+    const deduped = [];
+    const seen = new Set();
+    source.forEach((entry) => {
+        const token = String(entry || '').trim();
+        if (!token) return;
+        if (preserveOrder) {
+            deduped.push(token);
+            return;
+        }
+        const signature = token.toLowerCase();
+        if (seen.has(signature)) return;
+        seen.add(signature);
+        deduped.push(token);
+    });
+    const normalized = deduped.length > 0 ? deduped : (Array.isArray(fallback) ? fallback.slice() : []);
+    return normalized.slice(0, PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING);
+}
+
+function normalizeKeymapBindingTrigger(value, fallback = PREFERENCE_KEYMAP_DEFAULT_TRIGGER) {
+    const trigger = String(value || fallback || '').trim().toLowerCase();
+    if (PREFERENCE_KEYMAP_ALLOWED_TRIGGERS.includes(trigger)) return trigger;
+    return PREFERENCE_KEYMAP_DEFAULT_TRIGGER;
+}
+
+function isSequenceKeymapTrigger(trigger) {
+    return normalizeKeymapBindingTrigger(trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER) === 'sequence';
+}
+
+function clampKeymapTiming(value, fallback, min, max) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+
+function normalizeKeymapBindingTiming(value = {}, trigger = PREFERENCE_KEYMAP_DEFAULT_TRIGGER, fallbackValue = null) {
+    const fallbackHold = clampKeymapTiming(
+        fallbackValue && fallbackValue.holdMs,
+        PREFERENCE_KEYMAP_HOLD_TIME_DEFAULT_MS,
+        PREFERENCE_KEYMAP_HOLD_TIME_MIN_MS,
+        PREFERENCE_KEYMAP_HOLD_TIME_MAX_MS
+    );
+    const fallbackDouble = clampKeymapTiming(
+        fallbackValue && fallbackValue.doubleClickMs,
+        PREFERENCE_KEYMAP_DOUBLE_CLICK_DEFAULT_MS,
+        PREFERENCE_KEYMAP_DOUBLE_CLICK_MIN_MS,
+        PREFERENCE_KEYMAP_DOUBLE_CLICK_MAX_MS
+    );
+    const fallbackSequence = clampKeymapTiming(
+        fallbackValue && fallbackValue.sequenceGapMs,
+        PREFERENCE_KEYMAP_SEQUENCE_DEFAULT_GAP_MS,
+        PREFERENCE_KEYMAP_SEQUENCE_MIN_GAP_MS,
+        PREFERENCE_KEYMAP_SEQUENCE_MAX_GAP_MS
+    );
+
+    if (trigger === 'hold_time') {
+        return {
+            holdMs: clampKeymapTiming(
+                value && value.holdMs,
+                fallbackHold,
+                PREFERENCE_KEYMAP_HOLD_TIME_MIN_MS,
+                PREFERENCE_KEYMAP_HOLD_TIME_MAX_MS
+            )
+        };
+    }
+    if (trigger === 'double_click') {
+        return {
+            doubleClickMs: clampKeymapTiming(
+                value && value.doubleClickMs,
+                fallbackDouble,
+                PREFERENCE_KEYMAP_DOUBLE_CLICK_MIN_MS,
+                PREFERENCE_KEYMAP_DOUBLE_CLICK_MAX_MS
+            )
+        };
+    }
+    if (trigger === 'sequence') {
+        return {
+            sequenceGapMs: clampKeymapTiming(
+                value && value.sequenceGapMs,
+                fallbackSequence,
+                PREFERENCE_KEYMAP_SEQUENCE_MIN_GAP_MS,
+                PREFERENCE_KEYMAP_SEQUENCE_MAX_GAP_MS
+            )
+        };
+    }
+    return {};
+}
+
+function normalizeKeymapBindingComboEntry(value, fallbackEntry = null) {
+    const fallbackTrigger = fallbackEntry && fallbackEntry.trigger ? fallbackEntry.trigger : PREFERENCE_KEYMAP_DEFAULT_TRIGGER;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const trigger = normalizeKeymapBindingTrigger(value.trigger, fallbackTrigger);
+        const tokens = normalizeKeymapBindingTokenList(
+            value.tokens,
+            fallbackEntry && fallbackEntry.tokens ? fallbackEntry.tokens : [],
+            { preserveOrder: isSequenceKeymapTrigger(trigger) }
+        );
+        if (tokens.length > 0) {
+            return {
+                trigger,
+                tokens,
+                ...normalizeKeymapBindingTiming(value, trigger, fallbackEntry)
+            };
+        }
+        return null;
+    }
+
+    const trigger = normalizeKeymapBindingTrigger(fallbackTrigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER);
+    const tokens = normalizeKeymapBindingTokenList(
+        value,
+        fallbackEntry && fallbackEntry.tokens ? fallbackEntry.tokens : [],
+        { preserveOrder: isSequenceKeymapTrigger(trigger) }
+    );
+    if (tokens.length > 0) {
+        return {
+            trigger,
+            tokens,
+            ...normalizeKeymapBindingTiming({}, trigger, fallbackEntry)
+        };
+    }
+    return null;
+}
+
+function normalizeKeymapBindingComboList(value, fallback = []) {
+    const fallbackList = Array.isArray(fallback) ? fallback : [];
+    if (Array.isArray(value) && value.length === 0) return [];
+    const source = Array.isArray(value) ? value : (value != null ? [value] : []);
+    const combos = [];
+    const seen = new Set();
+
+    source.forEach((entry) => {
+        if (combos.length >= PREFERENCE_KEYMAP_MAX_BINDINGS_PER_ACTION) return;
+        const combo = normalizeKeymapBindingComboEntry(entry, fallbackList[0] || null);
+        if (!combo || !Array.isArray(combo.tokens) || combo.tokens.length === 0) return;
+        const tokenSignature = isSequenceKeymapTrigger(combo.trigger)
+            ? combo.tokens.map((token) => String(token).toLowerCase()).join('>')
+            : combo.tokens.map((token) => String(token).toLowerCase()).sort().join('+');
+        const timingSignature = combo.trigger === 'hold_time'
+            ? `:${combo.holdMs}`
+            : combo.trigger === 'double_click'
+                ? `:${combo.doubleClickMs}`
+                : combo.trigger === 'sequence'
+                    ? `:${combo.sequenceGapMs}`
+                    : '';
+        const signature = `${combo.trigger}:${tokenSignature}${timingSignature}`;
+        if (!signature || seen.has(signature)) return;
+        seen.add(signature);
+        combos.push(combo);
+    });
+
+    if (combos.length > 0) return combos;
+    return fallbackList.slice(0, PREFERENCE_KEYMAP_MAX_BINDINGS_PER_ACTION).map((entry) => {
+        const trigger = normalizeKeymapBindingTrigger(entry && entry.trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER);
+        return {
+            trigger,
+            tokens: normalizeKeymapBindingTokenList(entry && entry.tokens ? entry.tokens : [], [], { preserveOrder: isSequenceKeymapTrigger(trigger) }),
+            ...normalizeKeymapBindingTiming(entry, trigger, entry)
+        };
+    });
+}
+
+function ensurePreferenceViewportNavigationBindings() {
+    window.editorPreferences = window.editorPreferences || {};
+    if (!window.editorPreferences.viewportNavigation || typeof window.editorPreferences.viewportNavigation !== 'object' || Array.isArray(window.editorPreferences.viewportNavigation)) {
+        window.editorPreferences.viewportNavigation = {};
+    }
+    const navigation = window.editorPreferences.viewportNavigation;
+    if (!navigation.bindings || typeof navigation.bindings !== 'object' || Array.isArray(navigation.bindings)) {
+        navigation.bindings = {};
+    }
+
+    Object.keys(DEFAULT_PREFERENCE_KEYMAP_BINDINGS).forEach((action) => {
+        navigation.bindings[action] = normalizeKeymapBindingComboList(
+            navigation.bindings[action],
+            DEFAULT_PREFERENCE_KEYMAP_BINDINGS[action]
+        );
+    });
+    return navigation;
+}
+
+function normalizeKeymapProfileName(value, fallback = 'Custom Profile') {
+    const name = String(value || '').trim();
+    return name || fallback;
+}
+
+function normalizeKeymapProfileId(value, fallback = '') {
+    const raw = String(value || fallback || '').trim().toLowerCase();
+    if (!raw) return '';
+    if (raw.startsWith('builtin:') || raw.startsWith('custom:')) return raw;
+    return `custom:${raw}`;
+}
+
+function createKeymapProfileId(name = 'profile') {
+    const base = String(name || 'profile')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    return `custom:${base || 'profile'}-${Date.now().toString(36)}`;
+}
+
+function normalizeViewportNavigationProfile(value, fallback = null) {
+    const source = (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+    const fallbackSource = (fallback && typeof fallback === 'object' && !Array.isArray(fallback)) ? fallback : {};
+    const sourceBindings = (source.bindings && typeof source.bindings === 'object' && !Array.isArray(source.bindings))
+        ? source.bindings
+        : {};
+    const fallbackBindings = (fallbackSource.bindings && typeof fallbackSource.bindings === 'object' && !Array.isArray(fallbackSource.bindings))
+        ? fallbackSource.bindings
+        : {};
+
+    const normalized = {
+        enabled: source.enabled !== false,
+        speed: Number.isFinite(Number(source.speed)) && Number(source.speed) > 0
+            ? Number(source.speed)
+            : (Number.isFinite(Number(fallbackSource.speed)) && Number(fallbackSource.speed) > 0 ? Number(fallbackSource.speed) : 8.0),
+        boostMultiplier: Number.isFinite(Number(source.boostMultiplier)) && Number(source.boostMultiplier) > 0
+            ? Number(source.boostMultiplier)
+            : (Number.isFinite(Number(fallbackSource.boostMultiplier)) && Number(fallbackSource.boostMultiplier) > 0 ? Number(fallbackSource.boostMultiplier) : 2.0),
+        bindings: {}
+    };
+
+    PREFERENCE_KEYMAP_ACTION_KEYS.forEach((action) => {
+        normalized.bindings[action] = normalizeKeymapBindingComboList(
+            sourceBindings[action],
+            fallbackBindings[action] || DEFAULT_PREFERENCE_KEYMAP_BINDINGS[action]
+        );
+    });
+    return normalized;
+}
+
+function cloneViewportNavigationProfile(value) {
+    const normalized = normalizeViewportNavigationProfile(value, value);
+    return {
+        enabled: normalized.enabled !== false,
+        speed: normalized.speed,
+        boostMultiplier: normalized.boostMultiplier,
+        bindings: PREFERENCE_KEYMAP_ACTION_KEYS.reduce((result, action) => {
+            result[action] = normalizeKeymapBindingComboList(
+                normalized.bindings[action],
+                DEFAULT_PREFERENCE_KEYMAP_BINDINGS[action]
+            );
+            return result;
+        }, {})
+    };
+}
+
+function ensureKeymapProfileStore() {
+    window.editorPreferences = window.editorPreferences || {};
+    if (!window.editorPreferences.keymapProfiles || typeof window.editorPreferences.keymapProfiles !== 'object' || Array.isArray(window.editorPreferences.keymapProfiles)) {
+        window.editorPreferences.keymapProfiles = {};
+    }
+    const store = window.editorPreferences.keymapProfiles;
+    if (!store.custom || typeof store.custom !== 'object' || Array.isArray(store.custom)) {
+        store.custom = {};
+    }
+    const normalizedCustom = {};
+    Object.entries(store.custom).forEach(([rawId, entry]) => {
+        const source = (entry && typeof entry === 'object' && !Array.isArray(entry)) ? entry : {};
+        const id = normalizeKeymapProfileId(source.id || rawId, createKeymapProfileId(source.name || rawId));
+        if (!id.startsWith('custom:')) return;
+        normalizedCustom[id] = {
+            id,
+            name: normalizeKeymapProfileName(source.name, 'Custom Profile'),
+            viewportNavigation: cloneViewportNavigationProfile(source.viewportNavigation || source.navigation || source)
+        };
+    });
+    store.custom = normalizedCustom;
+    const activeProfileId = normalizeKeymapProfileId(store.activeProfileId, PREFERENCE_KEYMAP_PROFILE_DEFAULT_ID);
+    store.activeProfileId = activeProfileId || PREFERENCE_KEYMAP_PROFILE_DEFAULT_ID;
+    return store;
+}
+
+function getResolvedKeymapProfiles() {
+    const store = ensureKeymapProfileStore();
+    const builtinProfiles = BUILTIN_KEYMAP_PROFILES.map((profile) => ({
+        id: profile.id,
+        name: profile.name,
+        source: 'builtin',
+        viewportNavigation: cloneViewportNavigationProfile(profile.viewportNavigation)
+    }));
+    const customProfiles = Object.values(store.custom).map((profile) => ({
+        id: profile.id,
+        name: normalizeKeymapProfileName(profile.name, 'Custom Profile'),
+        source: 'custom',
+        viewportNavigation: cloneViewportNavigationProfile(profile.viewportNavigation)
+    }));
+    const allProfiles = [...builtinProfiles, ...customProfiles];
+    const byId = new Map(allProfiles.map((profile) => [profile.id, profile]));
+    if (!byId.has(store.activeProfileId)) {
+        store.activeProfileId = builtinProfiles.length ? builtinProfiles[0].id : PREFERENCE_KEYMAP_PROFILE_DEFAULT_ID;
+    }
+    return { store, builtinProfiles, customProfiles, allProfiles, byId };
+}
+
+function formatKeymapBindingTokenLabel(token) {
+    const safe = String(token || '').trim();
+    if (!safe) return '';
+    if (/^Key[A-Z]$/i.test(safe)) return safe.slice(3).toUpperCase();
+    if (/^Digit[0-9]$/i.test(safe)) return safe.slice(5);
+    if (/^Numpad/i.test(safe)) return safe.replace(/^Numpad/i, 'Numpad ');
+    if (/^Arrow/i.test(safe)) return safe.replace(/^Arrow/i, 'Arrow ');
+    if (/^MouseLeft$/i.test(safe)) return 'Mouse Left';
+    if (/^MouseRight$/i.test(safe)) return 'Mouse Right';
+    if (/^MouseMiddle$/i.test(safe)) return 'Mouse Middle';
+    if (/^Shift/i.test(safe)) return 'Shift';
+    if (/^(Control|Ctrl)/i.test(safe)) return 'Ctrl';
+    if (/^(Alt|Option)/i.test(safe)) return 'Alt';
+    if (/^(Meta|OS|Command|Super)/i.test(safe)) return 'Meta';
+    if (/^Space$/i.test(safe) || safe === ' ') return 'Space';
+    return safe.length === 1 ? safe.toUpperCase() : safe;
+}
+
+function formatKeymapBindingComboLabel(combo) {
+    if (!combo || !Array.isArray(combo.tokens) || combo.tokens.length === 0) return 'Unbound';
+    const isSequence = isSequenceKeymapTrigger(combo.trigger);
+    return combo.tokens
+        .map((token) => formatKeymapBindingTokenLabel(token))
+        .filter(Boolean)
+        .join(isSequence ? ' -> ' : ' + ') || 'Unbound';
+}
+
+function formatKeymapBindingTriggerLabel(trigger) {
+    const normalized = normalizeKeymapBindingTrigger(trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER);
+    return PREFERENCE_KEYMAP_TRIGGER_LABELS[normalized] || 'Hold';
+}
+
+function getCaptureTokenFromKeyboardEvent(event) {
+    const code = String(event && event.code || '').trim();
+    const key = String(event && event.key || '').trim();
+
+    if (/^Shift/i.test(code) || /^Shift$/i.test(key)) return 'Shift';
+    if (/^(Control|Ctrl)/i.test(code) || /^(Control|Ctrl)$/i.test(key)) return 'Control';
+    if (/^Alt/i.test(code) || /^Alt$/i.test(key)) return 'Alt';
+    if (/^(Meta|OS)/i.test(code) || /^(Meta|Command)$/i.test(key)) return 'Meta';
+    if (code && code !== 'Unidentified') return code;
+    if (!key || key === 'Unidentified') return '';
+    if (key === ' ') return 'Space';
+    if (key.length === 1) return key.toUpperCase();
+    return key;
+}
+
+function getCaptureTokenFromMouseEvent(event) {
+    if (!event) return '';
+    if (event.button === 0) return 'MouseLeft';
+    if (event.button === 1) return 'MouseMiddle';
+    if (event.button === 2) return 'MouseRight';
+    return '';
+}
+
+function renderKeymapPreferenceControls(container, panel = null) {
+    const keymapHost = container.querySelector('#pref-keymap-sections');
+    if (!keymapHost) return;
+    if (typeof keymapHost._disposeKeymapCapture === 'function') {
+        keymapHost._disposeKeymapCapture();
+    }
+
+    const navigation = ensurePreferenceViewportNavigationBindings();
+
+    const savePreferences = () => {
+        if (typeof window.saveEditorPreferences === 'function') {
+            window.saveEditorPreferences();
+        }
+    };
+    const showToast = (message, type = 'info') => {
+        if (typeof window.showToast === 'function') {
+            window.showToast(message, type);
+        }
+    };
+    const normalizeFsPath = (value) => {
+        const raw = String(value || '');
+        if (typeof window.normalizePath === 'function') {
+            return String(window.normalizePath(raw) || raw).replace(/\\/g, '/');
+        }
+        return raw.replace(/\\/g, '/');
+    };
+    const joinFsPath = (basePath, fileName) => {
+        const base = normalizeFsPath(basePath).replace(/\/+$/g, '');
+        const file = String(fileName || '').replace(/^\/+/g, '');
+        return normalizeFsPath(`${base}/${file}`);
+    };
+    const getProfilePickerStartPath = () => normalizeFsPath(window.projectRoot || 'C:/');
+
+    let activeCapture = null;
+    const disposeActiveCapture = () => {
+        if (!activeCapture) return;
+        window.removeEventListener('keydown', activeCapture.onKeyDown, true);
+        window.removeEventListener('mousedown', activeCapture.onMouseDown, true);
+        window.removeEventListener('contextmenu', activeCapture.onContextMenu, true);
+        window.removeEventListener('blur', activeCapture.onBlur, true);
+        activeCapture = null;
+    };
+    keymapHost._disposeKeymapCapture = disposeActiveCapture;
+
+    keymapHost.innerHTML = '';
+    const profileState = getResolvedKeymapProfiles();
+    const profileStore = profileState.store;
+    const applyViewportNavigationProfile = (profileNavigation) => {
+        const next = cloneViewportNavigationProfile(profileNavigation);
+        navigation.enabled = next.enabled !== false;
+        navigation.speed = next.speed;
+        navigation.boostMultiplier = next.boostMultiplier;
+        if (!navigation.bindings || typeof navigation.bindings !== 'object' || Array.isArray(navigation.bindings)) {
+            navigation.bindings = {};
+        }
+        PREFERENCE_KEYMAP_ACTION_KEYS.forEach((action) => {
+            navigation.bindings[action] = normalizeKeymapBindingComboList(
+                next.bindings[action],
+                DEFAULT_PREFERENCE_KEYMAP_BINDINGS[action]
+            );
+        });
+        window.editorPreferences.viewportNavigation = navigation;
+    };
+
+    const profileBox = document.createElement('div');
+    profileBox.className = 'pref-keymap-profilebox ui-card';
+
+    const profileTitle = document.createElement('div');
+    profileTitle.className = 'pref-keymap-profilebox-title';
+    profileTitle.textContent = 'Profiles';
+    profileBox.appendChild(profileTitle);
+
+    const profileToolbar = document.createElement('div');
+    profileToolbar.className = 'pref-keymap-profilebox-toolbar';
+
+    const profileSelect = document.createElement('select');
+    profileSelect.className = 'gc-input pref-keymap-profile-select';
+    profileSelect.title = 'Select keymap profile';
+    profileState.allProfiles.forEach((profile) => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        if (profile.id === profileStore.activeProfileId) option.selected = true;
+        profileSelect.appendChild(option);
+    });
+    profileToolbar.appendChild(profileSelect);
+
+    const applyProfileButton = document.createElement('button');
+    applyProfileButton.type = 'button';
+    applyProfileButton.className = 'gc-btn-small';
+    applyProfileButton.textContent = 'Apply';
+    applyProfileButton.title = 'Apply selected profile';
+    applyProfileButton.onclick = () => {
+        const selectedId = normalizeKeymapProfileId(profileSelect.value, profileStore.activeProfileId);
+        const selectedProfile = profileState.byId.get(selectedId);
+        if (!selectedProfile) return;
+        applyViewportNavigationProfile(selectedProfile.viewportNavigation);
+        profileStore.activeProfileId = selectedId;
+        savePreferences();
+        renderKeymapPreferenceControls(container, panel);
+    };
+    profileToolbar.appendChild(applyProfileButton);
+
+    const saveCurrentButton = document.createElement('button');
+    saveCurrentButton.type = 'button';
+    saveCurrentButton.className = 'gc-btn-small';
+    saveCurrentButton.textContent = 'Save Current As';
+    saveCurrentButton.title = 'Save current keymap as custom profile';
+    saveCurrentButton.onclick = async () => {
+        let nameInput = null;
+        if (window.EditorModal && typeof window.EditorModal.prompt === 'function') {
+            nameInput = await window.EditorModal.prompt('Profile name', 'My Profile');
+        } else {
+            showToast('Modal dialog is not available.', 'error');
+            return;
+        }
+        if (nameInput == null) return;
+        const name = normalizeKeymapProfileName(nameInput, 'Custom Profile');
+        const id = createKeymapProfileId(name);
+        profileStore.custom[id] = {
+            id,
+            name,
+            viewportNavigation: cloneViewportNavigationProfile(navigation)
+        };
+        profileStore.activeProfileId = id;
+        savePreferences();
+        renderKeymapPreferenceControls(container, panel);
+    };
+    profileToolbar.appendChild(saveCurrentButton);
+
+    const deleteProfileButton = document.createElement('button');
+    deleteProfileButton.type = 'button';
+    deleteProfileButton.className = 'gc-btn-small';
+    deleteProfileButton.textContent = 'Delete';
+    deleteProfileButton.title = 'Delete selected custom profile';
+    const selectedProfileForDelete = profileState.byId.get(profileSelect.value);
+    deleteProfileButton.disabled = !selectedProfileForDelete || selectedProfileForDelete.source !== 'custom';
+    deleteProfileButton.onclick = () => {
+        const selectedId = normalizeKeymapProfileId(profileSelect.value, '');
+        if (!selectedId || !selectedId.startsWith('custom:')) return;
+        if (!profileStore.custom[selectedId]) return;
+        delete profileStore.custom[selectedId];
+        profileStore.activeProfileId = PREFERENCE_KEYMAP_PROFILE_DEFAULT_ID;
+        savePreferences();
+        renderKeymapPreferenceControls(container, panel);
+    };
+    profileToolbar.appendChild(deleteProfileButton);
+
+    const exportProfileButton = document.createElement('button');
+    exportProfileButton.type = 'button';
+    exportProfileButton.className = 'gc-btn-small';
+    exportProfileButton.textContent = 'Export';
+    exportProfileButton.title = 'Export selected profile to JSON';
+    exportProfileButton.onclick = () => {
+        const selectedId = normalizeKeymapProfileId(profileSelect.value, profileStore.activeProfileId);
+        const selectedProfile = profileState.byId.get(selectedId);
+        if (!selectedProfile) return;
+        const payload = {
+            format: PREFERENCE_KEYMAP_PROFILE_IMPORT_FORMAT,
+            version: PREFERENCE_KEYMAP_PROFILE_VERSION,
+            exportedAt: new Date().toISOString(),
+            profile: {
+                name: selectedProfile.name,
+                viewportNavigation: cloneViewportNavigationProfile(selectedProfile.viewportNavigation)
+            }
+        };
+        const safeName = selectedProfile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'profile';
+        const defaultFileName = `keymap-${safeName}.json`;
+        if (typeof window.showPicker !== 'function') {
+            showToast('File explorer is not available.', 'error');
+            return;
+        }
+        window.showPicker(
+            'Export Keymap Profile',
+            getProfilePickerStartPath(),
+            async (selection) => {
+                try {
+                    if (!selection || typeof selection !== 'object') return;
+                    const pickedPath = normalizeFsPath(selection.path || '');
+                    let fileName = String(selection.fileName || '').trim();
+                    if (!pickedPath || !fileName) return;
+                    if (!/\.json$/i.test(fileName)) fileName += '.json';
+                    const outputPath = joinFsPath(pickedPath, fileName);
+                    const response = await fetch('/api/save', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            path: outputPath,
+                            content: JSON.stringify(payload, null, 2)
+                        })
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    showToast('Profile exported.');
+                } catch (error) {
+                    console.error('[Preferences] Failed to export keymap profile:', error);
+                    showToast('Failed to export profile.', 'error');
+                }
+            },
+            null,
+            {
+                confirmLabel: 'Export',
+                fileName: {
+                    label: 'File Name',
+                    placeholder: 'keymap-profile.json',
+                    value: defaultFileName
+                }
+            }
+        );
+    };
+    profileToolbar.appendChild(exportProfileButton);
+
+    const importProfileButton = document.createElement('button');
+    importProfileButton.type = 'button';
+    importProfileButton.className = 'gc-btn-small';
+    importProfileButton.textContent = 'Import';
+    importProfileButton.title = 'Import profile(s) from JSON';
+    importProfileButton.onclick = () => {
+        if (typeof window.showPicker !== 'function') {
+            showToast('File explorer is not available.', 'error');
+            return;
+        }
+        window.showPicker(
+            'Import Keymap Profile (.json)',
+            getProfilePickerStartPath(),
+            async (pickedPath) => {
+                try {
+                    const normalizedPickedPath = normalizeFsPath(pickedPath || '');
+                    if (!normalizedPickedPath || !/\.json$/i.test(normalizedPickedPath)) {
+                        showToast('Select a .json file.', 'warning');
+                        return;
+                    }
+
+                    const response = await fetch('/fs/read?path=' + encodeURIComponent(normalizedPickedPath));
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const raw = await response.text();
+                    const parsed = JSON.parse(String(raw || ''));
+                    const importedProfiles = [];
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        if (Array.isArray(parsed.profiles)) {
+                            parsed.profiles.forEach((entry) => importedProfiles.push(entry));
+                        } else if (parsed.profile && typeof parsed.profile === 'object') {
+                            importedProfiles.push(parsed.profile);
+                        } else {
+                            importedProfiles.push(parsed);
+                        }
+                    }
+
+                    let importedCount = 0;
+                    const fallbackName = normalizedPickedPath.split('/').pop()?.replace(/\.[^.]+$/, '') || 'Imported Profile';
+                    importedProfiles.forEach((entry) => {
+                        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+                        const name = normalizeKeymapProfileName(entry.name, fallbackName);
+                        const viewportNavigation = cloneViewportNavigationProfile(
+                            entry.viewportNavigation || entry.navigation || entry
+                        );
+                        const id = createKeymapProfileId(name);
+                        profileStore.custom[id] = { id, name, viewportNavigation };
+                        profileStore.activeProfileId = id;
+                        importedCount += 1;
+                    });
+
+                    if (importedCount > 0) {
+                        savePreferences();
+                        renderKeymapPreferenceControls(container, panel);
+                        showToast(importedCount === 1 ? '1 profile imported.' : `${importedCount} profiles imported.`);
+                    } else {
+                        showToast('No valid profile was found in this file.', 'warning');
+                    }
+                } catch (error) {
+                    console.error('[Preferences] Failed to import keymap profile:', error);
+                    showToast('Failed to import profile. Please use a valid JSON file.', 'error');
+                }
+            },
+            ['.json'],
+            { confirmLabel: 'Import' }
+        );
+    };
+    profileToolbar.appendChild(importProfileButton);
+
+    const syncProfileButtons = () => {
+        const selected = profileState.byId.get(normalizeKeymapProfileId(profileSelect.value, ''));
+        deleteProfileButton.disabled = !selected || selected.source !== 'custom';
+    };
+    profileSelect.onchange = syncProfileButtons;
+    syncProfileButtons();
+
+    profileBox.appendChild(profileToolbar);
+    keymapHost.appendChild(profileBox);
+
+    const globalTipBox = document.createElement('div');
+    globalTipBox.className = 'pref-keymap-tipbox';
+    const globalTipIcon = document.createElement('span');
+    globalTipIcon.className = 'pref-keymap-tipbox-icon';
+    globalTipIcon.setAttribute('aria-hidden', 'true');
+    globalTipBox.appendChild(globalTipIcon);
+    const globalTipText = document.createElement('span');
+    globalTipText.textContent = 'Click a binding to edit. Press keys and/or mouse buttons, Enter to confirm, Backspace to clear, Esc to cancel. Sequence captures keys in order.';
+    globalTipBox.appendChild(globalTipText);
+    keymapHost.appendChild(globalTipBox);
+
+    PREFERENCE_KEYMAP_SECTIONS.forEach((section) => {
+        const card = document.createElement('div');
+        card.className = 'gc-section pref-collapsible-section ui-card';
+        card.dataset.prefSection = `keymap-${section.id}`;
+
+        const title = document.createElement('div');
+        title.className = 'gc-section-title';
+        title.textContent = section.label;
+        card.appendChild(title);
+
+        const list = document.createElement('div');
+        list.className = 'pref-keymap-list';
+        section.entries.forEach((entry) => {
+            const row = document.createElement('div');
+            row.className = 'pref-keymap-row';
+
+            const label = document.createElement('div');
+            label.className = 'pref-keymap-label';
+            label.textContent = entry.label;
+            row.appendChild(label);
+
+            const actions = document.createElement('div');
+            actions.className = 'pref-keymap-actions';
+
+            const actionBindings = normalizeKeymapBindingComboList(
+                navigation.bindings[entry.action],
+                DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action]
+            );
+            navigation.bindings[entry.action] = actionBindings;
+
+            const bindingsWrap = document.createElement('div');
+            bindingsWrap.className = 'pref-keymap-bindings-wrap';
+
+            const startCapture = (bindingIndex = -1) => {
+                disposeActiveCapture();
+                const tokenList = [];
+                let clearedExplicitly = false;
+                const existingTrigger = bindingIndex >= 0 && actionBindings[bindingIndex]
+                    ? normalizeKeymapBindingTrigger(actionBindings[bindingIndex].trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER)
+                    : PREFERENCE_KEYMAP_DEFAULT_TRIGGER;
+                const sequenceMode = existingTrigger === 'sequence';
+                const initialTiming = bindingIndex >= 0 && actionBindings[bindingIndex]
+                    ? actionBindings[bindingIndex]
+                    : DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action][0];
+
+                row.classList.add('pref-keymap-row-capturing');
+                if (bindingIndex >= 0 && bindingButtons[bindingIndex]) {
+                    bindingButtons[bindingIndex].textContent = 'Unbound';
+                } else {
+                    addButton.textContent = 'Unbound';
+                }
+
+                const updatePreview = () => {
+                    if (bindingIndex >= 0 && actionBindings[bindingIndex]) {
+                        const previewCombo = { trigger: existingTrigger, tokens: tokenList.slice() };
+                        bindingButtons[bindingIndex].textContent = formatKeymapBindingComboLabel(previewCombo);
+                    } else {
+                        addButton.textContent = tokenList.length > 0
+                            ? formatKeymapBindingComboLabel({ trigger: existingTrigger, tokens: tokenList.slice() })
+                            : 'Unbound';
+                    }
+                };
+
+                const stopCapture = (commit = false) => {
+                    if (commit) {
+                        if (tokenList.length === 0 && clearedExplicitly) {
+                            const nextBindings = actionBindings.filter((_item, index) => index !== bindingIndex);
+                            navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                                nextBindings,
+                                []
+                            );
+                            savePreferences();
+                            renderKeymapPreferenceControls(container, panel);
+                            return;
+                        }
+                        const nextCombo = normalizeKeymapBindingComboEntry(
+                            {
+                                trigger: existingTrigger,
+                                tokens: tokenList.slice(),
+                                holdMs: initialTiming && initialTiming.holdMs,
+                                doubleClickMs: initialTiming && initialTiming.doubleClickMs,
+                                sequenceGapMs: initialTiming && initialTiming.sequenceGapMs
+                            },
+                            DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action][0]
+                        );
+                        if (nextCombo && nextCombo.tokens.length > 0) {
+                            const nextBindings = actionBindings.slice();
+                            if (bindingIndex >= 0 && nextBindings[bindingIndex]) nextBindings[bindingIndex] = nextCombo;
+                            else nextBindings.push(nextCombo);
+                            navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                                nextBindings,
+                                DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action]
+                            );
+                            savePreferences();
+                        }
+                        renderKeymapPreferenceControls(container, panel);
+                        return;
+                    }
+
+                    row.classList.remove('pref-keymap-row-capturing');
+                    addButton.textContent = '+ Add';
+                    bindingButtons.forEach((button, index) => {
+                        const combo = actionBindings[index] || { tokens: [] };
+                        button.textContent = formatKeymapBindingComboLabel(combo);
+                    });
+                    disposeActiveCapture();
+                };
+
+                const onKeyDown = (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const key = String(event.key || '').toLowerCase();
+                    if (key === 'escape') {
+                        stopCapture(false);
+                        return;
+                    }
+                    if (key === 'enter') {
+                        stopCapture(true);
+                        return;
+                    }
+                    if (key === 'backspace') {
+                        tokenList.length = 0;
+                        clearedExplicitly = true;
+                        updatePreview();
+                        return;
+                    }
+                    const token = getCaptureTokenFromKeyboardEvent(event);
+                    if (!token) return;
+                    if (sequenceMode) {
+                        if (tokenList.length >= PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING) return;
+                        tokenList.push(token);
+                    } else {
+                        if (!tokenList.includes(token) && tokenList.length >= PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING) return;
+                        if (!tokenList.includes(token)) tokenList.push(token);
+                    }
+                    updatePreview();
+                };
+
+                const onMouseDown = (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const token = getCaptureTokenFromMouseEvent(event);
+                    if (!token) return;
+                    if (sequenceMode) {
+                        if (tokenList.length >= PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING) return;
+                        tokenList.push(token);
+                    } else {
+                        if (!tokenList.includes(token) && tokenList.length >= PREFERENCE_KEYMAP_MAX_TOKENS_PER_BINDING) return;
+                        if (!tokenList.includes(token)) tokenList.push(token);
+                    }
+                    updatePreview();
+                };
+
+                const onContextMenu = (event) => {
+                    event.preventDefault();
+                };
+
+                const onBlur = () => stopCapture(false);
+
+                activeCapture = { onKeyDown, onMouseDown, onContextMenu, onBlur };
+                window.addEventListener('keydown', onKeyDown, true);
+                window.addEventListener('mousedown', onMouseDown, true);
+                window.addEventListener('contextmenu', onContextMenu, true);
+                window.addEventListener('blur', onBlur, true);
+
+                updatePreview();
+            };
+
+            const bindingButtons = [];
+            actionBindings.forEach((combo, bindingIndex) => {
+                const bindingItem = document.createElement('div');
+                bindingItem.className = 'pref-keymap-binding-item';
+
+                const bindingButton = document.createElement('button');
+                bindingButton.type = 'button';
+                bindingButton.className = 'gc-btn-small pref-keymap-binding-chip';
+                bindingButton.textContent = formatKeymapBindingComboLabel(combo);
+                bindingButton.title = 'Edit binding';
+                bindingButton.onclick = () => startCapture(bindingIndex);
+                bindingButtons.push(bindingButton);
+                bindingItem.appendChild(bindingButton);
+
+                const triggerSelect = document.createElement('select');
+                triggerSelect.className = 'gc-input pref-keymap-trigger-select';
+                triggerSelect.title = 'Binding trigger type';
+                PREFERENCE_KEYMAP_ALLOWED_TRIGGERS.forEach((triggerKey) => {
+                    const option = document.createElement('option');
+                    option.value = triggerKey;
+                    option.textContent = formatKeymapBindingTriggerLabel(triggerKey);
+                    if (normalizeKeymapBindingTrigger(combo && combo.trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER) === triggerKey) {
+                        option.selected = true;
+                    }
+                    triggerSelect.appendChild(option);
+                });
+                triggerSelect.onchange = () => {
+                    const nextBindings = actionBindings.slice();
+                    if (!nextBindings[bindingIndex]) return;
+                    const current = nextBindings[bindingIndex];
+                    const nextTrigger = normalizeKeymapBindingTrigger(triggerSelect.value, PREFERENCE_KEYMAP_DEFAULT_TRIGGER);
+                    nextBindings[bindingIndex] = normalizeKeymapBindingComboEntry(
+                        {
+                            trigger: nextTrigger,
+                            tokens: current.tokens,
+                            holdMs: current.holdMs,
+                            doubleClickMs: current.doubleClickMs,
+                            sequenceGapMs: current.sequenceGapMs
+                        },
+                        DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action][0]
+                    );
+                    navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                        nextBindings,
+                        DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action]
+                    );
+                    savePreferences();
+                    renderKeymapPreferenceControls(container, panel);
+                };
+                bindingItem.appendChild(triggerSelect);
+
+                const timingInput = document.createElement('input');
+                timingInput.type = 'number';
+                timingInput.className = 'gc-input pref-keymap-timing-input';
+                timingInput.step = '10';
+
+                const normalizedTrigger = normalizeKeymapBindingTrigger(combo && combo.trigger, PREFERENCE_KEYMAP_DEFAULT_TRIGGER);
+                const applyTimingMeta = () => {
+                    if (normalizedTrigger === 'hold_time') {
+                        timingInput.classList.remove('pref-keymap-timing-hidden');
+                        timingInput.min = String(PREFERENCE_KEYMAP_HOLD_TIME_MIN_MS);
+                        timingInput.max = String(PREFERENCE_KEYMAP_HOLD_TIME_MAX_MS);
+                        timingInput.title = 'Hold time in milliseconds';
+                        timingInput.value = String(combo && combo.holdMs ? combo.holdMs : PREFERENCE_KEYMAP_HOLD_TIME_DEFAULT_MS);
+                        timingInput.placeholder = 'ms';
+                        timingInput.disabled = false;
+                        return;
+                    }
+                    if (normalizedTrigger === 'double_click') {
+                        timingInput.classList.remove('pref-keymap-timing-hidden');
+                        timingInput.min = String(PREFERENCE_KEYMAP_DOUBLE_CLICK_MIN_MS);
+                        timingInput.max = String(PREFERENCE_KEYMAP_DOUBLE_CLICK_MAX_MS);
+                        timingInput.title = 'Double-click window in milliseconds';
+                        timingInput.value = String(combo && combo.doubleClickMs ? combo.doubleClickMs : PREFERENCE_KEYMAP_DOUBLE_CLICK_DEFAULT_MS);
+                        timingInput.placeholder = 'ms';
+                        timingInput.disabled = false;
+                        return;
+                    }
+                    if (normalizedTrigger === 'sequence') {
+                        timingInput.classList.remove('pref-keymap-timing-hidden');
+                        timingInput.min = String(PREFERENCE_KEYMAP_SEQUENCE_MIN_GAP_MS);
+                        timingInput.max = String(PREFERENCE_KEYMAP_SEQUENCE_MAX_GAP_MS);
+                        timingInput.title = 'Maximum gap between sequence inputs in milliseconds';
+                        timingInput.value = String(combo && combo.sequenceGapMs ? combo.sequenceGapMs : PREFERENCE_KEYMAP_SEQUENCE_DEFAULT_GAP_MS);
+                        timingInput.placeholder = 'ms';
+                        timingInput.disabled = false;
+                        return;
+                    }
+                    timingInput.classList.add('pref-keymap-timing-hidden');
+                    timingInput.value = '';
+                    timingInput.placeholder = '';
+                    timingInput.title = 'No timing parameter for this trigger type';
+                    timingInput.disabled = true;
+                };
+                applyTimingMeta();
+                timingInput.onchange = () => {
+                    const nextBindings = actionBindings.slice();
+                    if (!nextBindings[bindingIndex]) return;
+                    const current = nextBindings[bindingIndex];
+                    nextBindings[bindingIndex] = normalizeKeymapBindingComboEntry(
+                        {
+                            trigger: current.trigger,
+                            tokens: current.tokens,
+                            holdMs: timingInput.value,
+                            doubleClickMs: timingInput.value,
+                            sequenceGapMs: timingInput.value
+                        },
+                        DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action][0]
+                    );
+                    navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                        nextBindings,
+                        DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action]
+                    );
+                    savePreferences();
+                    renderKeymapPreferenceControls(container, panel);
+                };
+                bindingItem.appendChild(timingInput);
+
+                const removeButton = document.createElement('button');
+                removeButton.type = 'button';
+                removeButton.className = 'gc-btn-small pref-keymap-binding-remove';
+                removeButton.textContent = 'x';
+                removeButton.title = 'Remove binding';
+                removeButton.onclick = () => {
+                    const nextBindings = actionBindings.filter((_item, index) => index !== bindingIndex);
+                    navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                        nextBindings,
+                        []
+                    );
+                    savePreferences();
+                    renderKeymapPreferenceControls(container, panel);
+                };
+                bindingItem.appendChild(removeButton);
+
+                bindingsWrap.appendChild(bindingItem);
+            });
+            actions.appendChild(bindingsWrap);
+
+            const addButton = document.createElement('button');
+            addButton.type = 'button';
+            addButton.className = 'gc-btn-small pref-keymap-add';
+            addButton.textContent = '+ Add';
+            addButton.title = 'Add binding';
+            addButton.disabled = actionBindings.length >= PREFERENCE_KEYMAP_MAX_BINDINGS_PER_ACTION;
+            addButton.onclick = () => startCapture(-1);
+            actions.appendChild(addButton);
+
+            const resetButton = document.createElement('button');
+            resetButton.type = 'button';
+            resetButton.className = 'gc-btn-small pref-keymap-reset';
+            resetButton.textContent = 'Reset';
+            resetButton.title = 'Reset to default key';
+            resetButton.onclick = () => {
+                navigation.bindings[entry.action] = normalizeKeymapBindingComboList(
+                    DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action],
+                    DEFAULT_PREFERENCE_KEYMAP_BINDINGS[entry.action]
+                );
+                savePreferences();
+                renderKeymapPreferenceControls(container, panel);
+            };
+            actions.appendChild(resetButton);
+
+            row.appendChild(actions);
+            list.appendChild(row);
+        });
+        card.appendChild(list);
+        keymapHost.appendChild(card);
+    });
+
+    initializePreferenceSections(container);
+}
+
 function initializePreferenceSections(container) {
     const sections = Array.from(container.querySelectorAll('.pref-collapsible-section'));
     if (!sections.length) return;
@@ -1011,6 +2320,8 @@ export function createPanelContent(type, panel) {
                 transformSlider.onchange = () => window.saveEditorPreferences();
             }
 
+            initializePreferenceTabs(container, panel);
+            renderKeymapPreferenceControls(container, panel);
             initializePreferenceSections(container);
             renderThemePreferenceControls(container);
         }

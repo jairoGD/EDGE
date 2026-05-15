@@ -36,6 +36,13 @@ export function createDataInspectorBindingController(options = {}) {
         obj.mesh.visible = obj.enabled !== false && !obj.invisible;
     }
 
+    function normalizeEditorRenderMode(rawValue) {
+        const token = String(rawValue || '').trim().toLowerCase();
+        if (token === 'wire') return 'Wire';
+        if (token === 'bounds') return 'Bounds';
+        return 'Shaded';
+    }
+
     function executePropertyChange(obj, property, nextValue) {
         if (!obj) return false;
         const history = getHistory();
@@ -131,6 +138,20 @@ export function createDataInspectorBindingController(options = {}) {
                 const changed = executePropertyChange(obj, 'editorUnpickable', lockCheckbox.checked);
                 if (!changed) return;
                 refreshOutliner();
+            });
+        }
+
+        const renderModeSelect = document.getElementById('inspector-render-mode');
+        if (renderModeSelect && !isVirtual) {
+            renderModeSelect.addEventListener('change', () => {
+                const nextMode = normalizeEditorRenderMode(renderModeSelect.value);
+                if (renderModeSelect.value !== nextMode) renderModeSelect.value = nextMode;
+                const changed = executePropertyChange(obj, 'editorRenderMode', nextMode);
+                if (!changed) return;
+                const engine = getEngine();
+                if (engine && typeof engine.syncGameObjectEditorRenderMode === 'function') {
+                    engine.syncGameObjectEditorRenderMode(obj);
+                }
             });
         }
 

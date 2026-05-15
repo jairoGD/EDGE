@@ -60,6 +60,16 @@ export function createRenderInspectorBindingController(options = {}) {
         return true;
     }
 
+    function bindModelControls(obj) {
+        if (!obj || (obj.type !== 'GameObject' && obj.type !== 'PrefabActor' && obj.type !== 'Empty')) return;
+        const modelInvisibleCheckbox = document.getElementById('inspector-model-invisible');
+        if (!modelInvisibleCheckbox) return;
+
+        modelInvisibleCheckbox.addEventListener('change', () => {
+            executePropertyChange(obj, 'runtimeInvisible', modelInvisibleCheckbox.checked);
+        });
+    }
+
     function bindCameraControls(obj) {
         if (!obj || obj.type !== 'Camera') return;
 
@@ -668,12 +678,14 @@ export function createRenderInspectorBindingController(options = {}) {
     }
 
     function bindRenderInspectorControls(obj) {
+        bindModelControls(obj);
         bindCameraControls(obj);
         bindLightControls(obj);
         bindParticleEmitterControls(obj);
     }
 
     const controller = {
+        bindModelControls,
         bindCameraControls,
         bindLightControls,
         bindParticleEmitterControls,

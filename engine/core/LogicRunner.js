@@ -866,6 +866,54 @@ export class LogicRunner {
         return valueType;
     }
 
+    _formatLogicPrintValue(value) {
+        const truncate = (text, maxLength = 200) => {
+            const normalized = String(text == null ? '' : text);
+            if (normalized.length <= maxLength) return normalized;
+            return `${normalized.slice(0, Math.max(0, maxLength - 3))}...`;
+        };
+
+        if (value === null) return 'null';
+        if (value === undefined) return 'undefined';
+
+        if (Array.isArray(value)) {
+            try {
+                return truncate(JSON.stringify(value));
+            } catch (_error) {
+                return `[Array(${value.length})]`;
+            }
+        }
+
+        if (typeof value === 'object') {
+            if (value.x !== undefined && value.y !== undefined) {
+                const sx = Number(value.x).toFixed(2);
+                const sy = Number(value.y).toFixed(2);
+                const sz = value.z !== undefined ? `, ${Number(value.z).toFixed(2)}` : '';
+                return `(${sx}, ${sy}${sz})`;
+            }
+
+            const objectName = String(value.name || '').trim();
+            if (objectName) return objectName;
+
+            const ctorName = value.constructor && value.constructor.name ? String(value.constructor.name) : '';
+            if (ctorName && ctorName !== 'Object' && ctorName !== 'Vector3' && ctorName !== 'Vector2') {
+                try {
+                    return truncate(JSON.stringify(value));
+                } catch (_error) {
+                    return ctorName;
+                }
+            }
+
+            try {
+                return truncate(JSON.stringify(value));
+            } catch (_error) {
+                return '[Object]';
+            }
+        }
+
+        return String(value);
+    }
+
     _stringifyDiagnosticValue(value) {
         return this.logicDiagnostics.stringifyDiagnosticValue(value);
     }
@@ -2214,21 +2262,9 @@ export class LogicRunner {
                 str += `
                 {
                     let v = ${val};
-                    let display;
-                    if (v === null) display = "null";
-                    else if (v === undefined) display = "undefined";
-                    else if (typeof v === 'object') {
-                        if (v.name) display = v.name;
-                        else if (v.constructor && v.constructor.name !== 'Object' && v.constructor.name !== 'Vector3') display = v.constructor.name;
-                        else if (v.x !== undefined && v.y !== undefined) {
-                            let sx = Number(v.x).toFixed(2);
-                            let sy = Number(v.y).toFixed(2);
-                            let sz = v.z !== undefined ? ', ' + Number(v.z).toFixed(2) : '';
-                            display = "(" + sx + ", " + sy + sz + ")";
-                        }
-                        else try { display = JSON.stringify(v); } catch(e) { display = "[Object]"; }
-                    }
-                    else display = String(v);
+                    let display = (engine.logicRunner && typeof engine.logicRunner._formatLogicPrintValue === "function")
+                        ? engine.logicRunner._formatLogicPrintValue(v)
+                        : String(v);
                     
                     engine.print(\`\${self.name}: \${display}\`);
                     node_${nid}_data["output"] = v;
@@ -2277,7 +2313,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
                 str += `{
     const target_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
-    node_${nid}_data["output"] = !!(target_${nid} && target_${nid}.mesh && target_${nid}.mesh.visible !== false && !target_${nid}.invisible);
+    node_${nid}_data["output"] = !!(target_${nid} && target_${nid}.mesh && target_${nid}.mesh.visible !== false && !(target_${nid}.runtimeInvisible === true || target_${nid}.invisible === true));
 }\n`;
             }
 
@@ -4564,7 +4600,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             if (!node || (!node.isMesh && !node.isSkinnedMesh && !node.isSprite)) return;
             if (node.visible === false) return;
             const gameObject = this._resolveHitGameObjectFromIntersection(node);
-            if (!gameObject || gameObject.enabled === false || gameObject.invisible) return;
+            if (!gameObject || gameObject.enabled === false || gameObject.runtimeInvisible === true || gameObject.invisible === true) return;
             pickables.push(node);
         });
 
@@ -4655,7 +4691,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             if (!node || (!node.isMesh && !node.isSkinnedMesh && !node.isSprite)) return;
             if (node.visible === false) return;
             const gameObject = this._resolveHitGameObjectFromIntersection(node);
-            if (!gameObject || gameObject.enabled === false || gameObject.invisible) return;
+            if (!gameObject || gameObject.enabled === false || gameObject.runtimeInvisible === true || gameObject.invisible === true) return;
             pickables.push(node);
         });
 
@@ -5340,7 +5376,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const applyObjectVisibility = (go) => {
             const goObject3D = this._getTargetObject3D(go);
             if (!goObject3D) return;
-            if (go && Object.prototype.hasOwnProperty.call(go, 'invisible')) go.invisible = invisible;
+            if (go && Object.prototype.hasOwnProperty.call(go, 'runtimeInvisible')) go.runtimeInvisible = invisible;
+            else if (go && Object.prototype.hasOwnProperty.call(go, 'invisible')) go.invisible = invisible;
             goObject3D.visible = !invisible;
         };
 
@@ -6595,22 +6632,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 node.data._lastPrintedStartEntry = startEntryCounter;
             }
 
-            const stringify = (v) => {
-                if (v === null) return "null";
-                if (v === undefined) return "undefined";
-                if (typeof v === 'object') {
-                    if (v.name) return v.name;
-                    if (v.constructor && v.constructor.name !== 'Object' && v.constructor.name !== 'Vector3') return v.constructor.name;
-                    if (v.x !== undefined && v.y !== undefined) {
-                        return `(${Number(v.x).toFixed(2)}, ${Number(v.y).toFixed(2)}${v.z !== undefined ? ', ' + Number(v.z).toFixed(2) : ''})`;
-                    }
-                    try { return JSON.stringify(v); } catch (e) { return "[Object]"; }
-                }
-                return String(v);
-            };
-
             const ownerName = this.gameObject && this.gameObject.name ? String(this.gameObject.name) : 'Object';
-            this.engine.print(`${ownerName}: ${stringify(val)}`);
+            this.engine.print(`${ownerName}: ${this._formatLogicPrintValue(val)}`);
 
             if (!node.data) node.data = {};
             node.data['output'] = val;

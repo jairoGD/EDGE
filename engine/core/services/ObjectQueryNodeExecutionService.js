@@ -113,7 +113,10 @@ export class ObjectQueryNodeExecutionService {
                 object3d &&
                 (target && Object.prototype.hasOwnProperty.call(target, 'enabled') ? target.enabled !== false : true) &&
                 object3d.visible !== false &&
-                !(target && Object.prototype.hasOwnProperty.call(target, 'invisible') && target.invisible)
+                !(target && (
+                    (Object.prototype.hasOwnProperty.call(target, 'runtimeInvisible') && target.runtimeInvisible)
+                    || (Object.prototype.hasOwnProperty.call(target, 'invisible') && target.invisible)
+                ))
             );
             return { handled: true, stop: false };
         }

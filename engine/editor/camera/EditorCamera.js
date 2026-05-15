@@ -1,26 +1,60 @@
 import * as THREE from 'three';
 
-const NAVIGATION_ACTIONS = ['forward', 'backward', 'left', 'right', 'up', 'down'];
+const NAVIGATION_MOVE_ACTIONS = ['forward', 'backward', 'left', 'right', 'up', 'down'];
 const NAVIGATION_SPEED_MIN = 0.5;
 const NAVIGATION_SPEED_MAX = 80.0;
 const NAVIGATION_SPEED_SCROLL_FACTOR = 1.12;
+const NAVIGATION_BINDING_MAX_PER_ACTION = 3;
+const NAVIGATION_BINDING_MAX_TOKENS = 4;
+const NAVIGATION_BINDING_TRIGGER_HOLD = 'hold';
+const NAVIGATION_BINDING_TRIGGER_PRESS = 'press';
+const NAVIGATION_BINDING_TRIGGER_RELEASE = 'release';
+const NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK = 'double_click';
+const NAVIGATION_BINDING_TRIGGER_HOLD_TIME = 'hold_time';
+const NAVIGATION_BINDING_TRIGGER_SEQUENCE = 'sequence';
+const NAVIGATION_HOLD_TIME_DEFAULT_MS = 350;
+const NAVIGATION_HOLD_TIME_MIN_MS = 100;
+const NAVIGATION_HOLD_TIME_MAX_MS = 3000;
+const NAVIGATION_DOUBLE_CLICK_DEFAULT_MS = 260;
+const NAVIGATION_DOUBLE_CLICK_MIN_MS = 120;
+const NAVIGATION_DOUBLE_CLICK_MAX_MS = 1000;
+const NAVIGATION_SEQUENCE_DEFAULT_GAP_MS = 450;
+const NAVIGATION_SEQUENCE_MIN_GAP_MS = 120;
+const NAVIGATION_SEQUENCE_MAX_GAP_MS = 2500;
+const NAVIGATION_ALLOWED_BINDING_TRIGGERS = Object.freeze([
+    NAVIGATION_BINDING_TRIGGER_HOLD,
+    NAVIGATION_BINDING_TRIGGER_PRESS,
+    NAVIGATION_BINDING_TRIGGER_RELEASE,
+    NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK,
+    NAVIGATION_BINDING_TRIGGER_HOLD_TIME,
+    NAVIGATION_BINDING_TRIGGER_SEQUENCE
+]);
 
 const DEFAULT_NAVIGATION_SETTINGS = Object.freeze({
     enabled: true,
     speed: 8.0,
     boostMultiplier: 2.0,
     bindings: Object.freeze({
-        forward: Object.freeze(['KeyW', 'w']),
-        backward: Object.freeze(['KeyS', 's']),
-        left: Object.freeze(['KeyA', 'a']),
-        right: Object.freeze(['KeyD', 'd']),
-        up: Object.freeze(['KeyE', 'e']),
-        down: Object.freeze(['KeyQ', 'q'])
+        forward: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyW']) })]),
+        backward: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyS']) })]),
+        left: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyA']) })]),
+        right: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyD']) })]),
+        up: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyE']) })]),
+        down: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['KeyQ']) })]),
+        boost: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['Shift']) })]),
+        select_object: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['MouseLeft']) })]),
+        orbit_view: Object.freeze([
+            Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['MouseMiddle']) }),
+            Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['Alt', 'MouseLeft']) })
+        ]),
+        pan_view: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['Shift', 'MouseMiddle']) })]),
+        look_view: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['MouseRight']) })]),
+        zoom_view: Object.freeze([Object.freeze({ trigger: NAVIGATION_BINDING_TRIGGER_HOLD, tokens: Object.freeze(['MouseWheel']) })])
     })
 });
 
-function normalizeBindingList(rawValue, fallback) {
-    const fallbackList = Array.isArray(fallback) ? fallback : [];
+function normalizeBindingTokenList(rawValue, fallback = [], options = {}) {
+    const preserveOrder = options.preserveOrder === true;
     const source = Array.isArray(rawValue)
         ? rawValue
         : (typeof rawValue === 'string' ? [rawValue] : []);
@@ -30,14 +64,151 @@ function normalizeBindingList(rawValue, fallback) {
     source.forEach((entry) => {
         const value = String(entry || '').trim();
         if (!value) return;
+        if (preserveOrder) {
+            deduped.push(value);
+            return;
+        }
         const key = value.toLowerCase();
         if (seen.has(key)) return;
         seen.add(key);
         deduped.push(value);
     });
+    const normalized = deduped.length > 0 ? deduped : (Array.isArray(fallback) ? fallback.slice() : []);
+    return normalized.slice(0, NAVIGATION_BINDING_MAX_TOKENS);
+}
 
-    if (deduped.length) return deduped;
-    return [...fallbackList];
+function clampBindingTiming(value, fallback, min, max) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+
+function isSequenceTrigger(trigger) {
+    return String(trigger || '').trim().toLowerCase() === NAVIGATION_BINDING_TRIGGER_SEQUENCE;
+}
+
+function normalizeBindingTiming(entry = {}, trigger = NAVIGATION_BINDING_TRIGGER_HOLD, fallbackEntry = null) {
+    const fallbackHold = clampBindingTiming(
+        fallbackEntry && fallbackEntry.holdMs,
+        NAVIGATION_HOLD_TIME_DEFAULT_MS,
+        NAVIGATION_HOLD_TIME_MIN_MS,
+        NAVIGATION_HOLD_TIME_MAX_MS
+    );
+    const fallbackDouble = clampBindingTiming(
+        fallbackEntry && fallbackEntry.doubleClickMs,
+        NAVIGATION_DOUBLE_CLICK_DEFAULT_MS,
+        NAVIGATION_DOUBLE_CLICK_MIN_MS,
+        NAVIGATION_DOUBLE_CLICK_MAX_MS
+    );
+    const fallbackSequence = clampBindingTiming(
+        fallbackEntry && fallbackEntry.sequenceGapMs,
+        NAVIGATION_SEQUENCE_DEFAULT_GAP_MS,
+        NAVIGATION_SEQUENCE_MIN_GAP_MS,
+        NAVIGATION_SEQUENCE_MAX_GAP_MS
+    );
+    if (trigger === NAVIGATION_BINDING_TRIGGER_HOLD_TIME) {
+        return {
+            holdMs: clampBindingTiming(
+                entry && entry.holdMs,
+                fallbackHold,
+                NAVIGATION_HOLD_TIME_MIN_MS,
+                NAVIGATION_HOLD_TIME_MAX_MS
+            )
+        };
+    }
+    if (trigger === NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK) {
+        return {
+            doubleClickMs: clampBindingTiming(
+                entry && entry.doubleClickMs,
+                fallbackDouble,
+                NAVIGATION_DOUBLE_CLICK_MIN_MS,
+                NAVIGATION_DOUBLE_CLICK_MAX_MS
+            )
+        };
+    }
+    if (trigger === NAVIGATION_BINDING_TRIGGER_SEQUENCE) {
+        return {
+            sequenceGapMs: clampBindingTiming(
+                entry && entry.sequenceGapMs,
+                fallbackSequence,
+                NAVIGATION_SEQUENCE_MIN_GAP_MS,
+                NAVIGATION_SEQUENCE_MAX_GAP_MS
+            )
+        };
+    }
+    return {};
+}
+
+function normalizeBindingTrigger(value, fallback = NAVIGATION_BINDING_TRIGGER_HOLD) {
+    const trigger = String(value || fallback || '').trim().toLowerCase();
+    if (NAVIGATION_ALLOWED_BINDING_TRIGGERS.includes(trigger)) return trigger;
+    return NAVIGATION_BINDING_TRIGGER_HOLD;
+}
+
+function normalizeBindingComboEntry(entry, fallbackEntry = null) {
+    const fallbackTrigger = fallbackEntry && fallbackEntry.trigger ? fallbackEntry.trigger : NAVIGATION_BINDING_TRIGGER_HOLD;
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const trigger = normalizeBindingTrigger(entry.trigger, fallbackTrigger);
+        const tokens = normalizeBindingTokenList(
+            entry.tokens,
+            fallbackEntry && fallbackEntry.tokens ? fallbackEntry.tokens : [],
+            { preserveOrder: isSequenceTrigger(trigger) }
+        );
+        if (tokens.length > 0) return { trigger, tokens, ...normalizeBindingTiming(entry, trigger, fallbackEntry) };
+        return null;
+    }
+
+    const token = String(entry || '').trim();
+    if (token) return { trigger: fallbackTrigger, tokens: [token], ...normalizeBindingTiming({}, fallbackTrigger, fallbackEntry) };
+
+    if (fallbackEntry && Array.isArray(fallbackEntry.tokens) && fallbackEntry.tokens.length > 0) {
+        const trigger = normalizeBindingTrigger(fallbackEntry.trigger, NAVIGATION_BINDING_TRIGGER_HOLD);
+        return {
+            trigger,
+            tokens: fallbackEntry.tokens.slice(),
+            ...normalizeBindingTiming({}, trigger, fallbackEntry)
+        };
+    }
+    return null;
+}
+
+function normalizeBindingComboList(rawValue, fallback = []) {
+    const fallbackList = Array.isArray(fallback) ? fallback : [];
+    if (Array.isArray(rawValue) && rawValue.length === 0) return [];
+    const source = Array.isArray(rawValue) ? rawValue : (rawValue != null ? [rawValue] : []);
+    const combos = [];
+    const seen = new Set();
+    source.forEach((entry) => {
+        if (combos.length >= NAVIGATION_BINDING_MAX_PER_ACTION) return;
+        const combo = normalizeBindingComboEntry(entry, fallbackList[0] || null);
+        if (!combo || !Array.isArray(combo.tokens) || combo.tokens.length === 0) return;
+        const tokenSignature = isSequenceTrigger(combo.trigger)
+            ? combo.tokens.map((token) => String(token).toLowerCase()).join('>')
+            : combo.tokens.map((token) => String(token).toLowerCase()).sort().join('+');
+        const timingSignature = combo.trigger === NAVIGATION_BINDING_TRIGGER_HOLD_TIME
+            ? `:${combo.holdMs}`
+            : combo.trigger === NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK
+                ? `:${combo.doubleClickMs}`
+                : combo.trigger === NAVIGATION_BINDING_TRIGGER_SEQUENCE
+                    ? `:${combo.sequenceGapMs}`
+                    : '';
+        const signature = `${combo.trigger}:${tokenSignature}${timingSignature}`;
+        if (!signature || seen.has(signature)) return;
+        seen.add(signature);
+        combos.push(combo);
+    });
+
+    if (combos.length > 0) return combos;
+    return fallbackList
+        .slice(0, NAVIGATION_BINDING_MAX_PER_ACTION)
+        .map((entry) => {
+            const trigger = normalizeBindingTrigger(entry && entry.trigger, NAVIGATION_BINDING_TRIGGER_HOLD);
+            return {
+                trigger,
+                tokens: normalizeBindingTokenList(entry.tokens, [], { preserveOrder: isSequenceTrigger(trigger) }),
+                ...normalizeBindingTiming(entry, trigger, entry)
+            };
+        });
 }
 
 function createNormalizedNavigationSettings(preferences) {
@@ -60,8 +231,8 @@ function createNormalizedNavigationSettings(preferences) {
         ? source.bindings
         : {};
 
-    NAVIGATION_ACTIONS.forEach((action) => {
-        settings.bindings[action] = normalizeBindingList(
+    Object.keys(DEFAULT_NAVIGATION_SETTINGS.bindings).forEach((action) => {
+        settings.bindings[action] = normalizeBindingComboList(
             rawBindings[action],
             DEFAULT_NAVIGATION_SETTINGS.bindings[action]
         );
@@ -80,13 +251,36 @@ function isTypingInInput(documentRef) {
     return false;
 }
 
-function getEventBindingTokens(event) {
+function getEventBindingTokens(event, options = {}) {
+    const includeModifiers = options.includeModifiers !== false;
     const tokens = [];
+    const seen = new Set();
+    const addToken = (value) => {
+        const token = String(value || '').trim();
+        if (!token) return;
+        const key = token.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        tokens.push(key);
+    };
     const code = String(event && event.code || '').trim();
     const key = String(event && event.key || '').trim();
-    if (code) tokens.push(code.toLowerCase());
-    if (key) tokens.push(key.toLowerCase());
+    if (code) addToken(code);
+    if (key) addToken(key);
+    if (includeModifiers) {
+        if (event && event.shiftKey) addToken('shift');
+        if (event && event.ctrlKey) addToken('control');
+        if (event && event.altKey) addToken('alt');
+        if (event && event.metaKey) addToken('meta');
+    }
     return tokens;
+}
+
+function getMouseButtonBindingToken(button) {
+    if (button === 0) return 'mouseleft';
+    if (button === 1) return 'mousemiddle';
+    if (button === 2) return 'mouseright';
+    return '';
 }
 
 export class EditorCamera {
@@ -115,6 +309,7 @@ export class EditorCamera {
 
         // Keyboard Navigation State
         this.isRightMouseNavigationButtonDown = false;
+        this._lookNavigationMouseButton = null;
         this.navigationActionState = {
             forward: false,
             backward: false,
@@ -123,7 +318,11 @@ export class EditorCamera {
             up: false,
             down: false
         };
-        this._pressedShiftCodes = new Set();
+        this._activeInputTokens = new Set();
+        this._navigationPulseActions = new Set();
+        this._bindingDoubleClickLastAt = new Map();
+        this._bindingHoldStartAt = new Map();
+        this._bindingSequenceProgress = new Map();
         this._navForward = new THREE.Vector3();
         this._navRight = new THREE.Vector3();
         this._navUp = new THREE.Vector3(0, 1, 0);
@@ -178,6 +377,22 @@ export class EditorCamera {
         return clamped;
     }
 
+    _setInputTokens(tokens = [], pressed) {
+        const entries = Array.isArray(tokens) ? tokens : [];
+        entries.forEach((token) => {
+            const safe = String(token || '').trim().toLowerCase();
+            if (!safe) return;
+            if (pressed) this._activeInputTokens.add(safe);
+            else this._activeInputTokens.delete(safe);
+        });
+    }
+
+    _setMouseButtonPressed(button, pressed) {
+        const token = getMouseButtonBindingToken(button);
+        if (!token) return;
+        this._setInputTokens([token], pressed);
+    }
+
     _updateSpherical() {
         const offset = new THREE.Vector3().copy(this.camera.position).sub(this.target);
         this.spherical.setFromVector3(offset);
@@ -190,58 +405,235 @@ export class EditorCamera {
         this.sphericalEnd.copy(this.spherical);
     }
 
-    _isShiftKeyEvent(event) {
-        if (!event) return false;
-        if (String(event.key || '').toLowerCase() === 'shift') return true;
-        return /^shift/i.test(String(event.code || ''));
+    _isBindingComboActive(combo, additionalTokens = null) {
+        const requiredTokens = combo && Array.isArray(combo.tokens) ? combo.tokens : [];
+        if (!requiredTokens.length) return false;
+
+        const activeTokens = new Set(this._activeInputTokens);
+        if (additionalTokens && typeof additionalTokens.forEach === 'function') {
+            additionalTokens.forEach((token) => {
+                const safe = String(token || '').trim().toLowerCase();
+                if (safe) activeTokens.add(safe);
+            });
+        }
+
+        return requiredTokens.every((token) => activeTokens.has(String(token || '').trim().toLowerCase()));
     }
 
-    _setShiftKeyPressed(event, pressed) {
-        if (!this._isShiftKeyEvent(event)) return;
-        const code = String(event.code || 'Shift').trim() || 'Shift';
-        if (pressed) this._pressedShiftCodes.add(code);
-        else this._pressedShiftCodes.delete(code);
+    _isViewportMouseActionTriggered(event, action, trigger = NAVIGATION_BINDING_TRIGGER_HOLD, extraTokens = []) {
+        const bindings = this._getBindingsForAction(action, trigger);
+        if (!bindings.length) return false;
+        const tokenSet = new Set(getEventBindingTokens(event));
+        const buttonToken = getMouseButtonBindingToken(event && event.button);
+        if (buttonToken) tokenSet.add(buttonToken);
+        (Array.isArray(extraTokens) ? extraTokens : []).forEach((token) => {
+            const safe = String(token || '').trim().toLowerCase();
+            if (safe) tokenSet.add(safe);
+        });
+        return bindings.some((combo) => this._isBindingComboActive(combo, tokenSet));
     }
 
-    _findNavigationActions(event) {
+    _getBindingSignature(combo) {
+        if (!combo || !Array.isArray(combo.tokens) || combo.tokens.length === 0) return '';
+        const trigger = normalizeBindingTrigger(combo.trigger, NAVIGATION_BINDING_TRIGGER_HOLD);
+        const tokenSignature = isSequenceTrigger(trigger)
+            ? combo.tokens.map((token) => String(token || '').trim().toLowerCase()).filter(Boolean).join('>')
+            : combo.tokens.map((token) => String(token || '').trim().toLowerCase()).filter(Boolean).sort().join('+');
+        const timingSignature = trigger === NAVIGATION_BINDING_TRIGGER_HOLD_TIME
+            ? `:${clampBindingTiming(combo.holdMs, NAVIGATION_HOLD_TIME_DEFAULT_MS, NAVIGATION_HOLD_TIME_MIN_MS, NAVIGATION_HOLD_TIME_MAX_MS)}`
+            : trigger === NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK
+                ? `:${clampBindingTiming(combo.doubleClickMs, NAVIGATION_DOUBLE_CLICK_DEFAULT_MS, NAVIGATION_DOUBLE_CLICK_MIN_MS, NAVIGATION_DOUBLE_CLICK_MAX_MS)}`
+                : trigger === NAVIGATION_BINDING_TRIGGER_SEQUENCE
+                    ? `:${clampBindingTiming(combo.sequenceGapMs, NAVIGATION_SEQUENCE_DEFAULT_GAP_MS, NAVIGATION_SEQUENCE_MIN_GAP_MS, NAVIGATION_SEQUENCE_MAX_GAP_MS)}`
+                    : '';
+        return `${trigger}:${tokenSignature}${timingSignature}`;
+    }
+
+    _collectSpecialActionsForEvent(event, trigger, eventType = 'press') {
         const tokens = getEventBindingTokens(event);
         if (!tokens.length) return [];
-
+        const tokenSet = new Set(tokens);
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+            ? performance.now()
+            : Date.now();
         const actions = [];
-        NAVIGATION_ACTIONS.forEach((action) => {
-            const bindings = this.navigationSettings
-                && this.navigationSettings.bindings
-                && Array.isArray(this.navigationSettings.bindings[action])
-                ? this.navigationSettings.bindings[action]
-                : [];
-            const matched = bindings.some((entry) => tokens.includes(String(entry).toLowerCase()));
-            if (matched) actions.push(action);
+
+        [...NAVIGATION_MOVE_ACTIONS, 'boost'].forEach((action) => {
+            const bindings = this._getBindingsForAction(action, trigger);
+            bindings.forEach((combo) => {
+                if (!combo || !Array.isArray(combo.tokens) || combo.tokens.length === 0) return;
+                const signature = this._getBindingSignature(combo);
+                if (!signature) return;
+                const bindingKey = `${action}|${signature}`;
+
+                if (trigger === NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK && eventType === 'press') {
+                    if (!this._isBindingComboActive(combo, tokenSet)) return;
+                    const threshold = clampBindingTiming(
+                        combo.doubleClickMs,
+                        NAVIGATION_DOUBLE_CLICK_DEFAULT_MS,
+                        NAVIGATION_DOUBLE_CLICK_MIN_MS,
+                        NAVIGATION_DOUBLE_CLICK_MAX_MS
+                    );
+                    const lastAt = this._bindingDoubleClickLastAt.get(bindingKey) || 0;
+                    if ((now - lastAt) <= threshold) {
+                        actions.push(action);
+                        this._bindingDoubleClickLastAt.delete(bindingKey);
+                    } else {
+                        this._bindingDoubleClickLastAt.set(bindingKey, now);
+                    }
+                    return;
+                }
+
+                if (trigger === NAVIGATION_BINDING_TRIGGER_SEQUENCE && eventType === 'press') {
+                    const steps = combo.tokens.map((token) => String(token || '').trim().toLowerCase()).filter(Boolean);
+                    if (!steps.length) return;
+                    const gapMs = clampBindingTiming(
+                        combo.sequenceGapMs,
+                        NAVIGATION_SEQUENCE_DEFAULT_GAP_MS,
+                        NAVIGATION_SEQUENCE_MIN_GAP_MS,
+                        NAVIGATION_SEQUENCE_MAX_GAP_MS
+                    );
+                    const progress = this._bindingSequenceProgress.get(bindingKey) || { index: 0, lastAt: 0 };
+                    let index = Number(progress.index) || 0;
+                    const lastAt = Number(progress.lastAt) || 0;
+
+                    if (index > 0 && (now - lastAt) > gapMs) {
+                        index = 0;
+                    }
+
+                    const expected = steps[index];
+                    const hasExpected = tokenSet.has(expected);
+                    const hasFirst = tokenSet.has(steps[0]);
+
+                    if (hasExpected) {
+                        index += 1;
+                        if (index >= steps.length) {
+                            actions.push(action);
+                            this._bindingSequenceProgress.delete(bindingKey);
+                        } else {
+                            this._bindingSequenceProgress.set(bindingKey, { index, lastAt: now });
+                        }
+                        return;
+                    }
+
+                    if (hasFirst) {
+                        if (steps.length <= 1) {
+                            actions.push(action);
+                            this._bindingSequenceProgress.delete(bindingKey);
+                        } else {
+                            this._bindingSequenceProgress.set(bindingKey, { index: 1, lastAt: now });
+                        }
+                        return;
+                    }
+
+                    if ((now - lastAt) > gapMs) {
+                        this._bindingSequenceProgress.delete(bindingKey);
+                    }
+                }
+            });
         });
+
         return actions;
     }
 
-    _setNavigationActionsFromEvent(event, pressed) {
-        const actions = this._findNavigationActions(event);
-        if (!actions.length) return false;
-        actions.forEach((action) => {
-            this.navigationActionState[action] = !!pressed;
+    _getBindingsForAction(action, trigger = null) {
+        const bindings = this.navigationSettings
+            && this.navigationSettings.bindings
+            && Array.isArray(this.navigationSettings.bindings[action])
+            ? this.navigationSettings.bindings[action]
+            : [];
+        if (!bindings.length) return [];
+        if (!trigger) return bindings;
+        const normalizedTrigger = normalizeBindingTrigger(trigger, NAVIGATION_BINDING_TRIGGER_HOLD);
+        return bindings.filter((combo) => normalizeBindingTrigger(combo && combo.trigger, NAVIGATION_BINDING_TRIGGER_HOLD) === normalizedTrigger);
+    }
+
+    _isNavigationActionActive(action, now = null) {
+        const bindings = this._getBindingsForAction(action, NAVIGATION_BINDING_TRIGGER_HOLD);
+        const holdTimeBindings = this._getBindingsForAction(action, NAVIGATION_BINDING_TRIGGER_HOLD_TIME);
+        const hasHold = bindings.some((combo) => this._isBindingComboActive(combo));
+
+        const currentTime = Number.isFinite(now)
+            ? now
+            : ((typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now());
+        const hasHoldTime = holdTimeBindings.some((combo) => {
+            if (!this._isBindingComboActive(combo)) {
+                const signature = this._getBindingSignature(combo);
+                if (signature) this._bindingHoldStartAt.delete(`${action}|${signature}`);
+                return false;
+            }
+            const signature = this._getBindingSignature(combo);
+            if (!signature) return false;
+            const key = `${action}|${signature}`;
+            if (!this._bindingHoldStartAt.has(key)) {
+                this._bindingHoldStartAt.set(key, currentTime);
+                return false;
+            }
+            const holdMs = clampBindingTiming(
+                combo.holdMs,
+                NAVIGATION_HOLD_TIME_DEFAULT_MS,
+                NAVIGATION_HOLD_TIME_MIN_MS,
+                NAVIGATION_HOLD_TIME_MAX_MS
+            );
+            const startedAt = this._bindingHoldStartAt.get(key) || currentTime;
+            return (currentTime - startedAt) >= holdMs;
         });
-        return true;
+        return hasHold || hasHoldTime;
+    }
+
+    _refreshNavigationActionState(now = null) {
+        NAVIGATION_MOVE_ACTIONS.forEach((action) => {
+            this.navigationActionState[action] = this._isNavigationActionActive(action, now);
+        });
+    }
+
+    _findNavigationActions(event, trigger = NAVIGATION_BINDING_TRIGGER_HOLD) {
+        const tokens = getEventBindingTokens(event);
+        if (!tokens.length) return [];
+        const tokenSet = new Set(tokens);
+        const normalizedTrigger = normalizeBindingTrigger(trigger, NAVIGATION_BINDING_TRIGGER_HOLD);
+
+        const actions = [];
+        NAVIGATION_MOVE_ACTIONS.forEach((action) => {
+            const bindings = this._getBindingsForAction(action, normalizedTrigger);
+            const matched = bindings.some((combo) => this._isBindingComboActive(combo, tokenSet));
+            if (matched) actions.push(action);
+        });
+        const boostBindings = this._getBindingsForAction('boost', normalizedTrigger);
+        if (boostBindings.some((combo) => this._isBindingComboActive(combo, tokenSet))) {
+            actions.push('boost');
+        }
+        return actions;
     }
 
     _clearKeyboardNavigationState() {
-        NAVIGATION_ACTIONS.forEach((action) => {
+        NAVIGATION_MOVE_ACTIONS.forEach((action) => {
             this.navigationActionState[action] = false;
         });
-        this._pressedShiftCodes.clear();
+        this._activeInputTokens.clear();
+        this._navigationPulseActions.clear();
+        this._bindingDoubleClickLastAt.clear();
+        this._bindingHoldStartAt.clear();
+        this._bindingSequenceProgress.clear();
+        this._lookNavigationMouseButton = null;
     }
 
     _onKeyDown(event) {
         this.navigationSettings = this._resolveNavigationSettings();
-        this._setShiftKeyPressed(event, true);
+        this._setInputTokens(getEventBindingTokens(event, { includeModifiers: false }), true);
         if (isTypingInInput(globalThis.document)) return;
-
-        const matched = this._setNavigationActionsFromEvent(event, true);
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        this._refreshNavigationActionState(now);
+        const pressActions = this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_PRESS);
+        const doubleClickActions = this._collectSpecialActionsForEvent(event, NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK, 'press');
+        const sequenceActions = this._collectSpecialActionsForEvent(event, NAVIGATION_BINDING_TRIGGER_SEQUENCE, 'press');
+        pressActions.forEach((action) => this._navigationPulseActions.add(action));
+        doubleClickActions.forEach((action) => this._navigationPulseActions.add(action));
+        sequenceActions.forEach((action) => this._navigationPulseActions.add(action));
+        const matched = this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_HOLD).length > 0
+            || pressActions.length > 0
+            || doubleClickActions.length > 0
+            || sequenceActions.length > 0;
         if (!matched) return;
 
         if (this.isKeyboardNavigationEngaged()) {
@@ -251,11 +643,16 @@ export class EditorCamera {
 
     _onKeyUp(event) {
         this.navigationSettings = this._resolveNavigationSettings();
-        this._setShiftKeyPressed(event, false);
+        this._setInputTokens(getEventBindingTokens(event, { includeModifiers: false }), false);
         if (isTypingInInput(globalThis.document)) return;
-
-        const matched = this._setNavigationActionsFromEvent(event, false);
-        if (!matched) return;
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        this._refreshNavigationActionState(now);
+        this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_RELEASE)
+            .forEach((action) => this._navigationPulseActions.add(action));
+        if (this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_HOLD).length === 0
+            && this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_RELEASE).length === 0) {
+            return;
+        }
 
         if (this.isRightMouseNavigationButtonDown) {
             event.preventDefault();
@@ -264,6 +661,7 @@ export class EditorCamera {
 
     _onWindowBlur() {
         this.isRightMouseNavigationButtonDown = false;
+        this._lookNavigationMouseButton = null;
         this._clearKeyboardNavigationState();
     }
 
@@ -271,6 +669,7 @@ export class EditorCamera {
         if (typeof document === 'undefined') return;
         if (document.visibilityState === 'hidden') {
             this.isRightMouseNavigationButtonDown = false;
+            this._lookNavigationMouseButton = null;
             this._clearKeyboardNavigationState();
         }
     }
@@ -281,25 +680,35 @@ export class EditorCamera {
 
     shouldBlockEditorHotkeys(event) {
         if (!this.isKeyboardNavigationEngaged()) return false;
-        return this._findNavigationActions(event).length > 0;
+        return this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_HOLD).length > 0
+            || this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_PRESS).length > 0
+            || this._findNavigationActions(event, NAVIGATION_BINDING_TRIGGER_RELEASE).length > 0;
     }
 
     _updateKeyboardNavigation(deltaTime) {
-        if (!this.isKeyboardNavigationEngaged()) return;
+        if (!this.isKeyboardNavigationEngaged()) {
+            this._navigationPulseActions.clear();
+            return;
+        }
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        this._refreshNavigationActionState(now);
 
-        const moveForward = this.navigationActionState.forward === true;
-        const moveBackward = this.navigationActionState.backward === true;
-        const moveLeft = this.navigationActionState.left === true;
-        const moveRight = this.navigationActionState.right === true;
-        const moveUp = this.navigationActionState.up === true;
-        const moveDown = this.navigationActionState.down === true;
+        const moveForward = this.navigationActionState.forward === true || this._navigationPulseActions.has('forward');
+        const moveBackward = this.navigationActionState.backward === true || this._navigationPulseActions.has('backward');
+        const moveLeft = this.navigationActionState.left === true || this._navigationPulseActions.has('left');
+        const moveRight = this.navigationActionState.right === true || this._navigationPulseActions.has('right');
+        const moveUp = this.navigationActionState.up === true || this._navigationPulseActions.has('up');
+        const moveDown = this.navigationActionState.down === true || this._navigationPulseActions.has('down');
 
-        if (!moveForward && !moveBackward && !moveLeft && !moveRight && !moveUp && !moveDown) return;
+        if (!moveForward && !moveBackward && !moveLeft && !moveRight && !moveUp && !moveDown) {
+            this._navigationPulseActions.clear();
+            return;
+        }
 
         this._cancelSmoothing();
 
         const dt = Number.isFinite(deltaTime) && deltaTime > 0 ? Math.min(deltaTime, 0.1) : (1 / 60);
-        const boost = this._pressedShiftCodes.size > 0
+        const boost = this._isNavigationActionActive('boost', now) || this._navigationPulseActions.has('boost')
             ? this.navigationSettings.boostMultiplier
             : 1.0;
         const speed = this.navigationSettings.speed * boost;
@@ -320,11 +729,15 @@ export class EditorCamera {
         if (moveUp) this._navMove.add(this._navUp);
         if (moveDown) this._navMove.addScaledVector(this._navUp, -1);
 
-        if (this._navMove.lengthSq() < 1e-8) return;
+        if (this._navMove.lengthSq() < 1e-8) {
+            this._navigationPulseActions.clear();
+            return;
+        }
 
         this._navMove.normalize().multiplyScalar(speed * dt);
         this.targetEnd.add(this._navMove);
         this.target.add(this._navMove);
+        this._navigationPulseActions.clear();
     }
 
     update(deltaTime = (1 / 60)) {
@@ -404,34 +817,37 @@ export class EditorCamera {
     }
 
     _onMouseDown(e) {
-        if (e.button === 2) {
+        this._setMouseButtonPressed(e && e.button, true);
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        this._refreshNavigationActionState(now);
+        const pressActions = this._findNavigationActions(e, NAVIGATION_BINDING_TRIGGER_PRESS);
+        const doubleClickActions = this._collectSpecialActionsForEvent(e, NAVIGATION_BINDING_TRIGGER_DOUBLE_CLICK, 'press');
+        const sequenceActions = this._collectSpecialActionsForEvent(e, NAVIGATION_BINDING_TRIGGER_SEQUENCE, 'press');
+        pressActions.forEach((action) => this._navigationPulseActions.add(action));
+        doubleClickActions.forEach((action) => this._navigationPulseActions.add(action));
+        sequenceActions.forEach((action) => this._navigationPulseActions.add(action));
+        if (this._isViewportMouseActionTriggered(e, 'look_view', NAVIGATION_BINDING_TRIGGER_HOLD)) {
             this._cancelSmoothing();
             this.isRightMouseNavigationButtonDown = true;
+            this._lookNavigationMouseButton = Number(e.button);
             this._lastMouse.set(e.clientX, e.clientY);
             e.preventDefault();
             return;
         }
 
-        if (e.button === 0 && e.altKey) {
-            this._cancelSmoothing();
-            this.isOrbiting = true;
-            this.isPanning = false;
-            this._lastMouse.set(e.clientX, e.clientY);
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-        }
-
-        if (e.button !== 1) return;
+        const shouldPan = this._isViewportMouseActionTriggered(e, 'pan_view', NAVIGATION_BINDING_TRIGGER_HOLD);
+        const shouldOrbit = !shouldPan && this._isViewportMouseActionTriggered(e, 'orbit_view', NAVIGATION_BINDING_TRIGGER_HOLD);
+        if (!shouldPan && !shouldOrbit) return;
 
         this._cancelSmoothing();
-        e.preventDefault();
-        if (e.shiftKey) {
-            this.isPanning = true;
-        } else {
-            this.isOrbiting = true;
-        }
+        this.isOrbiting = !!shouldOrbit;
+        this.isPanning = !!shouldPan;
         this._lastMouse.set(e.clientX, e.clientY);
+        e.preventDefault();
+        if (shouldOrbit && (e.button === 0 || e.altKey)) {
+            e.stopPropagation();
+        }
+        return;
     }
 
     _onMouseMove(e) {
@@ -483,8 +899,14 @@ export class EditorCamera {
     }
 
     _onMouseUp(e) {
-        if (e && e.button === 2) {
+        this._setMouseButtonPressed(e && e.button, false);
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        this._refreshNavigationActionState(now);
+        this._findNavigationActions(e, NAVIGATION_BINDING_TRIGGER_RELEASE)
+            .forEach((action) => this._navigationPulseActions.add(action));
+        if (e && this._lookNavigationMouseButton != null && Number(e.button) === Number(this._lookNavigationMouseButton)) {
             this.isRightMouseNavigationButtonDown = false;
+            this._lookNavigationMouseButton = null;
             return;
         }
 
@@ -493,6 +915,9 @@ export class EditorCamera {
     }
 
     _onWheel(e) {
+        if (!this._isViewportMouseActionTriggered(e, 'zoom_view', NAVIGATION_BINDING_TRIGGER_HOLD, ['mousewheel'])) {
+            return;
+        }
         if (this.isKeyboardNavigationEngaged()) {
             e.preventDefault();
             const currentSpeed = Number(this.navigationSettings && this.navigationSettings.speed) || DEFAULT_NAVIGATION_SETTINGS.speed;

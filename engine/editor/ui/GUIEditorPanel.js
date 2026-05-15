@@ -683,8 +683,11 @@ class GUIEditorPanelController {
         };
         this.pointerPan = null;
         this.widgetDrag = null;
+        this.backgroundSelectionDrag = null;
         this.stageSelectionMode = 'interface';
         this.suppressWidgetClick = false;
+        this.suppressStageBackgroundClick = false;
+        this.stageBackgroundClickSuppressTimer = null;
         this.widgetClipboard = null;
         this.inspectorLiveFields = {};
         this.guiFontItemsCache = null;
@@ -719,6 +722,7 @@ class GUIEditorPanelController {
         this.boundColorLayerPreviewTick = this.onColorLayerPreviewTick.bind(this);
         this.boundColorLayerEditorDragMove = this.onColorLayerEditorDragMove.bind(this);
         this.boundColorLayerEditorDragEnd = this.onColorLayerEditorDragEnd.bind(this);
+        this.ensureEditorSelectionState();
         this.panel.state.guiSidePaneLayout = normalizeGUISidePaneLayout(this.panel.state.guiSidePaneLayout);
         this.sidePaneLayout = this.panel.state.guiSidePaneLayout;
         this.root = this.buildShell();
@@ -758,6 +762,7 @@ class GUIEditorPanelController {
             asset: this.cloneSnapshotValue(this.editor.asset),
             selectedInterfaceId: this.editor.selectedInterfaceId,
             selectedWidgetId: this.editor.selectedWidgetId,
+            selectedWidgetIds: this.editor.getSelectedWidgetIds ? this.editor.getSelectedWidgetIds() : [],
             dirty: !!this.editor.dirty
         };
     }
@@ -775,6 +780,9 @@ class GUIEditorPanelController {
         this.editor.asset = this.cloneSnapshotValue(snapshot.asset || this.editor.asset);
         this.editor.selectedInterfaceId = snapshot.selectedInterfaceId || null;
         this.editor.selectedWidgetId = snapshot.selectedWidgetId || null;
+        this.editor.selectedWidgetIds = Array.isArray(snapshot.selectedWidgetIds)
+            ? snapshot.selectedWidgetIds.slice()
+            : (this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : []);
         this.editor.dirty = !!snapshot.dirty;
         this.editor.ensureSelection();
 
@@ -978,10 +986,80 @@ class GUIEditorPanelController {
         return changed;
     }
 
+    ensureEditorSelectionState() {
+        if (typeof this.editor?.getSelectedWidgetIds !== 'function') {
+            this.editor.selectedWidgetIds = Array.isArray(this.editor.selectedWidgetIds)
+                ? this.editor.selectedWidgetIds
+                : (this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : []);
+            this.editor.getSelectedWidgetIds = () => (
+                Array.isArray(this.editor.selectedWidgetIds)
+                    ? this.editor.selectedWidgetIds.slice()
+                    : []
+            );
+        }
+        if (typeof this.editor?.setSelectedWidgetIds !== 'function') {
+            this.editor.setSelectedWidgetIds = (interfaceId, widgetIds = [], preferredWidgetId = null) => {
+                const safeInterfaceId = interfaceId || this.editor.selectedInterfaceId;
+                const seen = new Set();
+                const unique = [];
+                (Array.isArray(widgetIds) ? widgetIds : []).forEach((id) => {
+                    if (!id || seen.has(id)) return;
+                    const widget = this.editor.getWidgetById(safeInterfaceId, id);
+                    if (!widget) return;
+                    seen.add(id);
+                    unique.push(id);
+                });
+                this.editor.selectedInterfaceId = safeInterfaceId;
+                this.editor.selectedWidgetIds = unique;
+                const preferred = preferredWidgetId && unique.includes(preferredWidgetId) ? preferredWidgetId : null;
+                this.editor.selectedWidgetId = preferred || unique[0] || null;
+                return unique.slice();
+            };
+        }
+        if (!Array.isArray(this.editor.selectedWidgetIds)) {
+            this.editor.selectedWidgetIds = this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : [];
+        }
+        if (this.editor.selectedWidgetId && !this.editor.selectedWidgetIds.includes(this.editor.selectedWidgetId)) {
+            this.editor.selectedWidgetIds.unshift(this.editor.selectedWidgetId);
+        }
+    }
+
+    getSelectedWidgetIds() {
+        this.ensureEditorSelectionState();
+        if (typeof this.editor.getSelectedWidgetIds === 'function') {
+            return this.editor.getSelectedWidgetIds();
+        }
+        return [];
+    }
+
+    isWidgetSelected(widgetId) {
+        if (!widgetId) return false;
+        return this.getSelectedWidgetIds().includes(widgetId);
+    }
+
+    setWidgetSelection(interfaceId, widgetIds = [], preferredWidgetId = null) {
+        this.ensureEditorSelectionState();
+        const selectedIds = this.editor.setSelectedWidgetIds(interfaceId, widgetIds, preferredWidgetId);
+        this.stageSelectionMode = selectedIds.length > 0 ? 'widget' : 'none';
+        return selectedIds;
+    }
+
+    toggleWidgetSelection(interfaceId, widgetId) {
+        if (!widgetId) return [];
+        const current = this.getSelectedWidgetIds();
+        let next = current.slice();
+        if (next.includes(widgetId)) {
+            next = next.filter((id) => id !== widgetId);
+        } else {
+            next.push(widgetId);
+        }
+        return this.setWidgetSelection(interfaceId, next, widgetId);
+    }
+
     selectWidgetAndSyncTabs(interfaceId, widgetId) {
         const widget = this.editor.selectWidget(interfaceId, widgetId);
         if (!widget) return null;
-        this.stageSelectionMode = 'widget';
+        this.setWidgetSelection(interfaceId, [widget.id], widget.id);
         this.syncTabsForSelectedWidget(interfaceId, widget.id);
         return widget;
     }
@@ -991,6 +1069,7 @@ class GUIEditorPanelController {
     }
 
     clearStageSelection() {
+        this.ensureEditorSelectionState();
         this.editor.clearSelection();
         this.stageSelectionMode = 'none';
     }
@@ -998,7 +1077,7 @@ class GUIEditorPanelController {
     isInterfaceSelectionActive(interfaceId = this.editor.selectedInterfaceId) {
         return (
             this.stageSelectionMode === 'interface'
-            && !this.editor.selectedWidgetId
+            && this.getSelectedWidgetIds().length === 0
             && !!interfaceId
             && this.editor.selectedInterfaceId === interfaceId
         );
@@ -1011,6 +1090,10 @@ class GUIEditorPanelController {
         this.hideSnapMenu();
         this.stopColorLayerPreviewLoop();
         this.stopColorLayerEditorDrag();
+        if (this.stageBackgroundClickSuppressTimer !== null) {
+            clearTimeout(this.stageBackgroundClickSuppressTimer);
+            this.stageBackgroundClickSuppressTimer = null;
+        }
         document.removeEventListener('pointerdown', this.boundOutsidePointerDown, true);
         window.removeEventListener('pointermove', this.boundStagePointerMove);
         window.removeEventListener('pointerup', this.boundStagePointerUp);
@@ -1259,6 +1342,20 @@ class GUIEditorPanelController {
         });
         this.stageViewport.appendChild(this.stageScene);
 
+        this.selectionMarquee = createElement('div', {
+            position: 'absolute',
+            left: '0',
+            top: '0',
+            width: '0',
+            height: '0',
+            border: '1px dashed rgba(255, 189, 99, 0.95)',
+            background: 'rgba(255, 189, 99, 0.14)',
+            pointerEvents: 'none',
+            display: 'none',
+            zIndex: '4000'
+        });
+        this.stageViewport.appendChild(this.selectionMarquee);
+
         this.stageViewport.addEventListener('contextmenu', (event) => {
             event.preventDefault();
             this.openAddWidgetMenu(event.clientX, event.clientY, this.editor.selectedInterfaceId, null);
@@ -1268,11 +1365,21 @@ class GUIEditorPanelController {
             if (event.button === 1) {
                 event.preventDefault();
                 this.startMiddlePan(event);
+                return;
             }
+            if (event.button !== 0) return;
+            const target = event.target;
+            const isBackgroundTarget = target === this.stageViewport || target === this.stageScene || target === this.artboard;
+            if (!isBackgroundTarget) return;
+            this.startBackgroundSelectionDrag(event);
         });
 
         this.stageViewport.addEventListener('click', (event) => {
             if (event.target !== this.stageViewport && event.target !== this.stageScene && event.target !== this.artboard) return;
+            if (this.suppressStageBackgroundClick) {
+                this.suppressStageBackgroundClick = false;
+                return;
+            }
             this.clearStageSelection();
             this.renderAll();
         });
@@ -1420,7 +1527,13 @@ class GUIEditorPanelController {
         this.hideColorLayerEditor();
         this.pointerPan = null;
         this.widgetDrag = null;
+        this.backgroundSelectionDrag = null;
         this.suppressWidgetClick = false;
+        this.suppressStageBackgroundClick = false;
+        if (this.stageBackgroundClickSuppressTimer !== null) {
+            clearTimeout(this.stageBackgroundClickSuppressTimer);
+            this.stageBackgroundClickSuppressTimer = null;
+        }
         this.activeScope = false;
         this.stageSelectionMode = 'interface';
         this.camera.panX = 0;
@@ -1439,7 +1552,7 @@ class GUIEditorPanelController {
         await this.editor.ensureLoaded(normalizedRoot || null);
         const viewport = getGameControllerViewportSize();
         this.editor.syncViewportSize(viewport.width, viewport.height, false);
-        this.stageSelectionMode = this.editor.selectedWidgetId ? 'widget' : 'interface';
+        this.stageSelectionMode = this.getSelectedWidgetIds().length > 0 ? 'widget' : 'interface';
         if (window.projectRoot && !this.editor.fileExists) {
             try {
                 await this.editor.save();
@@ -1485,12 +1598,15 @@ class GUIEditorPanelController {
     renderStageHeader() {
         const selectedInterface = this.editor.getSelectedInterface();
         const selectedWidget = this.editor.getSelectedWidget();
+        const selectedWidgetIds = this.getSelectedWidgetIds();
         const viewport = this.editor.getViewportSize();
         this.stageHeaderLeft.innerHTML = '';
         this.stageHeaderRight.innerHTML = '';
 
         this.stageHeaderLeft.appendChild(createElement('div', { color: '#d9e2f2', fontWeight: '600' }, selectedInterface?.name || 'No interface'));
-        this.stageHeaderLeft.appendChild(createElement('div', { color: '#70809b' }, selectedWidget ? `Widget: ${selectedWidget.name}` : 'No widget selected'));
+        this.stageHeaderLeft.appendChild(createElement('div', { color: '#70809b' }, selectedWidgetIds.length > 1
+            ? `Widgets selected: ${selectedWidgetIds.length}`
+            : (selectedWidget ? `Widget: ${selectedWidget.name}` : 'No widget selected')));
         this.stageHeaderRight.appendChild(createElement('div', {}, `Viewport ${viewport.width}x${viewport.height}`));
         this.stageHeaderRight.appendChild(createElement('div', {}, `${this.editor.asset.interfaces.length} interface(s)`));
     }
@@ -1672,11 +1788,17 @@ class GUIEditorPanelController {
             padding: '6px 10px 6px 12px',
             paddingLeft: `${12 + depth * 18}px`,
             cursor: 'pointer',
-            background: this.editor.selectedWidgetId === widget.id ? 'var(--editor-surface-active)' : 'transparent'
+            background: this.isWidgetSelected(widget.id) ? 'var(--editor-surface-active)' : 'transparent'
         });
         item.draggable = true;
-        item.addEventListener('click', () => {
-            this.selectWidgetAndSyncTabs(interfaceId, widget.id);
+        item.addEventListener('click', (event) => {
+            const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
+            if (additiveSelection) {
+                this.toggleWidgetSelection(interfaceId, widget.id);
+                this.syncTabsForSelectedWidget(interfaceId, this.editor.selectedWidgetId);
+            } else {
+                this.selectWidgetAndSyncTabs(interfaceId, widget.id);
+            }
             this.renderAll();
         });
         item.addEventListener('contextmenu', (event) => {
@@ -1895,6 +2017,10 @@ class GUIEditorPanelController {
         this.artboard.addEventListener('click', (event) => {
             if (event.target !== this.artboard) return;
             event.stopPropagation();
+            if (this.suppressStageBackgroundClick) {
+                this.suppressStageBackgroundClick = false;
+                return;
+            }
             this.clearStageSelection();
             this.renderAll();
         });
@@ -4421,7 +4547,7 @@ class GUIEditorPanelController {
         return maskOwner || widget || null;
     }
 
-    startWidgetMoveDrag(event, interfaceId, widgetId, safeRect) {
+    startWidgetMoveDrag(event, interfaceId, widgetId, safeRect, targetWidgetIds = null) {
         if (!event || event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
@@ -4429,26 +4555,63 @@ class GUIEditorPanelController {
             this.root.focus({ preventScroll: true });
         }
         this.activeScope = true;
-        const liveWidget = this.editor.getWidgetById(interfaceId, widgetId);
-        const liveRect = liveWidget
-            ? (this.getWidgetLocalRect(interfaceId, liveWidget) || safeRect || {
+        const requestedTargets = Array.isArray(targetWidgetIds) && targetWidgetIds.length > 0
+            ? targetWidgetIds.slice()
+            : [widgetId];
+        const selectedTargets = this.getSelectedWidgetIds();
+        const candidateIds = requestedTargets
+            .filter((id) => selectedTargets.includes(id));
+        const uniqueTargets = [];
+        const seen = new Set();
+        candidateIds.forEach((id) => {
+            if (!id || seen.has(id)) return;
+            const live = this.editor.getWidgetById(interfaceId, id);
+            if (!live || this.isWidgetManagedByManagedParent(interfaceId, live)) return;
+            seen.add(id);
+            uniqueTargets.push(id);
+        });
+
+        if (uniqueTargets.length === 0) {
+            const fallback = this.editor.getWidgetById(interfaceId, widgetId);
+            if (fallback && !this.isWidgetManagedByManagedParent(interfaceId, fallback)) {
+                uniqueTargets.push(widgetId);
+            }
+        }
+        if (uniqueTargets.length === 0) return;
+
+        const dragTargets = [];
+        uniqueTargets.forEach((id) => {
+            const liveWidget = this.editor.getWidgetById(interfaceId, id);
+            if (!liveWidget) return;
+            const liveRect = this.getWidgetLocalRect(interfaceId, liveWidget) || ((id === widgetId && safeRect) ? safeRect : {
                 x: Number(liveWidget.x) || 0,
                 y: Number(liveWidget.y) || 0,
                 width: Math.max(1, Number(liveWidget.width) || 1),
                 height: Math.max(1, Number(liveWidget.height) || 1)
-            })
-            : (safeRect || { x: 0, y: 0, width: 1, height: 1 });
+            });
+            dragTargets.push({
+                widgetId: id,
+                startX: liveRect.x,
+                startY: liveRect.y,
+                startWidth: liveRect.width,
+                startHeight: liveRect.height
+            });
+        });
+        if (dragTargets.length === 0) return;
+
+        const primary = dragTargets.find((entry) => entry.widgetId === widgetId) || dragTargets[0];
         this.widgetDrag = {
             mode: 'move',
-            historyLabel: 'GUI: Move Widget',
+            historyLabel: dragTargets.length > 1 ? 'GUI: Move Widgets' : 'GUI: Move Widget',
             interfaceId,
-            widgetId,
+            widgetId: primary.widgetId,
+            targets: dragTargets,
             startClientX: event.clientX,
             startClientY: event.clientY,
-            startX: liveRect.x,
-            startY: liveRect.y,
-            startWidth: liveRect.width,
-            startHeight: liveRect.height,
+            startX: primary.startX,
+            startY: primary.startY,
+            startWidth: primary.startWidth,
+            startHeight: primary.startHeight,
             active: false,
             moved: false,
             beforeSnapshot: this.captureEditorSnapshot()
@@ -4871,13 +5034,15 @@ class GUIEditorPanelController {
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
         const interactionOwnerId = interactionOwner?.id || widget.id;
         const interactionOwnerManaged = this.isWidgetManagedByManagedParent(interfaceId, interactionOwner);
-        if (this.editor.selectedWidgetId === widget.id) {
+        const isSelected = this.isWidgetSelected(widget.id);
+        const isPrimarySelected = this.editor.selectedWidgetId === widget.id;
+        if (isSelected) {
             wrapper.style.overflow = 'visible';
-            wrapper.style.zIndex = '1000';
+            wrapper.style.zIndex = isPrimarySelected ? '1000' : '995';
             wrapper.style.outline = '2px solid var(--editor-accent)';
             wrapper.style.outlineOffset = '2px';
             wrapper.style.boxShadow = '0 0 0 1px rgba(255, 189, 99, 0.32), 0 8px 24px rgba(0, 0, 0, 0.35)';
-            if (!managedByParentLayout) {
+            if (!managedByParentLayout && isPrimarySelected) {
                 wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, safeRect));
             }
         } else {
@@ -4906,7 +5071,7 @@ class GUIEditorPanelController {
         chip.style.textOrientation = 'mixed';
         chip.style.fontStyle = 'normal';
         chip.style.fontWeight = '700';
-        if (this.editor.selectedWidgetId === widget.id) wrapper.appendChild(chip);
+        if (isSelected) wrapper.appendChild(chip);
 
         wrapper.addEventListener('contextmenu', (event) => {
             event.preventDefault();
@@ -4920,7 +5085,13 @@ class GUIEditorPanelController {
                 this.suppressWidgetClick = false;
                 return;
             }
-            this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
+            const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
+            if (additiveSelection) {
+                this.toggleWidgetSelection(interfaceId, interactionOwnerId);
+                this.syncTabsForSelectedWidget(interfaceId, this.editor.selectedWidgetId);
+            } else {
+                this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
+            }
             this.renderAll();
         });
 
@@ -4932,15 +5103,25 @@ class GUIEditorPanelController {
                 return;
             }
             if (event.button !== 0) return;
-            if (this.editor.selectedWidgetId !== interactionOwnerId) {
+            const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
+            if (additiveSelection) {
+                event.stopPropagation();
+                return;
+            }
+
+            if (!this.isWidgetSelected(interactionOwnerId)) {
                 this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
                 this.renderOutliner();
                 this.renderInspector();
                 this.renderStage();
             }
             if (interactionOwnerManaged) return;
+            const selectedIds = this.getSelectedWidgetIds();
+            const dragTargets = (selectedIds.length > 1 && selectedIds.includes(interactionOwnerId))
+                ? selectedIds
+                : null;
             const dragRect = this.getWidgetLocalRect(interfaceId, interactionOwner) || safeRect;
-            this.startWidgetMoveDrag(event, interfaceId, interactionOwnerId, dragRect);
+            this.startWidgetMoveDrag(event, interfaceId, interactionOwnerId, dragRect, dragTargets);
         });
 
         this.widgetElementMap.set(widget.id, wrapper);
@@ -4956,7 +5137,7 @@ class GUIEditorPanelController {
         const dropdownExpanded = isDropdown && this.isDropdownPreviewExpanded(interfaceId, widget);
         if (dropdownExpanded) {
             wrapper.style.overflow = 'visible';
-            wrapper.style.zIndex = this.editor.selectedWidgetId === widget.id ? '1000' : '950';
+            wrapper.style.zIndex = this.isWidgetSelected(widget.id) ? '1000' : '950';
         }
         let orderedChildren = [];
         if (widget.type === 'tabs') {
@@ -9238,26 +9419,21 @@ class GUIEditorPanelController {
             targetInterfaceId = firstInterface.id;
         }
         const clipboard = this.widgetClipboard;
-        const baseStep = Number(options.offsetStep) || 24;
-        const offsetMultiplier = Math.max(1, Number(clipboard.pasteCount || 0) + 1);
-        const offsetX = Number(options.offsetX);
-        const offsetY = Number(options.offsetY);
-        const resolvedOffsetX = Number.isFinite(offsetX) ? offsetX : baseStep * offsetMultiplier;
-        const resolvedOffsetY = Number.isFinite(offsetY) ? offsetY : baseStep * offsetMultiplier;
 
         const createdRootId = this.instantiateWidgetTemplate(
             targetInterfaceId,
             targetParentId || null,
             clipboard.template,
             {
-                offsetX: resolvedOffsetX,
-                offsetY: resolvedOffsetY,
+                offsetX: 0,
+                offsetY: 0,
                 renameRoot: options.renameRoot !== false
             }
         );
         if (!createdRootId) return false;
 
-        clipboard.pasteCount = offsetMultiplier;
+        this.positionWidgetAtVisibleCenter(targetInterfaceId, createdRootId);
+        clipboard.pasteCount = Math.max(1, Number(clipboard.pasteCount || 0) + 1);
         this.selectWidgetAndSyncTabs(targetInterfaceId, createdRootId);
         this.renderAll();
         return true;
@@ -9277,6 +9453,47 @@ class GUIEditorPanelController {
         if (!createdRootId) return false;
         this.selectWidgetAndSyncTabs(interfaceId, createdRootId);
         this.renderAll();
+        return true;
+    }
+
+    positionWidgetAtVisibleCenter(interfaceId, widgetId) {
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget || !this.stageViewport) return false;
+        const viewportRect = this.stageViewport.getBoundingClientRect();
+        if (!viewportRect || viewportRect.width <= 0 || viewportRect.height <= 0) return false;
+
+        const clientX = viewportRect.left + viewportRect.width / 2;
+        const clientY = viewportRect.top + viewportRect.height / 2;
+        const artboardPoint = this.clientToArtboard(clientX, clientY);
+        const stageViewport = this.editor.getViewportSize();
+        const clampedArtboardX = clamp(Number(artboardPoint.x) || 0, 0, stageViewport.width);
+        const clampedArtboardY = clamp(Number(artboardPoint.y) || 0, 0, stageViewport.height);
+        const containerRect = this.getWidgetContainerRect(interfaceId, widget) || {
+            x: 0,
+            y: 0,
+            width: stageViewport.width,
+            height: stageViewport.height
+        };
+        const localRect = this.getWidgetLocalRect(interfaceId, widget);
+        if (!localRect) return false;
+
+        const width = Math.max(1, Number(localRect.width) || 1);
+        const height = Math.max(1, Number(localRect.height) || 1);
+        const centerLocalX = clampedArtboardX - (Number(containerRect.x) || 0);
+        const centerLocalY = clampedArtboardY - (Number(containerRect.y) || 0);
+        const desiredX = centerLocalX - width / 2;
+        const desiredY = centerLocalY - height / 2;
+        const maxX = Math.max(0, (Number(containerRect.width) || 0) - width);
+        const maxY = Math.max(0, (Number(containerRect.height) || 0) - height);
+        const snapped = this.snapLocalPointToGrid(desiredX, desiredY);
+        const nextX = clamp(Number(snapped.x) || 0, 0, maxX);
+        const nextY = clamp(Number(snapped.y) || 0, 0, maxY);
+        const deltaX = nextX - (Number(localRect.x) || 0);
+        const deltaY = nextY - (Number(localRect.y) || 0);
+        if (Math.abs(deltaX) < 0.001 && Math.abs(deltaY) < 0.001) return true;
+
+        const offset = this.editor.getWidgetOffset(interfaceId, widgetId) || { x: 0, y: 0 };
+        this.editor.setWidgetOffset(interfaceId, widgetId, (Number(offset.x) || 0) + deltaX, (Number(offset.y) || 0) + deltaY);
         return true;
     }
 
@@ -9430,7 +9647,7 @@ class GUIEditorPanelController {
                 }
             },
             {
-                label: 'Duplicate Widget (Ctrl+D)',
+                label: 'Duplicate Widget (Shift+D)',
                 action: () => {
                     this.recordEditorMutation('GUI: Duplicate Widget', () => {
                         this.duplicateWidget(interfaceId, widgetId);
@@ -9918,9 +10135,10 @@ class GUIEditorPanelController {
     onRootKeyDown(event) {
         if (!this.activeScope) return;
         if (isTextEditingTarget(event.target)) return;
+        const selectedIds = this.getSelectedWidgetIds();
         const modKey = event.ctrlKey || event.metaKey;
+        const key = String(event.key || '').toLowerCase();
         if (modKey) {
-            const key = String(event.key || '').toLowerCase();
             if (key === 'c' && this.editor.selectedWidgetId) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -9937,29 +10155,191 @@ class GUIEditorPanelController {
                 });
                 return;
             }
-            if (key === 'd' && this.editor.selectedWidgetId) {
-                event.preventDefault();
-                event.stopPropagation();
-                this.recordEditorMutation('GUI: Duplicate Widget', () => {
-                    this.duplicateWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
-                });
-                return;
-            }
         }
-        if ((event.key === 'Delete' || event.key === 'Backspace') && this.editor.selectedWidgetId) {
+        if (!modKey && event.shiftKey && key === 'd' && this.editor.selectedWidgetId) {
             event.preventDefault();
             event.stopPropagation();
-            const deleted = this.recordEditorMutation('GUI: Delete Widget', () => (
-                this.editor.deleteWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId)
-            ));
+            this.recordEditorMutation('GUI: Duplicate Widget', () => {
+                this.duplicateWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
+            });
+            return;
+        }
+        if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            const deleted = this.recordEditorMutation(
+                selectedIds.length > 1 ? 'GUI: Delete Widgets' : 'GUI: Delete Widget',
+                () => this.deleteSelectedWidgets(selectedIds)
+            );
             if (deleted) this.renderAll();
             return;
         }
         if (event.key === 'Escape') {
             event.preventDefault();
-            this.editor.clearSelection();
+            this.clearStageSelection();
             this.renderAll();
         }
+    }
+
+    deleteSelectedWidgets(selectedIdsOverride = null) {
+        const interfaceId = this.editor.selectedInterfaceId;
+        if (!interfaceId) return false;
+        const selectedIds = Array.isArray(selectedIdsOverride) && selectedIdsOverride.length > 0
+            ? selectedIdsOverride.slice()
+            : this.getSelectedWidgetIds();
+        if (selectedIds.length === 0) return false;
+
+        const uniqueIds = [];
+        const seen = new Set();
+        selectedIds.forEach((id) => {
+            if (!id || seen.has(id)) return;
+            if (!this.editor.getWidgetById(interfaceId, id)) return;
+            seen.add(id);
+            uniqueIds.push(id);
+        });
+        if (uniqueIds.length === 0) return false;
+
+        const rootIds = uniqueIds.filter((id) => (
+            !uniqueIds.some((otherId) => otherId !== id && this.editor.isDescendantWidget(interfaceId, otherId, id))
+        ));
+
+        let deletedAny = false;
+        rootIds.forEach((id) => {
+            if (this.editor.deleteWidget(interfaceId, id)) {
+                deletedAny = true;
+            }
+        });
+        if (!deletedAny) return false;
+
+        this.setWidgetSelection(interfaceId, [], null);
+        return true;
+    }
+
+    setSelectionMarqueeRect(clientRect = null) {
+        if (!this.selectionMarquee || !this.stageViewport) return;
+        if (!clientRect) {
+            this.selectionMarquee.style.display = 'none';
+            this.selectionMarquee.style.width = '0';
+            this.selectionMarquee.style.height = '0';
+            return;
+        }
+        const viewportRect = this.stageViewport.getBoundingClientRect();
+        const left = clientRect.left - viewportRect.left;
+        const top = clientRect.top - viewportRect.top;
+        const width = Math.max(0, clientRect.width);
+        const height = Math.max(0, clientRect.height);
+        this.selectionMarquee.style.display = 'block';
+        this.selectionMarquee.style.left = `${left}px`;
+        this.selectionMarquee.style.top = `${top}px`;
+        this.selectionMarquee.style.width = `${width}px`;
+        this.selectionMarquee.style.height = `${height}px`;
+    }
+
+    getClientSelectionRect(startClientX, startClientY, currentClientX, currentClientY) {
+        const left = Math.min(startClientX, currentClientX);
+        const top = Math.min(startClientY, currentClientY);
+        const right = Math.max(startClientX, currentClientX);
+        const bottom = Math.max(startClientY, currentClientY);
+        return {
+            left,
+            top,
+            right,
+            bottom,
+            width: right - left,
+            height: bottom - top
+        };
+    }
+
+    collectWidgetIdsInClientRect(clientRect, interfaceId = this.editor.selectedInterfaceId) {
+        if (!clientRect || !interfaceId) return [];
+        const hitIds = [];
+        this.widgetElementMap.forEach((element, widgetId) => {
+            if (!element || !element.isConnected) return;
+            if ((element.dataset.interfaceId || '') !== interfaceId) return;
+            const widgetRect = element.getBoundingClientRect();
+            const intersects = !(
+                widgetRect.right < clientRect.left
+                || widgetRect.left > clientRect.right
+                || widgetRect.bottom < clientRect.top
+                || widgetRect.top > clientRect.bottom
+            );
+            if (intersects) hitIds.push(widgetId);
+        });
+        return hitIds;
+    }
+
+    startBackgroundSelectionDrag(event) {
+        if (!event || event.button !== 0) return;
+        if (!this.stageViewport) return;
+        event.preventDefault();
+        if (this.root && !isTextEditingTarget(document.activeElement)) {
+            this.root.focus({ preventScroll: true });
+        }
+        this.activeScope = true;
+        const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
+        this.backgroundSelectionDrag = {
+            interfaceId: this.editor.selectedInterfaceId,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            lastClientX: event.clientX,
+            lastClientY: event.clientY,
+            additiveSelection,
+            active: false,
+            baseSelectionIds: additiveSelection ? this.getSelectedWidgetIds() : []
+        };
+        this.setSelectionMarqueeRect(null);
+        window.addEventListener('pointermove', this.boundStagePointerMove);
+        window.addEventListener('pointerup', this.boundStagePointerUp);
+    }
+
+    updateBackgroundSelectionDrag(event) {
+        if (!this.backgroundSelectionDrag) return;
+        const drag = this.backgroundSelectionDrag;
+        drag.lastClientX = event.clientX;
+        drag.lastClientY = event.clientY;
+
+        const selectionRect = this.getClientSelectionRect(
+            drag.startClientX,
+            drag.startClientY,
+            drag.lastClientX,
+            drag.lastClientY
+        );
+        const distance = Math.hypot(drag.lastClientX - drag.startClientX, drag.lastClientY - drag.startClientY);
+        if (!drag.active) {
+            if (distance < DRAG_THRESHOLD) return;
+            drag.active = true;
+        }
+
+        event.preventDefault();
+        this.setSelectionMarqueeRect(selectionRect);
+        const hitIds = this.collectWidgetIdsInClientRect(selectionRect, drag.interfaceId);
+        const nextIds = drag.additiveSelection
+            ? Array.from(new Set([...(drag.baseSelectionIds || []), ...hitIds]))
+            : hitIds;
+        const preferred = nextIds[nextIds.length - 1] || null;
+        this.setWidgetSelection(drag.interfaceId, nextIds, preferred);
+        this.renderStageHeader();
+        this.renderOutliner();
+        this.renderStage();
+        this.renderInspector();
+    }
+
+    finishBackgroundSelectionDrag() {
+        if (!this.backgroundSelectionDrag) return false;
+        const wasActive = !!this.backgroundSelectionDrag.active;
+        this.backgroundSelectionDrag = null;
+        this.setSelectionMarqueeRect(null);
+        if (wasActive) {
+            this.suppressStageBackgroundClick = true;
+            if (this.stageBackgroundClickSuppressTimer !== null) {
+                clearTimeout(this.stageBackgroundClickSuppressTimer);
+            }
+            this.stageBackgroundClickSuppressTimer = setTimeout(() => {
+                this.suppressStageBackgroundClick = false;
+                this.stageBackgroundClickSuppressTimer = null;
+            }, 0);
+        }
+        return wasActive;
     }
 
     onViewportResized() {
@@ -9987,6 +10367,11 @@ class GUIEditorPanelController {
             this.camera.panX = this.pointerPan.startPanX + (event.clientX - this.pointerPan.startClientX);
             this.camera.panY = this.pointerPan.startPanY + (event.clientY - this.pointerPan.startClientY);
             this.updateStageCamera();
+            return;
+        }
+
+        if (this.backgroundSelectionDrag) {
+            this.updateBackgroundSelectionDrag(event);
             return;
         }
 
@@ -10115,26 +10500,55 @@ class GUIEditorPanelController {
             return;
         }
 
-        const snappedMove = this.snapLocalPointToGrid(
-            this.widgetDrag.startX + dx / this.camera.zoom,
-            this.widgetDrag.startY + dy / this.camera.zoom
-        );
-        this.editor.applyWidgetLocalRect(this.widgetDrag.interfaceId, this.widgetDrag.widgetId, {
-            x: Math.round(snappedMove.x),
-            y: Math.round(snappedMove.y),
-            width: this.widgetDrag.startWidth,
-            height: this.widgetDrag.startHeight
+        const dragTargets = Array.isArray(this.widgetDrag.targets) && this.widgetDrag.targets.length > 0
+            ? this.widgetDrag.targets
+            : [{
+                widgetId: this.widgetDrag.widgetId,
+                startX: this.widgetDrag.startX,
+                startY: this.widgetDrag.startY,
+                startWidth: this.widgetDrag.startWidth,
+                startHeight: this.widgetDrag.startHeight
+            }];
+
+        const primaryTarget = dragTargets.find((entry) => entry.widgetId === this.widgetDrag.widgetId) || dragTargets[0];
+        let primaryOffset = null;
+        dragTargets.forEach((entry) => {
+            const snappedMove = this.snapLocalPointToGrid(
+                entry.startX + dx / this.camera.zoom,
+                entry.startY + dy / this.camera.zoom
+            );
+            const movedWidget = this.editor.getWidgetById(this.widgetDrag.interfaceId, entry.widgetId);
+            if (!movedWidget) return;
+            this.editor.applyWidgetLocalRect(this.widgetDrag.interfaceId, entry.widgetId, {
+                x: Math.round(snappedMove.x),
+                y: Math.round(snappedMove.y),
+                width: entry.startWidth,
+                height: entry.startHeight
+            });
+            this.updateWidgetElementFrame(entry.widgetId, movedWidget);
+            const offset = this.editor.getWidgetOffset(this.widgetDrag.interfaceId, entry.widgetId);
+            if (entry.widgetId === primaryTarget.widgetId) {
+                primaryOffset = offset;
+            }
         });
-        this.updateWidgetElementFrame(widget.id, widget);
-        const offset = this.editor.getWidgetOffset(this.widgetDrag.interfaceId, this.widgetDrag.widgetId);
-        if (this.inspectorLiveFields.x && offset) this.inspectorLiveFields.x.value = String(Math.round(offset.x));
-        if (this.inspectorLiveFields.y && offset) this.inspectorLiveFields.y.value = String(Math.round(offset.y));
+        if (this.inspectorLiveFields.x && primaryOffset) this.inspectorLiveFields.x.value = String(Math.round(primaryOffset.x));
+        if (this.inspectorLiveFields.y && primaryOffset) this.inspectorLiveFields.y.value = String(Math.round(primaryOffset.y));
     }
 
-        onGlobalPointerUp() {
+    onGlobalPointerUp() {
         if (this.pointerPan) {
             this.pointerPan = null;
             this.stageViewport.style.cursor = 'default';
+        }
+
+        if (this.backgroundSelectionDrag) {
+            const hadSelectionDrag = this.finishBackgroundSelectionDrag();
+            if (hadSelectionDrag) {
+                this.renderStageHeader();
+                this.renderOutliner();
+                this.renderStage();
+                this.renderInspector();
+            }
         }
 
         if (this.widgetDrag) {
@@ -10159,7 +10573,6 @@ class GUIEditorPanelController {
         window.removeEventListener('pointermove', this.boundStagePointerMove);
         window.removeEventListener('pointerup', this.boundStagePointerUp);
     }
-
 
     updateWidgetElementFrame(widgetId, widget) {
         const element = this.widgetElementMap.get(widgetId);

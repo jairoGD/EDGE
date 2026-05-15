@@ -1,0 +1,246 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "preserve"
+  },
+  "roots": [
+    {
+      "name": "Item_Potion",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": true,
+      "editorRenderMode": "Wire",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        null
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 1.1549311151362498,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/getItem.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [],
+      "vars": [],
+      "children": [
+        {
+          "name": "ItemIcon",
+          "type": "GameObject",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "0e97f03f-7874-42f9-8892-b16622988480",
+          "meshPath": "engine/editor/basicGeometry/Plane.model",
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [
+            "/materials/Potion.mat"
+          ],
+          "materialSlotNames": [
+            "DefaultMaterial"
+          ],
+          "materialUUIDs": [
+            "54fd490a-4866-47cd-8c6f-9b5a3594a0a6"
+          ],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0,
+              "y": 0.21048614203525529,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": []
+        },
+        {
+          "name": "New Sphere",
+          "type": "GameObject",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "0e97f03f-7874-42f9-8892-b16622988480",
+          "meshPath": "engine/editor/basicGeometry/Sphere.model",
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [
+            null
+          ],
+          "materialSlotNames": [
+            "DefaultMaterial"
+          ],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0,
+              "y": 1.4575558252093512,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": []
+        }
+      ]
+    }
+  ]
+}

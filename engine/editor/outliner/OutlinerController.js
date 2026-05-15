@@ -167,7 +167,7 @@ export function createOutlinerController(options = {}) {
         syncObjectsAfterBatchChange();
     }
 
-    function showGameObjectContextMenu(event, clickedObject) {
+    function showGameObjectContextMenu(event, clickedObject, options = null) {
         const engine = windowRef.engineRef;
         if (!event || !engine || !Array.isArray(engine.gameObjects)) return false;
 
@@ -177,9 +177,11 @@ export function createOutlinerController(options = {}) {
         if (!go) return false;
 
         if (typeof event.preventDefault === 'function') event.preventDefault();
+        const resolvedOptions = (options && typeof options === 'object') ? options : {};
+        const shouldSelectOnOpen = resolvedOptions.selectOnOpen !== false;
 
         const wasSelected = getSelectedObjectUUIDs().includes(go.uuid);
-        if (!wasSelected && typeof windowRef.selectGameObject === 'function') {
+        if (shouldSelectOnOpen && !wasSelected && typeof windowRef.selectGameObject === 'function') {
             windowRef.selectGameObject(go.uuid);
         }
 

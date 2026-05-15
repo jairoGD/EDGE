@@ -61,7 +61,11 @@ export class SceneQueryService {
     _isRuntimeVisibleGameObject(target) {
         const fn = this.adapters.isRuntimeVisibleGameObject;
         if (typeof fn === 'function') return !!fn(target);
-        return !!(target && target.enabled !== false && !target.invisible);
+        return !!(
+            target
+            && target.enabled !== false
+            && !(target.runtimeInvisible === true || target.invisible === true)
+        );
     }
 
     _resolveHitGameObjectFromObject3D(object3d) {

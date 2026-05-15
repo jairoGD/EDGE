@@ -63,6 +63,8 @@ export function createDataInspectorController(options = {}) {
         const createInspectorSection = getCreateInspectorSection();
         const ui = getEditorUI();
         const dimensions = computeDisplayDimensions(obj, target);
+        const renderModeValue = String(obj.editorRenderMode || 'Shaded');
+        const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Empty' || obj.type === 'PrefabActor';
 
         const tagBadges = (obj.tags || []).map((tag) => `
             <div class="ins-tag-badge">
@@ -88,6 +90,16 @@ export function createDataInspectorController(options = {}) {
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Lock</label>
                     <input type="checkbox" id="inspector-lock" ${obj.editorUnpickable ? 'checked' : ''} style="cursor: pointer;" title="Restrict viewport selection for this object">
                 </div>
+                ${supportsRenderMode ? `
+                <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
+                    <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Draw Type</label>
+                    <select id="inspector-render-mode" style="flex: 1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px;">
+                        <option value="Shaded" ${renderModeValue === 'Shaded' ? 'selected' : ''}>Shaded</option>
+                        <option value="Wire" ${renderModeValue === 'Wire' ? 'selected' : ''}>Wire</option>
+                        <option value="Bounds" ${renderModeValue === 'Bounds' ? 'selected' : ''}>Bounds</option>
+                    </select>
+                </div>
+                ` : ''}
                 <div style="display: flex; flex-direction: column; gap: 4px;">
                     <div class="ins-tag-header">
                         <label style="font-size: 11px; color:var(--editor-text-soft);">Tags</label>
