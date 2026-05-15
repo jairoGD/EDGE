@@ -39,6 +39,7 @@ const DEFAULT_VIEWPORT_NAVIGATION_BINDINGS = Object.freeze({
     mode_scale: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['KeyR']) }]),
     modal_translate: Object.freeze([]),
     modal_rotate: Object.freeze([]),
+    modal_rotate_trackball: Object.freeze([]),
     modal_scale: Object.freeze([]),
     modal_confirm: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Enter']) }]),
     modal_cancel: Object.freeze([{ trigger: VIEWPORT_NAVIGATION_BINDING_TRIGGER_PRESS, tokens: Object.freeze(['Escape']) }]),

@@ -62,6 +62,7 @@ export function createEditorHotkeysController(options = {}) {
         mode_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyR']) }]),
         modal_translate: Object.freeze([]),
         modal_rotate: Object.freeze([]),
+        modal_rotate_trackball: Object.freeze([]),
         modal_scale: Object.freeze([]),
         modal_confirm: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Enter']) }]),
         modal_cancel: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Escape']) }]),
@@ -355,6 +356,22 @@ export function createEditorHotkeysController(options = {}) {
             if (typeof windowRef.startViewportModalTransform !== 'function') return false;
             return windowRef.startViewportModalTransform(mode, event) === true;
         };
+        const beginRotateTrackballModal = () => {
+            if (typeof windowRef.startViewportModalTransform !== 'function'
+                || typeof windowRef.setViewportModalTransformAxisRaw !== 'function') {
+                return false;
+            }
+            const started = windowRef.startViewportModalTransform('rotate', event) === true;
+            const modalActive = typeof windowRef.isViewportModalTransformActive === 'function'
+                ? windowRef.isViewportModalTransformActive() === true
+                : false;
+            if (!started && !modalActive) return false;
+            return windowRef.setViewportModalTransformAxisRaw('ROTATE_CENTER') === true;
+        };
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate_trackball', 'press')) {
+            event.preventDefault();
+            if (beginRotateTrackballModal()) return true;
+        }
         if (isViewportHotkeyActionTriggered(event, 'modal_translate', 'press')) {
             event.preventDefault();
             if (beginModal('translate')) return true;

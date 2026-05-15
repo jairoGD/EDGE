@@ -666,6 +666,7 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     mode_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })]),
     modal_translate: Object.freeze([]),
     modal_rotate: Object.freeze([]),
+    modal_rotate_trackball: Object.freeze([]),
     modal_scale: Object.freeze([]),
     modal_confirm: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Enter']) })]),
     modal_cancel: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Escape']) })]),
@@ -744,6 +745,7 @@ const PREFERENCE_KEYMAP_SECTIONS = Object.freeze([
             Object.freeze({ action: 'mode_scale', label: 'Mode Scale' }),
             Object.freeze({ action: 'modal_translate', label: 'Transform Move (Modal)' }),
             Object.freeze({ action: 'modal_rotate', label: 'Transform Rotate (Modal)' }),
+            Object.freeze({ action: 'modal_rotate_trackball', label: 'Transform Rotate Trackball (Modal)' }),
             Object.freeze({ action: 'modal_scale', label: 'Transform Scale (Modal)' }),
             Object.freeze({ action: 'modal_confirm', label: 'Transform Confirm (Modal)' }),
             Object.freeze({ action: 'modal_cancel', label: 'Transform Cancel (Modal)' }),
@@ -849,6 +851,7 @@ const BUILTIN_KEYMAP_PROFILES = Object.freeze([
                 mode_scale: Object.freeze([]),
                 modal_translate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyG']) })]),
                 modal_rotate: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyR']) })]),
+                modal_rotate_trackball: Object.freeze([Object.freeze({ trigger: 'sequence', tokens: Object.freeze(['KeyR', 'KeyR']) })]),
                 modal_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyS']) })]),
                 modal_confirm: Object.freeze([
                     Object.freeze({ trigger: 'press', tokens: Object.freeze(['Enter']) }),
