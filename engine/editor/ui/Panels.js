@@ -1351,12 +1351,7 @@ function renderKeymapPreferenceControls(container, panel = null) {
     });
     profileToolbar.appendChild(profileSelect);
 
-    const applyProfileButton = document.createElement('button');
-    applyProfileButton.type = 'button';
-    applyProfileButton.className = 'gc-btn-small';
-    applyProfileButton.textContent = 'Apply';
-    applyProfileButton.title = 'Apply selected profile';
-    applyProfileButton.onclick = () => {
+    const applySelectedProfileFromDropdown = () => {
         const selectedId = normalizeKeymapProfileId(profileSelect.value, profileStore.activeProfileId);
         const selectedProfile = profileState.byId.get(selectedId);
         if (!selectedProfile) return;
@@ -1365,7 +1360,6 @@ function renderKeymapPreferenceControls(container, panel = null) {
         savePreferences();
         renderKeymapPreferenceControls(container, panel);
     };
-    profileToolbar.appendChild(applyProfileButton);
 
     const saveCurrentButton = document.createElement('button');
     saveCurrentButton.type = 'button';
@@ -1546,7 +1540,10 @@ function renderKeymapPreferenceControls(container, panel = null) {
         const selected = profileState.byId.get(normalizeKeymapProfileId(profileSelect.value, ''));
         deleteProfileButton.disabled = !selected || selected.source !== 'custom';
     };
-    profileSelect.onchange = syncProfileButtons;
+    profileSelect.onchange = () => {
+        syncProfileButtons();
+        applySelectedProfileFromDropdown();
+    };
     syncProfileButtons();
 
     profileBox.appendChild(profileToolbar);
