@@ -24,7 +24,7 @@ export class RotationGizmo extends THREE.Group {
         });
         this.sphereXYZ = new THREE.Mesh(sphereGeo, sphereMat);
         this.sphereXYZ.renderOrder = 9998; // Behind lines
-        this.sphereXYZ.userData = { axis: 'XYZ', parentGizmo: this }; // Allow clicking center? maybe for trackball later
+        this.sphereXYZ.userData = { axis: 'ROTATE_CENTER', parentGizmo: this };
         this.add(this.sphereXYZ);
 
         // Geometries

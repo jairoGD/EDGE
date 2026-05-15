@@ -57,9 +57,12 @@ export function createViewportInteractionController(options = {}) {
         active: false,
         startClientX: 0,
         startClientY: 0,
-        sensitivity: 0.005,
+        centerClientX: 0,
+        centerClientY: 0,
+        radiusPx: 1,
+        startVecCamera: new THREE.Vector3(0, 0, 1),
+        cameraQuaternion: new THREE.Quaternion(),
         pivotWorld: new THREE.Vector3(),
-        axisCameraRight: new THREE.Vector3(1, 0, 0),
         entries: []
     };
 
@@ -581,44 +584,47 @@ export function createViewportInteractionController(options = {}) {
                     window.dragRotationAxisWorld = baseAxis.normalize();
                 }
             }
-            if (window.currentMode === 'rotate' && axis === 'XYZ') {
+            if (window.currentMode === 'rotate' && (axis === 'XYZ' || axis === 'ROTATE_CENTER')) {
                 const startX = Number(seedEvent.clientX);
                 const startY = Number(seedEvent.clientY);
                 if (Number.isFinite(startX) && Number.isFinite(startY)) {
-                    centerRotateState.active = true;
-                    centerRotateState.startClientX = startX;
-                    centerRotateState.startClientY = startY;
+                    const metrics = getCenterRotateScreenMetrics(window.activeGizmo);
+                    if (metrics) {
+                        centerRotateState.active = true;
+                        centerRotateState.startClientX = startX;
+                        centerRotateState.startClientY = startY;
+                        centerRotateState.centerClientX = metrics.centerClientX;
+                        centerRotateState.centerClientY = metrics.centerClientY;
+                        centerRotateState.radiusPx = metrics.radiusPx * 0.9;
+                        centerRotateState.startVecCamera.copy(
+                            mapClientToArcballVec(startX, startY, {
+                                centerClientX: centerRotateState.centerClientX,
+                                centerClientY: centerRotateState.centerClientY,
+                                radiusPx: centerRotateState.radiusPx
+                            })
+                        );
+                        window.engineRef.camera.getWorldQuaternion(centerRotateState.cameraQuaternion);
 
-                    const camDir = new THREE.Vector3();
-                    window.engineRef.camera.getWorldDirection(camDir);
-                    centerRotateState.axisCameraRight.copy(
-                        new THREE.Vector3().crossVectors(camDir, window.engineRef.camera.up)
-                    );
-                    if (centerRotateState.axisCameraRight.lengthSq() < 1e-8) {
-                        centerRotateState.axisCameraRight.set(1, 0, 0);
-                    } else {
-                        centerRotateState.axisCameraRight.normalize();
+                        window.activeGizmo.target.getWorldPosition(centerRotateState.pivotWorld);
+
+                        const selected = getSelectedObjects();
+                        centerRotateState.entries = selected
+                            .filter((go) => go && go.mesh)
+                            .map((go) => {
+                                const mesh = go.mesh;
+                                const startWorldPos = new THREE.Vector3();
+                                const startWorldQuat = new THREE.Quaternion();
+                                mesh.getWorldPosition(startWorldPos);
+                                mesh.getWorldQuaternion(startWorldQuat);
+                                return {
+                                    go,
+                                    mesh,
+                                    parent: mesh.parent || null,
+                                    startWorldPos,
+                                    startWorldQuat
+                                };
+                            });
                     }
-
-                    window.activeGizmo.target.getWorldPosition(centerRotateState.pivotWorld);
-
-                    const selected = getSelectedObjects();
-                    centerRotateState.entries = selected
-                        .filter((go) => go && go.mesh)
-                        .map((go) => {
-                            const mesh = go.mesh;
-                            const startWorldPos = new THREE.Vector3();
-                            const startWorldQuat = new THREE.Quaternion();
-                            mesh.getWorldPosition(startWorldPos);
-                            mesh.getWorldQuaternion(startWorldQuat);
-                            return {
-                                go,
-                                mesh,
-                                parent: mesh.parent || null,
-                                startWorldPos,
-                                startWorldQuat
-                            };
-                        });
                 }
             }
             resetActiveDragSnapState();
@@ -628,27 +634,55 @@ export function createViewportInteractionController(options = {}) {
         }
 
         function applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep) {
-            if (!centerRotateState.active || window.selectedAxis !== 'XYZ') return false;
+            if (!centerRotateState.active || (window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'ROTATE_CENTER')) return false;
             if (!event) return false;
 
             const clientX = Number(event.clientX);
             const clientY = Number(event.clientY);
             if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
 
-            let yaw = (clientX - centerRotateState.startClientX) * centerRotateState.sensitivity;
-            let pitch = (clientY - centerRotateState.startClientY) * centerRotateState.sensitivity;
+            const currentVecCamera = mapClientToArcballVec(clientX, clientY, {
+                centerClientX: centerRotateState.centerClientX,
+                centerClientY: centerRotateState.centerClientY,
+                radiusPx: centerRotateState.radiusPx
+            });
+            const qCamDeltaRaw = buildQuaternionFromUnitVectors(centerRotateState.startVecCamera, currentVecCamera);
+            if (!qCamDeltaRaw || (Math.abs(qCamDeltaRaw.x) < 1e-8 && Math.abs(qCamDeltaRaw.y) < 1e-8 && Math.abs(qCamDeltaRaw.z) < 1e-8 && Math.abs(qCamDeltaRaw.w - 1) < 1e-8)) {
+                return true;
+            }
 
+            let qCamDelta = qCamDeltaRaw;
             if (snapEnabled) {
-                yaw = Math.round(yaw / rotateSnapStep) * rotateSnapStep;
-                pitch = Math.round(pitch / rotateSnapStep) * rotateSnapStep;
-                if (Math.abs(yaw) > 1e-8 || Math.abs(pitch) > 1e-8) {
+                const angleRaw = 2 * Math.acos(THREE.MathUtils.clamp(qCamDeltaRaw.w, -1, 1));
+                const sinHalf = Math.sqrt(Math.max(0, 1 - (qCamDeltaRaw.w * qCamDeltaRaw.w)));
+                if (sinHalf < 1e-6 || !Number.isFinite(angleRaw)) return true;
+                const axisCam = new THREE.Vector3(
+                    qCamDeltaRaw.x / sinHalf,
+                    qCamDeltaRaw.y / sinHalf,
+                    qCamDeltaRaw.z / sinHalf
+                ).normalize();
+                const snappedAngle = Math.round(angleRaw / rotateSnapStep) * rotateSnapStep;
+                if (Math.abs(snappedAngle) < 1e-8) {
+                    qCamDelta = new THREE.Quaternion();
+                } else {
                     markSnapActionApplied();
+                    qCamDelta = new THREE.Quaternion().setFromAxisAngle(axisCam, snappedAngle);
                 }
             }
 
-            const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-            const qPitch = new THREE.Quaternion().setFromAxisAngle(centerRotateState.axisCameraRight, pitch);
-            const qDelta = new THREE.Quaternion().multiplyQuaternions(qPitch, qYaw);
+            const angleCam = 2 * Math.acos(THREE.MathUtils.clamp(qCamDelta.w, -1, 1));
+            if (!Number.isFinite(angleCam) || Math.abs(angleCam) < 1e-8) return true;
+            const sinHalfCam = Math.sqrt(Math.max(0, 1 - (qCamDelta.w * qCamDelta.w)));
+            if (sinHalfCam < 1e-8) return true;
+
+            const axisCam = new THREE.Vector3(
+                qCamDelta.x / sinHalfCam,
+                qCamDelta.y / sinHalfCam,
+                qCamDelta.z / sinHalfCam
+            ).normalize();
+            const axisWorld = axisCam.clone().applyQuaternion(centerRotateState.cameraQuaternion).normalize();
+            if (axisWorld.lengthSq() < 1e-10) return true;
+            const qDelta = new THREE.Quaternion().setFromAxisAngle(axisWorld, angleCam);
             const parentWorldQuat = new THREE.Quaternion();
 
             centerRotateState.entries.forEach((entry) => {
@@ -679,6 +713,81 @@ export function createViewportInteractionController(options = {}) {
                 window.activeGizmo.target.updateMatrixWorld(true);
             }
             return true;
+        }
+
+        function projectPointToClient(point) {
+            if (!point || !window.engineRef || !window.engineRef.camera) return null;
+            const canvas = document.querySelector('#gl-canvas');
+            if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
+            const rect = canvas.getBoundingClientRect();
+            const projected = point.clone().project(window.engineRef.camera);
+            return {
+                x: rect.left + (projected.x * 0.5 + 0.5) * rect.width,
+                y: rect.top + ((-projected.y) * 0.5 + 0.5) * rect.height
+            };
+        }
+
+        function getCenterRotateScreenMetrics(activeGizmo) {
+            if (!activeGizmo || typeof activeGizmo.localToWorld !== 'function') return null;
+            const centerWorld = new THREE.Vector3();
+            activeGizmo.getWorldPosition(centerWorld);
+            const edgeWorld = activeGizmo.localToWorld(new THREE.Vector3(0.95, 0, 0));
+            const centerClient = projectPointToClient(centerWorld);
+            const edgeClient = projectPointToClient(edgeWorld);
+            if (!centerClient || !edgeClient) return null;
+            const radiusPx = Math.hypot(edgeClient.x - centerClient.x, edgeClient.y - centerClient.y);
+            if (!Number.isFinite(radiusPx) || radiusPx <= 0) return null;
+            return {
+                centerClientX: centerClient.x,
+                centerClientY: centerClient.y,
+                radiusPx
+            };
+        }
+
+        function mapClientToArcballVec(clientX, clientY, metrics) {
+            const radius = Math.max(1e-6, Number(metrics && metrics.radiusPx) || 1);
+            const centerX = Number(metrics && metrics.centerClientX) || 0;
+            const centerY = Number(metrics && metrics.centerClientY) || 0;
+            const nx = (Number(clientX) - centerX) / radius;
+            const ny = (centerY - Number(clientY)) / radius;
+            const lenSq = (nx * nx) + (ny * ny);
+            if (lenSq <= 1) {
+                return new THREE.Vector3(nx, ny, Math.sqrt(1 - lenSq)).normalize();
+            }
+            const invLen = 1 / Math.sqrt(lenSq);
+            return new THREE.Vector3(nx * invLen, ny * invLen, 0);
+        }
+
+        function buildQuaternionFromUnitVectors(fromVec, toVec) {
+            const from = fromVec.clone().normalize();
+            const to = toVec.clone().normalize();
+            const dot = THREE.MathUtils.clamp(from.dot(to), -1, 1);
+            if (dot >= 1 - 1e-6) return new THREE.Quaternion();
+            if (dot <= -1 + 1e-6) {
+                let axis = new THREE.Vector3(1, 0, 0).cross(from);
+                if (axis.lengthSq() < 1e-8) {
+                    axis = new THREE.Vector3(0, 1, 0).cross(from);
+                }
+                axis.normalize();
+                return new THREE.Quaternion().setFromAxisAngle(axis, Math.PI);
+            }
+            const axis = new THREE.Vector3().crossVectors(from, to);
+            if (axis.lengthSq() < 1e-10) return new THREE.Quaternion();
+            axis.normalize();
+            const angle = Math.acos(dot);
+            return new THREE.Quaternion().setFromAxisAngle(axis, angle);
+        }
+
+        function shouldPreferRotationCenterHandle(event, activeGizmo) {
+            if (!event || !activeGizmo || !activeGizmo.sphereXYZ) return false;
+            if (window.currentMode !== 'rotate') return false;
+            const metrics = getCenterRotateScreenMetrics(activeGizmo);
+            if (!metrics) return false;
+
+            const dx = Number(event.clientX) - metrics.centerClientX;
+            const dy = Number(event.clientY) - metrics.centerClientY;
+            const distPx = Math.hypot(dx, dy);
+            return distPx <= (metrics.radiusPx * 0.9);
         }
 
         function applyCapturedTransform(target, capturedData) {
@@ -1063,6 +1172,10 @@ export function createViewportInteractionController(options = {}) {
             // 1. CHECK GIZMO INTERSECTION
             if (event.button === 0 && window.activeGizmo && window.activeGizmo.visible) {
                 const intersects = raycaster.intersectObject(window.activeGizmo, true);
+                if (shouldPreferRotationCenterHandle(event, window.activeGizmo)) {
+                    beginActiveDragOnAxis('ROTATE_CENTER', event);
+                    return;
+                }
                 for (let i = 0; i < intersects.length; i++) {
                     const object = intersects[i].object;
                     if (object.userData && object.userData.axis) {
@@ -1143,7 +1256,7 @@ export function createViewportInteractionController(options = {}) {
 
             // Handle Uniform Scale / Trackball / Pan Highlight (Center Handles)
             if (gizmo.boxXYZ || gizmo.sphereXYZ) {
-                const isXYZ = (activeAxis === 'XYZ');
+                const isXYZ = (activeAxis === 'XYZ' || activeAxis === 'ROTATE_CENTER');
                 const highlightColor = isXYZ ? 0x00ffff : 0xcccccc;
                 if (gizmo.boxXYZ) {
                     gizmo.boxXYZ.material.color.setHex(highlightColor);
@@ -1257,7 +1370,7 @@ export function createViewportInteractionController(options = {}) {
             if (window.currentMode === 'rotate') {
                 let rotationAmount = 0;
 
-                if (window.selectedAxis === 'XYZ') {
+                if (window.selectedAxis === 'XYZ' || window.selectedAxis === 'ROTATE_CENTER') {
                     if (!applyCenterRotateFromPointer(event, snapEnabled, rotateSnapStep)) return;
                     return;
                 }
