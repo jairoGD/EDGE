@@ -843,7 +843,8 @@
                     "y": 586.327178316215,
                     "data": {
                         "varName": "checkComboHit",
-                        "value": "1"
+                        "value": "1",
+                        "operation": "Assign"
                     }
                 },
                 {
@@ -891,7 +892,8 @@
                     "y": -391.12071357181276,
                     "data": {
                         "varName": "checkComboHit",
-                        "value": "0"
+                        "value": "0",
+                        "operation": "Assign"
                     }
                 }
             ],
@@ -1224,8 +1226,8 @@
     "activeStateId": "state_1777091344924",
     "startupStateId": "state_1777091344924",
     "transform": {
-        "x": 480.06919654632844,
-        "y": -123.40164131437507,
-        "zoom": 0.7181761481075061
+        "x": 366.58588568517814,
+        "y": 130.9710344147598,
+        "zoom": 0.4905239724796845
     }
 }

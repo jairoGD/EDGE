@@ -86,6 +86,7 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-character-controller',
     'EDGE-3rd-person-camera',
     'EDGE-motion-sensor',
+    'EDGE-is-moving',
     'EDGE-get-var',
     'EDGE-set-var',
     'EDGE-get-global-var',
@@ -2889,6 +2890,56 @@ export class LogicRunner {
                 `;
             }
 
+            if (node.type === 'EDGE-is-moving') {
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+
+                str += `
+{
+    const __targetMoving_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    let __isMoving_${nid} = false;
+
+    if (__targetMoving_${nid}) {
+        if (__targetMoving_${nid}.body && typeof __targetMoving_${nid}.body.linvel === 'function') {
+            const __vel_${nid} = __targetMoving_${nid}.body.linvel();
+            const __vx_${nid} = Number(__vel_${nid} && __vel_${nid}.x) || 0;
+            const __vy_${nid} = Number(__vel_${nid} && __vel_${nid}.y) || 0;
+            const __vz_${nid} = Number(__vel_${nid} && __vel_${nid}.z) || 0;
+            const __speed_${nid} = Math.sqrt((__vx_${nid} * __vx_${nid}) + (__vy_${nid} * __vy_${nid}) + (__vz_${nid} * __vz_${nid}));
+            __isMoving_${nid} = __speed_${nid} >= 0.01;
+        } else {
+            const __targetObject_${nid} = __targetMoving_${nid}.mesh || __targetMoving_${nid};
+            if (__targetObject_${nid} && __targetObject_${nid}.getWorldPosition) {
+                const __currentPos_${nid} = __targetObject_${nid}.getWorldPosition(new THREE.Vector3());
+                const __prevPos_${nid} = node_${nid}_data.__isMovingPrevPos || null;
+                node_${nid}_data.__isMovingPrevPos = {
+                    x: Number(__currentPos_${nid}.x) || 0,
+                    y: Number(__currentPos_${nid}.y) || 0,
+                    z: Number(__currentPos_${nid}.z) || 0
+                };
+
+                if (__prevPos_${nid}) {
+                    const __dx_${nid} = (Number(__currentPos_${nid}.x) || 0) - (Number(__prevPos_${nid}.x) || 0);
+                    const __dy_${nid} = (Number(__currentPos_${nid}.y) || 0) - (Number(__prevPos_${nid}.y) || 0);
+                    const __dz_${nid} = (Number(__currentPos_${nid}.z) || 0) - (Number(__prevPos_${nid}.z) || 0);
+                    const __distance_${nid} = Math.sqrt((__dx_${nid} * __dx_${nid}) + (__dy_${nid} * __dy_${nid}) + (__dz_${nid} * __dz_${nid}));
+                    const __dt_${nid} = (engine && engine.time && Number(engine.time.deltaTime) > 0)
+                        ? Number(engine.time.deltaTime)
+                        : (1 / 60);
+                    __isMoving_${nid} = __distance_${nid} >= (0.01 * __dt_${nid});
+                }
+            }
+        }
+    } else {
+        node_${nid}_data.__isMovingPrevPos = null;
+    }
+
+    node_${nid}_data["output"] = __isMoving_${nid};
+}
+`;
+            }
+
         if (node.type === 'EDGE-set-state') {
                 const state = getVal('state');
                 const target = getVal('target');
@@ -4010,6 +4061,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             isGameObjectReferenceValid: (target) => this._isGameObjectReferenceValid(target),
             getWorldPositionVector: (target) => this._getWorldPositionVector(target),
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
             getGlobalVariableValue: (varName) => this._getGlobalVariableValue(varName)
         });
     }
@@ -4384,7 +4436,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
                         'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',

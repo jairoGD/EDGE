@@ -35,6 +35,50 @@ export class ObjectQueryNodeExecutionService {
         return Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
     }
 
+    _getTargetLinearSpeed(target) {
+        if (!target || !target.body || typeof target.body.linvel !== 'function') return null;
+        const velocity = target.body.linvel();
+        const vx = Number(velocity && velocity.x) || 0;
+        const vy = Number(velocity && velocity.y) || 0;
+        const vz = Number(velocity && velocity.z) || 0;
+        return Math.sqrt((vx * vx) + (vy * vy) + (vz * vz));
+    }
+
+    _isTargetMovingByTransform(target, node, runtime = {}, speedThreshold = 0.01) {
+        if (!target || !runtime || typeof runtime.getWorldPositionVector !== 'function') return false;
+
+        const worldPos = runtime.getWorldPositionVector(target);
+        if (!worldPos) return false;
+
+        const data = this._ensureNodeData(node);
+        const px = Number(worldPos.x) || 0;
+        const py = Number(worldPos.y) || 0;
+        const pz = Number(worldPos.z) || 0;
+
+        const previous = data.__isMovingPrevPos || null;
+        data.__isMovingPrevPos = { x: px, y: py, z: pz };
+
+        if (!previous) return false;
+
+        const dx = px - (Number(previous.x) || 0);
+        const dy = py - (Number(previous.y) || 0);
+        const dz = pz - (Number(previous.z) || 0);
+        const distance = Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+
+        const dtRaw = runtime && typeof runtime.getDeltaTime === 'function'
+            ? Number(runtime.getDeltaTime())
+            : 0;
+        const dt = Number.isFinite(dtRaw) && dtRaw > 0 ? dtRaw : (1 / 60);
+        const minDistance = Math.max(0, Number(speedThreshold) || 0) * dt;
+        return distance >= minDistance;
+    }
+
+    _isTargetMoving(target, node, runtime = {}, speedThreshold = 0.01) {
+        const linearSpeed = this._getTargetLinearSpeed(target);
+        if (linearSpeed !== null) return linearSpeed >= speedThreshold;
+        return this._isTargetMovingByTransform(target, node, runtime, speedThreshold);
+    }
+
     _findBone(object3d, boneName) {
         if (!object3d || !boneName) return null;
 
@@ -248,6 +292,14 @@ export class ObjectQueryNodeExecutionService {
 
             const data = this._ensureNodeData(node);
             data.moving = isMoving;
+            return { handled: true, stop: false };
+        }
+
+        if (node.type === 'EDGE-is-moving') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const data = this._ensureNodeData(node);
+            data.output = this._isTargetMoving(target, node, runtime, 0.01);
             return { handled: true, stop: false };
         }
 

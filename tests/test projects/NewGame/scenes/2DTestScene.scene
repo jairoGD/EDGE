@@ -1,0 +1,155 @@
+{
+  "metadata": {
+    "type": "EDGEScene",
+    "version": 1
+  },
+  "gravity": -50,
+  "ambientIntensity": 2,
+  "ambientColor": "#b0b0b0",
+  "isLit": true,
+  "sceneBackground": {
+    "mode": "solid",
+    "solidColor": 3552837,
+    "gradientTopColor": 8227760,
+    "gradientBottomColor": 2829120,
+    "gradientMode": "dynamic",
+    "gradientSharpness": 0.35,
+    "panoramicTexturePath": ""
+  },
+  "sceneMist": {
+    "enabled": false,
+    "falloff": "quadratic",
+    "start": 5,
+    "depth": 25,
+    "minimumIntensity": 0
+  },
+  "scenePostProcessStack": [],
+  "objects": [
+    {
+      "name": "New Plane",
+      "uuid": "93950bbd-de46-4c8a-8115-600daa3d66c9",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Plane.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/idle.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "6819005d-f935-46b5-a3b7-fd56a22120a0"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0.5037551995395615,
+          "z": -0.07816350563076135
+        },
+        "rotation": {
+          "x": -0.7853981633974484,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "STATIC",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/character2D.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "uuid": "551a5fda-c185-408b-9a1f-a2a6ddf0c3ac",
+      "name": "New Camera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "parentUUID": null,
+      "projectionType": "orthographic",
+      "orthographicSize": 1,
+      "focalLength": 12.82862476390562,
+      "fov": 75,
+      "aspect": 1.7777777777777777,
+      "fixedAspect": true,
+      "resolutionWidth": 1280,
+      "resolutionHeight": 720,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 4.300170313467424,
+          "z": 3.784268130545901
+        },
+        "rotation": {
+          "x": 2.356194490192345,
+          "y": 2.6747396752794186e-16,
+          "z": -3.141592653589793
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    }
+  ],
+  "initialCamera": "New Camera"
+}

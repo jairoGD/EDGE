@@ -4929,7 +4929,7 @@ export class Engine {
         const pass = this.editorSelectionOutlinePass;
         if ('renderScene' in pass) pass.renderScene = this.scene;
         if ('renderCamera' in pass) pass.renderCamera = this.camera;
-        if ('downSampleRatio' in pass) pass.downSampleRatio = 1;
+        if ('downSampleRatio' in pass) pass.downSampleRatio = 2;
         if (typeof pass.setSize === 'function') pass.setSize(width, height);
         if ('edgeStrength' in pass) pass.edgeStrength = 2.4;
         if ('edgeThickness' in pass) pass.edgeThickness = 2.0;

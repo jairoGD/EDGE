@@ -307,10 +307,6 @@ export function createTransformGizmoController(options = {}) {
                 state.activeGizmo.updateScale(engine.camera);
             }
 
-            if (typeof windowRef.updateSelectionOutlineHelper === 'function') {
-                windowRef.updateSelectionOutlineHelper();
-            }
-
             const previewTargetUUID = getPreviewTargetUUID();
             if (!previewTargetUUID) return;
 

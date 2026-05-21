@@ -1130,6 +1130,18 @@ export class NodeRegistry {
                     { id: 'output', label: 'Grounded', type: 'boolean' }
                 ]
             },
+            'EDGE-is-moving': {
+                type: 'EDGE-is-moving',
+                title: 'IS MOVING',
+                category: 'Character',
+                color: '#3498db',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object to check movement state.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Moving', type: 'boolean' }
+                ]
+            },
             'EDGE-raycast': {
                 type: 'EDGE-raycast',
                 title: 'RAYCAST',
