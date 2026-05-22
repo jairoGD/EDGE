@@ -558,6 +558,16 @@ export class ParticleEmitter extends Empty {
         }
     }
 
+    _spawnImmediateOnActivation() {
+        if (this._capacity <= 0) return;
+        if (this._particles.length >= this._capacity) return;
+        if (this.emissionBurst > 0) return; // Burst path already spawns immediately.
+        const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
+        if (configuredRate <= 0) return;
+        if (this._nonLoopEmissionFinished) return;
+        this._spawnMany(1);
+    }
+
     _syncSimulationSpace() {
         const desiredSpace = this.space === 'world' ? 'world' : 'local';
         if (desiredSpace === this._simulationSpace) return;
@@ -771,6 +781,7 @@ export class ParticleEmitter extends Empty {
         if (!this._activeLastFrame) {
             this.resetParticleEmitterRuntime(true);
             this._activeLastFrame = true;
+            this._spawnImmediateOnActivation();
         }
 
         this._ensureCapacity(this.maxParticles);
