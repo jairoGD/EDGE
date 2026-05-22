@@ -559,13 +559,14 @@ export class ParticleEmitter extends Empty {
     }
 
     _spawnImmediateOnActivation() {
-        if (this._capacity <= 0) return;
-        if (this._particles.length >= this._capacity) return;
-        if (this.emissionBurst > 0) return; // Burst path already spawns immediately.
+        if (this._capacity <= 0) return false;
+        if (this._particles.length >= this._capacity) return false;
+        if (this.emissionBurst > 0) return false; // Burst path already spawns immediately.
         const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
-        if (configuredRate <= 0) return;
-        if (this._nonLoopEmissionFinished) return;
+        if (configuredRate <= 0) return false;
+        if (this._nonLoopEmissionFinished) return false;
         this._spawnMany(1);
+        return true;
     }
 
     _syncSimulationSpace() {
@@ -781,7 +782,17 @@ export class ParticleEmitter extends Empty {
         if (!this._activeLastFrame) {
             this.resetParticleEmitterRuntime(true);
             this._activeLastFrame = true;
-            this._spawnImmediateOnActivation();
+            const spawnedImmediate = this._spawnImmediateOnActivation();
+            if (spawnedImmediate) {
+                // Treat the immediate particle as the first scheduled emission pulse.
+                // Without this compensation, low-rate one-shot setups (loop off)
+                // can emit one extra particle near the end of the emission window.
+                const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
+                if (configuredRate > 0) {
+                    const spawnInterval = 1 / configuredRate;
+                    this._spawnAccumulator = -spawnInterval;
+                }
+            }
         }
 
         this._ensureCapacity(this.maxParticles);
