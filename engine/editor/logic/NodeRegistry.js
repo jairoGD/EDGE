@@ -382,7 +382,7 @@ export class NodeRegistry {
                     { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
                     { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
                     { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
-                    { id: 'fps', label: 'FPS', type: 'float', inline: true, defaultValue: 8, min: 0.1, step: 0.1 }
+                    { id: 'fps', label: 'FPS', type: 'float', inline: true, defaultValue: 8, min: -120, step: 0.1 }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },

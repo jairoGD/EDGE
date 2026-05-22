@@ -60,6 +60,16 @@ export class SpriteAPI {
         return this.spriteLayers.setPlaybackState(materialName, animationName, ownerObject, options);
     }
 
+    _normalizeAnimationFps(value, fallback = 8) {
+        const fallbackMagnitude = Math.max(0.1, Math.abs(Number(fallback) || 8));
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return fallbackMagnitude;
+        if (numeric === 0) return fallbackMagnitude;
+        const sign = numeric < 0 ? -1 : 1;
+        const magnitude = Math.max(0.1, Math.abs(numeric));
+        return sign * magnitude;
+    }
+
     set2DAnimation(materialName, animationName, options = {}) {
         const engine = this.engine;
         if (!engine) return false;
@@ -102,7 +112,7 @@ export class SpriteAPI {
         const changed = this._applyMutation(materialName, animationName, ({ animation }) => {
             if (!animation) return false;
             animation.startFrame = nextStart;
-            animation.endFrame = Math.max(nextEndRaw, animation.startFrame);
+            animation.endFrame = nextEndRaw;
             return true;
         }, {
             resetPlayback: true,
@@ -116,13 +126,13 @@ export class SpriteAPI {
             ), nextStart, ownerObject),
             endFrame: this._readValue(materialName, animationName, ({ animation }) => (
                 animation ? Math.max(1, Math.floor(Number(animation.endFrame) || 1)) : undefined
-            ), Math.max(nextStart, nextEndRaw), ownerObject)
+            ), nextEndRaw, ownerObject)
         };
     }
 
     set2DFps(materialName, animationName, fps, options = {}) {
         const ownerObject = this._resolveOwnerFromOptions(options);
-        const nextFps = Math.max(0.1, Number(fps) || 0.1);
+        const nextFps = this._normalizeAnimationFps(fps, 8);
         const changed = this._applyMutation(materialName, animationName, ({ animation }) => {
             if (!animation) return false;
             animation.fps = nextFps;
@@ -132,7 +142,7 @@ export class SpriteAPI {
         return {
             changed,
             fps: this._readValue(materialName, animationName, ({ animation }) => (
-                animation ? Math.max(0.1, Number(animation.fps) || 0.1) : undefined
+                animation ? this._normalizeAnimationFps(animation.fps, nextFps) : undefined
             ), nextFps, ownerObject)
         };
     }

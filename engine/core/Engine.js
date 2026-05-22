@@ -9087,6 +9087,16 @@ export class Engine {
         return Math.min(Math.max(safeValue, 1), Math.max(1, totalFrames));
     }
 
+    _normalizeTextureLayerAnimationFps(value, fallback = 8) {
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) return fallback;
+        const absValue = Math.abs(numericValue);
+        if (absValue >= 0.1) return numericValue;
+        if (numericValue < 0) return -0.1;
+        if (numericValue > 0) return 0.1;
+        return fallback;
+    }
+
     _sanitizeTextureLayerAnimation(layer) {
         const columns = Math.max(1, Math.floor(Number(layer && layer.spriteSheetColumns) || 1));
         const rows = Math.max(1, Math.floor(Number(layer && layer.spriteSheetRows) || 1));
@@ -9096,13 +9106,12 @@ export class Engine {
         const animations = rawAnimations.map((anim, index) => {
             const startFrame = this._clampTextureLayerFrame(anim && anim.startFrame, totalFrames, 1);
             const requestedEndFrame = this._clampTextureLayerFrame(anim && anim.endFrame, totalFrames, startFrame);
-            const endFrame = Math.max(startFrame, requestedEndFrame);
-            const fpsValue = Number(anim && anim.fps);
+            const endFrame = requestedEndFrame;
             return {
                 name: (anim && typeof anim.name === 'string' && anim.name.trim()) ? anim.name.trim() : `Animation ${index + 1}`,
                 startFrame,
                 endFrame,
-                fps: Number.isFinite(fpsValue) ? Math.max(0.1, fpsValue) : 8,
+                fps: this._normalizeTextureLayerAnimationFps(anim && anim.fps, 8),
                 loop: anim && anim.loop !== undefined ? !!anim.loop : true
             };
         });
@@ -9161,7 +9170,11 @@ export class Engine {
             : Number(animationIndex);
         const safeIndex = Math.min(Math.max(Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0, 0), animations.length - 1);
         const animation = animations[safeIndex];
-        return animation ? Math.max(0, this._clampTextureLayerFrame(animation.startFrame, config.totalFrames, 1) - 1) : 0;
+        if (!animation) return 0;
+        const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(animation.startFrame, config.totalFrames, 1) - 1);
+        const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(animation.endFrame, config.totalFrames, 1) - 1);
+        const fps = this._normalizeTextureLayerAnimationFps(animation.fps, 8);
+        return fps < 0 ? animationEndFrame : animationStartFrame;
     }
 
     _resolveTextureLayerAnimationIndex(config, animationRef, fallbackIndex = null) {
@@ -9239,14 +9252,17 @@ export class Engine {
             nextRuntime.useManualFrame = false;
 
             if (options.randomizeStart === true && config.autoPlay === true && selectedAnimation && selectedAnimation.loop) {
-                const animationStartFrame = Math.max(0, selectedAnimation.startFrame - 1);
-                const animationEndFrame = Math.max(animationStartFrame, selectedAnimation.endFrame - 1);
-                const frameCount = Math.max(1, animationEndFrame - animationStartFrame + 1);
+                const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.startFrame, config.totalFrames, 1) - 1);
+                const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.endFrame, config.totalFrames, 1) - 1);
+                const frameDirection = animationEndFrame >= animationStartFrame ? 1 : -1;
+                const frameCount = Math.max(1, Math.abs(animationEndFrame - animationStartFrame) + 1);
                 if (frameCount > 1) {
                     const frameOffset = Math.floor(Math.random() * frameCount);
-                    const fps = Math.max(0.1, selectedAnimation.fps);
-                    nextRuntime.elapsed = frameOffset / fps;
-                    nextRuntime.currentFrame = animationStartFrame + frameOffset;
+                    const fps = this._normalizeTextureLayerAnimationFps(selectedAnimation.fps, 8);
+                    const absFps = Math.max(0.1, Math.abs(fps));
+                    const stepFromTime = fps < 0 ? (frameCount - 1 - frameOffset) : frameOffset;
+                    nextRuntime.elapsed = stepFromTime / absFps;
+                    nextRuntime.currentFrame = animationStartFrame + (frameDirection * frameOffset);
                     nextRuntime.manualFrame = nextRuntime.currentFrame;
                 }
             }
@@ -9292,32 +9308,38 @@ export class Engine {
                 ? Math.min(Math.max(Math.floor(runtime.manualFrame), 0), Math.max(0, config.totalFrames - 1))
                 : nextFrame;
         } else if (config.enabled && selectedAnimation) {
-            const animationStartFrame = Math.max(0, selectedAnimation.startFrame - 1);
-            const animationEndFrame = Math.max(animationStartFrame, selectedAnimation.endFrame - 1);
-            const frameCount = Math.max(1, animationEndFrame - animationStartFrame + 1);
-            const fps = Math.max(0.1, selectedAnimation.fps);
+            const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.startFrame, config.totalFrames, 1) - 1);
+            const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.endFrame, config.totalFrames, 1) - 1);
+            const frameDirection = animationEndFrame >= animationStartFrame ? 1 : -1;
+            const frameCount = Math.max(1, Math.abs(animationEndFrame - animationStartFrame) + 1);
+            const fps = this._normalizeTextureLayerAnimationFps(selectedAnimation.fps, 8);
+            const absFps = Math.max(0.1, Math.abs(fps));
+            const playsBackward = fps < 0;
 
             if (runtime.isPlaying) {
                 if (frameCount > 1) {
                     runtime.elapsed += safeDeltaTime;
-                    const frameStep = Math.floor(runtime.elapsed * fps + 1e-6);
-                    let frameOffset = 0;
+                    const frameStep = Math.floor(runtime.elapsed * absFps + 1e-6);
+                    let sequenceIndex = 0;
                     if (selectedAnimation.loop) {
-                        frameOffset = frameStep % frameCount;
+                        sequenceIndex = frameStep % frameCount;
                     } else {
-                        frameOffset = Math.min(frameStep, frameCount - 1);
+                        sequenceIndex = Math.min(frameStep, frameCount - 1);
                         if (frameStep >= frameCount - 1) {
                             runtime.isPlaying = false;
-                            runtime.elapsed = (frameCount - 1) / fps;
+                            runtime.elapsed = (frameCount - 1) / absFps;
                         }
                     }
-                    nextFrame = animationStartFrame + frameOffset;
+                    const indexInRange = playsBackward ? (frameCount - 1 - sequenceIndex) : sequenceIndex;
+                    nextFrame = animationStartFrame + (frameDirection * indexInRange);
                 } else {
                     nextFrame = animationStartFrame;
                     if (!selectedAnimation.loop) runtime.isPlaying = false;
                 }
             } else {
-                nextFrame = Math.min(Math.max(nextFrame, animationStartFrame), animationEndFrame);
+                const rangeMin = Math.min(animationStartFrame, animationEndFrame);
+                const rangeMax = Math.max(animationStartFrame, animationEndFrame);
+                nextFrame = Math.min(Math.max(nextFrame, rangeMin), rangeMax);
             }
         } else if (selectedAnimation) {
             nextFrame = startFrame;

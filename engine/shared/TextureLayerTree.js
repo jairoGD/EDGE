@@ -109,6 +109,16 @@ function normalizeVertexColorAttribute(value, fallback = DEFAULT_VERTEX_COLOR_AT
     return /^[A-Za-z_][A-Za-z0-9_]*$/.test(raw) ? raw : fallback;
 }
 
+function normalizeAnimationFps(value, fallback = 8) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    const absValue = Math.abs(numeric);
+    if (absValue >= 0.1) return numeric;
+    if (numeric < 0) return -0.1;
+    if (numeric > 0) return 0.1;
+    return fallback;
+}
+
 function normalizeLayerOpticsSceneResolution(value, fallback = DEFAULT_LAYER_OPTICS_SCENE_RESOLUTION) {
     const numeric = clampInteger(value, fallback, 16);
     if (numeric <= 64) return 64;
@@ -196,8 +206,8 @@ export function isTextureLayerFolder(node) {
 function normalizeTextureLayerAnimation(animation, index) {
     const safeName = normalizeLayerName(animation && animation.name, `Animation ${index + 1}`);
     const startFrame = clampInteger(animation && animation.startFrame, 1, 1);
-    const endFrame = Math.max(startFrame, clampInteger(animation && animation.endFrame, startFrame, 1));
-    const fpsValue = clampNumber(animation && animation.fps, 8, 0.1);
+    const endFrame = clampInteger(animation && animation.endFrame, startFrame, 1);
+    const fpsValue = normalizeAnimationFps(animation && animation.fps, 8);
     return {
         name: safeName,
         startFrame,

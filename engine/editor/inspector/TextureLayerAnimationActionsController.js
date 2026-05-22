@@ -60,6 +60,16 @@ export function createTextureLayerAnimationActionsController(options = {}) {
         return engine.materialCache.get(engine.absolutizePath(matPath));
     }
 
+    function normalizeAnimationFps(value, fallback = 8) {
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) return fallback;
+        const absValue = Math.abs(numericValue);
+        if (absValue >= 0.1) return numericValue;
+        if (numericValue < 0) return -0.1;
+        if (numericValue > 0) return 0.1;
+        return fallback;
+    }
+
     function ensureTextureLayerTree(material) {
         if (!material) return [];
         material.userData = material.userData || {};
@@ -242,15 +252,12 @@ export function createTextureLayerAnimationActionsController(options = {}) {
 
         if (prop === 'startFrame') {
             animation.startFrame = clampTextureLayerFrame(value, totalFrames, 1);
-            if (animation.endFrame < animation.startFrame) animation.endFrame = animation.startFrame;
         } else if (prop === 'endFrame') {
             const startFrame = clampTextureLayerFrame(animation.startFrame, totalFrames, 1);
             animation.startFrame = startFrame;
             animation.endFrame = clampTextureLayerFrame(value, totalFrames, startFrame);
-            if (animation.endFrame < startFrame) animation.endFrame = startFrame;
         } else if (prop === 'fps') {
-            const fpsValue = Number(value);
-            animation.fps = Number.isFinite(fpsValue) ? Math.max(0.1, fpsValue) : 8;
+            animation.fps = normalizeAnimationFps(value, 8);
         } else if (prop === 'loop') {
             animation.loop = !!value;
         }

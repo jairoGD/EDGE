@@ -80,6 +80,16 @@ export function createTextureLayerAnimationController(options = {}) {
         return Math.min(Math.max(safeValue, 1), Math.max(1, totalFrames));
     }
 
+    function uiNormalizeAnimationFps(value, fallback = 8) {
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) return fallback;
+        const absValue = Math.abs(numericValue);
+        if (absValue >= 0.1) return numericValue;
+        if (numericValue < 0) return -0.1;
+        if (numericValue > 0) return 0.1;
+        return fallback;
+    }
+
     function uiLayerSupportsTextureAnimation(layer) {
         const mappingType = Number(layer && layer.mappingType);
         const blendMode = Number(layer && layer.blendMode);
@@ -103,12 +113,11 @@ export function createTextureLayerAnimationController(options = {}) {
         layer.spriteAnimations = rawAnimations.map((animation, animationIndex) => {
             const startFrame = uiClampTextureLayerFrame(animation && animation.startFrame, totalFrames, 1);
             const requestedEndFrame = uiClampTextureLayerFrame(animation && animation.endFrame, totalFrames, startFrame);
-            const fpsValue = Number(animation && animation.fps);
             return {
                 name: (animation && typeof animation.name === 'string' && animation.name.trim()) ? animation.name.trim() : `Animation ${animationIndex + 1}`,
                 startFrame,
-                endFrame: Math.max(startFrame, requestedEndFrame),
-                fps: Number.isFinite(fpsValue) ? Math.max(0.1, fpsValue) : 8,
+                endFrame: requestedEndFrame,
+                fps: uiNormalizeAnimationFps(animation && animation.fps, 8),
                 loop: animation && animation.loop !== undefined ? !!animation.loop : true
             };
         });

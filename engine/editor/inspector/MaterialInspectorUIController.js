@@ -611,20 +611,26 @@ export function createMaterialInspectorUIController(options = {}) {
                 const selectedAnimationName = selectedAnimation && typeof selectedAnimation.name === 'string' && selectedAnimation.name.trim() ? selectedAnimation.name.trim() : `Animation ${activeAnimationIndex + 1}`;
                 const selectedAnimationNameValue = selectedAnimation ? escapeInspectorHtml(selectedAnimationName) : '';
                 const selectedAnimationStart = selectedAnimation ? Math.min(Math.max(Math.floor(Number(selectedAnimation.startFrame) || 1), 1), spriteTotalFrames) : 1;
-                const selectedAnimationEndRequested = selectedAnimation ? Math.min(Math.max(Math.floor(Number(selectedAnimation.endFrame) || selectedAnimationStart), 1), spriteTotalFrames) : selectedAnimationStart;
-                const selectedAnimationEnd = Math.max(selectedAnimationStart, selectedAnimationEndRequested);
+                const selectedAnimationEnd = selectedAnimation ? Math.min(Math.max(Math.floor(Number(selectedAnimation.endFrame) || selectedAnimationStart), 1), spriteTotalFrames) : selectedAnimationStart;
                 const selectedAnimationFpsValue = selectedAnimation ? Number(selectedAnimation.fps) : 8;
-                const selectedAnimationFps = Number.isFinite(selectedAnimationFpsValue) ? Math.max(0.1, selectedAnimationFpsValue) : 8;
+                const selectedAnimationFps = Number.isFinite(selectedAnimationFpsValue)
+                    ? (Math.abs(selectedAnimationFpsValue) >= 0.1
+                        ? selectedAnimationFpsValue
+                        : (selectedAnimationFpsValue < 0 ? -0.1 : (selectedAnimationFpsValue > 0 ? 0.1 : 8)))
+                    : 8;
                 const selectedAnimationLoop = selectedAnimation ? (selectedAnimation.loop !== false) : true;
                 const animationListItems = spriteAnimations.map((animation, animationIndex) => {
                     const isAnimationSelected = animationIndex === activeAnimationIndex;
                     const animationName = (animation && typeof animation.name === 'string' && animation.name.trim()) ? animation.name.trim() : `Animation ${animationIndex + 1}`;
                     const animationNameHtml = escapeInspectorHtml(animationName);
                     const animationStart = Math.min(Math.max(Math.floor(Number(animation && animation.startFrame) || 1), 1), spriteTotalFrames);
-                    const animationEndRequested = Math.min(Math.max(Math.floor(Number(animation && animation.endFrame) || animationStart), 1), spriteTotalFrames);
-                    const animationEnd = Math.max(animationStart, animationEndRequested);
+                    const animationEnd = Math.min(Math.max(Math.floor(Number(animation && animation.endFrame) || animationStart), 1), spriteTotalFrames);
                     const animationFpsValue = Number(animation && animation.fps);
-                    const animationFps = Number.isFinite(animationFpsValue) ? Math.max(0.1, animationFpsValue) : 8;
+                    const animationFps = Number.isFinite(animationFpsValue)
+                        ? (Math.abs(animationFpsValue) >= 0.1
+                            ? animationFpsValue
+                            : (animationFpsValue < 0 ? -0.1 : (animationFpsValue > 0 ? 0.1 : 8)))
+                        : 8;
                     const animationLoopText = animation && animation.loop === false ? 'Once' : 'Loop';
                     return `
                         <div onclick="window.uiSelectLayerAnimation('${absPath.replace(/'/g, "\\'")}', '${selectedLayerPathJs}', ${animationIndex})"
@@ -852,7 +858,7 @@ export function createMaterialInspectorUIController(options = {}) {
                             <div style="display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; align-items:end;">
                                 <div class="ins-field">
                                     <label class="ins-label" style="font-size:10px;">Speed (FPS)</label>
-                                    <input type="number" min="0.1" step="0.1" value="${selectedAnimationFps.toFixed(1)}"
+                                    <input type="number" step="0.1" value="${selectedAnimationFps.toFixed(1)}"
                                            oninput="window.uiUpdateLayerAnimationProperty('${absPath.replace(/'/g, "\\'")}', '${selectedLayerPathJs}', ${activeAnimationIndex}, 'fps', parseFloat(this.value))"
                                            onchange="if (window.refreshInspector) window.refreshInspector();"
                                            class="ins-input" style="width:100%; text-align:right;">

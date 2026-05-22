@@ -17,6 +17,16 @@ export class Transform2DNodeExecutionService {
         return { ownerTargetValue, hasExplicitOwnerTarget, ownerObject };
     }
 
+    _normalizeAnimationFps(value, fallback = 8) {
+        const fallbackMagnitude = Math.max(0.1, Math.abs(Number(fallback) || 8));
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return fallbackMagnitude;
+        if (numeric === 0) return fallbackMagnitude;
+        const sign = numeric < 0 ? -1 : 1;
+        const magnitude = Math.max(0.1, Math.abs(numeric));
+        return sign * magnitude;
+    }
+
     _handleSet2DAnimation(node, runtime) {
         const materialName = runtime.resolveData(node, 'materialName');
         const animationName = runtime.resolveData(node, 'animationName');
@@ -193,7 +203,7 @@ export class Transform2DNodeExecutionService {
         runtime.apply2DAnimationMutation(materialName, animationName, ({ animation }) => {
             if (!animation) return false;
             animation.startFrame = nextStart;
-            animation.endFrame = Math.max(nextEndRaw, animation.startFrame);
+            animation.endFrame = nextEndRaw;
             return true;
         }, { resetPlayback: true, ownerObject });
 
@@ -203,7 +213,7 @@ export class Transform2DNodeExecutionService {
         ), nextStart, ownerObject);
         data.endFrame = runtime.read2DAnimationValue(materialName, animationName, ({ animation }) => (
             animation ? Math.max(1, Math.floor(Number(animation.endFrame) || 1)) : undefined
-        ), Math.max(nextEndRaw, nextStart), ownerObject);
+        ), nextEndRaw, ownerObject);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
@@ -213,7 +223,7 @@ export class Transform2DNodeExecutionService {
         const animationName = runtime.resolveData(node, 'animationName');
         const ownerObject = runtime.resolve2DAnimationOwner(node);
         runtime.resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName, ownerObject);
-        const nextFps = Math.max(0.1, Number(runtime.resolveData(node, 'fps')) || 0.1);
+        const nextFps = this._normalizeAnimationFps(runtime.resolveData(node, 'fps'), 8);
         runtime.apply2DAnimationMutation(materialName, animationName, ({ animation }) => {
             if (!animation) return false;
             animation.fps = nextFps;
@@ -222,7 +232,7 @@ export class Transform2DNodeExecutionService {
 
         const data = this._ensureNodeData(node);
         data.fps = runtime.read2DAnimationValue(materialName, animationName, ({ animation }) => (
-            animation ? Math.max(0.1, Number(animation.fps) || 0.1) : undefined
+            animation ? this._normalizeAnimationFps(animation.fps, nextFps) : undefined
         ), nextFps, ownerObject);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
