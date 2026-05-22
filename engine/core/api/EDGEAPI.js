@@ -25,6 +25,25 @@ export class EDGEAPI {
         this._tmpOffsetVec = new THREE.Vector3();
     }
 
+    _coerceBoolean(value, fallback = false) {
+        if (value === undefined || value === null) return !!fallback;
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : !!fallback;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return !!fallback;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     // --- TRANSFORMS ---
 
     move(obj, x, y, z, isGlobal = true) {
@@ -70,9 +89,10 @@ export class EDGEAPI {
     playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth') {
         if (obj && obj.playAction) {
             const nextSpeed = Number(speed);
+            const loopEnabled = this._coerceBoolean(loop, true);
             return obj.playAction(
                 actionName,
-                !!loop,
+                loopEnabled,
                 Number.isFinite(nextSpeed) ? nextSpeed : 1,
                 parseFloat(blendIn) || 0,
                 parseFloat(blendOut) || 0,

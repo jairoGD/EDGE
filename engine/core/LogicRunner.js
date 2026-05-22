@@ -1302,7 +1302,18 @@ export class LogicRunner {
             '_EDGEPlayActionSelectionKey',
             '_EDGEPlayActionSeenLoopVersion',
             '_EDGEPlayActionSeenFinishedVersion',
-            '_EDGEPlayActionPrevFrame'
+            '_EDGEPlayActionPrevFrame',
+            '_EDGEPlayActionOneShotKey',
+            '_EDGEPlayActionOneShotConsumed',
+            '_EDGEPlayActionRunVersion',
+            '_EDGEPlayActionFinishedRunVersion',
+            '_EDGEPlayActionAwaitingStart',
+            '_EDGEPlayActionStartGuardInitialized',
+            '_EDGEPlayActionStartGuardNeedsDeparture',
+            '_EDGEPlayActionStartGuardBaselineFrame',
+            '_EDGEPlayActionStartGuardBaselineTime',
+            '_EDGEPlayActionOneShotLastFrame',
+            '_EDGEPlayActionOneShotLastSerial'
         ];
 
         states.forEach((state) => {
@@ -2137,7 +2148,51 @@ export class LogicRunner {
 {
     const playActionName = ${actionName};
     const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const __playActionLoopRaw_${nid} = ${loop};
+    const __playActionLoop_${nid} = (engine && engine.logicRunner && typeof engine.logicRunner._coerceLogicBooleanValue === 'function')
+        ? engine.logicRunner._coerceLogicBooleanValue(__playActionLoopRaw_${nid})
+        : !!__playActionLoopRaw_${nid};
+    const __currentFrame_${nid} = Number(context && context.executionFrame) || 0;
+    const __previousFrame_${nid} = Number(node_${nid}_data._EDGEPlayActionOneShotLastFrame) || 0;
+    if (__currentFrame_${nid} > 0 && __previousFrame_${nid} > 0 && __currentFrame_${nid} > (__previousFrame_${nid} + 1)) {
+        node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        node_${nid}_data._EDGEPlayActionOneShotKey = '';
+    }
+    if (__currentFrame_${nid} > 0) node_${nid}_data._EDGEPlayActionOneShotLastFrame = __currentFrame_${nid};
+    let __shouldExecutePlayAction_${nid} = true;
     if (target) {
+        const __targetKey_${nid} = target && target.uuid ? String(target.uuid) : '';
+        const __actionKey_${nid} = String(playActionName == null ? '' : playActionName).trim().toLowerCase();
+        const __latchKey_${nid} = __targetKey_${nid} + '::' + __actionKey_${nid} + '::' + (__playActionLoop_${nid} ? 'loop' : 'once');
+        const __previousKey_${nid} = String(node_${nid}_data._EDGEPlayActionOneShotKey || '');
+        if (__latchKey_${nid} !== __previousKey_${nid}) {
+            node_${nid}_data._EDGEPlayActionOneShotKey = __latchKey_${nid};
+            node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        }
+        if (!__playActionLoop_${nid}) {
+            if (node_${nid}_data._EDGEPlayActionOneShotConsumed) {
+                __shouldExecutePlayAction_${nid} = false;
+            } else {
+                node_${nid}_data._EDGEPlayActionOneShotConsumed = true;
+            }
+        } else {
+            node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        }
+    }
+    if (target && __shouldExecutePlayAction_${nid}) {
+        if (!__playActionLoop_${nid}) {
+            const __nextRunVersion_${nid} = (Number(node_${nid}_data._EDGEPlayActionRunVersion) || 0) + 1;
+            node_${nid}_data._EDGEPlayActionRunVersion = __nextRunVersion_${nid};
+            node_${nid}_data._EDGEPlayActionAwaitingStart = true;
+            node_${nid}_data._EDGEPlayActionStartGuardInitialized = false;
+            node_${nid}_data._EDGEPlayActionStartGuardNeedsDeparture = false;
+            node_${nid}_data._EDGEPlayActionStartGuardBaselineFrame = NaN;
+            node_${nid}_data._EDGEPlayActionStartGuardBaselineTime = NaN;
+            const __finishedRunVersion_${nid} = Number(node_${nid}_data._EDGEPlayActionFinishedRunVersion) || 0;
+            if (__finishedRunVersion_${nid} >= __nextRunVersion_${nid}) {
+                node_${nid}_data._EDGEPlayActionFinishedRunVersion = __nextRunVersion_${nid} - 1;
+            }
+        }
         const speedValue = Number(${speed});
         const influenceValue = parseFloat(${influence});
         const modeValue = String(${mode} || '').trim().toLowerCase();
@@ -2154,7 +2209,7 @@ export class LogicRunner {
                 return normalized === 'true' || normalized === '1' || normalized === 'instant';
             })();
         const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
-        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);
@@ -3830,8 +3885,16 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const prevCtx = this.context;
         this._logicExecutionSerial = (Number(this._logicExecutionSerial) || 0) + 1;
         const executionSerial = this._logicExecutionSerial;
+        const rawExecutionFrame = Number(this.engine && this.engine._animationIntentFrame);
+        let executionFrame = (Number.isFinite(rawExecutionFrame) && rawExecutionFrame > 0)
+            ? Math.floor(rawExecutionFrame)
+            : 0;
+        if (executionFrame <= 0) {
+            this._logicFrameSerialFallback = (Number(this._logicFrameSerialFallback) || 0) + 1;
+            executionFrame = this._logicFrameSerialFallback;
+        }
         this.gameObject = gameObject;
-        this.context = { ...context, logicData, eventType, executionSerial };
+        this.context = { ...context, logicData, eventType, executionSerial, executionFrame };
 
         const mainIndex = this._ensureIndex(logicData);
         const index = mainIndex.states.get(stateId);
@@ -3860,7 +3923,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const compiled = wireTraceEnabled ? null : this.compile(logicData, eventType, stateId);
         if (compiled) {
             try {
-                compiled(this.engine, gameObject, { ...context, logicData });
+                compiled(this.engine, gameObject, {
+                    ...context,
+                    logicData,
+                    eventType,
+                    executionSerial,
+                    executionFrame
+                });
                 this.gameObject = prevGo;
                 this.context = prevCtx;
                 return;
@@ -4156,6 +4225,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return this.actionNodeExecution.handleNode(node, {
             skipFollow: !!skipFollow,
             executionSerial: Number((this.context && this.context.executionSerial) || 0),
+            executionFrame: Number((this.context && this.context.executionFrame) || 0),
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)

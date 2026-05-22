@@ -106,6 +106,8 @@ export class GameObject {
         this._lastLoopedActionTime = 0;
         this._mixerFinishedHandler = null;
         this._mixerLoopHandler = null;
+        this._heldAnimationPose = null;
+        this._heldAnimationPoseActionName = '';
 
         // Tag System
         this.tags = [];
@@ -218,6 +220,16 @@ export class GameObject {
         return Number.isFinite(fallbackWeight) ? Math.max(0, fallbackWeight) : 0;
     }
 
+    _isActionAffectingPose(action, runtime = null) {
+        if (!action) return false;
+        if (action.enabled === false) return false;
+        const weight = this._readActionEffectiveWeight(action);
+        if (weight > 1e-3) return true;
+        if (runtime && runtime.holdLastFrame) return true;
+        const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+        return !!running;
+    }
+
     _getOrCreateActionRuntime(name) {
         const key = String(name || '').trim();
         if (!key) return null;
@@ -230,7 +242,8 @@ export class GameObject {
                 influence: 1.0,
                 mode: 'replace',
                 interruptMode: 'smooth',
-                requestOrder: 0
+                requestOrder: 0,
+                holdLastFrame: false
             });
         }
         return this._actionRuntime.get(key);
@@ -247,6 +260,60 @@ export class GameObject {
         if (normalized === 'instant') return 'instant';
         if (normalized === 'responsive') return 'responsive';
         return 'smooth';
+    }
+
+    _clearHeldAnimationPose() {
+        this._heldAnimationPose = null;
+        this._heldAnimationPoseActionName = '';
+    }
+
+    _captureCurrentAnimationPose(actionName = '') {
+        if (!this.mesh || typeof this.mesh.traverse !== 'function') {
+            this._clearHeldAnimationPose();
+            return;
+        }
+
+        const entries = [];
+        this.mesh.traverse((node) => {
+            if (!node || node.isBone !== true) return;
+            entries.push({
+                uuid: String(node.uuid || ''),
+                position: node.position.clone(),
+                quaternion: node.quaternion.clone(),
+                scale: node.scale.clone()
+            });
+        });
+
+        if (entries.length === 0) {
+            this._clearHeldAnimationPose();
+            return;
+        }
+
+        this._heldAnimationPose = entries;
+        this._heldAnimationPoseActionName = String(actionName || '').trim();
+    }
+
+    _applyHeldAnimationPose() {
+        if (!Array.isArray(this._heldAnimationPose) || this._heldAnimationPose.length === 0) return;
+        if (!this.mesh || typeof this.mesh.traverse !== 'function') return;
+
+        const entryMap = new Map();
+        this._heldAnimationPose.forEach((entry) => {
+            if (!entry || !entry.uuid) return;
+            entryMap.set(entry.uuid, entry);
+        });
+        if (entryMap.size === 0) return;
+
+        this.mesh.traverse((node) => {
+            if (!node || node.isBone !== true) return;
+            const entry = entryMap.get(String(node.uuid || ''));
+            if (!entry) return;
+            node.position.copy(entry.position);
+            node.quaternion.copy(entry.quaternion);
+            node.scale.copy(entry.scale);
+            node.updateMatrix();
+            node.updateMatrixWorld(true);
+        });
     }
 
     _refreshActiveAction() {
@@ -295,6 +362,32 @@ export class GameObject {
                 this._actionFinishedVersion += 1;
                 const runtime = this._getOrCreateActionRuntime(finishedName);
                 if (runtime) runtime.exiting = false;
+
+                // Keep one-shot actions on the last sampled frame instead of falling back to bind pose.
+                if (finishedAction.loop === THREE.LoopOnce && finishedAction.clampWhenFinished) {
+                    if (runtime) runtime.holdLastFrame = true;
+                    if (typeof finishedAction.stopFading === 'function') finishedAction.stopFading();
+                    finishedAction.enabled = true;
+                    finishedAction.paused = true;
+                    finishedAction.timeScale = 0;
+                    const clip = (typeof finishedAction.getClip === 'function') ? finishedAction.getClip() : null;
+                    const duration = Number(clip && clip.duration);
+                    if (Number.isFinite(duration) && duration >= 0) finishedAction.time = duration;
+                    const holdWeightCandidate = runtime ? Number(runtime.influence) : NaN;
+                    const holdWeight = Number.isFinite(holdWeightCandidate)
+                        ? holdWeightCandidate
+                        : Math.max(this._readActionEffectiveWeight(finishedAction), Number(finishedAction.weight) || 0, 1);
+                    finishedAction.weight = holdWeight;
+                    if (typeof finishedAction.setEffectiveWeight === 'function') {
+                        finishedAction.setEffectiveWeight(holdWeight);
+                    } else {
+                        finishedAction._effectiveWeight = holdWeight;
+                    }
+                    this._captureCurrentAnimationPose(finishedName);
+                } else if (runtime) {
+                    runtime.holdLastFrame = false;
+                    this._clearHeldAnimationPose();
+                }
                 this._refreshActiveAction();
             };
             this.mixer.addEventListener('finished', this._mixerFinishedHandler);
@@ -466,14 +559,17 @@ export class GameObject {
 
         runtime.lastRequestedFrame = resolvedFrame;
         runtime.exiting = false;
+        runtime.holdLastFrame = false;
         runtime.blendOut = finalBlendOut;
         runtime.blendIn = finalBlendIn;
         runtime.influence = finalInfluence;
         runtime.mode = finalPlaybackMode;
         runtime.interruptMode = finalInterruptMode;
         runtime.requestOrder = this._actionRequestCount;
+        this._clearHeldAnimationPose();
 
         action.setLoop(wrapMode);
+        action.clampWhenFinished = (wrapMode === THREE.LoopOnce);
         action.setEffectiveTimeScale(finalSpeed);
 
         if (wasExiting && typeof action.stopFading === 'function') {
@@ -536,11 +632,11 @@ export class GameObject {
 
             const runtime = this._getOrCreateActionRuntime(actionName);
             const requestedThisFrame = runtime && runtime.lastRequestedFrame === resolvedFrame;
-            const running = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
+            const affectingPose = this._isActionAffectingPose(action, runtime);
             const isOverlay = runtime && runtime.mode === 'overlay';
             const keepThisReplaceAction = requestedThisFrame && actionName === keepReplaceActionName;
 
-            if (hasFrameRequests && hasReplaceRequests && !isOverlay && running && runtime && !runtime.exiting && !keepThisReplaceAction) {
+            if (hasFrameRequests && hasReplaceRequests && !isOverlay && affectingPose && runtime && !runtime.exiting && !keepThisReplaceAction) {
                 let safeBlendOut = Math.max(0, Number(runtime.blendOut) || 0);
                 if (incomingInterruptMode === 'instant') {
                     safeBlendOut = 0;
@@ -552,17 +648,19 @@ export class GameObject {
                     if (typeof action.stopFading === 'function') action.stopFading();
                     action.fadeOut(safeBlendOut);
                     runtime.exiting = true;
+                    runtime.holdLastFrame = false;
                 } else {
                     if (typeof action.stopFading === 'function') action.stopFading();
                     try { action.stop(); } catch (_error) { /* ignored */ }
                     runtime.exiting = false;
+                    runtime.holdLastFrame = false;
                 }
             }
 
             if (runtime && runtime.exiting) {
-                const stillRunning = (typeof action.isRunning === 'function') ? action.isRunning() : !!action.enabled;
                 const weight = this._readActionEffectiveWeight(action);
-                if (!stillRunning || weight <= 1e-3) {
+                const stillAffectingPose = this._isActionAffectingPose(action, runtime);
+                if (!stillAffectingPose || weight <= 1e-3) {
                     try { action.stop(); } catch (_error) { /* ignored */ }
                     runtime.exiting = false;
                 }
@@ -570,6 +668,7 @@ export class GameObject {
         });
 
         this._refreshActiveAction();
+        if (!hasReplaceRequests) this._applyHeldAnimationPose();
     }
 
     stopAllAnimations(fadeTime = 0.2) {
@@ -662,11 +761,13 @@ export class GameObject {
             const action = this.actions ? this.actions[requestedName] : null;
             if (!action || typeof action.setLoop !== 'function') return false;
             action.setLoop(wrapMode);
+            action.clampWhenFinished = (wrapMode === THREE.LoopOnce);
             return true;
         }
 
         if (this._activeAction && typeof this._activeAction.setLoop === 'function') {
             this._activeAction.setLoop(wrapMode);
+            this._activeAction.clampWhenFinished = (wrapMode === THREE.LoopOnce);
             return true;
         }
 
