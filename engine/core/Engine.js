@@ -25,7 +25,7 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=198';
+import { LogicRunner } from './LogicRunner.js?v=199';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=59';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -121,6 +121,23 @@ export class Engine {
         this.preloader = new AssetPreloader(this);
         this.prefabRuntimeReady = new Set(); // Prefab path -> runtime assets warmed (scripts + models + nested refs)
         this.pendingPrefabRuntimeReady = new Map(); // Prefab path -> Promise
+        this.prefabRenderReady = new Set(); // Prefab path -> render-ready for hitch/flick-safe spawn reveal
+        this.pendingPrefabRenderReady = new Map(); // Prefab path -> Promise
+        this.prefabSpawnMetrics = new Map(); // Prefab path -> lightweight runtime telemetry
+        this.prefabSpawnUsageCount = new Map(); // Prefab path -> runtime spawn frequency
+        this.debugSpawnPrefabProfile = false;
+        this.spawnPrefabWarmupConfig = {
+            enabled: true,
+            instancesPerPrefab: 1,
+            maxPrefabs: 16,
+            maxMillisPerTick: 4,
+            tickDelayMs: 0,
+            warmupOnPrefabChange: true
+        };
+        this.debugSpawnPrefabWarmup = false;
+        this._spawnPrefabWarmupTask = null;
+        this._spawnPrefabWarmupRunId = 0;
+        this._spawnPrefabWarmupQueuePromise = Promise.resolve();
         this.directionalShadowOptimizer = new DirectionalShadowOptimizer(this);
         this.globalLogicHost = this._createGlobalLogicHost();
         this.globalLogicRuntime = null;
@@ -421,11 +438,16 @@ export class Engine {
 
     async start() {
         if (!this.isPlaying) {
+            this._cancelSpawnPrefabWarmupTask();
+            if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
+                this.prefabSpawnUsageCount.clear();
+            }
             await this.expandPrefabs();
             this.syncInputConfigs(); // Sync once before playing
             await this._ensureRuntimeGUIReadyForPlay();
             await this._prepareGlobalLogicForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
+            await this._warmupSpawnPrefabPoolBeforePlay();
             this._syncRuntimePhysicsStateBeforePlay();
 
 
@@ -707,7 +729,14 @@ export class Engine {
     }
 
     stop() {
+        this._cancelSpawnPrefabWarmupTask();
         this.isPlaying = false;
+        if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
+            this.prefabSpawnUsageCount.clear();
+        }
+        if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
+            this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
+        }
         this.gameObjects.forEach((go) => {
             if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                 go.resetParticleEmitterRuntime(true);
@@ -6085,6 +6114,8 @@ export class Engine {
         const absolutePath = this.absolutizePath(normalizedPath);
         if (this.prefabRuntimeReady) this.prefabRuntimeReady.delete(normalizedPath);
         if (this.pendingPrefabRuntimeReady) this.pendingPrefabRuntimeReady.delete(normalizedPath);
+        if (this.prefabRenderReady) this.prefabRenderReady.delete(normalizedPath);
+        if (this.pendingPrefabRenderReady) this.pendingPrefabRenderReady.delete(normalizedPath);
 
         if (typeof this.preloader.invalidateAsset === 'function') {
             return this.preloader.invalidateAsset(absolutePath, options);
@@ -6112,6 +6143,12 @@ export class Engine {
         if (!normalizedPath) return;
 
         this.invalidatePrefabDefinition(normalizedPath, { clearPending: true });
+        if (this.logicRunner && typeof this.logicRunner.invalidateSpawnPrefabPoolPath === 'function') {
+            this.logicRunner.invalidateSpawnPrefabPoolPath(normalizedPath, {
+                removeIdleInstances: true,
+                detachActiveEntries: true
+            });
+        }
 
         const shouldPrewarm = options && options.prewarm !== false;
         if (shouldPrewarm) {
@@ -6120,6 +6157,16 @@ export class Engine {
 
         if (this.isEditorMode && options && options.refreshProxyVisuals !== false) {
             await this.refreshAllPrefabProxyVisuals();
+        }
+
+        if (
+            this.isPlaying
+            && this.spawnPrefabWarmupConfig
+            && this.spawnPrefabWarmupConfig.warmupOnPrefabChange !== false
+            && options
+            && options.runtimeWarmup !== false
+        ) {
+            this._queueSpawnPrefabWarmupPaths([normalizedPath]);
         }
     }
 
@@ -6150,6 +6197,31 @@ export class Engine {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.prefabRuntimeReady) return false;
         return this.prefabRuntimeReady.has(normalizedPath);
+    }
+
+    isPrefabRenderReady(prefabRef) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabRenderReady) return false;
+        return this.prefabRenderReady.has(normalizedPath);
+    }
+
+    markPrefabRenderReady(prefabRef, ready = true) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabRenderReady) return false;
+        if (ready) this.prefabRenderReady.add(normalizedPath);
+        else this.prefabRenderReady.delete(normalizedPath);
+        return true;
+    }
+
+    recordSpawnPrefabUsage(prefabRef, amount = 1) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabSpawnUsageCount) return 0;
+        const increment = Math.max(0, Number(amount) || 0);
+        if (increment <= 0) return this.prefabSpawnUsageCount.get(normalizedPath) || 0;
+        const current = this.prefabSpawnUsageCount.get(normalizedPath) || 0;
+        const next = current + increment;
+        this.prefabSpawnUsageCount.set(normalizedPath, next);
+        return next;
     }
 
     ensurePrefabRuntimeReady(prefabRef, options = {}) {
@@ -7204,6 +7276,9 @@ export class Engine {
     removeGameObject(go) {
         if (typeof go === 'string') go = this.getGameObjectByUUID(go) || this.getGameObjectByName(go);
         if (!go) return;
+        if (this.logicRunner && typeof this.logicRunner.onGameObjectRemoved === 'function') {
+            this.logicRunner.onGameObjectRemoved(go);
+        }
         go.__removedFromEngine = true;
         go._meshLoadToken = (Number(go._meshLoadToken) || 0) + 1;
 
@@ -7296,6 +7371,9 @@ export class Engine {
     }
 
     clearScene() {
+        if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
+            this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
+        }
         // Correctly remove all GameObjects using removeGameObject to trigger cleanup hooks
         const objectsToRemove = [...this.gameObjects];
         objectsToRemove.forEach(go => {
@@ -14365,6 +14443,167 @@ export class Engine {
                 return null;
             })
         )));
+    }
+
+    _collectSpawnPrefabUsageFromLogicJson(logicJson, usageMap = new Map()) {
+        if (!logicJson || typeof logicJson !== 'object') return usageMap;
+
+        let nodes = [];
+        if (Array.isArray(logicJson.states)) {
+            logicJson.states.forEach((state) => {
+                if (state && Array.isArray(state.nodes)) nodes.push(...state.nodes);
+            });
+        } else if (Array.isArray(logicJson.nodes)) {
+            nodes = logicJson.nodes;
+        }
+
+        nodes.forEach((node) => {
+            if (!node || node.type !== 'EDGE-add-objects') return;
+            const rawPath = node && node.data ? node.data.prefabPath : '';
+            if (typeof rawPath !== 'string') return;
+            const normalizedPath = this.normalizePrefabAssetPath(rawPath);
+            if (!normalizedPath) return;
+            const current = usageMap.get(normalizedPath) || 0;
+            usageMap.set(normalizedPath, current + 1);
+        });
+
+        return usageMap;
+    }
+
+    _collectAutoSpawnPrefabWarmupCandidates() {
+        const usageMap = new Map();
+
+        (this.gameObjects || []).forEach((go) => {
+            if (!go || !Array.isArray(go.scripts)) return;
+            go.scripts.forEach((script) => {
+                const logicJson = script && script.instance && script.instance._json ? script.instance._json : null;
+                if (!logicJson) return;
+                this._collectSpawnPrefabUsageFromLogicJson(logicJson, usageMap);
+            });
+        });
+
+        const globalLogicJson = this.globalLogicRuntime
+            && this.globalLogicRuntime.instance
+            && this.globalLogicRuntime.instance._json
+            ? this.globalLogicRuntime.instance._json
+            : null;
+        if (globalLogicJson) {
+            this._collectSpawnPrefabUsageFromLogicJson(globalLogicJson, usageMap);
+        }
+
+        const runtimeUsage = this.prefabSpawnUsageCount || new Map();
+        const telemetry = this.prefabSpawnMetrics || new Map();
+        const allPaths = new Set([
+            ...Array.from(usageMap.keys()),
+            ...Array.from(runtimeUsage.keys())
+        ]);
+
+        const ranked = Array.from(allPaths)
+            .map((path) => {
+                const logicCount = usageMap.get(path) || 0;
+                const runtimeCount = runtimeUsage.get(path) || 0;
+                const metric = telemetry.get(path) || null;
+                const sampleCount = Number(metric && metric.samples) || 0;
+                const score = (logicCount * 1000000) + (runtimeCount * 1000) + sampleCount;
+                return { path, score };
+            })
+            .sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return String(a.path).localeCompare(String(b.path));
+            })
+            .map((entry) => entry.path);
+
+        return ranked;
+    }
+
+    _cancelSpawnPrefabWarmupTask() {
+        if (this._spawnPrefabWarmupTask && typeof this._spawnPrefabWarmupTask === 'object') {
+            this._spawnPrefabWarmupTask.cancelled = true;
+        }
+        this._spawnPrefabWarmupTask = null;
+        this._spawnPrefabWarmupQueuePromise = Promise.resolve();
+    }
+
+    _queueSpawnPrefabWarmupPaths(prefabPaths = []) {
+        const normalizedPaths = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+        if (normalizedPaths.length === 0) return;
+        if (!this.isPlaying) return;
+
+        const queueRun = async () => {
+            if (!this.isPlaying) return null;
+            const cfg = this.spawnPrefabWarmupConfig || {};
+            if (cfg.enabled === false) return null;
+            return this._warmupSpawnPrefabPoolForPaths(normalizedPaths, {
+                maxPrefabs: normalizedPaths.length
+            });
+        };
+
+        const previous = this._spawnPrefabWarmupQueuePromise || Promise.resolve();
+        const next = previous
+            .catch(() => null)
+            .then(queueRun)
+            .catch((error) => {
+                console.warn('[EDGE] Spawn prefab warmup queue failed:', error);
+                return null;
+            });
+        this._spawnPrefabWarmupQueuePromise = next;
+    }
+
+    async _warmupSpawnPrefabPoolForPaths(prefabPaths = [], options = {}) {
+        if (!this.logicRunner || typeof this.logicRunner.prewarmSpawnPrefabPool !== 'function') return null;
+
+        const cfg = this.spawnPrefabWarmupConfig || {};
+        if (cfg.enabled === false) return null;
+
+        const candidates = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+        if (candidates.length === 0) return {
+            runId: this._spawnPrefabWarmupRunId,
+            candidates: 0,
+            selected: 0,
+            warmedInstances: 0,
+            skippedInstances: 0,
+            failedInstances: 0
+        };
+
+        this._cancelSpawnPrefabWarmupTask();
+        const runId = ++this._spawnPrefabWarmupRunId;
+        const cancelToken = { cancelled: false, runId };
+        this._spawnPrefabWarmupTask = cancelToken;
+
+        const result = await this.logicRunner.prewarmSpawnPrefabPool(candidates, {
+            instancesPerPrefab: options.instancesPerPrefab != null ? options.instancesPerPrefab : cfg.instancesPerPrefab,
+            maxPrefabs: options.maxPrefabs != null ? options.maxPrefabs : cfg.maxPrefabs,
+            maxMillisPerTick: options.maxMillisPerTick != null ? options.maxMillisPerTick : cfg.maxMillisPerTick,
+            tickDelayMs: options.tickDelayMs != null ? options.tickDelayMs : cfg.tickDelayMs,
+            cancelToken
+        });
+
+        if (this._spawnPrefabWarmupTask === cancelToken) {
+            this._spawnPrefabWarmupTask = null;
+        }
+
+        if (this.debugSpawnPrefabWarmup) {
+            console.debug('[EDGE][SpawnPrefabWarmup]', {
+                runId,
+                candidates: candidates.length,
+                ...result
+            });
+        }
+
+        return { runId, ...result };
+    }
+
+    async _warmupSpawnPrefabPoolBeforePlay() {
+        const candidates = this._collectAutoSpawnPrefabWarmupCandidates();
+        return this._warmupSpawnPrefabPoolForPaths(candidates);
     }
 
     _getSaveStorageRoot() {

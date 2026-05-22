@@ -29,7 +29,7 @@ export class PointLight {
 
         this.mesh.add(this.lightComponent);
 
-        if (window.engineRef && window.engineRef.isEditorMode) {
+        if (window.engineRef && window.engineRef.isEditorMode && !window.engineRef.isPlaying) {
             this.editorHelper = new THREE.PointLightHelper(this.lightComponent, 0.5);
             this.editorHelper.userData.isHelper = true;
             this.editorHelper.userData.gameObject = this;

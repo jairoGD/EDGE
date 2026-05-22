@@ -37,7 +37,7 @@ export class SpotLight {
         this.mesh.add(this.lightComponent);
 
         // Editor Visual: SpotLightHelper
-        if (window.engineRef && window.engineRef.isEditorMode) {
+        if (window.engineRef && window.engineRef.isEditorMode && !window.engineRef.isPlaying) {
             this.editorHelper = new THREE.SpotLightHelper(this.lightComponent);
             this.editorHelper.userData.isHelper = true;
             this.editorHelper.userData.gameObject = this; // Link for selection

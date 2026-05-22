@@ -108,6 +108,9 @@ export class LogicRunner {
         this._deferredSpawnPrefabFlushScheduled = false;
         this._pendingSpawnPrefabRequestsByPath = new Map();
         this._pendingSpawnPrefabEnsurePromises = new Map();
+        this._spawnPrefabProfileByPath = new Map();
+        this._spawnPrefabPoolByPath = new Map();
+        this._spawnPrefabPoolEntriesByRootUUID = new Map();
         this.spriteLayers = new SpriteLayerService(engine);
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
@@ -152,6 +155,61 @@ export class LogicRunner {
             y: Number(value.y) || 0,
             z: Number(value.z) || 0
         };
+    }
+
+    _nowMs() {
+        if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+            return performance.now();
+        }
+        return Date.now();
+    }
+
+    _waitForNextTick(delayMs = 0) {
+        return new Promise((resolve) => globalThis.setTimeout(resolve, Math.max(0, Number(delayMs) || 0)));
+    }
+
+    _beginSpawnPrefabProfile(prefabPath = '', runtimeState = null) {
+        const normalizedPath = String(prefabPath || '').trim();
+        const startedAtMs = this._nowMs();
+        if (runtimeState && typeof runtimeState === 'object') {
+            runtimeState._spawnProfileStartedAt = startedAtMs;
+        }
+        return { prefabPath: normalizedPath, startedAtMs };
+    }
+
+    _finalizeSpawnPrefabProfile(profile = null, details = {}) {
+        if (!profile || !profile.prefabPath) return;
+        const elapsedMs = Math.max(0, this._nowMs() - Number(profile.startedAtMs || 0));
+        const pathKey = profile.prefabPath;
+
+        const previous = this._spawnPrefabProfileByPath.get(pathKey) || {
+            samples: 0,
+            totalMs: 0,
+            maxMs: 0
+        };
+        const samples = previous.samples + 1;
+        const totalMs = previous.totalMs + elapsedMs;
+        const maxMs = Math.max(previous.maxMs, elapsedMs);
+        const avgMs = totalMs / samples;
+        const next = { samples, totalMs, maxMs, avgMs };
+        this._spawnPrefabProfileByPath.set(pathKey, next);
+        if (this.engine && this.engine.prefabSpawnMetrics) {
+            this.engine.prefabSpawnMetrics.set(pathKey, {
+                ...next,
+                lastMs: elapsedMs,
+                ...details
+            });
+        }
+
+        if (this.engine && this.engine.debugSpawnPrefabProfile) {
+            console.debug('[EDGE][SpawnPrefabProfile]', {
+                prefabPath: pathKey,
+                elapsedMs: Number(elapsedMs.toFixed(2)),
+                avgMs: Number(avgMs.toFixed(2)),
+                maxMs: Number(maxMs.toFixed(2)),
+                samples
+            });
+        }
     }
 
     _buildQueuedSpawnPrefabRequest(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
@@ -5052,6 +5110,453 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return Array.isArray(created) ? created.filter(Boolean) : (created ? [created] : []);
     }
 
+    _isLiveGameObject(gameObject) {
+        if (!gameObject || !this.engine || !Array.isArray(this.engine.gameObjects)) return false;
+        return this.engine.gameObjects.includes(gameObject);
+    }
+
+    _isSpawnPoolEligible(createdRoots, options = {}) {
+        const allowNonPlaying = !!(options && options.allowNonPlaying);
+        if (!this.engine || (!this.engine.isPlaying && !allowNonPlaying)) return false;
+        if (!Array.isArray(createdRoots) || createdRoots.length !== 1) return false;
+        if (options.localEnabled) return false;
+        if (options.hasSpawnedPrefabActors) return false;
+
+        const root = createdRoots[0];
+        if (!root) return false;
+
+        const hierarchy = this.engine._collectGameObjectHierarchy(root);
+        if (!Array.isArray(hierarchy) || hierarchy.length === 0) return false;
+
+        for (let i = 0; i < hierarchy.length; i++) {
+            const instanceObject = hierarchy[i];
+            if (!instanceObject) return false;
+            if (instanceObject.type === 'PrefabActor') return false;
+            if (String(instanceObject.physicsType || 'NONE').toUpperCase() !== 'NONE') return false;
+            if (Array.isArray(instanceObject.scripts) && instanceObject.scripts.length > 0) return false;
+        }
+
+        return true;
+    }
+
+    _getOrCreateSpawnPrefabPoolBucket(prefabPath) {
+        const key = String(prefabPath || '').trim();
+        if (!key) return null;
+        if (!this._spawnPrefabPoolByPath.has(key)) {
+            this._spawnPrefabPoolByPath.set(key, { idle: [], active: new Set() });
+        }
+        return this._spawnPrefabPoolByPath.get(key);
+    }
+
+    _pruneSpawnPrefabPoolBucket(prefabPath) {
+        const key = String(prefabPath || '').trim();
+        if (!key || !this._spawnPrefabPoolByPath.has(key)) return;
+        const bucket = this._spawnPrefabPoolByPath.get(key);
+        if (!bucket) return;
+
+        bucket.idle = (Array.isArray(bucket.idle) ? bucket.idle : []).filter((entry) => {
+            if (!entry || !entry.rootUUID) return false;
+            const liveRoot = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!liveRoot || !this._isLiveGameObject(liveRoot)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry && entry.rootUUID ? entry.rootUUID : '');
+                return false;
+            }
+            return true;
+        });
+
+        const nextActive = new Set();
+        bucket.active.forEach((entry) => {
+            if (!entry || !entry.rootUUID) return;
+            const liveRoot = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!liveRoot || !this._isLiveGameObject(liveRoot)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                return;
+            }
+            nextActive.add(entry);
+        });
+        bucket.active = nextActive;
+    }
+
+    _registerSpawnedRootsIntoPool(prefabPath, spawnedRoots, spawnPosition = null) {
+        const key = String(prefabPath || '').trim();
+        if (!key || !Array.isArray(spawnedRoots) || spawnedRoots.length !== 1) return null;
+        const root = spawnedRoots[0];
+        if (!root || !root.uuid || !root.mesh) return null;
+
+        const existing = this._spawnPrefabPoolEntriesByRootUUID.get(root.uuid) || null;
+        if (existing && existing.prefabPath === key) {
+            const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+            if (bucket) {
+                bucket.active.add(existing);
+                bucket.idle = bucket.idle.filter((entry) => entry !== existing);
+            }
+            root.__spawnPoolPath = key;
+            return existing;
+        }
+
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+        if (!bucket) return null;
+
+        const offset = {
+            x: (Number(root.mesh.position.x) || 0) - (Number(spawnPosition && spawnPosition.x) || 0),
+            y: (Number(root.mesh.position.y) || 0) - (Number(spawnPosition && spawnPosition.y) || 0),
+            z: (Number(root.mesh.position.z) || 0) - (Number(spawnPosition && spawnPosition.z) || 0)
+        };
+        const entry = {
+            prefabPath: key,
+            rootUUID: root.uuid,
+            spawnOffset: offset,
+            baseQuaternion: {
+                x: Number(root.mesh.quaternion.x) || 0,
+                y: Number(root.mesh.quaternion.y) || 0,
+                z: Number(root.mesh.quaternion.z) || 0,
+                w: Number(root.mesh.quaternion.w) || 1
+            },
+            baseScale: {
+                x: Number(root.mesh.scale.x) || 1,
+                y: Number(root.mesh.scale.y) || 1,
+                z: Number(root.mesh.scale.z) || 1
+            }
+        };
+
+        root.__spawnPoolPath = key;
+        bucket.active.add(entry);
+        this._spawnPrefabPoolEntriesByRootUUID.set(root.uuid, entry);
+        return entry;
+    }
+
+    _borrowSpawnedRootsFromPool(prefabPath, spawnPosition) {
+        const key = String(prefabPath || '').trim();
+        if (!key) return null;
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+        if (!bucket || !Array.isArray(bucket.idle) || bucket.idle.length === 0) return null;
+
+        this._pruneSpawnPrefabPoolBucket(key);
+        while (bucket.idle.length > 0) {
+            const entry = bucket.idle.pop();
+            if (!entry || !entry.rootUUID) continue;
+            const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!root || !root.mesh || !this._isLiveGameObject(root)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                continue;
+            }
+
+            const spawnPos = spawnPosition || { x: 0, y: 0, z: 0 };
+            const offset = entry.spawnOffset || { x: 0, y: 0, z: 0 };
+            root.mesh.position.set(
+                (Number(spawnPos.x) || 0) + (Number(offset.x) || 0),
+                (Number(spawnPos.y) || 0) + (Number(offset.y) || 0),
+                (Number(spawnPos.z) || 0) + (Number(offset.z) || 0)
+            );
+            root.mesh.quaternion.set(
+                Number(entry.baseQuaternion && entry.baseQuaternion.x) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.y) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.z) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.w) || 1
+            );
+            root.mesh.scale.set(
+                Number(entry.baseScale && entry.baseScale.x) || 1,
+                Number(entry.baseScale && entry.baseScale.y) || 1,
+                Number(entry.baseScale && entry.baseScale.z) || 1
+            );
+            root.runtimeInvisible = false;
+            root.mesh.updateMatrixWorld(true);
+            this.engine.setGameObjectEnabled(root, true, { includeChildren: true });
+            this._syncSpawnedPhysicsTransforms([root]);
+            bucket.active.add(entry);
+            this._spawnPrefabPoolEntriesByRootUUID.set(root.uuid, entry);
+            return [root];
+        }
+
+        return null;
+    }
+
+    _tryReturnSpawnedRootToPool(root) {
+        if (!root || !root.uuid) return false;
+        const entry = this._spawnPrefabPoolEntriesByRootUUID.get(root.uuid);
+        if (!entry || !entry.prefabPath) return false;
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(entry.prefabPath);
+        if (!bucket) return false;
+        if (!this._isLiveGameObject(root)) return false;
+
+        this.engine.setGameObjectEnabled(root, false, { includeChildren: true });
+        root.runtimeInvisible = true;
+        this.engine._applyGameObjectVisibilityForCurrentMode(root);
+
+        bucket.active.delete(entry);
+        if (!bucket.idle.includes(entry)) {
+            bucket.idle.push(entry);
+        }
+        return true;
+    }
+
+    _detachSpawnPrefabPoolEntryByRootUUID(rootUUID) {
+        const key = String(rootUUID || '').trim();
+        if (!key) return false;
+        const entry = this._spawnPrefabPoolEntriesByRootUUID.get(key);
+        if (!entry || !entry.prefabPath) return false;
+
+        const bucket = this._spawnPrefabPoolByPath.get(entry.prefabPath) || null;
+        if (bucket) {
+            if (bucket.active instanceof Set) bucket.active.delete(entry);
+            if (Array.isArray(bucket.idle)) bucket.idle = bucket.idle.filter((idleEntry) => idleEntry !== entry);
+        }
+        this._spawnPrefabPoolEntriesByRootUUID.delete(key);
+        return true;
+    }
+
+    invalidateSpawnPrefabPoolPath(prefabPath, options = {}) {
+        const key = this.engine && typeof this.engine.normalizePrefabAssetPath === 'function'
+            ? this.engine.normalizePrefabAssetPath(prefabPath)
+            : String(prefabPath || '').trim();
+        if (!key) return { removedIdleRoots: 0, detachedActiveRoots: 0 };
+
+        const bucket = this._spawnPrefabPoolByPath.get(key);
+        if (!bucket) return { removedIdleRoots: 0, detachedActiveRoots: 0 };
+
+        const removeIdleInstances = !(options && options.removeIdleInstances === false);
+        const detachActiveEntries = !(options && options.detachActiveEntries === false);
+        let removedIdleRoots = 0;
+        let detachedActiveRoots = 0;
+
+        const idleEntries = Array.isArray(bucket.idle) ? [...bucket.idle] : [];
+        idleEntries.forEach((entry) => {
+            if (!entry || !entry.rootUUID) return;
+            const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (root) {
+                delete root.__spawnPoolPath;
+                if (removeIdleInstances && this._isLiveGameObject(root)) {
+                    this.engine.removeGameObjectRecursive(root);
+                    removedIdleRoots += 1;
+                }
+            }
+            this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+        });
+        bucket.idle = [];
+
+        if (detachActiveEntries && bucket.active instanceof Set) {
+            const activeEntries = Array.from(bucket.active);
+            activeEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) delete root.__spawnPoolPath;
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                bucket.active.delete(entry);
+                detachedActiveRoots += 1;
+            });
+        }
+
+        if ((!bucket.active || bucket.active.size === 0) && (!bucket.idle || bucket.idle.length === 0)) {
+            this._spawnPrefabPoolByPath.delete(key);
+        }
+
+        return { removedIdleRoots, detachedActiveRoots };
+    }
+
+    onGameObjectRemoved(go) {
+        if (!go || !go.uuid) return;
+        if (go.__spawnPoolPath) delete go.__spawnPoolPath;
+        this._detachSpawnPrefabPoolEntryByRootUUID(go.uuid);
+    }
+
+    clearSpawnPrefabPool(options = {}) {
+        const removeIdleInstances = !(options && options.removeIdleInstances === false);
+        let removedIdleRoots = 0;
+        let preservedActiveRoots = 0;
+
+        this._spawnPrefabPoolByPath.forEach((bucket) => {
+            if (!bucket) return;
+
+            const idleEntries = Array.isArray(bucket.idle) ? [...bucket.idle] : [];
+            idleEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) {
+                    delete root.__spawnPoolPath;
+                    if (removeIdleInstances && this._isLiveGameObject(root)) {
+                        this.engine.removeGameObjectRecursive(root);
+                        removedIdleRoots += 1;
+                    }
+                }
+                this._detachSpawnPrefabPoolEntryByRootUUID(entry.rootUUID);
+            });
+
+            bucket.idle = [];
+
+            const activeEntries = bucket.active instanceof Set ? Array.from(bucket.active) : [];
+            activeEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) delete root.__spawnPoolPath;
+                this._detachSpawnPrefabPoolEntryByRootUUID(entry.rootUUID);
+                preservedActiveRoots += 1;
+            });
+
+            bucket.active.clear();
+        });
+
+        this._spawnPrefabPoolByPath.clear();
+        this._spawnPrefabPoolEntriesByRootUUID.clear();
+        return { removedIdleRoots, preservedActiveRoots };
+    }
+
+    async prewarmSpawnPrefabPool(prefabPaths = [], options = {}) {
+        const uniquePaths = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.engine.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+
+        const instancesPerPrefab = Math.max(1, Number(options.instancesPerPrefab) || 1);
+        const maxPrefabs = Math.max(0, Number(options.maxPrefabs) || uniquePaths.length);
+        const maxMillisPerTick = Math.max(1, Number(options.maxMillisPerTick) || 4);
+        const tickDelayMs = Math.max(0, Number(options.tickDelayMs) || 0);
+        const cancelToken = options && typeof options.cancelToken === 'object' ? options.cancelToken : null;
+
+        const selectedPaths = uniquePaths.slice(0, maxPrefabs);
+        const result = {
+            candidates: uniquePaths.length,
+            selected: selectedPaths.length,
+            requestedInstances: selectedPaths.length * instancesPerPrefab,
+            warmedInstances: 0,
+            skippedInstances: 0,
+            failedInstances: 0,
+            cancelled: false
+        };
+        if (selectedPaths.length === 0) return result;
+
+        const shouldYieldTick = (tickStartedAt) => (this._nowMs() - tickStartedAt) >= maxMillisPerTick;
+        let tickStartedAt = this._nowMs();
+
+        for (let i = 0; i < selectedPaths.length; i++) {
+            const prefabPath = selectedPaths[i];
+            if (cancelToken && cancelToken.cancelled) {
+                result.cancelled = true;
+                break;
+            }
+
+            for (let count = 0; count < instancesPerPrefab; count++) {
+                if (cancelToken && cancelToken.cancelled) {
+                    result.cancelled = true;
+                    break;
+                }
+
+                while (this.engine && this.engine._physicsStepActive) {
+                    if (cancelToken && cancelToken.cancelled) {
+                        result.cancelled = true;
+                        break;
+                    }
+                    await this._waitForNextTick(0);
+                }
+                if (result.cancelled) break;
+
+                this._pruneSpawnPrefabPoolBucket(prefabPath);
+                const bucket = this._getOrCreateSpawnPrefabPoolBucket(prefabPath);
+                const idleCount = bucket && Array.isArray(bucket.idle) ? bucket.idle.length : 0;
+                if (idleCount >= instancesPerPrefab) {
+                    result.skippedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                let prefabData = this.engine.getCachedPrefabDefinition(prefabPath);
+                if (!prefabData) {
+                    try {
+                        prefabData = await this.engine.ensurePrefabRuntimeReady(prefabPath);
+                    } catch (_error) {
+                        prefabData = null;
+                    }
+                }
+
+                if (!prefabData) {
+                    result.failedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                const created = this.engine.instantiatePrefab(prefabData, { x: 0, y: -100000, z: 0 });
+                const createdRoots = this._collectSpawnedRoots(created);
+                const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+                const poolEligible = this._isSpawnPoolEligible(createdRoots, {
+                    localEnabled: false,
+                    hasSpawnedPrefabActors,
+                    allowNonPlaying: true
+                });
+
+                if (!poolEligible || createdRoots.length !== 1) {
+                    createdRoots.forEach((root) => {
+                        if (!root) return;
+                        this.engine.removeGameObjectRecursive(root);
+                    });
+                    result.skippedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                const root = createdRoots[0];
+                this.engine.setGameObjectEnabled(root, false, { includeChildren: true });
+                root.runtimeInvisible = true;
+                if (typeof this.engine._applyGameObjectVisibilityForCurrentMode === 'function') {
+                    this.engine._applyGameObjectVisibilityForCurrentMode(root);
+                }
+
+                if (typeof this.engine.ensureRenderableGeometryForRoots === 'function') {
+                    try {
+                        await this.engine.ensureRenderableGeometryForRoots(createdRoots);
+                    } catch (_error) {
+                        // Keep warm-up resilient; reveal pipeline still validates on real spawn.
+                    }
+                }
+
+                const entry = this._registerSpawnedRootsIntoPool(prefabPath, createdRoots, { x: 0, y: -100000, z: 0 });
+                if (!entry || !this._tryReturnSpawnedRootToPool(root)) {
+                    this.engine.removeGameObjectRecursive(root);
+                    result.failedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                if (typeof this.engine.markPrefabRenderReady === 'function') {
+                    this.engine.markPrefabRenderReady(prefabPath, true);
+                }
+                result.warmedInstances += 1;
+
+                if (shouldYieldTick(tickStartedAt)) {
+                    await this._waitForNextTick(tickDelayMs);
+                    tickStartedAt = this._nowMs();
+                }
+            }
+        }
+
+        return result;
+    }
+
     _rebuildSpawnedPhysics(createdRoots) {
         if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
         if (this.engine && this.engine._physicsStepActive) {
@@ -5074,6 +5579,154 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 }
             });
         });
+    }
+
+    _syncSpawnedPhysicsTransforms(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || typeof instanceObject.syncPhysicsToMesh !== 'function') return;
+                if (!instanceObject.body) return;
+                instanceObject.syncPhysicsToMesh();
+            });
+        });
+    }
+
+    _resolveLiveSpawnRoots(spawnedRoots) {
+        if (!this.engine || !Array.isArray(spawnedRoots)) return [];
+        return spawnedRoots
+            .map((root) => {
+                if (!root || !root.uuid || typeof this.engine.getGameObjectByUUID !== 'function') return null;
+                return this.engine.getGameObjectByUUID(root.uuid);
+            })
+            .filter(Boolean);
+    }
+
+    _stashAndHideSpawnedRoots(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+        spawnedRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || !instanceObject.mesh) return;
+                if (!instanceObject.__spawnVisibilityState) {
+                    instanceObject.__spawnVisibilityState = {
+                        meshVisible: instanceObject.mesh.visible !== false,
+                        runtimeInvisible: !!instanceObject.runtimeInvisible
+                    };
+                }
+                instanceObject.mesh.visible = false;
+                instanceObject.runtimeInvisible = true;
+            });
+        });
+    }
+
+    _restoreSpawnedRootsVisibility(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+        spawnedRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || !instanceObject.mesh) return;
+                const previous = instanceObject.__spawnVisibilityState || null;
+                if (previous) {
+                    instanceObject.mesh.visible = previous.meshVisible !== false;
+                    instanceObject.runtimeInvisible = !!previous.runtimeInvisible;
+                    delete instanceObject.__spawnVisibilityState;
+                } else {
+                    instanceObject.mesh.visible = true;
+                    instanceObject.runtimeInvisible = false;
+                }
+            });
+        });
+    }
+
+    _areSpawnedRootsRenderableReady(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return true;
+
+        for (let i = 0; i < spawnedRoots.length; i++) {
+            const root = spawnedRoots[i];
+            if (!root) continue;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            for (let j = 0; j < hierarchy.length; j++) {
+                const instanceObject = hierarchy[j];
+                if (!instanceObject) continue;
+                if (instanceObject._isMeshLoading === true) return false;
+            }
+        }
+
+        if (
+            this.engine
+            && typeof this.engine._collectRenderableMeshCandidatesFromRoots === 'function'
+            && typeof this.engine._getObjectsMissingRenderableGeometry === 'function'
+            && typeof this.engine._getObjectsWithRenderableCountMismatch === 'function'
+        ) {
+            const candidates = this.engine._collectRenderableMeshCandidatesFromRoots(spawnedRoots);
+            const missingGeometry = this.engine._getObjectsMissingRenderableGeometry(candidates);
+            const countMismatch = this.engine._getObjectsWithRenderableCountMismatch(candidates);
+            if (missingGeometry.length > 0 || countMismatch.length > 0) return false;
+        }
+
+        return true;
+    }
+
+    _scheduleRevealSpawnedRootsWhenReady(spawnedRoots, normalizedPath = '', runtimeState = null, profile = null) {
+        if (!this.engine || !Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+
+        const revealTask = async () => {
+            let liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+            if (liveRoots.length === 0) {
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_before_reveal' });
+                return;
+            }
+
+            if (typeof this.engine.ensureRenderableGeometryForRoots === 'function') {
+                try {
+                    await this.engine.ensureRenderableGeometryForRoots(liveRoots);
+                } catch (error) {
+                    console.warn('[EDGE] Spawn reveal readiness check failed:', error);
+                }
+            }
+
+            const startedAt = this._nowMs();
+            const maxWaitMs = 2500;
+            while ((this._nowMs() - startedAt) < maxWaitMs) {
+                liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+                if (liveRoots.length === 0) {
+                    if (runtimeState) runtimeState._spawnHiddenPending = false;
+                    this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_during_reveal_wait' });
+                    return;
+                }
+                if (this._areSpawnedRootsRenderableReady(liveRoots)) break;
+                await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+            }
+
+            liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+            if (liveRoots.length === 0) {
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_before_visibility_restore' });
+                return;
+            }
+            this._restoreSpawnedRootsVisibility(liveRoots);
+            if (normalizedPath && typeof this.engine.markPrefabRenderReady === 'function') {
+                this.engine.markPrefabRenderReady(normalizedPath, true);
+            }
+            if (runtimeState) runtimeState._spawnHiddenPending = false;
+            this._finalizeSpawnPrefabProfile(profile, { stage: 'revealed' });
+        };
+
+        globalThis.setTimeout(() => {
+            revealTask().catch((error) => {
+                const liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+                if (liveRoots.length > 0) this._restoreSpawnedRootsVisibility(liveRoots);
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                console.error('[EDGE] Spawn reveal pipeline failed:', error);
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'reveal_failed' });
+            });
+        }, 0);
     }
 
     _markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken) {
@@ -5128,7 +5781,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
             liveRoots.forEach((liveRoot) => {
                 if (!liveRoot) return;
-                this.engine.removeGameObjectRecursive(liveRoot);
+                if (!this._tryReturnSpawnedRootToPool(liveRoot)) {
+                    this.engine.removeGameObjectRecursive(liveRoot);
+                }
             });
             this._clearRuntimeSpawnToken(spawnToken);
         }, delayMs);
@@ -5241,7 +5896,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     ? this.engine.getGameObjectByUUID(root.uuid)
                     : null;
                 if (!liveRoot) return;
-                this.engine.removeGameObjectRecursive(liveRoot);
+                if (!this._tryReturnSpawnedRootToPool(liveRoot)) {
+                    this.engine.removeGameObjectRecursive(liveRoot);
+                }
             }, delayMs);
         });
     }
@@ -5262,12 +5919,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         const normalizedPath = this.engine.normalizePrefabAssetPath(prefabRef);
+        const spawnProfile = this._beginSpawnPrefabProfile(normalizedPath || prefabRef || '', runtimeState);
         if (!normalizedPath) {
             if (runtimeState && !runtimeState._missingPrefabRefWarned) {
                 this._emitLogicDiagnostic('warn', 'logic.spawnPrefab.missingAsset');
                 runtimeState._missingPrefabRefWarned = true;
             }
             if (runtimeState) runtimeState.addedObject = null;
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'missing_ref' });
             return null;
         }
 
@@ -5293,29 +5952,55 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 runtimeState._prefabNotReadyWarned = true;
             }
             if (runtimeState) runtimeState.addedObject = null;
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'awaiting_runtime_ready' });
             return null;
         }
 
         const spawnPosition = this._resolveSpawnPosition(atObjectInput, positionInput, offsetInput);
-        const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
-        const createdRoots = this._collectSpawnedRoots(created);
+        let createdRoots = null;
+        if (!localEnabled) {
+            const borrowedRoots = this._borrowSpawnedRootsFromPool(normalizedPath, spawnPosition);
+            if (Array.isArray(borrowedRoots) && borrowedRoots.length > 0) {
+                createdRoots = borrowedRoots;
+            }
+        }
+
+        if (!createdRoots) {
+            const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
+            createdRoots = this._collectSpawnedRoots(created);
+        }
         const primaryRoot = createdRoots.length > 0 ? createdRoots[0] : null;
         const spawnToken = `spawn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
         this._markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken);
         this._applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, !!localEnabled);
-        this._rebuildSpawnedPhysics(createdRoots);
+        this._syncSpawnedPhysicsTransforms(createdRoots);
         this.engine.primeRuntimeScriptsForRoots(createdRoots);
 
         const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+        const poolEligible = this._isSpawnPoolEligible(createdRoots, {
+            localEnabled: !!localEnabled,
+            hasSpawnedPrefabActors
+        });
+        if (poolEligible) {
+            this._registerSpawnedRootsIntoPool(normalizedPath, createdRoots, spawnPosition);
+        }
         if (hasSpawnedPrefabActors && this.engine && this.engine.isPlaying) {
             const preserveTokenForLifetime = (Number(lifeTimeMs) || 0) > 0;
             this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveTokenForLifetime);
             this._scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs);
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_prefab_actor' });
         } else {
-            if (this.engine && typeof this.engine.ensureRenderableGeometryForRoots === 'function' && createdRoots.length > 0) {
+            if (this.engine && this.engine.isPlaying && createdRoots.length > 0) {
+                this._stashAndHideSpawnedRoots(createdRoots);
+                if (runtimeState) runtimeState._spawnHiddenPending = true;
+                this._scheduleRevealSpawnedRootsWhenReady(createdRoots, normalizedPath, runtimeState, spawnProfile);
+            } else if (this.engine && typeof this.engine.ensureRenderableGeometryForRoots === 'function' && createdRoots.length > 0) {
                 this.engine.ensureRenderableGeometryForRoots(createdRoots).catch((error) => {
                     console.warn('[EDGE] Spawn renderable integrity check failed:', error);
                 });
+                this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_editor_or_nonplay' });
+            } else {
+                this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_no_roots_or_no_engine' });
             }
             this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
             this._clearRuntimeSpawnToken(spawnToken);
@@ -5324,6 +6009,10 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (runtimeState) {
             runtimeState.addedObject = primaryRoot;
             runtimeState._prefabNotReadyWarned = false;
+        }
+
+        if (primaryRoot && this.engine && typeof this.engine.recordSpawnPrefabUsage === 'function') {
+            this.engine.recordSpawnPrefabUsage(normalizedPath, 1);
         }
 
         return primaryRoot;

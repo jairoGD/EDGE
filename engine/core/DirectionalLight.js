@@ -45,7 +45,7 @@ export class DirectionalLight {
         this.mesh.add(this.sunComponent);
         this.mesh.add(this.sunComponent.target);
 
-        if (window.engineRef && window.engineRef.isEditorMode) {
+        if (window.engineRef && window.engineRef.isEditorMode && !window.engineRef.isPlaying) {
             this.editorHelper = new THREE.DirectionalLightHelper(this.sunComponent, 1);
             this.editorHelper.userData.isHelper = true;
             this.editorHelper.userData.gameObject = this;
