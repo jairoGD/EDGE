@@ -2972,8 +2972,14 @@ export class LogicRunner {
 
             if (node.type === 'EDGE-motion-sensor') {
                 const target = getVal('target');
-                const isLocal = getVal('local');
                 const axis = getVal('axis');
+                const dirAny = getVal('dirAny');
+                const dirPosX = getVal('dirPosX');
+                const dirNegX = getVal('dirNegX');
+                const dirPosY = getVal('dirPosY');
+                const dirNegY = getVal('dirNegY');
+                const dirPosZ = getVal('dirPosZ');
+                const dirNegZ = getVal('dirNegZ');
                 const threshold = getVal('threshold');
                 const nid = node.id.replace(/-/g, '_');
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
@@ -2984,20 +2990,42 @@ export class LogicRunner {
 
                     if (target_${nid} && target_${nid}.body) {
                         const vel = target_${nid}.body.linvel();
-                        const v = new THREE.Vector3(vel.x, vel.y, vel.z); // Raw world velocity
+                        const vx_${nid} = Number(vel && vel.x) || 0;
+                        const vy_${nid} = Number(vel && vel.y) || 0;
+                        const vz_${nid} = Number(vel && vel.z) || 0;
 
-                        const axis = ${axis} || 'All axis';
-                        const threshold = parseFloat(${threshold}) || 0.1;
+                        const axisLegacy_${nid} = String(${axis} || 'All axis');
+                        const threshold_${nid} = Math.max(0, Number(${threshold}) || 0.1);
+                        const __bool_${nid} = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
 
-                        switch (axis) {
-                            case 'All axis': isMoving_${nid} = v.length() >= threshold; break;
-                            case '+X axis': isMoving_${nid} = v.x >= threshold; break;
-                            case '-X axis': isMoving_${nid} = v.x <= -threshold; break;
-                            case '+Y axis': isMoving_${nid} = v.y >= threshold; break;
-                            case '-Y axis': isMoving_${nid} = v.y <= -threshold; break;
-                            case '+Z axis': isMoving_${nid} = v.z >= threshold; break;
-                            case '-Z axis': isMoving_${nid} = v.z <= -threshold; break;
-                        }
+                        const dirAny_${nid} = __bool_${nid}(${dirAny}, axisLegacy_${nid} === 'All axis');
+                        const dirPosX_${nid} = __bool_${nid}(${dirPosX}, axisLegacy_${nid} === '+X axis');
+                        const dirNegX_${nid} = __bool_${nid}(${dirNegX}, axisLegacy_${nid} === '-X axis');
+                        const dirPosY_${nid} = __bool_${nid}(${dirPosY}, axisLegacy_${nid} === '+Y axis');
+                        const dirNegY_${nid} = __bool_${nid}(${dirNegY}, axisLegacy_${nid} === '-Y axis');
+                        const dirPosZ_${nid} = __bool_${nid}(${dirPosZ}, axisLegacy_${nid} === '+Z axis');
+                        const dirNegZ_${nid} = __bool_${nid}(${dirNegZ}, axisLegacy_${nid} === '-Z axis');
+
+                        const selectedCount_${nid} =
+                            (dirAny_${nid} ? 1 : 0) +
+                            (dirPosX_${nid} ? 1 : 0) +
+                            (dirNegX_${nid} ? 1 : 0) +
+                            (dirPosY_${nid} ? 1 : 0) +
+                            (dirNegY_${nid} ? 1 : 0) +
+                            (dirPosZ_${nid} ? 1 : 0) +
+                            (dirNegZ_${nid} ? 1 : 0);
+
+                        const useAny_${nid} = dirAny_${nid} || selectedCount_${nid} === 0;
+                        const speed_${nid} = Math.sqrt((vx_${nid} * vx_${nid}) + (vy_${nid} * vy_${nid}) + (vz_${nid} * vz_${nid}));
+
+                        isMoving_${nid} =
+                            (useAny_${nid} && speed_${nid} >= threshold_${nid}) ||
+                            (dirPosX_${nid} && vx_${nid} >= threshold_${nid}) ||
+                            (dirNegX_${nid} && vx_${nid} <= -threshold_${nid}) ||
+                            (dirPosY_${nid} && vy_${nid} >= threshold_${nid}) ||
+                            (dirNegY_${nid} && vy_${nid} <= -threshold_${nid}) ||
+                            (dirPosZ_${nid} && vz_${nid} >= threshold_${nid}) ||
+                            (dirNegZ_${nid} && vz_${nid} <= -threshold_${nid});
                     }
                     node_${nid}_data["moving"] = isMoving_${nid};
                 `;

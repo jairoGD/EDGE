@@ -269,7 +269,15 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-motion-sensor') {
             const targetName = runtime.resolveData(node, 'target');
-            const axis = runtime.resolveData(node, 'axis') || 'All axis';
+            const legacyAxis = String(runtime.resolveData(node, 'axis') || 'All axis').trim();
+            const boolOrFallback = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
+            const dirAny = boolOrFallback(runtime.resolveData(node, 'dirAny'), legacyAxis === 'All axis');
+            const dirPosX = boolOrFallback(runtime.resolveData(node, 'dirPosX'), legacyAxis === '+X axis');
+            const dirNegX = boolOrFallback(runtime.resolveData(node, 'dirNegX'), legacyAxis === '-X axis');
+            const dirPosY = boolOrFallback(runtime.resolveData(node, 'dirPosY'), legacyAxis === '+Y axis');
+            const dirNegY = boolOrFallback(runtime.resolveData(node, 'dirNegY'), legacyAxis === '-Y axis');
+            const dirPosZ = boolOrFallback(runtime.resolveData(node, 'dirPosZ'), legacyAxis === '+Z axis');
+            const dirNegZ = boolOrFallback(runtime.resolveData(node, 'dirNegZ'), legacyAxis === '-Z axis');
             const threshold = parseFloat(runtime.resolveData(node, 'threshold')) || 0.1;
             const target = runtime.resolveTargetFromInput(node, 'target', targetName, true);
 
@@ -279,15 +287,25 @@ export class ObjectQueryNodeExecutionService {
                 const vx = Number(vel && vel.x) || 0;
                 const vy = Number(vel && vel.y) || 0;
                 const vz = Number(vel && vel.z) || 0;
-                switch (axis) {
-                    case 'All axis': isMoving = Math.sqrt((vx * vx) + (vy * vy) + (vz * vz)) >= threshold; break;
-                    case '+X axis': isMoving = vx >= threshold; break;
-                    case '-X axis': isMoving = vx <= -threshold; break;
-                    case '+Y axis': isMoving = vy >= threshold; break;
-                    case '-Y axis': isMoving = vy <= -threshold; break;
-                    case '+Z axis': isMoving = vz >= threshold; break;
-                    case '-Z axis': isMoving = vz <= -threshold; break;
-                }
+                const safeThreshold = Math.max(0, Number(threshold) || 0.1);
+                const selectedCount =
+                    (dirAny ? 1 : 0) +
+                    (dirPosX ? 1 : 0) +
+                    (dirNegX ? 1 : 0) +
+                    (dirPosY ? 1 : 0) +
+                    (dirNegY ? 1 : 0) +
+                    (dirPosZ ? 1 : 0) +
+                    (dirNegZ ? 1 : 0);
+                const useAny = dirAny || selectedCount === 0;
+                const speed = Math.sqrt((vx * vx) + (vy * vy) + (vz * vz));
+                isMoving =
+                    (useAny && speed >= safeThreshold) ||
+                    (dirPosX && vx >= safeThreshold) ||
+                    (dirNegX && vx <= -safeThreshold) ||
+                    (dirPosY && vy >= safeThreshold) ||
+                    (dirNegY && vy <= -safeThreshold) ||
+                    (dirPosZ && vz >= safeThreshold) ||
+                    (dirNegZ && vz <= -safeThreshold);
             }
 
             const data = this._ensureNodeData(node);

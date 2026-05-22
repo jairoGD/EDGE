@@ -1170,9 +1170,16 @@ export class NodeRegistry {
                 title: 'MOTION SENSOR',
                 category: 'Scene',
                 color: '#3498db',
+                warning: 'Returns true if it is moving in one or more directions.',
                 inputs: [
                     { id: 'target', label: 'Object', type: 'object' },
-                    { id: 'axis', label: 'Axis', type: 'select', inline: true, options: ['All axis', '+X axis', '-X axis', '+Y axis', '-Y axis', '+Z axis', '-Z axis'], defaultValue: 'All axis' },
+                    { id: 'dirAny', label: 'Any', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'dirPosX', label: '+X', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegX', label: '-X', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirPosY', label: '+Y', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegY', label: '-Y', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirPosZ', label: '+Z', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegZ', label: '-Z', type: 'toggle', inline: true, defaultValue: false },
                     { id: 'threshold', label: 'Threshold', type: 'float', inline: true, defaultValue: 0.1, min: 0 }
                 ],
                 outputs: [
