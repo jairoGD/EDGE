@@ -409,6 +409,134 @@ export class Engine {
         return tex;
     }
 
+    _isManagedTextureReady(texture) {
+        if (!texture || texture.isTexture !== true) return true;
+        const image = texture.image;
+        if (!image) return false;
+
+        // HTML image/canvas/video-like sources.
+        if (typeof image.complete === 'boolean') {
+            if (image.complete !== true) return false;
+            if (typeof image.naturalWidth === 'number' && image.naturalWidth <= 0) return false;
+            if (typeof image.naturalHeight === 'number' && image.naturalHeight <= 0) return false;
+            return true;
+        }
+
+        if (typeof image.readyState === 'number') {
+            const hasVideoDims = (Number(image.videoWidth) || 0) > 0 && (Number(image.videoHeight) || 0) > 0;
+            return image.readyState >= 2 || hasVideoDims;
+        }
+
+        if (typeof image.width === 'number' && typeof image.height === 'number') {
+            return image.width > 0 && image.height > 0;
+        }
+
+        return true;
+    }
+
+    _collectMaterialManagedTextures(material) {
+        if (!material) return [];
+        const textures = [];
+        const pushTexture = (tex) => {
+            if (!tex || tex.isTexture !== true) return;
+            textures.push(tex);
+        };
+
+        const stdProps = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'lightMap', 'bumpMap', 'envMap'];
+        stdProps.forEach((prop) => pushTexture(material[prop]));
+
+        const layerUniforms = material.userData && material.userData.layerUniforms;
+        const layeredTextures = layerUniforms && layerUniforms.uLayers && Array.isArray(layerUniforms.uLayers.value)
+            ? layerUniforms.uLayers.value
+            : null;
+        if (layeredTextures) layeredTextures.forEach((tex) => pushTexture(tex));
+
+        return textures;
+    }
+
+    async _waitForMaterialTexturesReady(material, options = {}) {
+        if (!material) return true;
+        const timeoutMsRaw = Number(options.timeoutMs);
+        const timeoutMs = Number.isFinite(timeoutMsRaw) ? Math.max(0, Math.floor(timeoutMsRaw)) : 5000;
+        const pollMsRaw = Number(options.pollMs);
+        const pollMs = Number.isFinite(pollMsRaw) ? Math.max(8, Math.floor(pollMsRaw)) : 16;
+        const deadline = Date.now() + timeoutMs;
+
+        const textures = this._collectMaterialManagedTextures(material);
+        if (textures.length === 0) return true;
+
+        while (true) {
+            let allReady = true;
+            for (let i = 0; i < textures.length; i++) {
+                if (!this._isManagedTextureReady(textures[i])) {
+                    allReady = false;
+                    break;
+                }
+            }
+            if (allReady) return true;
+            if (Date.now() >= deadline) return false;
+            await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+    }
+
+    async _prewarmMaterialForRuntime(materialPath, options = {}) {
+        const material = await this.loadMaterial(materialPath).catch(() => null);
+        if (!material) return null;
+        await this._waitForMaterialTexturesReady(material, {
+            timeoutMs: options.textureTimeoutMs
+        }).catch(() => false);
+        this._primeMaterialTexturesOnGPU(material);
+        return material;
+    }
+
+    _primeMaterialTexturesOnGPU(material) {
+        if (!material || !this.renderer || typeof this.renderer.initTexture !== 'function') return false;
+        const textures = this._collectMaterialManagedTextures(material);
+        if (textures.length === 0) return false;
+
+        let primedAny = false;
+        for (let i = 0; i < textures.length; i++) {
+            const texture = textures[i];
+            if (!texture || texture.isTexture !== true) continue;
+            if (!this._isManagedTextureReady(texture)) continue;
+            try {
+                this.renderer.initTexture(texture);
+                primedAny = true;
+            } catch (_error) {
+                // Keep runtime resilient; texture will still upload on first visible draw.
+            }
+        }
+        return primedAny;
+    }
+
+    primeRenderableTexturesForRoots(roots = []) {
+        if (!Array.isArray(roots) || roots.length === 0) return 0;
+        if (!this.renderer || typeof this.renderer.initTexture !== 'function') return 0;
+
+        let primedCount = 0;
+        const seenMaterials = new Set();
+        const traverseGameObject = (go) => {
+            if (!go || !go.mesh || typeof go.mesh.traverse !== 'function') return;
+            go.mesh.traverse((node) => {
+                if (!node || !node.material || (!node.isMesh && !node.isSkinnedMesh)) return;
+                if (node.userData && node.userData.gameObject && node.userData.gameObject !== go) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((material) => {
+                    if (!material || !material.uuid || seenMaterials.has(material.uuid)) return;
+                    seenMaterials.add(material.uuid);
+                    if (this._primeMaterialTexturesOnGPU(material)) primedCount += 1;
+                });
+            });
+        };
+
+        roots.forEach((root) => {
+            const hierarchy = this._collectGameObjectHierarchy(root);
+            hierarchy.forEach((go) => traverseGameObject(go));
+        });
+
+        return primedCount;
+    }
+
     _refreshAnimatedGifTexture(texture) {
         if (!texture || !texture.isTexture) return;
         if (texture.userData?.isAnimatedGif !== true) return;
@@ -6553,7 +6681,7 @@ export class Engine {
         };
 
         go.mesh.traverse((node) => {
-            if (hasRenderable || !node || node === go.mesh) return;
+            if (hasRenderable || !node) return;
             if (isInsideForeignGameObjectSubtree(node)) return;
 
             const userData = node.userData || {};
@@ -6724,7 +6852,8 @@ export class Engine {
         if (!go) return null;
         if (!go.__runtimeOwnedVisibilityCache) {
             go.__runtimeOwnedVisibilityCache = {
-                materialVisible: new Map()
+                materialVisible: new Map(),
+                nodeVisible: new Map()
             };
         }
         return go.__runtimeOwnedVisibilityCache;
@@ -6738,6 +6867,13 @@ export class Engine {
             material.visible = wasVisible !== false;
         });
         cache.materialVisible.clear();
+        if (cache.nodeVisible instanceof Map) {
+            cache.nodeVisible.forEach((wasVisible, node) => {
+                if (!node) return;
+                node.visible = wasVisible !== false;
+            });
+            cache.nodeVisible.clear();
+        }
     }
 
     _setOwnedRenderablesRuntimeVisible(go, visible) {
@@ -6757,16 +6893,13 @@ export class Engine {
         if (!cache) return;
 
         ownedNodes.forEach((node) => {
-            if (!node || !node.material) return;
-            node.visible = true;
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            materials.forEach((material) => {
-                if (!material) return;
-                if (!cache.materialVisible.has(material)) {
-                    cache.materialVisible.set(material, material.visible !== false);
-                }
-                material.visible = false;
-            });
+            if (!node) return;
+            if (!cache.nodeVisible.has(node)) {
+                cache.nodeVisible.set(node, node.visible !== false);
+            }
+            // Runtime visibility must be per-object. Do not toggle material.visible here
+            // because materials are shared across many spawned instances/prefabs.
+            node.visible = false;
         });
     }
 
@@ -7863,6 +7996,7 @@ export class Engine {
                             }
                             mesh.castShadow = true;
                             mesh.receiveShadow = true;
+                            this._ensureMaterialFaceOrientationRenderBinding(mesh);
                             group.add(mesh);
                         } else if (ext === 'fbx') {
                             await new Promise((resolve) => {
@@ -7875,6 +8009,7 @@ export class Engine {
                                         if (c.isMesh) {
                                             c.castShadow = true;
                                             c.receiveShadow = true;
+                                            this._ensureMaterialFaceOrientationRenderBinding(c);
                                         }
                                     });
                                     group.add(fbx);
@@ -7933,6 +8068,9 @@ export class Engine {
                                     });
                                     await Promise.all(loadPromises);
                                 }
+                                obj.traverse(c => {
+                                    if (c.isMesh) this._ensureMaterialFaceOrientationRenderBinding(c);
+                                });
                                 group.add(obj);
                             } catch (e) {
                                 console.warn("Proxy Model Error:", url, e);
@@ -8626,7 +8764,12 @@ export class Engine {
             mesh.userData.isPrimitive = true; // Mark as primitive for inspector/logic
 
             // Replace the entire mesh hierarchy of the GameObject
-            this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            const applied = this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            if (applied) {
+                if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                await this.applyMaterialsToMesh(gameObject);
+                if (window.refreshInspector) window.refreshInspector();
+            }
             this._finalizeMeshLoadToken(gameObject, meshLoadToken);
             return;
         }
@@ -13919,6 +14062,15 @@ export class Engine {
             gameObject.mesh.scale.copy(gameObject.scale);
         }
 
+        // IMPORTANT: Clear stale ownership links copied from cached/serialized models.
+        // Prefab/runtime instances can clone nodes that still carry userData.gameObject
+        // from another instance, which breaks per-object material animation state.
+        gameObject.mesh.traverse((node) => {
+            if (!node) return;
+            node.userData = node.userData || {};
+            node.userData.gameObject = gameObject;
+        });
+
         // 4. Re-attach to Parent
         if (gameObject.parent) {
             if (gameObject.parentBoneName) {
@@ -15205,7 +15357,9 @@ export class Engine {
                 await Promise.all(
                     persistedSlots.slots.map((slotPath) => {
                         if (typeof slotPath !== 'string' || !slotPath.trim()) return null;
-                        return this.loadMaterial(slotPath).catch(() => null);
+                        return this._prewarmMaterialForRuntime(slotPath, {
+                            textureTimeoutMs: 5000
+                        }).catch(() => null);
                     })
                 );
             }
@@ -15319,7 +15473,11 @@ export class Engine {
             if (materialPaths.size > 0) {
                 preloadJobs.push(
                     Promise.all(
-                        Array.from(materialPaths, (materialPath) => this.loadMaterial(materialPath).catch(() => null))
+                        Array.from(materialPaths, (materialPath) => (
+                            this._prewarmMaterialForRuntime(materialPath, {
+                                textureTimeoutMs: 5000
+                            }).catch(() => null)
+                        ))
                     )
                 );
             }
