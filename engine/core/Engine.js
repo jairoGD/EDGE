@@ -6578,32 +6578,50 @@ export class Engine {
     }
 
     _createEditorEmptyGizmo() {
-        const axisLength = 1.0;
-        const axisThickness = 0.01;
+        const axisLength = 0.6;
         const helper = new THREE.Group();
         helper.name = 'EmptyGizmo';
+        helper.userData = helper.userData || {};
+        helper.userData.isHelper = true;
+        helper.userData._emptyGizmo = true;
+        helper.userData._emptyGizmoVersion = 2;
 
-        const buildAxis = (color, axis) => {
-            const sx = axis === 'x' ? axisLength : axisThickness;
-            const sy = axis === 'y' ? axisLength : axisThickness;
-            const sz = axis === 'z' ? axisLength : axisThickness;
-            const geometry = new THREE.BoxGeometry(sx, sy, sz);
-            const material = new THREE.MeshBasicMaterial({
-                color,
-                transparent: true,
-                opacity: 0.96,
-                depthWrite: false,
-                depthTest: false,
-                toneMapped: false
-            });
-            const mesh = new THREE.Mesh(geometry, material);
-            mesh.renderOrder = 9000;
-            helper.add(mesh);
-        };
+        const wireMaterial = new THREE.LineBasicMaterial({
+            color: 0x000000,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false,
+            depthTest: false,
+            toneMapped: false
+        });
 
-        buildAxis(0x000000, 'x');
-        buildAxis(0x000000, 'y');
-        buildAxis(0x000000, 'z');
+        const crossGeometry = new THREE.BufferGeometry();
+        crossGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+            -axisLength, 0, 0, axisLength, 0, 0,
+            0, -axisLength, 0, 0, axisLength, 0,
+            0, 0, -axisLength, 0, 0, axisLength
+        ], 3));
+        const crossLines = new THREE.LineSegments(crossGeometry, wireMaterial);
+        crossLines.renderOrder = 9000;
+        helper.add(crossLines);
+
+        const cubeSize = 0.28;
+        const cubeEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize));
+        const cubeLines = new THREE.LineSegments(cubeEdges, wireMaterial.clone());
+        cubeLines.renderOrder = 9000;
+        helper.add(cubeLines);
+
+        // Invisible picking proxy to improve clickability (same pattern as camera/lights).
+        const proxyGeo = new THREE.SphereGeometry(0.32, 8, 8);
+        const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+        const pickingProxy = new THREE.Mesh(proxyGeo, proxyMat);
+        pickingProxy.name = '__EmptyGizmoPickProxy';
+        pickingProxy.userData = pickingProxy.userData || {};
+        pickingProxy.userData.isHelper = true;
+        pickingProxy.userData._emptyGizmo = true;
+        pickingProxy.userData._emptyGizmoPickProxy = true;
+        pickingProxy.renderOrder = 8999;
+        helper.add(pickingProxy);
 
         helper.traverse((node) => {
             if (!node.userData) node.userData = {};
@@ -6618,7 +6636,7 @@ export class Engine {
     _syncEditorEmptyGizmo(go) {
         if (!this.isEditorMode || !go || !go.mesh) return;
 
-        const existingHelper = go.mesh.getObjectByName('EmptyGizmo');
+        let existingHelper = go.mesh.getObjectByName('EmptyGizmo');
         const supportsHelper = this._supportsEditorEmptyGizmo(go);
         const type = String(go.type || '');
         const hasConfiguredGeometry = type === 'PrefabActor'
@@ -6630,6 +6648,12 @@ export class Engine {
         if (!shouldShow) {
             if (existingHelper) existingHelper.visible = false;
             return;
+        }
+
+        const helperVersion = Number(existingHelper && existingHelper.userData && existingHelper.userData._emptyGizmoVersion);
+        if (existingHelper && helperVersion < 2) {
+            go.mesh.remove(existingHelper);
+            existingHelper = null;
         }
 
         if (!existingHelper) {
