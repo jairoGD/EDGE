@@ -453,7 +453,7 @@ export function createProjectImportController(options = {}) {
         }
     }
 
-    async function exportMaterialTexturesToProject(materialEntries, baseName, projectRoot) {
+    async function exportMaterialTexturesToProject(materialEntries, baseName, projectRoot, onTextureExported = null) {
         if (!Array.isArray(materialEntries) || !materialEntries.length || !projectRoot) return 0;
 
         const exportedTexturePathByUuid = new Map();
@@ -497,6 +497,9 @@ export function createProjectImportController(options = {}) {
 
                     generatedIndex += 1;
                     exportedCount += 1;
+                    if (typeof onTextureExported === 'function') {
+                        try { onTextureExported(relativeTexturePath, exportedCount); } catch (_error) { /* ignored */ }
+                    }
                     if (textureKey) exportedTexturePathByUuid.set(textureKey, relativeTexturePath);
                     material[propName] = relativeTexturePath;
                 } catch (error) {
@@ -535,6 +538,22 @@ export function createProjectImportController(options = {}) {
             }
         }
         return total;
+    }
+
+    function countUniqueMaterialTextures(materialEntries) {
+        if (!Array.isArray(materialEntries) || !materialEntries.length) return 0;
+        const textureKeys = new Set();
+        for (const entry of materialEntries) {
+            const material = entry && entry.material;
+            if (!material) continue;
+            for (const propName of MATERIAL_TEXTURE_PROPERTIES) {
+                const texture = material[propName];
+                if (!texture || typeof texture !== 'object') continue;
+                const key = String(texture.uuid || texture.id || `${entry.assetPath || 'mat'}:${propName}`);
+                textureKeys.add(key);
+            }
+        }
+        return textureKeys.size;
     }
 
     function sanitizeAssetName(value, fallback = 'Asset') {
@@ -1592,7 +1611,16 @@ export function createProjectImportController(options = {}) {
         return { imported, failed, cancelled, total: queue.length };
     }
 
-    function openModelImportSettingsDialog({ title = 'Model Import Settings', baseName, materialCount, animationCount, armatureCount, skinnedMeshCount }) {
+    function openModelImportSettingsDialog({
+        title = 'Model Import Settings',
+        baseName,
+        materialCount,
+        textureCount = 0,
+        allowTextureImport = false,
+        animationCount,
+        armatureCount,
+        skinnedMeshCount
+    }) {
         if (!documentRef?.body) return Promise.resolve(null);
 
         const previous = documentRef.getElementById('model-import-overlay');
@@ -1679,6 +1707,11 @@ export function createProjectImportController(options = {}) {
             importMaterialsCheckbox.type = 'checkbox';
             importMaterialsCheckbox.checked = true;
 
+            const importTexturesCheckbox = documentRef.createElement('input');
+            importTexturesCheckbox.type = 'checkbox';
+            importTexturesCheckbox.checked = allowTextureImport && textureCount > 0;
+            importTexturesCheckbox.disabled = !allowTextureImport || textureCount <= 0;
+
             const importAnimationsCheckbox = documentRef.createElement('input');
             importAnimationsCheckbox.type = 'checkbox';
             importAnimationsCheckbox.checked = animationCount > 0;
@@ -1696,6 +1729,7 @@ export function createProjectImportController(options = {}) {
             [
                 [importModelCheckbox, 'Generate .model'],
                 [importMaterialsCheckbox, `Materials (${materialCount})`],
+                [importTexturesCheckbox, `Textures (${textureCount})`],
                 [importAnimationsCheckbox, `Animations (${animationCount})`],
                 [importArmatureCheckbox, `Armature (${armatureCount})`],
                 [importVertexGroupsCheckbox, `Vertex Groups (${skinnedMeshCount})`]
@@ -1755,8 +1789,22 @@ export function createProjectImportController(options = {}) {
                     importVertexGroupsCheckbox.disabled = skinnedMeshCount === 0;
                 }
             };
+
+            const syncModelDependentState = () => {
+                const modelEnabled = !!importModelCheckbox.checked;
+                if (!modelEnabled) {
+                    importArmatureCheckbox.checked = false;
+                    importVertexGroupsCheckbox.checked = false;
+                } else if (armatureCount > 0) {
+                    importArmatureCheckbox.checked = true;
+                }
+                importArmatureCheckbox.disabled = !modelEnabled || armatureCount === 0;
+                syncVertexGroupsState();
+            };
+
+            importModelCheckbox.addEventListener('change', syncModelDependentState);
             importArmatureCheckbox.addEventListener('change', syncVertexGroupsState);
-            syncVertexGroupsState();
+            syncModelDependentState();
 
             const footer = documentRef.createElement('div');
             Object.assign(footer.style, {
@@ -1809,7 +1857,7 @@ export function createProjectImportController(options = {}) {
             }
 
             function submitImport() {
-                if (!importModelCheckbox.checked && !importMaterialsCheckbox.checked && !importAnimationsCheckbox.checked) {
+                if (!importModelCheckbox.checked && !importMaterialsCheckbox.checked && !importTexturesCheckbox.checked && !importAnimationsCheckbox.checked) {
                     showToast('Select at least one asset type to import.', 'warning');
                     return;
                 }
@@ -1822,6 +1870,7 @@ export function createProjectImportController(options = {}) {
                 cleanup({
                     includeModel: importModelCheckbox.checked,
                     includeMaterials: importMaterialsCheckbox.checked,
+                    includeTextures: importTexturesCheckbox.checked,
                     includeAnimations: importAnimationsCheckbox.checked,
                     includeArmature: importArmatureCheckbox.checked,
                     includeVertexGroups: importVertexGroupsCheckbox.checked,
@@ -1905,6 +1954,7 @@ export function createProjectImportController(options = {}) {
             title: 'FBX Import Settings',
             baseName,
             materialCount: collectUniqueSceneMaterials(fbx).size,
+            allowTextureImport: false,
             animationCount: Array.isArray(fbx.animations) ? fbx.animations.length : 0,
             armatureCount: countArmatureNodes(fbx),
             skinnedMeshCount: countSkinnedMeshes(fbx)
@@ -1999,11 +2049,15 @@ export function createProjectImportController(options = {}) {
         const baseName = filename.substring(0, filename.lastIndexOf('.'));
 
         const gltf = await loadGltfFromPath(normalizedPath);
+        const materialEntries = getMaterialExportEntries(gltf.scene, baseName);
+        const textureCount = countUniqueMaterialTextures(materialEntries);
 
         const importOptions = await openModelImportSettingsDialog({
             title: 'GLB/GLTF Import Settings',
             baseName,
             materialCount: collectUniqueSceneMaterials(gltf.scene).size,
+            textureCount,
+            allowTextureImport: true,
             animationCount: Array.isArray(gltf.animations) ? gltf.animations.length : 0,
             armatureCount: countArmatureNodes(gltf.scene),
             skinnedMeshCount: countSkinnedMeshes(gltf.scene)
@@ -2013,6 +2067,7 @@ export function createProjectImportController(options = {}) {
         const {
             includeModel = true,
             includeMaterials = true,
+            includeTextures = true,
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
@@ -2024,21 +2079,12 @@ export function createProjectImportController(options = {}) {
         if (includeAnimations) foldersToEnsure.push('actions');
         if (includeMaterials) foldersToEnsure.push('materials');
         if (includeModel) foldersToEnsure.push('models');
-        if (includeMaterials) foldersToEnsure.push('textures');
+        if (includeTextures) foldersToEnsure.push('textures');
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
-        const materialEntries = getMaterialExportEntries(gltf.scene, baseName);
-        if (includeMaterials) {
-            try {
-                await exportMaterialTexturesToProject(materialEntries, baseName, projectRoot);
-            } catch (error) {
-                console.warn('Embedded texture export failed; continuing without extracted textures.', error);
-            }
-            sanitizeMaterialTextureReferencesForExport(materialEntries);
-        }
-
         let clipsToSave = Array.isArray(gltf.animations) ? gltf.animations.slice() : [];
-        if (!includeArmature) {
+        const shouldStripArmatureData = includeModel && !includeArmature;
+        if (shouldStripArmatureData) {
             const excludedNodeNames = collectArmatureNodeNames(gltf.scene);
             clipsToSave = filterAnimationClipsExcludingTargets(clipsToSave, excludedNodeNames);
             if (countSkinnedMeshes(gltf.scene) > 0) {
@@ -2054,6 +2100,7 @@ export function createProjectImportController(options = {}) {
 
         const totalWorkUnits =
             (includeAnimations ? clipsToSave.length : 0) +
+            (includeTextures ? countMaterialTextureBindings(materialEntries) : 0) +
             (includeMaterials ? materialEntries.length : 0) +
             (includeModel ? 1 : 0);
         let completedWorkUnits = 0;
@@ -2074,6 +2121,30 @@ export function createProjectImportController(options = {}) {
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
+        }
+
+        if (includeTextures) {
+            try {
+                const exportedCount = await exportMaterialTexturesToProject(
+                    materialEntries,
+                    baseName,
+                    projectRoot,
+                    () => {
+                        completedWorkUnits += 1;
+                        advanceProgress('Exporting textures...');
+                    }
+                );
+                if (exportedCount === 0) {
+                    advanceProgress('No embedded textures found');
+                }
+            } catch (error) {
+                console.warn('Embedded texture export failed; continuing without extracted textures.', error);
+                advanceProgress('Embedded texture export failed');
+            }
+        }
+
+        if (includeMaterials) {
+            sanitizeMaterialTextureReferencesForExport(materialEntries);
         }
 
         if (includeMaterials) {
