@@ -1293,11 +1293,30 @@ export class GameObject {
         // parentUUID is no longer directly in toJSON, so no need to delete
         // delete data.parentUUID; // This line is now obsolete
 
+        const serializeChildForPrefab = (child) => {
+            if (!child) return null;
+            if (typeof child.toPrefabJSON === 'function') return child.toPrefabJSON();
+            if (typeof child.toJSON === 'function') {
+                const childData = child.toJSON();
+                delete childData.uuid;
+                delete childData.parentUUID;
+                if (Array.isArray(child.children) && child.children.length > 0) {
+                    childData.children = child.children
+                        .map(serializeChildForPrefab)
+                        .filter(Boolean);
+                }
+                return childData;
+            }
+            return null;
+        };
+
         // Recursively add children
         // The toJSON already includes children, but toPrefabJSON might want to modify them
         // If the intention is to use toPrefabJSON for children, this line should replace the children from toJSON
         if (this.children.length > 0) {
-            data.children = this.children.map(child => child.toPrefabJSON());
+            data.children = this.children
+                .map(serializeChildForPrefab)
+                .filter(Boolean);
         }
 
         return data;

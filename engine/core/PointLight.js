@@ -161,6 +161,36 @@ export class PointLight {
         };
     }
 
+    toPrefabJSON() {
+        const data = this.toJSON();
+        delete data.uuid;
+        delete data.parentUUID;
+
+        const serializeChildForPrefab = (child) => {
+            if (!child) return null;
+            if (typeof child.toPrefabJSON === 'function') return child.toPrefabJSON();
+            if (typeof child.toJSON === 'function') {
+                const childData = child.toJSON();
+                delete childData.uuid;
+                delete childData.parentUUID;
+                if (Array.isArray(child.children) && child.children.length > 0) {
+                    childData.children = child.children
+                        .map(serializeChildForPrefab)
+                        .filter(Boolean);
+                }
+                return childData;
+            }
+            return null;
+        };
+
+        if (this.children.length > 0) {
+            data.children = this.children
+                .map(serializeChildForPrefab)
+                .filter(Boolean);
+        }
+        return data;
+    }
+
     fromJSON(data) {
         this.uuid = data.uuid || this.uuid;
         this.invisible = data.invisible !== undefined ? data.invisible : false;
