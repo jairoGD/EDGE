@@ -112,6 +112,7 @@ export class Engine {
         this.pendingLogicGroupLibraryLoad = null;
         this.assetCache = new Map(); // Cache for GLTF/FBX/OBJ
         this.materialCache = new Map(); // Cache for .mat files
+        this.managedTextureVersionByPath = new Map(); // Absolute texture path -> monotonically increasing cache-buster
         this.pendingMaterials = new Map(); // Race Condition Fix: Track in-progress material loads
         this.pendingLoads = new Map(); // Track in-progress loads
         this.activeMeshOperations = new Set(); // Track active promises
@@ -390,14 +391,45 @@ export class Engine {
         return /\.gif(?:$|[?#])/i.test(normalizedPath);
     }
 
+    _getManagedTextureVersionByAbsolutePath(absolutePath) {
+        if (!absolutePath || !this.managedTextureVersionByPath) return 0;
+        const key = String(absolutePath || '').replace(/\\/g, '/');
+        const value = Number(this.managedTextureVersionByPath.get(key));
+        return Number.isFinite(value) ? value : 0;
+    }
+
+    setManagedTextureAssetVersion(path, version = Date.now()) {
+        if (!path || !this.managedTextureVersionByPath) return 0;
+        const absolutePath = String(this.absolutizePath(path) || path).replace(/\\/g, '/');
+        if (!absolutePath) return 0;
+
+        const numeric = Number(version);
+        const nextValue = Number.isFinite(numeric)
+            ? Math.max(1, Math.floor(numeric))
+            : Math.max(1, Date.now());
+
+        this.managedTextureVersionByPath.set(absolutePath, nextValue);
+        return nextValue;
+    }
+
+    _buildManagedTextureRequestUrl(absolutePath) {
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return '';
+
+        const version = this._getManagedTextureVersionByAbsolutePath(normalizedAbsolutePath);
+        const baseUrl = `/fs/read?path=${encodeURIComponent(normalizedAbsolutePath)}`;
+        return version > 0 ? `${baseUrl}&v=${version}` : baseUrl;
+    }
+
     loadManagedTextureAsset(path, options = {}) {
         if (!path) return null;
         const normalizedPath = String(path || '').replace(/\\/g, '/').trim();
         if (!normalizedPath) return null;
 
         const absPath = this.absolutizePath(normalizedPath);
+        const requestUrl = this._buildManagedTextureRequestUrl(absPath);
         const tex = new THREE.TextureLoader().load(
-            `/fs/read?path=${encodeURIComponent(absPath)}`,
+            requestUrl,
             typeof options.onLoad === 'function' ? options.onLoad : undefined
         );
 

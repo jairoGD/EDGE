@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { createProjectAssetHotReloadController } from './ProjectAssetHotReloadController.js?v=1';
 
 export function createProjectLifecycleController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -87,6 +88,17 @@ export function createProjectLifecycleController(options = {}) {
         }
         windowRef.gcData = data;
     };
+    const createProjectAssetHotReloadControllerRef =
+        options.createProjectAssetHotReloadController || createProjectAssetHotReloadController;
+    const projectAssetHotReloadController =
+        typeof createProjectAssetHotReloadControllerRef === 'function'
+            ? createProjectAssetHotReloadControllerRef({
+                windowRef,
+                getEngine: () => getEngine(),
+                loadDirectory: (...args) => loadDirectory(...args),
+                showToast: (...args) => (typeof windowRef.showToast === 'function' ? windowRef.showToast(...args) : undefined)
+            })
+            : null;
 
     function normalizeFsPath(pathValue) {
         let normalized = String(pathValue || '').trim();
@@ -156,6 +168,12 @@ export function createProjectLifecycleController(options = {}) {
         setEditorContextValue('projectRoot', normalizedProjectPath);
         const currentEngine = getEngine();
         if (currentEngine) currentEngine.projectRoot = normalizedProjectPath;
+        if (
+            projectAssetHotReloadController
+            && typeof projectAssetHotReloadController.startWatching === 'function'
+        ) {
+            projectAssetHotReloadController.startWatching(normalizedProjectPath);
+        }
         if (typeof windowRef.reloadProjectTagsForCurrentProject === 'function') {
             windowRef.reloadProjectTagsForCurrentProject();
         }

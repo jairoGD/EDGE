@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import ctypes
 import base64
+import time
 from pathlib import Path
 
 PORT = 8080
@@ -23,6 +24,12 @@ REQUIRED_PROJECT_ROOT_FOLDERS = {
     'scripts',
     'sounds',
     'textures',
+}
+
+WATCH_IGNORED_DIR_NAMES = {
+    '.git',
+    'node_modules',
+    '__pycache__',
 }
 
 
@@ -43,6 +50,50 @@ def is_protected_project_root_folder(path):
         return folder_name in REQUIRED_PROJECT_ROOT_FOLDERS and is_edge_project_root(parent_path)
     except Exception:
         return False
+
+
+def normalize_fs_path(path):
+    return os.path.abspath(path).replace('\\', '/')
+
+
+def build_file_watch_snapshot(root_path):
+    snapshot = {}
+    safe_root = os.path.abspath(root_path)
+
+    try:
+        for current_root, dir_names, file_names in os.walk(safe_root):
+            dir_names[:] = [name for name in dir_names if name not in WATCH_IGNORED_DIR_NAMES]
+            for file_name in file_names:
+                full_path = os.path.join(current_root, file_name)
+                try:
+                    stat_info = os.stat(full_path)
+                except OSError:
+                    continue
+
+                mtime_ns = getattr(stat_info, 'st_mtime_ns', int(stat_info.st_mtime * 1_000_000_000))
+                snapshot[normalize_fs_path(full_path)] = (mtime_ns, stat_info.st_size)
+    except Exception:
+        return snapshot
+
+    return snapshot
+
+
+def diff_file_watch_snapshots(previous_snapshot, current_snapshot):
+    changes = []
+    prev = previous_snapshot or {}
+    curr = current_snapshot or {}
+
+    for path, meta in curr.items():
+        if path not in prev:
+            changes.append({'type': 'created', 'path': path})
+        elif prev[path] != meta:
+            changes.append({'type': 'modified', 'path': path})
+
+    for path in prev.keys():
+        if path not in curr:
+            changes.append({'type': 'deleted', 'path': path})
+
+    return changes
 
 
 class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -83,6 +134,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         # 5. FS API: Search Content (UUID)
         elif self.path.startswith('/fs/search_content?'):
             self.handle_fs_search_content()
+        elif self.path.startswith('/api/asset_events'):
+            self.handle_asset_events_stream()
         # 6. GAME ROUTE
         elif self.path.startswith('/game') or self.path.startswith('/game.html'):
             self.serve_game_html()
@@ -783,6 +836,85 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(500)
             self.end_headers()
             self.wfile.write(str(e).encode())
+
+    def _write_sse_event(self, event_name, payload):
+        data = json.dumps(payload, separators=(',', ':'))
+        self.wfile.write(f"event: {event_name}\n".encode('utf-8'))
+        self.wfile.write(f"data: {data}\n\n".encode('utf-8'))
+        self.wfile.flush()
+
+    def handle_asset_events_stream(self):
+        root = self.get_query_param('root')
+        if not root:
+            self.send_error(400, "Missing required 'root' query parameter")
+            return
+
+        root_abs = os.path.abspath(root)
+        if not os.path.isdir(root_abs):
+            self.send_error(400, f"Invalid root path: {root}")
+            return
+
+        interval_ms_raw = self.get_query_param('intervalMs')
+        try:
+            interval_ms = int(interval_ms_raw) if interval_ms_raw is not None else 450
+        except Exception:
+            interval_ms = 450
+        interval_ms = max(150, min(5000, interval_ms))
+        interval_seconds = interval_ms / 1000.0
+
+        self.send_response(200)
+        self.send_header('Content-type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Connection', 'keep-alive')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('X-Accel-Buffering', 'no')
+        self.end_headers()
+
+        normalized_root = normalize_fs_path(root_abs)
+        previous_snapshot = build_file_watch_snapshot(normalized_root)
+        keepalive_deadline = time.time() + 15.0
+
+        try:
+            self._write_sse_event('ready', {
+                'root': normalized_root,
+                'timestamp': int(time.time() * 1000),
+                'initialCount': len(previous_snapshot)
+            })
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception:
+            return
+
+        while True:
+            time.sleep(interval_seconds)
+
+            current_snapshot = build_file_watch_snapshot(normalized_root)
+            changes = diff_file_watch_snapshots(previous_snapshot, current_snapshot)
+            previous_snapshot = current_snapshot
+
+            if changes:
+                payload = {
+                    'root': normalized_root,
+                    'timestamp': int(time.time() * 1000),
+                    'changes': changes
+                }
+                try:
+                    self._write_sse_event('asset-change-batch', payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+                except Exception:
+                    break
+            else:
+                now = time.time()
+                if now >= keepalive_deadline:
+                    try:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        break
+                    except Exception:
+                        break
+                    keepalive_deadline = now + 15.0
 
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
