@@ -149,10 +149,50 @@ export function createMaterialPersistenceController(options = {}) {
                 || material.faceOrientation
                 || 'normal'
             ).toLowerCase();
-            if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+            if (raw === 'srinkwrap') return 'shrinkwrap';
+            if (raw === 'billboard' || raw === 'halo' || raw === 'shadow' || raw === 'shrinkwrap') return raw;
             return 'normal';
         })();
         json.userData.faceOrientation = json.faceOrientation;
+        const shrinkwrapRayDistance = Number(material.userData && material.userData.shrinkwrapRayDistance);
+        if (Number.isFinite(shrinkwrapRayDistance)) {
+            const clampedDistance = Math.max(0.001, shrinkwrapRayDistance);
+            json.shrinkwrapRayDistance = clampedDistance;
+            json.userData.shrinkwrapRayDistance = clampedDistance;
+        } else {
+            delete json.shrinkwrapRayDistance;
+            if (json.userData && Object.prototype.hasOwnProperty.call(json.userData, 'shrinkwrapRayDistance')) {
+                delete json.userData.shrinkwrapRayDistance;
+            }
+        }
+        const shrinkwrapOffset = Number(
+            (material.userData && material.userData.shrinkwrapOffset) !== undefined
+                ? material.userData.shrinkwrapOffset
+                : material.shrinkwrapOffset
+        );
+        if (Number.isFinite(shrinkwrapOffset)) {
+            json.shrinkwrapOffset = shrinkwrapOffset;
+            json.userData.shrinkwrapOffset = shrinkwrapOffset;
+        } else {
+            delete json.shrinkwrapOffset;
+            if (json.userData && Object.prototype.hasOwnProperty.call(json.userData, 'shrinkwrapOffset')) {
+                delete json.userData.shrinkwrapOffset;
+            }
+        }
+        const shrinkwrapTag = String(
+            (material.userData && material.userData.shrinkwrapTag) !== undefined
+                ? material.userData.shrinkwrapTag
+                : (material.shrinkwrapTag || '')
+        ).trim();
+        if (shrinkwrapTag) {
+            json.shrinkwrapTag = shrinkwrapTag;
+            json.userData.shrinkwrapTag = shrinkwrapTag;
+        } else {
+            delete json.shrinkwrapTag;
+            if (json.userData && Object.prototype.hasOwnProperty.call(json.userData, 'shrinkwrapTag')) {
+                delete json.userData.shrinkwrapTag;
+            }
+        }
         json.renderPriority = Number(material.userData && material.userData.renderPriority);
         if (!Number.isFinite(json.renderPriority)) json.renderPriority = 0;
 

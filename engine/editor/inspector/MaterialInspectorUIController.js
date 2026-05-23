@@ -80,8 +80,55 @@ export function createMaterialInspectorUIController(options = {}) {
                     || material.faceOrientation
                     || 'normal'
                 ).toLowerCase();
-                if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+                if (raw === 'srinkwrap') return 'shrinkwrap';
+                if (raw === 'billboard' || raw === 'halo' || raw === 'shadow' || raw === 'shrinkwrap') return raw;
                 return 'normal';
+            })();
+            const shrinkwrapRayDistance = (() => {
+                const value = Number(material.userData && material.userData.shrinkwrapRayDistance);
+                if (!Number.isFinite(value)) return 1.0;
+                return Math.max(0.001, value);
+            })();
+            const shrinkwrapOffset = (() => {
+                const value = Number(
+                    (material.userData && material.userData.shrinkwrapOffset) !== undefined
+                        ? material.userData.shrinkwrapOffset
+                        : material.shrinkwrapOffset
+                );
+                if (!Number.isFinite(value)) return 0.02;
+                return value;
+            })();
+            const shrinkwrapTag = (() => {
+                const raw = (
+                    (material.userData && material.userData.shrinkwrapTag)
+                    ?? material.shrinkwrapTag
+                    ?? ''
+                );
+                return String(raw || '').trim();
+            })();
+            const projectTags = (() => {
+                const rawTags = (typeof window.getProjectTags === 'function')
+                    ? window.getProjectTags()
+                    : window.projectTags;
+                if (!Array.isArray(rawTags)) return [];
+                const seen = new Set();
+                const out = [];
+                rawTags.forEach((entry) => {
+                    const safe = String(entry || '').trim();
+                    if (!safe) return;
+                    const key = safe.toLowerCase();
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    out.push(safe);
+                });
+                return out;
+            })();
+            const shrinkwrapTagOptions = (() => {
+                const values = [...projectTags];
+                if (shrinkwrapTag && !values.some((tag) => tag.toLowerCase() === shrinkwrapTag.toLowerCase())) {
+                    values.push(shrinkwrapTag);
+                }
+                return values;
             })();
             const materialReceiveShadow = material.userData && material.userData.materialReceiveShadow !== undefined
                 ? !!material.userData.materialReceiveShadow
@@ -393,8 +440,33 @@ export function createMaterialInspectorUIController(options = {}) {
                         <option value="billboard" ${faceOrientation === 'billboard' ? 'selected' : ''}>Billboard</option>
                         <option value="halo" ${faceOrientation === 'halo' ? 'selected' : ''}>Halo</option>
                         <option value="shadow" ${faceOrientation === 'shadow' ? 'selected' : ''}>Shadow</option>
+                        <option value="shrinkwrap" ${faceOrientation === 'shrinkwrap' ? 'selected' : ''}>Shrinkwrap</option>
                     </select>
                 </div>
+                ${faceOrientation === 'shrinkwrap'
+                    ? `
+                    <div class="ins-field" style="margin-top:6px;">
+                        <div style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:8px;">
+                            <div style="display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px;">
+                                <label class="ins-label" style="margin:0; font-size:11px; white-space:nowrap;">Dist</label>
+                                <input type="number" id="${idPrefix}shrinkwrap-distance" value="${shrinkwrapRayDistance.toFixed(3)}" step="0.05" min="0.001" class="ins-input" style="width:100%; text-align:right;">
+                            </div>
+                            <div style="display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px;">
+                                <label class="ins-label" style="margin:0; font-size:11px; white-space:nowrap;">Offset</label>
+                                <input type="number" id="${idPrefix}shrinkwrap-offset" value="${shrinkwrapOffset.toFixed(3)}" step="0.005" class="ins-input" style="width:100%; text-align:right;">
+                            </div>
+                            <div style="display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px;">
+                                <label class="ins-label" style="margin:0; font-size:11px; white-space:nowrap;">Tag</label>
+                                <select id="${idPrefix}shrinkwrap-tag" class="ins-input" style="width:100%; padding:2px;">
+                                    <option value="" ${!shrinkwrapTag ? 'selected' : ''}>None</option>
+                                    ${shrinkwrapTagOptions.map((tag) => `<option value="${escapeInspectorHtml(tag)}" ${tag.toLowerCase() === shrinkwrapTag.toLowerCase() ? 'selected' : ''}>${escapeInspectorHtml(tag)}</option>`).join('')}
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    `
+                    : ''
+                }
                 ${window.editorUI.row('Render Priority', `<input type="number" id="${idPrefix}render-priority" value="${renderPriority.toFixed(3)}" step="0.1" class="ins-input" style="width:100%; text-align:right;">`)}
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
                     <label style="font-size:11px; color:var(--editor-text-soft);">Double Sided</label>
@@ -1232,7 +1304,9 @@ export function createMaterialInspectorUIController(options = {}) {
             const faceOrientationEl = document.getElementById(idPrefix + 'face-orientation');
             if (faceOrientationEl) faceOrientationEl.addEventListener('change', (e) => {
                 const raw = String(e.target.value || 'normal').toLowerCase();
-                const mode = (raw === 'billboard' || raw === 'halo' || raw === 'shadow') ? raw : 'normal';
+                const mode = (raw === 'srinkwrap')
+                    ? 'shrinkwrap'
+                    : ((raw === 'billboard' || raw === 'halo' || raw === 'shadow' || raw === 'shrinkwrap') ? raw : 'normal');
                 material.userData = material.userData || {};
                 material.userData.faceOrientation = mode;
                 material.faceOrientation = mode;
@@ -1243,6 +1317,45 @@ export function createMaterialInspectorUIController(options = {}) {
                 }
                 markSceneDirty();
                 markMaterialPreviewDirty(true);
+                if (typeof onRefresh === 'function') onRefresh();
+            });
+
+            const shrinkwrapDistanceEl = document.getElementById(idPrefix + 'shrinkwrap-distance');
+            if (shrinkwrapDistanceEl) shrinkwrapDistanceEl.addEventListener('input', (e) => {
+                const raw = Number.parseFloat(e.target.value);
+                const value = Number.isFinite(raw) ? Math.max(0.001, raw) : 1.0;
+                material.userData = material.userData || {};
+                material.userData.shrinkwrapRayDistance = value;
+                material.shrinkwrapRayDistance = value;
+                material.needsUpdate = true;
+                material._unsaved = true;
+                markSceneDirty();
+                markMaterialPreviewDirty();
+            });
+
+            const shrinkwrapOffsetEl = document.getElementById(idPrefix + 'shrinkwrap-offset');
+            if (shrinkwrapOffsetEl) shrinkwrapOffsetEl.addEventListener('input', (e) => {
+                const raw = Number.parseFloat(e.target.value);
+                const value = Number.isFinite(raw) ? raw : 0.02;
+                material.userData = material.userData || {};
+                material.userData.shrinkwrapOffset = value;
+                material.shrinkwrapOffset = value;
+                material.needsUpdate = true;
+                material._unsaved = true;
+                markSceneDirty();
+                markMaterialPreviewDirty();
+            });
+
+            const shrinkwrapTagEl = document.getElementById(idPrefix + 'shrinkwrap-tag');
+            if (shrinkwrapTagEl) shrinkwrapTagEl.addEventListener('change', (e) => {
+                const value = String(e.target.value || '').trim();
+                material.userData = material.userData || {};
+                material.userData.shrinkwrapTag = value;
+                material.shrinkwrapTag = value;
+                material.needsUpdate = true;
+                material._unsaved = true;
+                markSceneDirty();
+                markMaterialPreviewDirty();
             });
 
             const renderPriorityEl = document.getElementById(idPrefix + 'render-priority');

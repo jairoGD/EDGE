@@ -164,6 +164,18 @@ export class Engine {
         this._faceOrientationShadowWorldQuaternion = new THREE.Quaternion().setFromEuler(
             new THREE.Euler(-Math.PI * 0.5, 0, 0, 'XYZ')
         );
+        this._shrinkwrapRaycaster = new THREE.Raycaster();
+        this._shrinkwrapRayDirection = new THREE.Vector3(0, -1, 0);
+        this._shrinkwrapRayOrigin = new THREE.Vector3();
+        this._shrinkwrapRayWorldVertex = new THREE.Vector3();
+        this._shrinkwrapRayTargetWorld = new THREE.Vector3();
+        this._shrinkwrapRayTargetLocal = new THREE.Vector3();
+        this._shrinkwrapRayLocalVertex = new THREE.Vector3();
+        this._shrinkwrapHitNormalWorld = new THREE.Vector3(0, 1, 0);
+        this._shrinkwrapHitNormalMatrix = new THREE.Matrix3();
+        this._shrinkwrapIntersections = [];
+        this._shrinkwrapRaycastCandidateCache = [];
+        this._shrinkwrapRaycastCandidateCacheTime = -1;
 
 
         // API Registration
@@ -2016,6 +2028,8 @@ export class Engine {
                 }
             });
         }
+
+        this._updateShrinkwrapFaceOrientationInScene();
     }
 
     executeScript(gameObject, script, methodName, extraContext = {}) {
@@ -13547,7 +13561,8 @@ export class Engine {
 
     _normalizeMaterialFaceOrientation(value) {
         const raw = String(value || 'normal').toLowerCase();
-        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+        if (raw === 'srinkwrap') return 'shrinkwrap';
+        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow' || raw === 'shrinkwrap') return raw;
         return 'normal';
     }
 
@@ -13558,8 +13573,281 @@ export class Engine {
         return this._normalizeMaterialFaceOrientation(fromUserData !== undefined ? fromUserData : fromMaterial);
     }
 
-    _applyFaceOrientationToNodeForRender(node, camera, mode) {
+    _getMaterialShrinkwrapRayDistance(material) {
+        if (!material) return 1.0;
+        const fromUserData = Number(material.userData && material.userData.shrinkwrapRayDistance);
+        const fromMaterial = Number(material.shrinkwrapRayDistance);
+        const raw = Number.isFinite(fromUserData)
+            ? fromUserData
+            : (Number.isFinite(fromMaterial) ? fromMaterial : 1.0);
+        return Math.max(0.001, raw);
+    }
+
+    _getMaterialShrinkwrapOffset(material) {
+        if (!material) return 0.02;
+        const fromUserData = Number(material.userData && material.userData.shrinkwrapOffset);
+        const fromMaterial = Number(material.shrinkwrapOffset);
+        const raw = Number.isFinite(fromUserData)
+            ? fromUserData
+            : (Number.isFinite(fromMaterial) ? fromMaterial : 0.02);
+        return raw;
+    }
+
+    _getMaterialShrinkwrapTag(material) {
+        if (!material) return '';
+        const raw = (
+            (material.userData && material.userData.shrinkwrapTag)
+            ?? material.shrinkwrapTag
+            ?? ''
+        );
+        return String(raw || '').trim();
+    }
+
+    _nodeMatchesShrinkwrapTag(node, requiredTag = '') {
+        const safeTag = String(requiredTag || '').trim();
+        if (!safeTag) return true;
+
+        const lowerTag = safeTag.toLowerCase();
+        let cursor = node;
+        while (cursor) {
+            const go = cursor.userData && cursor.userData.gameObject;
+            if (go && Array.isArray(go.tags) && go.tags.length > 0) {
+                return go.tags.some((entry) => String(entry || '').trim().toLowerCase() === lowerTag);
+            }
+            cursor = cursor.parent || null;
+        }
+
+        const nodeTags = node && node.userData && Array.isArray(node.userData.tags) ? node.userData.tags : null;
+        if (nodeTags && nodeTags.length > 0) {
+            return nodeTags.some((entry) => String(entry || '').trim().toLowerCase() === lowerTag);
+        }
+        return false;
+    }
+
+    _getNodeShrinkwrapMaterial(node, fallbackMaterial = null) {
+        if (!node || !node.material) return fallbackMaterial;
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (let i = 0; i < mats.length; i += 1) {
+            const mat = mats[i];
+            if (this._getMaterialFaceOrientation(mat) === 'shrinkwrap') return mat;
+        }
+        return fallbackMaterial;
+    }
+
+    _getNodeFaceOrientationMode(node, fallbackMaterial = null) {
+        if (!node || !node.material) return this._getMaterialFaceOrientation(fallbackMaterial);
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (let i = 0; i < mats.length; i += 1) {
+            if (this._getMaterialFaceOrientation(mats[i]) === 'shrinkwrap') {
+                return 'shrinkwrap';
+            }
+        }
+        return this._getMaterialFaceOrientation(fallbackMaterial);
+    }
+
+    _isShrinkwrapRaycastCandidate(node, skipNode) {
+        if (!node || !node.isMesh) return false;
+        if (skipNode && (node === skipNode || (typeof skipNode.getObjectById === 'function' && skipNode.getObjectById(node.id)))) return false;
+        if (node.userData && node.userData.isHelper) return false;
+        if (node.visible === false) return false;
+        if (!node.geometry || typeof node.raycast !== 'function') return false;
+        if (node.material) {
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            const hasVisibleMaterial = mats.some((mat) => !!mat && mat.visible !== false);
+            if (!hasVisibleMaterial) return false;
+        }
+        return true;
+    }
+
+    _getShrinkwrapRaycastCandidates(skipNode, requiredTag = '') {
+        if (!this.scene) return [];
+        const cacheTime = Number(this.time && this.time.elapsedTime);
+        const canReuse = Number.isFinite(cacheTime) && Math.abs(cacheTime - this._shrinkwrapRaycastCandidateCacheTime) < 1e-9;
+        if (!canReuse) {
+            this._shrinkwrapRaycastCandidateCacheTime = Number.isFinite(cacheTime) ? cacheTime : 0;
+            this._shrinkwrapRaycastCandidateCache.length = 0;
+            this.scene.traverse((node) => {
+                if (this._isShrinkwrapRaycastCandidate(node, null)) {
+                    this._shrinkwrapRaycastCandidateCache.push(node);
+                }
+            });
+        }
+
+        const requiredTagText = String(requiredTag || '').trim();
+        if (!skipNode && !requiredTagText) return this._shrinkwrapRaycastCandidateCache;
+
+        return this._shrinkwrapRaycastCandidateCache.filter((candidate) => {
+            if (skipNode) {
+                if (candidate === skipNode) return false;
+                if (typeof skipNode.getObjectById === 'function' && skipNode.getObjectById(candidate.id)) return false;
+            }
+            if (requiredTagText && !this._nodeMatchesShrinkwrapTag(candidate, requiredTagText)) return false;
+            return true;
+        });
+    }
+
+    _ensureShrinkwrapGeometryState(node) {
+        if (!node || !node.geometry || !node.geometry.isBufferGeometry) return null;
+        node.userData = node.userData || {};
+
+        const currentGeometry = node.geometry;
+        const needsOwnGeometry = node.userData._materialFaceOrientationShrinkwrapOwnGeometry !== true;
+        const geometryChangedExternally = (
+            node.userData._materialFaceOrientationShrinkwrapGeometryUuid
+            && node.userData._materialFaceOrientationShrinkwrapGeometryUuid !== currentGeometry.uuid
+        );
+        if (needsOwnGeometry || geometryChangedExternally) {
+            if (typeof currentGeometry.clone !== 'function') return null;
+            const clonedGeometry = currentGeometry.clone();
+            node.geometry = clonedGeometry;
+            node.userData._materialFaceOrientationShrinkwrapOwnGeometry = true;
+            node.userData._materialFaceOrientationShrinkwrapGeometryUuid = clonedGeometry.uuid;
+            node.userData._materialFaceOrientationShrinkwrapBasePositions = null;
+        }
+
+        const geometry = node.geometry;
+        const positionAttr = geometry.getAttribute('position');
+        if (!positionAttr || !positionAttr.array || positionAttr.itemSize < 3) return null;
+        const vertexCount = Number(positionAttr.count) || 0;
+        if (vertexCount <= 0) return null;
+
+        const basePositions = node.userData._materialFaceOrientationShrinkwrapBasePositions;
+        if (!(basePositions instanceof Float32Array) || basePositions.length !== positionAttr.array.length) {
+            node.userData._materialFaceOrientationShrinkwrapBasePositions = new Float32Array(positionAttr.array);
+        }
+
+        return {
+            geometry,
+            positionAttr,
+            vertexCount,
+            basePositions: node.userData._materialFaceOrientationShrinkwrapBasePositions
+        };
+    }
+
+    _restoreShrinkwrapNodeGeometry(node) {
+        if (!node || !node.userData || !node.userData._materialFaceOrientationShrinkwrapActive) return;
+        const geometry = node.geometry;
+        if (!geometry || !geometry.isBufferGeometry) {
+            node.userData._materialFaceOrientationShrinkwrapActive = false;
+            return;
+        }
+        const positionAttr = geometry.getAttribute('position');
+        const basePositions = node.userData._materialFaceOrientationShrinkwrapBasePositions;
+        if (!positionAttr || !positionAttr.array || !(basePositions instanceof Float32Array)) {
+            node.userData._materialFaceOrientationShrinkwrapActive = false;
+            return;
+        }
+        if (basePositions.length === positionAttr.array.length) {
+            positionAttr.array.set(basePositions);
+            positionAttr.needsUpdate = true;
+            if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+            if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        }
+        node.userData._materialFaceOrientationShrinkwrapActive = false;
+    }
+
+    _applyShrinkwrapToNodeForRender(node, material) {
+        const state = this._ensureShrinkwrapGeometryState(node);
+        if (!state) return;
+        const { geometry, positionAttr, vertexCount, basePositions } = state;
+
+        const rayDistance = this._getMaterialShrinkwrapRayDistance(material);
+        const contactOffset = this._getMaterialShrinkwrapOffset(material);
+        const requiredTag = this._getMaterialShrinkwrapTag(material);
+        const candidates = this._getShrinkwrapRaycastCandidates(node, requiredTag);
+
+        const raycaster = this._shrinkwrapRaycaster;
+        raycaster.near = 0;
+        raycaster.far = rayDistance;
+        raycaster.ray.direction.copy(this._shrinkwrapRayDirection);
+
+        const localVertex = this._shrinkwrapRayLocalVertex;
+        const worldVertex = this._shrinkwrapRayWorldVertex;
+        const origin = this._shrinkwrapRayOrigin;
+        const targetWorld = this._shrinkwrapRayTargetWorld;
+        const targetLocal = this._shrinkwrapRayTargetLocal;
+        const intersections = this._shrinkwrapIntersections;
+        intersections.length = 0;
+
+        node.updateMatrixWorld(true);
+
+        for (let i = 0; i < vertexCount; i += 1) {
+            const offset = i * 3;
+            localVertex.set(basePositions[offset], basePositions[offset + 1], basePositions[offset + 2]);
+            worldVertex.copy(localVertex).applyMatrix4(node.matrixWorld);
+
+            origin.copy(worldVertex);
+            origin.y += 0.001;
+            raycaster.ray.origin.copy(origin);
+
+            if (candidates.length > 0) {
+                intersections.length = 0;
+                raycaster.intersectObjects(candidates, true, intersections);
+            } else {
+                intersections.length = 0;
+            }
+
+            if (intersections.length > 0) {
+                const hit = intersections[0];
+                targetWorld.copy(hit.point);
+                if (Math.abs(contactOffset) > 1e-9) {
+                    const hitObject = hit.object || null;
+                    const hitFace = hit.face || null;
+                    const hitNormalWorld = this._shrinkwrapHitNormalWorld;
+                    const hitNormalMatrix = this._shrinkwrapHitNormalMatrix;
+                    if (hitObject && hitFace && hitFace.normal) {
+                        hitNormalMatrix.getNormalMatrix(hitObject.matrixWorld);
+                        hitNormalWorld.copy(hitFace.normal).applyMatrix3(hitNormalMatrix).normalize();
+                        if (hitNormalWorld.dot(raycaster.ray.direction) > 0) {
+                            hitNormalWorld.multiplyScalar(-1);
+                        }
+                        targetWorld.addScaledVector(hitNormalWorld, contactOffset);
+                    } else {
+                        targetWorld.y += contactOffset;
+                    }
+                }
+            } else {
+                targetWorld.copy(origin);
+                targetWorld.y -= rayDistance;
+                if (Math.abs(contactOffset) > 1e-9) targetWorld.y += contactOffset;
+            }
+
+            targetLocal.copy(targetWorld);
+            node.worldToLocal(targetLocal);
+            positionAttr.setXYZ(i, targetLocal.x, targetLocal.y, targetLocal.z);
+        }
+
+        positionAttr.needsUpdate = true;
+        if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+        if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        node.userData._materialFaceOrientationShrinkwrapActive = true;
+    }
+
+    _updateShrinkwrapFaceOrientationInScene() {
+        if (!this.scene) return;
+        const frameMarkerRaw = Number(this.time && this.time.elapsedTime);
+        const frameMarker = Number.isFinite(frameMarkerRaw) ? frameMarkerRaw : 0;
+
+        this.scene.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const mode = this._getNodeFaceOrientationMode(node, null);
+            if (mode === 'shrinkwrap') {
+                node.userData = node.userData || {};
+                if (node.userData._materialFaceOrientationShrinkwrapLastFrame === frameMarker) return;
+                const shrinkwrapMaterial = this._getNodeShrinkwrapMaterial(node, null);
+                this._applyShrinkwrapToNodeForRender(node, shrinkwrapMaterial);
+                node.userData._materialFaceOrientationShrinkwrapLastFrame = frameMarker;
+            } else {
+                this._restoreShrinkwrapNodeGeometry(node);
+            }
+        });
+    }
+
+    _applyFaceOrientationToNodeForRender(node, camera, mode, material = null) {
         if (!node || !camera || mode === 'normal') return;
+        if (mode === 'shrinkwrap') {
+            return;
+        }
 
         const worldPosition = this._faceOrientationWorldPosition;
         const targetPosition = this._faceOrientationTargetPosition;
@@ -13616,15 +13904,25 @@ export class Engine {
         node.userData._materialFaceOrientationPreviousOnAfterRender = previousOnAfterRender;
         node.userData._materialFaceOrientationBackupQuaternion = new THREE.Quaternion();
         node.userData._materialFaceOrientationBackupActive = false;
+        node.userData._materialFaceOrientationShrinkwrapActive = false;
+        node.userData._materialFaceOrientationShrinkwrapLastFrame = -1;
+        node.userData._materialFaceOrientationShrinkwrapBasePositions = null;
+        node.userData._materialFaceOrientationShrinkwrapOwnGeometry = false;
+        node.userData._materialFaceOrientationShrinkwrapGeometryUuid = null;
 
         node.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
-            const mode = this._getMaterialFaceOrientation(material);
+            const mode = this._getNodeFaceOrientationMode(node, material);
             if (mode !== 'normal') {
-                if (!node.userData._materialFaceOrientationBackupActive) {
+                if (mode !== 'shrinkwrap') {
+                    if (node.userData._materialFaceOrientationShrinkwrapActive) {
+                        this._restoreShrinkwrapNodeGeometry(node);
+                    }
                     node.userData._materialFaceOrientationBackupQuaternion.copy(node.quaternion);
                     node.userData._materialFaceOrientationBackupActive = true;
+                    this._applyFaceOrientationToNodeForRender(node, camera, mode, material);
                 }
-                this._applyFaceOrientationToNodeForRender(node, camera, mode);
+            } else if (node.userData._materialFaceOrientationShrinkwrapActive) {
+                this._restoreShrinkwrapNodeGeometry(node);
             }
 
             if (previousOnBeforeRender) {
@@ -13983,11 +14281,38 @@ export class Engine {
                         ? json.faceOrientation
                         : (json.userData && json.userData.faceOrientation !== undefined ? json.userData.faceOrientation : 'normal')
                 );
+                const savedShrinkwrapRayDistance = (() => {
+                    const fromTopLevel = Number(json.shrinkwrapRayDistance);
+                    const fromUserData = Number(json.userData && json.userData.shrinkwrapRayDistance);
+                    const raw = Number.isFinite(fromTopLevel)
+                        ? fromTopLevel
+                        : (Number.isFinite(fromUserData) ? fromUserData : 1.0);
+                    return Math.max(0.001, raw);
+                })();
+                const savedShrinkwrapOffset = (() => {
+                    const fromTopLevel = Number(json.shrinkwrapOffset);
+                    const fromUserData = Number(json.userData && json.userData.shrinkwrapOffset);
+                    const raw = Number.isFinite(fromTopLevel)
+                        ? fromTopLevel
+                        : (Number.isFinite(fromUserData) ? fromUserData : 0.02);
+                    return raw;
+                })();
+                const savedShrinkwrapTag = (() => {
+                    const fromTopLevel = String(json.shrinkwrapTag || '').trim();
+                    const fromUserData = String(json.userData && json.userData.shrinkwrapTag || '').trim();
+                    return fromTopLevel || fromUserData || '';
+                })();
                 material.userData.textureLayers = normalizeTextureLayerTree(layers); // Persist in memory
                 material.userData.layerTransparencyMode = (savedTransparencyMode === "hash" || savedTransparencyMode === "auto") ? savedTransparencyMode : "classic";
                 material.userData.renderPriority = Number.isFinite(savedRenderPriority) ? savedRenderPriority : 0;
                 material.userData.faceOrientation = savedFaceOrientation;
                 material.faceOrientation = savedFaceOrientation;
+                material.userData.shrinkwrapRayDistance = savedShrinkwrapRayDistance;
+                material.shrinkwrapRayDistance = savedShrinkwrapRayDistance;
+                material.userData.shrinkwrapOffset = savedShrinkwrapOffset;
+                material.shrinkwrapOffset = savedShrinkwrapOffset;
+                material.userData.shrinkwrapTag = savedShrinkwrapTag;
+                material.shrinkwrapTag = savedShrinkwrapTag;
 
                 this._applyLayeredTextures(material, material.userData.textureLayers, allowLayerInjection, loadTexture);
                 this.applyMaterialRenderPriority(material);
