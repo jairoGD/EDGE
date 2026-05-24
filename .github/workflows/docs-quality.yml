@@ -1,0 +1,35 @@
+name: Docs Quality
+
+on:
+  push:
+    paths:
+      - "Documentation/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/docs-quality.yml"
+  pull_request:
+    paths:
+      - "Documentation/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/docs-quality.yml"
+
+jobs:
+  docs-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build docs (dead-link check included)
+        run: npm run docs:build
+

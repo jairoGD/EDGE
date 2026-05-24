@@ -7,12 +7,16 @@
     "electron": "electron .",
     "start": "electron .",
     "test": "node tests/run-tests.cjs",
-    "test:watch": "node --watch tests/run-tests.cjs"
+    "test:watch": "node --watch tests/run-tests.cjs",
+    "docs:dev": "vitepress dev Documentation/site/docs",
+    "docs:build": "vitepress build Documentation/site/docs",
+    "docs:preview": "vitepress preview Documentation/site/docs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "electron": "latest"
+    "electron": "latest",
+    "vitepress": "^1.6.3"
   }
 }

@@ -1,0 +1,125 @@
+# 3D View Navigation and UI Elements
+
+This page explains how viewport navigation, selection, transform tools, and keymap customization work in the editor.
+
+## Interface Overview
+
+By default, the workspace is organized as:
+
+1. Outliner on the left.
+2. 3D Viewport in the center.
+3. Inspector on the right.
+4. Asset Browser at the bottom.
+
+You can restore this layout from `File > User Preferences > Interface > Layout > Restore Default Layout`.
+
+## Top Toolbar
+
+The top toolbar contains the main global actions:
+
+- `File`: project actions, save, import, and `User Preferences`.
+- `Create`: create objects (Camera, Light, Primitive, etc.).
+- `Display`: Camera View, physics simulation/debug toggles, and editor FOV.
+- `Windows`: open panels like 3D Viewport, Outliner, Inspector, Asset Browser, Logic Editor, Script Editor, Console, and GUI Editor.
+- `Play`: run the game.
+
+## 3D View Navigation (Default Profile)
+
+In the `Default` keymap profile, the viewport controls are:
+
+- Orbit: `Mouse Middle` or `Alt + Mouse Left`
+- Pan: `Shift + Mouse Middle`
+- Free look: hold `Mouse Right` and move mouse
+- Zoom: `Mouse Wheel`
+- Move while free look is active: `W A S D` + `E` (up) + `Q` (down)
+- Speed boost: `Shift`
+
+Important: keyboard movement is active only while free look (`Mouse Right` hold) is active.
+
+## Navigation Speed Control
+
+While free look is active (RMB held), mouse wheel changes navigation speed:
+
+- Wheel up: increase speed
+- Wheel down: decrease speed
+
+This updates the internal viewport navigation speed value (within min/max limits).
+
+## Object Selection in Viewport
+
+- Click an object to select it.
+- `Shift + Click` toggles multi-selection.
+- Click empty space clears selection (when `Shift` is not held).
+
+Default `select_object` is `MouseLeft`, but this can be changed by profile.
+
+## Transform Gizmos (Move / Rotate / Scale)
+
+The viewport overlay contains:
+
+- `Move` (`W`)
+- `Rotate` (`E`)
+- `Scale` (`R`)
+- `Snap` toggle
+- `Global/Local` space toggle
+
+During gizmo dragging:
+
+- Transform updates are real-time.
+- Multi-selection transforms propagate to all selected objects.
+- Non-scalable types (for example Camera and some lights) ignore scale transforms.
+
+## Snap Behavior
+
+Snap can be enabled by:
+
+- Turning on the snap toggle.
+- Holding `Shift` while dragging (temporary snap).
+
+Default fallback values:
+
+- Move step: `1`
+- Rotate step: `45 degrees` (`PI/4`)
+- Scale step: `1`
+
+## Focus and Camera View (Pilot Camera)
+
+- `F`: focus selected object(s) in editor camera.
+- `Shift + F`: toggle `Camera View` for the selected Camera object.
+- `Display > Camera View`: same feature from menu.
+
+When piloting a camera:
+
+- The editor switches to that camera's scene view.
+- The scene camera FOV drives the viewport.
+- Editor FOV input is temporarily disabled.
+
+## Modal Transform Workflow
+
+The engine supports modal transform actions via keymap:
+
+- Start modal transform with mapped actions.
+- Confirm with `Enter`.
+- Cancel with `Esc`.
+- While modal transform is active in viewport: left click confirms, right click cancels.
+
+## Keymap Customization
+
+Viewport navigation is configurable in:
+
+1. `File > User Preferences`
+2. `Keymap` tab
+3. `3D Viewport` section
+
+You can:
+
+- Edit bindings per action (`press`, `hold`, `release`, `double_click`, `hold_time`, `sequence`)
+- Switch built-in profiles
+- Save custom profiles
+- Export/import profile JSON
+
+## Practical Tips
+
+- Use `Shift + Space` on a hovered panel to maximize/restore it.
+- If keyboard movement does not work, check whether `Mouse Right` is held for free look.
+- If selection behavior is unexpected, verify the active keymap profile in `User Preferences > Keymap`.
