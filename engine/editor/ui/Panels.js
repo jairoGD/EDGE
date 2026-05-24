@@ -537,9 +537,6 @@ function createConsolePanel(panel) {
 }
 
 const refreshDebugPanel = () => {
-    const simToggle = document.getElementById('chk-simulate-physics');
-    if (simToggle) simToggle.checked = !!(window.engineRef && window.engineRef.isPlaying);
-
     const colliderToggle = document.getElementById('chk-show-colliders');
     if (colliderToggle) {
         colliderToggle.checked = !!(window.engineRef && window.engineRef.debugDrawer && window.engineRef.debugDrawer.enabled);
@@ -694,6 +691,9 @@ const DEFAULT_PREFERENCE_KEYMAP_BINDINGS = Object.freeze({
     unlock_selection_lock_all: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) })]),
     duplicate_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) })]),
     delete_selected: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Delete']) })]),
+    play_game_external: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) })]),
+    play_game_embedded: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['KeyP']) })]),
+    stop_game_embedded: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Escape']) })]),
     reset_position: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) })]),
     reset_rotation: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) })]),
     reset_scale: Object.freeze([Object.freeze({ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) })]),
@@ -773,6 +773,9 @@ const PREFERENCE_KEYMAP_SECTIONS = Object.freeze([
             Object.freeze({ action: 'unlock_selection_lock_all', label: 'Unlock Selection Lock (All)' }),
             Object.freeze({ action: 'duplicate_selected', label: 'Duplicate Selected' }),
             Object.freeze({ action: 'delete_selected', label: 'Delete Selected' }),
+            Object.freeze({ action: 'play_game_external', label: 'Play Game (Window)' }),
+            Object.freeze({ action: 'play_game_embedded', label: 'Play Game (In Editor)' }),
+            Object.freeze({ action: 'stop_game_embedded', label: 'Stop In-Editor Game' }),
             Object.freeze({ action: 'reset_position', label: 'Reset Position' }),
             Object.freeze({ action: 'reset_rotation', label: 'Reset Rotation' }),
             Object.freeze({ action: 'reset_scale', label: 'Reset Scale' }),

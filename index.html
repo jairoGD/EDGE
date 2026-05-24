@@ -4728,13 +4728,6 @@
                             onclick="event.stopPropagation()" class="menu-check-input">
                         Camera View (Shift+F)
                     </a>
-                    <div class="menu-divider"></div>
-                    <a class="menu-check-row"
-                        onclick="document.getElementById('chk-simulate-physics').click()">
-                        <input type="checkbox" id="chk-simulate-physics" onchange="window.toggleSimulation()"
-                            onclick="event.stopPropagation()" class="menu-check-input">
-                        Simulate Physics
-                    </a>
                     <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-colliders').click()">
                         <input type="checkbox" id="chk-show-colliders" onchange="window.togglePhysicsDebug()"
@@ -4776,7 +4769,7 @@
             <div class="toolbar-divider"></div>
 
             <!-- PLAY BUTTON -->
-            <button class="tool-btn toolbar-play-btn" onclick="playGame()" title="Play Game"
+            <button class="tool-btn toolbar-play-btn" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
                 aria-label="Play Game"><span class="toolbar-play-icon">&#x25B6;</span><span>Play</span></button>
         </div>
 

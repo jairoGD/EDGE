@@ -87,10 +87,13 @@ export class Engine {
 
         this._editorPointerWindowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this._editorPointerPageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
+        this._editorPointerWasLocked = false;
+        this._editorOutlinerRefreshPending = false;
         this._boundEditorPointerDown = this._handleEditorPointerDown.bind(this);
         this._boundEditorPointerFocus = this._handleEditorPointerFocus.bind(this);
         this._boundEditorPointerBlur = this._handleEditorPointerBlur.bind(this);
         this._boundEditorPointerVisibilityChange = this._handleEditorPointerVisibilityChange.bind(this);
+        this._boundEditorPointerLockChange = this._handleEditorPointerLockChange.bind(this);
         this._boundHandleFullscreenChange = this._handleFullscreenChange.bind(this);
 
         // Modules
@@ -356,7 +359,9 @@ export class Engine {
             window.addEventListener('pointerdown', this._boundEditorPointerDown, true);
             window.addEventListener('focus', this._boundEditorPointerFocus);
             window.addEventListener('blur', this._boundEditorPointerBlur);
+            document.addEventListener('pointerlockchange', this._boundEditorPointerLockChange);
             document.addEventListener('visibilitychange', this._boundEditorPointerVisibilityChange);
+            this._editorPointerWasLocked = document.pointerLockElement === this.canvas;
             this._syncEditorPointerLockState();
         }
 
@@ -792,6 +797,28 @@ export class Engine {
         this._syncEditorPointerLockState();
     }
 
+    _handleEditorPointerLockChange() {
+        if (!this.isEditorMode || typeof document === 'undefined') return;
+
+        const isLockedToCanvas = document.pointerLockElement === this.canvas;
+        const wasLockedToCanvas = this._editorPointerWasLocked === true;
+        this._editorPointerWasLocked = isLockedToCanvas;
+
+        this._syncEditorPointerLockState();
+
+        // In in-editor play, ESC usually first unlocks pointer lock.
+        // Treat that unlock as a stop request so one ESC is enough.
+        if (this.isPlaying && wasLockedToCanvas && !isLockedToCanvas && typeof window !== 'undefined') {
+            if (typeof window.stopGameInEditor === 'function') {
+                try { window.stopGameInEditor(); } catch (_error) { /* ignore */ }
+                return;
+            }
+            if (typeof window.stopEditorSimulation === 'function') {
+                try { window.stopEditorSimulation(); } catch (_error) { /* ignore */ }
+            }
+        }
+    }
+
     _syncEditorPointerLockState() {
         if (!this.isEditorMode || typeof document === 'undefined') return;
 
@@ -800,6 +827,29 @@ export class Engine {
 
         if (!wantsLock && typeof document.exitPointerLock === 'function' && document.pointerLockElement === this.canvas) {
             document.exitPointerLock();
+        }
+    }
+
+    _requestEditorOutlinerRefresh() {
+        if (!this.isEditorMode || typeof window === 'undefined') return;
+        if (this._editorOutlinerRefreshPending) return;
+        this._editorOutlinerRefreshPending = true;
+
+        const flush = () => {
+            this._editorOutlinerRefreshPending = false;
+            if (typeof window.refreshOutliner === 'function') {
+                window.refreshOutliner();
+                return;
+            }
+            if (typeof window.refreshEntityList === 'function') {
+                window.refreshEntityList();
+            }
+        };
+
+        if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(flush);
+        } else {
+            setTimeout(flush, 0);
         }
     }
     print(message) {
@@ -2033,6 +2083,17 @@ export class Engine {
         if (this.isEditorMode) {
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                if (this.isPlaying) {
+                    // While playing inside editor, editor helpers must stay hidden.
+                    if (go.editorHelper) go.editorHelper.visible = false;
+                    if (go.type === 'PrefabActor' && Array.isArray(go.visualHelpers)) {
+                        go.visualHelpers.forEach((helper) => {
+                            if (helper) helper.visible = false;
+                        });
+                    }
+                    return;
+                }
+
                 if (typeof go.updateEditorViewportSuppression === 'function') {
                     go.updateEditorViewportSuppression(this);
                 }
@@ -5464,8 +5525,10 @@ export class Engine {
         this.renderer.clear();
         this._renderMainScene();
 
-        // Render gizmos (either in editor mode or if we have debug visuals)
-        if (this.isEditorMode || this.debugLineCount > 0) {
+        // Render gizmos only when not playing inside editor.
+        // Runtime in-editor play should hide gizmos/helpers.
+        const shouldRenderGizmoScene = this.isEditorMode ? !this.isPlaying : (this.debugLineCount > 0);
+        if (shouldRenderGizmoScene) {
             this.renderer.clearDepth();
             // Ensure the camera can see the gizmo layer
             const wasEnabled = this.camera.layers.isEnabled(GIZMO_LAYER);
@@ -7213,8 +7276,8 @@ export class Engine {
         this._syncEditorEmptyGizmo(go);
 
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
-        // Refresh Inspector/Hierarchy if in editor mode
-        if (this.isEditorMode && window.refreshEntityList) window.refreshEntityList();
+        // Refresh hierarchy if in editor mode.
+        this._requestEditorOutlinerRefresh();
     }
 
     _clearCollisionPairsForGameObject(go) {
@@ -7526,8 +7589,8 @@ export class Engine {
             go.onRemove();
         }
 
-        // Refresh Inspector/Hierarchy if in editor mode
-        if (this.isEditorMode && window.refreshEntityList) window.refreshEntityList();
+        // Refresh hierarchy if in editor mode.
+        this._requestEditorOutlinerRefresh();
     }
 
     removeGameObjectRecursive(go) {

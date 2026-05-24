@@ -9,6 +9,20 @@ export function createDebugDisplayController(options = {}) {
 
     const getEngine = () => (typeof options.getEngine === 'function' ? options.getEngine() : windowRef.engineRef);
     const getLayoutManager = () => (typeof options.getLayoutManager === 'function' ? options.getLayoutManager() : windowRef.layoutMgr);
+    const refreshOutliner = () => {
+        if (typeof options.refreshOutliner === 'function') {
+            options.refreshOutliner();
+            return;
+        }
+        if (typeof windowRef.refreshOutliner === 'function') windowRef.refreshOutliner();
+    };
+    const refreshInspector = () => {
+        if (typeof options.refreshInspector === 'function') {
+            options.refreshInspector();
+            return;
+        }
+        if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
+    };
     const refreshDebugPanel = () => {
         if (typeof options.refreshDebugPanel === 'function') {
             options.refreshDebugPanel();
@@ -17,19 +31,286 @@ export function createDebugDisplayController(options = {}) {
         if (typeof windowRef.refreshDebugPanel === 'function') windowRef.refreshDebugPanel();
     };
 
-    function toggleSimulation() {
-        const engine = getEngine();
-        if (!engine) return;
+    let simulationSession = null;
+    let simulationTransitionInProgress = false;
 
-        engine.isPlaying = !engine.isPlaying;
-        if (engine.isPlaying && engine.time) {
-            engine.time.reset();
-            engine.gameObjects.forEach((go) => {
-                if (go && typeof go.initPhysicsBody === 'function') go.initPhysicsBody(engine);
-            });
+    function setSimulationToggleBusy(isBusy) {
+        const simToggle = documentRef.getElementById('chk-simulate-physics');
+        if (simToggle) simToggle.disabled = !!isBusy;
+    }
+
+    function forceRestoreEditorCursorState(engine) {
+        if (typeof document !== 'undefined') {
+            document.documentElement?.classList.remove('EDGE-hide-system-cursor');
+            document.documentElement?.classList.remove('EDGE-editor-play-cursor-lock');
+            if (document.body?.style) {
+                document.body.style.removeProperty('cursor');
+            }
         }
 
-        refreshDebugPanel();
+        const canvas = engine?.input?.canvas || engine?.renderer?.domElement || null;
+        if (canvas?.style) {
+            canvas.style.removeProperty('cursor');
+        }
+
+        const runtimeRoot = typeof document !== 'undefined'
+            ? document.getElementById('EDGE-runtime-gui-root')
+            : null;
+        if (runtimeRoot?.style) {
+            runtimeRoot.style.removeProperty('cursor');
+        }
+
+        const runtimeCursor = typeof document !== 'undefined'
+            ? document.getElementById('EDGE-runtime-cursor')
+            : null;
+        if (runtimeCursor?.style) {
+            runtimeCursor.style.display = 'none';
+            runtimeCursor.style.transform = 'translate3d(-9999px, -9999px, 0)';
+        }
+
+        if (
+            typeof document !== 'undefined'
+            && typeof document.exitPointerLock === 'function'
+            && canvas
+            && document.pointerLockElement === canvas
+        ) {
+            try {
+                document.exitPointerLock();
+            } catch (_error) {
+                // ignore pointer lock release errors
+            }
+        }
+    }
+
+    function captureSelectionUUIDs() {
+        if (typeof windowRef.getSelectedObjectUUIDs === 'function') {
+            const selected = windowRef.getSelectedObjectUUIDs();
+            return Array.isArray(selected) ? selected.filter((uuid) => typeof uuid === 'string' && uuid) : [];
+        }
+        const fallback = windowRef.selectedObjectUUID;
+        return typeof fallback === 'string' && fallback ? [fallback] : [];
+    }
+
+    function restoreSelectionUUIDs(uuids = []) {
+        const engine = getEngine();
+        if (!engine || !Array.isArray(engine.gameObjects)) return;
+
+        const availableUUIDs = new Set(engine.gameObjects.map((go) => go && go.uuid).filter((uuid) => typeof uuid === 'string' && uuid));
+        const validSelection = (Array.isArray(uuids) ? uuids : []).filter((uuid) => availableUUIDs.has(uuid));
+
+        if (typeof windowRef.applySelectionState === 'function') {
+            windowRef.applySelectionState(validSelection);
+            return;
+        }
+
+        if (typeof windowRef.selectGameObject === 'function') {
+            if (validSelection.length === 1) {
+                windowRef.selectGameObject(validSelection[0], false, false);
+            }
+        }
+    }
+
+    function applySceneInitialCameraForSimulation(engine, preferredCameraName = '') {
+        if (!engine || !Array.isArray(engine.gameObjects)) return;
+        if (typeof engine.setActiveCamera !== 'function') return;
+
+        const desiredName = String(preferredCameraName || '').trim();
+        let targetCamera = null;
+
+        if (desiredName) {
+            targetCamera = engine.gameObjects.find((go) => (
+                go
+                && go.type === 'Camera'
+                && go.cameraComponent
+                && String(go.name || '').trim() === desiredName
+            )) || null;
+        }
+
+        if (!targetCamera) {
+            targetCamera = engine.gameObjects.find((go) => (
+                go
+                && go.type === 'Camera'
+                && go.cameraComponent
+            )) || null;
+        }
+
+        if (targetCamera) {
+            engine.setActiveCamera(targetCamera);
+        }
+    }
+
+    function resetEditorCameraInputState(engine) {
+        const editorCamera = engine && engine.editorCamera ? engine.editorCamera : null;
+        if (!editorCamera) return;
+
+        editorCamera.isOrbiting = false;
+        editorCamera.isPanning = false;
+        editorCamera.isRightMouseNavigationButtonDown = false;
+        editorCamera._lookNavigationMouseButton = null;
+        if (typeof editorCamera._clearKeyboardNavigationState === 'function') {
+            editorCamera._clearKeyboardNavigationState();
+        }
+    }
+
+    function restoreEditorViewportCameraBinding(engine, session = null) {
+        if (!engine || !engine.editorCamera) return;
+
+        if (session && session.editorCameraTargetBeforePlay) {
+            engine.editorCamera.camera = session.editorCameraTargetBeforePlay;
+        }
+
+        if (engine.editorCamera.camera) {
+            engine.camera = engine.editorCamera.camera;
+        }
+
+        if (engine.camera && engine.camera.layers && typeof engine.camera.layers.enable === 'function') {
+            engine.camera.layers.enable(1);
+        }
+
+        if (typeof engine._syncActiveCameraDependencies === 'function') {
+            engine._syncActiveCameraDependencies();
+        }
+
+        if (typeof engine.editorCamera._updateSpherical === 'function') {
+            engine.editorCamera._updateSpherical();
+            if (engine.editorCamera.targetEnd && engine.editorCamera.target) {
+                engine.editorCamera.targetEnd.copy(engine.editorCamera.target);
+            }
+            if (engine.editorCamera.sphericalEnd && engine.editorCamera.spherical) {
+                engine.editorCamera.sphericalEnd.copy(engine.editorCamera.spherical);
+            }
+        }
+
+        resetEditorCameraInputState(engine);
+    }
+
+    async function startSimulation(engine) {
+        const snapshot = engine.toJSON();
+        simulationSession = {
+            sceneSnapshotText: JSON.stringify(snapshot),
+            selectedUUIDs: captureSelectionUUIDs(),
+            lockedInspectorUUID: windowRef.lockedInspectorUUID || null,
+            wasSceneDirty: typeof windowRef.getIsSceneDirty === 'function' ? !!windowRef.getIsSceneDirty() : null,
+            currentSceneInitialCamera: windowRef.currentSceneInitialCamera || '',
+            editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null
+        };
+
+        applySceneInitialCameraForSimulation(engine, simulationSession.currentSceneInitialCamera);
+        resetEditorCameraInputState(engine);
+
+        if (typeof engine.start === 'function') {
+            await engine.start();
+            return;
+        }
+
+        engine.isPlaying = true;
+        if (engine.time) engine.time.reset();
+        (engine.gameObjects || []).forEach((go) => {
+            if (go && typeof go.initPhysicsBody === 'function') go.initPhysicsBody(engine);
+        });
+    }
+
+    async function stopSimulationAndRestore(engine) {
+        if (typeof engine.stop === 'function') {
+            engine.stop();
+        } else {
+            engine.isPlaying = false;
+        }
+        forceRestoreEditorCursorState(engine);
+
+        const session = simulationSession;
+        simulationSession = null;
+        if (!session || !session.sceneSnapshotText) {
+            restoreEditorViewportCameraBinding(engine);
+            if (typeof engine.startEditor === 'function') engine.startEditor();
+            return;
+        }
+
+        const sceneSnapshot = JSON.parse(session.sceneSnapshotText);
+        await engine.fromJSON(sceneSnapshot);
+
+        windowRef.currentSceneInitialCamera = session.currentSceneInitialCamera || '';
+        const hasLockedUUID = typeof session.lockedInspectorUUID === 'string' && session.lockedInspectorUUID.length > 0;
+        if (hasLockedUUID) {
+            const hasTarget = (engine.gameObjects || []).some((go) => go && go.uuid === session.lockedInspectorUUID);
+            windowRef.lockedInspectorUUID = hasTarget ? session.lockedInspectorUUID : null;
+        } else {
+            windowRef.lockedInspectorUUID = null;
+        }
+
+        restoreSelectionUUIDs(session.selectedUUIDs);
+
+        if (session.wasSceneDirty === true && typeof windowRef.markSceneDirty === 'function') {
+            windowRef.markSceneDirty();
+        } else if (session.wasSceneDirty === false && typeof windowRef.markSceneClean === 'function') {
+            windowRef.markSceneClean();
+        }
+
+        refreshOutliner();
+        refreshInspector();
+        restoreEditorViewportCameraBinding(engine, session);
+
+        if (typeof engine.startEditor === 'function') {
+            engine.startEditor();
+        } else if (engine.loop && typeof engine.loop.start === 'function') {
+            engine.loop.start();
+        }
+        forceRestoreEditorCursorState(engine);
+    }
+
+    async function setSimulationPlayingState(wantsPlay) {
+        const engine = getEngine();
+        if (!engine || simulationTransitionInProgress) {
+            refreshDebugPanel();
+            return false;
+        }
+
+        const targetPlayingState = !!wantsPlay;
+        if (targetPlayingState === !!engine.isPlaying) {
+            refreshDebugPanel();
+            return true;
+        }
+
+        simulationTransitionInProgress = true;
+        setSimulationToggleBusy(true);
+        try {
+            if (targetPlayingState) {
+                await startSimulation(engine);
+            } else {
+                await stopSimulationAndRestore(engine);
+            }
+            return true;
+        } catch (error) {
+            console.error('Simulation toggle failed:', error);
+            if (typeof windowRef.showToast === 'function') {
+                windowRef.showToast('Failed to toggle simulation. See console for details.', 'error');
+            }
+            return false;
+        } finally {
+            simulationTransitionInProgress = false;
+            setSimulationToggleBusy(false);
+            refreshDebugPanel();
+        }
+    }
+
+    async function startEditorSimulation() {
+        return setSimulationPlayingState(true);
+    }
+
+    async function stopEditorSimulation() {
+        return setSimulationPlayingState(false);
+    }
+
+    async function toggleSimulation() {
+        const engine = getEngine();
+        if (!engine || simulationTransitionInProgress) {
+            refreshDebugPanel();
+            return false;
+        }
+
+        const simToggle = documentRef.getElementById('chk-simulate-physics');
+        const wantsPlay = simToggle ? !!simToggle.checked : !engine.isPlaying;
+        return setSimulationPlayingState(wantsPlay);
     }
 
     function togglePhysicsDebug() {
@@ -82,12 +363,17 @@ export function createDebugDisplayController(options = {}) {
 
     function installGlobals() {
         windowRef.toggleSimulation = toggleSimulation;
+        windowRef.startEditorSimulation = startEditorSimulation;
+        windowRef.stopEditorSimulation = stopEditorSimulation;
         windowRef.togglePhysicsDebug = togglePhysicsDebug;
         windowRef.toggleShowFPS = toggleShowFPS;
         windowRef.updateWindowsMenu = updateWindowsMenu;
     }
 
     const controller = {
+        setSimulationPlayingState,
+        startEditorSimulation,
+        stopEditorSimulation,
         toggleSimulation,
         togglePhysicsDebug,
         toggleShowFPS,
