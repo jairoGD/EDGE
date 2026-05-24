@@ -20,6 +20,17 @@ Main panels:
 - **Logic Editor**: node/state logic for behaviors.
 - **Game Controller**: project-wide runtime setup (start scene, input mappings, resolution, rendering toggles, global variables).
 
+## Run and Stop the Game While Editing
+
+You can test gameplay in two ways:
+
+- **Inside the editor viewport**: click `Play` or press `P` (with cursor over 3D View).
+- **In a separate game window**: use `Alt + Play` or `Alt + P` (with cursor over 3D View).
+
+To stop in-editor gameplay:
+
+- Press `Esc` (works from any panel while the editor window is focused).
+
 ## Asset Browser: Categories, Folders, and Rules
 
 Every EDGE project is created with fixed top-level asset libraries:
@@ -122,7 +133,8 @@ This is why you should always define at least one scene camera and set the scene
 6. Set **project initial scene** in Game Controller.
 7. Configure **input mappings** in Game Controller.
 8. Click **Apply Settings**.
-9. Press Play and iterate.
+9. Test quickly in editor (`Play` or `P`), then iterate.
+10. Validate windowed runtime too (`Alt + Play` or `Alt + P`) before shipping.
 
 ## Quick Rules to Avoid Common Problems
 

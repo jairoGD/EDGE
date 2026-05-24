@@ -38,6 +38,26 @@
             height: 100vh;
         }
 
+        /* Desktop-like behavior: UI labels/text should not be selectable */
+        body,
+        body * {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Keep normal selection/editing where users type or edit content */
+        body input,
+        body textarea,
+        body select,
+        body [contenteditable=""],
+        body [contenteditable="true"],
+        body [contenteditable="plaintext-only"],
+        body .ace_editor,
+        body .ace_editor * {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
         /* GLOBAL DARK SCROLLBARS */
         ::-webkit-scrollbar {
             width: 10px;
@@ -225,6 +245,7 @@
             gap: 5px;
             align-items: center;
             justify-content: flex-start;
+            position: relative;
             z-index: 9500;
             box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
             border-bottom: 1px solid var(--editor-border-strong);
@@ -2964,13 +2985,13 @@
             flex-direction: column;
             gap: 8px;
             font-family: Consolas, Monaco, monospace;
-            user-select: text;
-            -webkit-user-select: text;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .editor-console-list * {
-            user-select: text;
-            -webkit-user-select: text;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .editor-console-empty {
@@ -4129,6 +4150,13 @@
             padding: 0 16px;
         }
 
+        #toolbar .toolbar-main-play {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2;
+        }
+
         #toolbar .toolbar-console-indicator {
             margin-left: auto;
             width: 30px;
@@ -4766,10 +4794,18 @@
                     <a class="window-menu-item" data-panel-type="debug" style="--menu-icon:url('engine/editor/ui/icons/guieditor.svg');" onclick="window.uiOpenProjectGUIEditor && window.uiOpenProjectGUIEditor()"><span class="window-menu-icon"></span><span>GUI Editor</span></a>
                 </div>
             </div>
+            <!-- HELP MENU -->
+            <div class="dropdown">
+                <button class="tool-btn">Help &#x25BE;</button>
+                <div class="dropdown-content">
+                    <a onclick="window.uiOpenDocumentation && window.uiOpenDocumentation()">Documentation</a>
+                    <a onclick="window.uiShowAboutEdge && window.uiShowAboutEdge()">About EDGE</a>
+                </div>
+            </div>
             <div class="toolbar-divider"></div>
 
             <!-- PLAY BUTTON -->
-            <button class="tool-btn toolbar-play-btn" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
+            <button class="tool-btn toolbar-play-btn toolbar-main-play" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
                 aria-label="Play Game"><span class="toolbar-play-icon">&#x25B6;</span><span>Play</span></button>
         </div>
 
@@ -5017,6 +5053,57 @@
         <canvas id="gl-canvas" class="layout-canvas"></canvas>
     </div>
     </div>
+
+    <script>
+        (() => {
+            const DOC_BASE_URL = '/Documentation/site/docs/.vitepress/dist/';
+            const DOC_INDEX_URL = `${DOC_BASE_URL}index.html`;
+
+            window.uiOpenDocumentation = async () => {
+                try {
+                    let targetUrl = DOC_BASE_URL;
+                    try {
+                        const check = await fetch(DOC_INDEX_URL, { method: 'GET', cache: 'no-store' });
+                        if (!check || !check.ok) targetUrl = DOC_INDEX_URL;
+                    } catch (_error) {
+                        targetUrl = DOC_INDEX_URL;
+                    }
+                    const opened = window.open(targetUrl, '_blank', 'noopener');
+                    if (!opened) {
+                        const message = 'Could not open Documentation window. Please allow popups for EDGE.';
+                        if (window.showToast) window.showToast(message, 'warning');
+                        else if (window.alert) window.alert(message);
+                    }
+                } catch (error) {
+                    const message = 'Failed to open Documentation: ' + (error && error.message ? error.message : error);
+                    if (window.showToast) window.showToast(message, 'error');
+                    else if (window.alert) window.alert(message);
+                }
+            };
+
+            window.uiShowAboutEdge = async () => {
+                const info = [
+                    'EDGE',
+                    'Easy Design Game Engine',
+                    '',
+                    'Type: Web-based indie game engine',
+                    'Creator: Jairo Ramos Soares',
+                    'Runtime: Three.js + Rapier Physics',
+                    '',
+                    'Main Focus:',
+                    '- Visual scene editing',
+                    '- Node logic workflow',
+                    '- JavaScript scripting'
+                ].join('\n');
+
+                if (window.EditorModal && typeof window.EditorModal.alert === 'function') {
+                    await window.EditorModal.alert('About EDGE', info);
+                    return;
+                }
+                if (window.alert) window.alert(info);
+            };
+        })();
+    </script>
 
     <script type="module">
         import './editor-main.js?v=23';

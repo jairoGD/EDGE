@@ -21,7 +21,8 @@ The top toolbar contains the main global actions:
 - `Create`: create objects (Camera, Light, Primitive, etc.).
 - `Display`: Camera View, physics simulation/debug toggles, and editor FOV.
 - `Windows`: open panels like 3D Viewport, Outliner, Inspector, Asset Browser, Logic Editor, Script Editor, Console, and GUI Editor.
-- `Play`: run the game.
+- `Play`: run the game in the editor viewport.
+- `Alt + Play`: run the game in a separate game window.
 
 ## 3D View Navigation (Default Profile)
 
@@ -35,6 +36,17 @@ In the `Default` keymap profile, the viewport controls are:
 - Speed boost: `Shift`
 
 Important: keyboard movement is active only while free look (`Mouse Right` hold) is active.
+
+## Play and Stop Shortcuts (Default Profile)
+
+- `P`: start the game in the editor viewport.
+- `Alt + P`: start the game in a separate game window.
+- `Esc`: stop in-editor game mode and restore normal editor interaction.
+
+Important:
+
+- `P` and `Alt + P` work when the cursor is over the `3D Viewport` panel.
+- `Esc` can stop in-editor gameplay from any editor panel (as long as the editor window is focused).
 
 ## Navigation Speed Control
 
@@ -117,6 +129,12 @@ You can:
 - Switch built-in profiles
 - Save custom profiles
 - Export/import profile JSON
+
+Relevant play actions in `3D Viewport` keymap:
+
+- `Play Game (In Editor)` default: `P`
+- `Play Game (Window)` default: `Alt + P`
+- `Stop In-Editor Game` default: `Esc`
 
 ## Practical Tips
 

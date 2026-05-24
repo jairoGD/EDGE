@@ -2,13 +2,20 @@
 
 Create and run your first scene in EDGE.
 
-## Current Scope
+## Quick Start
 
-This is a starter skeleton page created in Phase 1.
+1. Create or open a project.
+2. Open your target `.scene`.
+3. Add at least one visible object and one camera.
+4. Set the scene initial camera in Scene Inspector.
+5. Set project initial scene in `Game Controller`.
 
-## Planned Content
+## Test Run Controls
 
-- Creating a new project.
-- Opening the default scene.
-- Adding a basic object.
-- Pressing Play and validating runtime behavior.
+- `Play` or `P`: run inside the editor viewport.
+- `Alt + Play` or `Alt + P`: run in a separate game window.
+- `Esc`: stop in-editor gameplay and return to edit mode.
+
+Important:
+
+- `P` and `Alt + P` require the cursor over the `3D Viewport`.

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 export default defineConfig({
+  base: '/Documentation/site/docs/.vitepress/dist/',
   title: 'EDGE Docs',
   description: 'Official documentation for EDGE (Easy Design Game Engine)',
   lastUpdated: true,
