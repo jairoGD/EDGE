@@ -136,6 +136,6 @@
   "internalRes": 1,
   "fpsLimit": 0,
   "antialias": false,
-  "useMipmaps": true,
+  "useMipmaps": false,
   "vsync": true
 }

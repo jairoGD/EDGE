@@ -404,6 +404,8 @@ export class GUIManager {
         this.pendingScrollbarSyncHandle = null;
         this.colorLayerAnimationTime = 0;
         this.runtimeContainerKey = '';
+        this.runtimeContainerElement = null;
+        this.runtimeContainerRectResolver = null;
         this.expandedDropdownWidgetId = null;
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
@@ -806,6 +808,88 @@ export class GUIManager {
         };
     }
 
+    normalizeRuntimeRectCandidate(candidate, fallbackRect = null) {
+        if (!candidate) return null;
+
+        const isElement = typeof candidate.getBoundingClientRect === 'function';
+        const rectSource = isElement ? candidate.getBoundingClientRect() : candidate;
+        if (!rectSource) return null;
+
+        const fallback = fallbackRect || this.getCanvasRect();
+        const widthFromCandidate = Number(rectSource.width);
+        const heightFromCandidate = Number(rectSource.height);
+        const widthFromElement = isElement ? Number(candidate.clientWidth) : Number.NaN;
+        const heightFromElement = isElement ? Number(candidate.clientHeight) : Number.NaN;
+
+        const resolveDimension = (primary, secondary, fallbackValue) => {
+            const first = Number(primary);
+            if (Number.isFinite(first) && first > 0) return first;
+            const second = Number(secondary);
+            if (Number.isFinite(second) && second > 0) return second;
+            const third = Number(fallbackValue);
+            if (Number.isFinite(third) && third > 0) return third;
+            return 1;
+        };
+
+        const width = resolveDimension(widthFromCandidate, widthFromElement, fallback.width);
+        const height = resolveDimension(heightFromCandidate, heightFromElement, fallback.height);
+
+        const left = Number.isFinite(Number(rectSource.left))
+            ? Number(rectSource.left)
+            : (Number.isFinite(Number(rectSource.x)) ? Number(rectSource.x) : (Number(fallback.left) || 0));
+        const top = Number.isFinite(Number(rectSource.top))
+            ? Number(rectSource.top)
+            : (Number.isFinite(Number(rectSource.y)) ? Number(rectSource.y) : (Number(fallback.top) || 0));
+
+        const localX = Number.isFinite(Number(rectSource.x)) ? Number(rectSource.x) : 0;
+        const localY = Number.isFinite(Number(rectSource.y)) ? Number(rectSource.y) : 0;
+
+        return { left, top, x: localX, y: localY, width, height };
+    }
+
+    setRuntimeContainerElement(element = null) {
+        if (element && typeof element.getBoundingClientRect === 'function') {
+            this.runtimeContainerElement = element;
+        } else {
+            this.runtimeContainerElement = null;
+        }
+        this.ensureRuntimeContainerSync();
+        this.refreshCursorElement();
+        return true;
+    }
+
+    setRuntimeContainerRectResolver(resolver = null) {
+        this.runtimeContainerRectResolver = typeof resolver === 'function' ? resolver : null;
+        this.ensureRuntimeContainerSync();
+        this.refreshCursorElement();
+        return true;
+    }
+
+    getRuntimeContainerOffsetFromCanvas() {
+        const canvasRect = this.getCanvasRect();
+        const runtimeRect = this.getRuntimeContainerRect();
+        return {
+            x: (Number(runtimeRect.left) || 0) - (Number(canvasRect.left) || 0),
+            y: (Number(runtimeRect.top) || 0) - (Number(canvasRect.top) || 0)
+        };
+    }
+
+    convertCanvasPointToRuntimePoint(x, y) {
+        const offset = this.getRuntimeContainerOffsetFromCanvas();
+        return {
+            x: (Number(x) || 0) - offset.x,
+            y: (Number(y) || 0) - offset.y
+        };
+    }
+
+    convertRuntimePointToCanvasPoint(x, y) {
+        const offset = this.getRuntimeContainerOffsetFromCanvas();
+        return {
+            x: (Number(x) || 0) + offset.x,
+            y: (Number(y) || 0) + offset.y
+        };
+    }
+
     getViewportSize() {
         return {
             width: Math.max(1, Number(this.asset?.metadata?.viewportWidth) || 1280),
@@ -815,6 +899,22 @@ export class GUIManager {
 
     getRuntimeContainerRect() {
         const canvasRect = this.getCanvasRect();
+
+        if (typeof this.runtimeContainerRectResolver === 'function') {
+            try {
+                const resolved = this.runtimeContainerRectResolver(this.engine, this);
+                const normalized = this.normalizeRuntimeRectCandidate(resolved, canvasRect);
+                if (normalized) return normalized;
+            } catch (error) {
+                console.warn('[GUIManager] Runtime container resolver failed:', error);
+            }
+        }
+
+        if (this.runtimeContainerElement) {
+            const normalizedElementRect = this.normalizeRuntimeRectCandidate(this.runtimeContainerElement, canvasRect);
+            if (normalizedElementRect) return normalizedElementRect;
+        }
+
         return {
             left: canvasRect.left,
             top: canvasRect.top,
@@ -834,14 +934,40 @@ export class GUIManager {
         return `${left}|${top}|${width}|${height}`;
     }
 
+    getRuntimeLayoutSpace(rect = null) {
+        const runtimeRect = rect || this.getRuntimeContainerRect();
+        const viewport = this.getViewportSize();
+        const layoutWidth = Math.max(1, Number(viewport?.width) || Number(runtimeRect?.width) || 1);
+        const layoutHeight = Math.max(1, Number(viewport?.height) || Number(runtimeRect?.height) || 1);
+        const runtimeWidth = Math.max(1, Number(runtimeRect?.width) || 1);
+        const runtimeHeight = Math.max(1, Number(runtimeRect?.height) || 1);
+        const scaleX = runtimeWidth / layoutWidth;
+        const scaleY = runtimeHeight / layoutHeight;
+        return {
+            runtimeRect,
+            layoutWidth,
+            layoutHeight,
+            scaleX: Number.isFinite(scaleX) && scaleX > 0 ? scaleX : 1,
+            scaleY: Number.isFinite(scaleY) && scaleY > 0 ? scaleY : 1
+        };
+    }
+
     syncViewportFrameToCanvas() {
         if (!this.viewportFrame) return;
         const rect = this.getRuntimeContainerRect();
+        const layout = this.getRuntimeLayoutSpace(rect);
         this.viewportFrame.style.left = `${rect.left}px`;
         this.viewportFrame.style.top = `${rect.top}px`;
-        this.viewportFrame.style.width = `${rect.width}px`;
-        this.viewportFrame.style.height = `${rect.height}px`;
-        this.viewportFrame.style.transform = 'none';
+        this.viewportFrame.style.width = `${layout.layoutWidth}px`;
+        this.viewportFrame.style.height = `${layout.layoutHeight}px`;
+        this.viewportFrame.style.transformOrigin = 'top left';
+        const scaleX = layout.scaleX;
+        const scaleY = layout.scaleY;
+        if (Math.abs(scaleX - 1) < 0.000001 && Math.abs(scaleY - 1) < 0.000001) {
+            this.viewportFrame.style.transform = 'none';
+        } else {
+            this.viewportFrame.style.transform = `scale(${scaleX}, ${scaleY})`;
+        }
         return rect;
     }
 
@@ -977,7 +1103,7 @@ export class GUIManager {
 
     getWidgetRecordAtCursor() {
         if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const x = rect.left + (Number(this.cursorState.x) || 0);
         const y = rect.top + (Number(this.cursorState.y) || 0);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -986,7 +1112,7 @@ export class GUIManager {
     }
 
     getLockedCursorClientPoint() {
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         return {
             x: rect.left + (Number(this.cursorState.x) || 0),
             y: rect.top + (Number(this.cursorState.y) || 0)
@@ -1470,7 +1596,7 @@ export class GUIManager {
 
         const nx = Number(x);
         const ny = Number(y);
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const maxX = Math.max(0, rect.width - 1);
         const maxY = Math.max(0, rect.height - 1);
 
@@ -1481,8 +1607,9 @@ export class GUIManager {
         this.cursorState.y = clampedY;
 
         if (syncInput && this.engine?.input?.mouse) {
-            this.engine.input.mouse.x = clampedX;
-            this.engine.input.mouse.y = clampedY;
+            const canvasPoint = this.convertRuntimePointToCanvasPoint(clampedX, clampedY);
+            this.engine.input.mouse.x = canvasPoint.x;
+            this.engine.input.mouse.y = canvasPoint.y;
         }
 
         if (refresh) this.refreshCursorElement();
@@ -1540,7 +1667,8 @@ export class GUIManager {
         const my = Number(mouse.y);
         if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
 
-        this.setCursorPosition(mx, my, { syncInput: false, refresh: false });
+        const runtimePoint = this.convertCanvasPointToRuntimePoint(mx, my);
+        this.setCursorPosition(runtimePoint.x, runtimePoint.y, { syncInput: false, refresh: false });
     }
 
     refreshCursorElement() {
@@ -1552,7 +1680,7 @@ export class GUIManager {
             return;
         }
 
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const px = rect.left + this.cursorState.x - this.cursorState.hotspotX;
         const py = rect.top + this.cursorState.y - this.cursorState.hotspotY;
 
@@ -4838,6 +4966,9 @@ export class GUIManager {
         }
 
         const runtimeRect = this.getRuntimeContainerRect();
+        const layoutSpace = this.getRuntimeLayoutSpace(runtimeRect);
+        const layoutWidth = layoutSpace.layoutWidth;
+        const layoutHeight = layoutSpace.layoutHeight;
 
         const interfaces = [...(this.asset?.interfaces || [])].sort((a, b) => a.layer - b.layer);
         interfaces.forEach((guiInterface) => {
@@ -4854,15 +4985,15 @@ export class GUIManager {
             const roots = (guiInterface.widgets || [])
                 .filter((widget) => !widget.parentId && widget.visible)
                 .sort((a, b) => {
-                    const aRect = getWidgetLocalRect(a, runtimeRect.width, runtimeRect.height);
-                    const bRect = getWidgetLocalRect(b, runtimeRect.width, runtimeRect.height);
+                    const aRect = getWidgetLocalRect(a, layoutWidth, layoutHeight);
+                    const bRect = getWidgetLocalRect(b, layoutWidth, layoutHeight);
                     if (aRect.y !== bRect.y) return aRect.y - bRect.y;
                     if (aRect.x !== bRect.x) return aRect.x - bRect.x;
                     return (a.name || '').localeCompare(b.name || '');
                 });
 
             roots.forEach((widget) => {
-                layer.appendChild(this.renderWidget(guiInterface, widget, runtimeRect.width, runtimeRect.height));
+                layer.appendChild(this.renderWidget(guiInterface, widget, layoutWidth, layoutHeight));
             });
 
             this.viewportFrame.appendChild(layer);

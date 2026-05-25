@@ -1,4 +1,5 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { GUIManager } from '../../core/GUIManager.js?v=67';
 
 export function createDebugDisplayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -152,6 +153,77 @@ export function createDebugDisplayController(options = {}) {
         }
     }
 
+    function showRuntimeGUIRoot() {
+        if (typeof document === 'undefined') return;
+        const runtimeRoot = document.getElementById('EDGE-runtime-gui-root');
+        if (!runtimeRoot || !runtimeRoot.style) return;
+        runtimeRoot.style.display = 'block';
+        runtimeRoot.style.pointerEvents = 'auto';
+    }
+
+    function hideRuntimeGUIRoot() {
+        if (typeof document === 'undefined') return;
+        const runtimeRoot = document.getElementById('EDGE-runtime-gui-root');
+        if (!runtimeRoot || !runtimeRoot.style) return;
+        runtimeRoot.style.display = 'none';
+        runtimeRoot.style.pointerEvents = 'none';
+    }
+
+    function getSimulationRuntimeContainer() {
+        if (typeof options.getViewportHost === 'function') {
+            const host = options.getViewportHost();
+            if (host && typeof host.getBoundingClientRect === 'function') {
+                return host;
+            }
+        }
+
+        const viewportPanels = Array.from(documentRef.querySelectorAll('#panel-viewport-container'));
+        const visibleViewport = viewportPanels.find((panel) => {
+            if (!panel || typeof panel.getBoundingClientRect !== 'function') return false;
+            const rect = panel.getBoundingClientRect();
+            return rect.width > 4 && rect.height > 4;
+        });
+        if (visibleViewport) return visibleViewport;
+
+        const canvas = documentRef.querySelector('#gl-canvas');
+        if (canvas && typeof canvas.closest === 'function') {
+            const ownerViewport = canvas.closest('#panel-viewport-container');
+            if (ownerViewport) return ownerViewport;
+        }
+        if (canvas) return canvas;
+        return documentRef.getElementById('panel-viewport-container') || null;
+    }
+
+    function ensureRuntimeGUIManagerForSimulation(engine) {
+        if (!engine) return null;
+        if (!engine.guiManager) {
+            engine.guiManager = new GUIManager(engine);
+            if (typeof engine.guiManager.applyInterfaceMipmapSetting === 'function') {
+                engine.guiManager.applyInterfaceMipmapSetting(engine.useInterfaceMipmaps);
+            }
+        }
+        const runtimeContainer = getSimulationRuntimeContainer();
+        const runtimeRectResolver = () => {
+            const host = getSimulationRuntimeContainer();
+            if (host && typeof host.getBoundingClientRect === 'function') {
+                return host.getBoundingClientRect();
+            }
+            const canvas = documentRef.querySelector('#gl-canvas');
+            if (canvas && typeof canvas.getBoundingClientRect === 'function') {
+                return canvas.getBoundingClientRect();
+            }
+            return null;
+        };
+        if (typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
+            engine.guiManager.setRuntimeContainerRectResolver(runtimeRectResolver);
+        }
+        if (typeof engine.guiManager.setRuntimeContainerElement === 'function') {
+            engine.guiManager.setRuntimeContainerElement(runtimeContainer || null);
+        }
+        showRuntimeGUIRoot();
+        return engine.guiManager;
+    }
+
     function restoreEditorViewportCameraBinding(engine, session = null) {
         if (!engine || !engine.editorCamera) return;
 
@@ -195,19 +267,32 @@ export function createDebugDisplayController(options = {}) {
             editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null
         };
 
+        ensureRuntimeGUIManagerForSimulation(engine);
         applySceneInitialCameraForSimulation(engine, simulationSession.currentSceneInitialCamera);
         resetEditorCameraInputState(engine);
 
-        if (typeof engine.start === 'function') {
-            await engine.start();
-            return;
-        }
+        try {
+            if (typeof engine.start === 'function') {
+                await engine.start();
+                return;
+            }
 
-        engine.isPlaying = true;
-        if (engine.time) engine.time.reset();
-        (engine.gameObjects || []).forEach((go) => {
-            if (go && typeof go.initPhysicsBody === 'function') go.initPhysicsBody(engine);
-        });
+            engine.isPlaying = true;
+            if (engine.time) engine.time.reset();
+            (engine.gameObjects || []).forEach((go) => {
+                if (go && typeof go.initPhysicsBody === 'function') go.initPhysicsBody(engine);
+            });
+        } catch (error) {
+            hideRuntimeGUIRoot();
+            if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
+                engine.guiManager.setRuntimeContainerRectResolver(null);
+            }
+            if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerElement === 'function') {
+                engine.guiManager.setRuntimeContainerElement(null);
+            }
+            simulationSession = null;
+            throw error;
+        }
     }
 
     async function stopSimulationAndRestore(engine) {
@@ -223,6 +308,13 @@ export function createDebugDisplayController(options = {}) {
         if (!session || !session.sceneSnapshotText) {
             restoreEditorViewportCameraBinding(engine);
             if (typeof engine.startEditor === 'function') engine.startEditor();
+            if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
+                engine.guiManager.setRuntimeContainerRectResolver(null);
+            }
+            if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerElement === 'function') {
+                engine.guiManager.setRuntimeContainerElement(null);
+            }
+            hideRuntimeGUIRoot();
             return;
         }
 
@@ -255,6 +347,13 @@ export function createDebugDisplayController(options = {}) {
         } else if (engine.loop && typeof engine.loop.start === 'function') {
             engine.loop.start();
         }
+        if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerRectResolver === 'function') {
+            engine.guiManager.setRuntimeContainerRectResolver(null);
+        }
+        if (engine.guiManager && typeof engine.guiManager.setRuntimeContainerElement === 'function') {
+            engine.guiManager.setRuntimeContainerElement(null);
+        }
+        hideRuntimeGUIRoot();
         forceRestoreEditorCursorState(engine);
     }
 

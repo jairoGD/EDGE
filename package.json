@@ -1,6 +1,6 @@
 {
   "name": "gameengine",
-  "version": "1.0.0",
+  "version": "0.1.0-alpha",
   "description": "A powerful agentic AI game engine.",
   "main": "electron/main.js",
   "scripts": {
@@ -10,13 +10,43 @@
     "test:watch": "node --watch tests/run-tests.cjs",
     "docs:dev": "vitepress dev Documentation/site/docs",
     "docs:build": "vitepress build Documentation/site/docs",
-    "docs:preview": "vitepress preview Documentation/site/docs"
+    "docs:preview": "vitepress preview Documentation/site/docs",
+    "build:editor": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win dir --x64",
+    "build:editor:portable": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable --x64",
+    "build:editor:installer": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win nsis --x64"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
     "electron": "latest",
+    "electron-builder": "^24.13.3",
     "vitepress": "^1.6.3"
+  },
+  "build": {
+    "appId": "com.edge.engine",
+    "productName": "EDGE",
+    "asar": true,
+    "artifactName": "EDGE-${version}-Portable.${ext}",
+    "directories": {
+      "output": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json",
+      "index.html",
+      "game.html",
+      "editor-main.js",
+      "editor-orchestrator.js",
+      "server.py",
+      "engine/**/*",
+      "Documentation/site/docs/.vitepress/dist/**/*"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "signAndEditExecutable": false
+    }
   }
 }

@@ -27,7 +27,7 @@ import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { LogicRunner } from './LogicRunner.js?v=199';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
-import { GUIManager } from './GUIManager.js?v=59';
+import { GUIManager } from './GUIManager.js?v=67';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';

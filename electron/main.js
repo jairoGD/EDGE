@@ -4,18 +4,104 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const ROOT_DIR = path.resolve(__dirname, '..');
 const SERVER_URL = process.env.EDGE_ENGINE_URL || 'http://127.0.0.1:8080';
 const SERVER_HEALTH_PATH = '/api/health';
 const SERVER_START_TIMEOUT_MS = 25000;
 const ICON_RELATIVE_PATH = path.join('engine', 'editor', 'ui', 'icons', 'edge.png');
-const ICON_ABSOLUTE_PATH = path.join(ROOT_DIR, ICON_RELATIVE_PATH);
 
 let mainWindow = null;
 let serverProcess = null;
 let serverManagedByElectron = false;
+let packagedRuntimeRootDir = null;
 
 app.commandLine.appendSwitch('disable-http-cache');
+
+const PACKAGED_RUNTIME_ITEMS = [
+    'index.html',
+    'game.html',
+    'editor-main.js',
+    'editor-orchestrator.js',
+    'server.py',
+    path.join('engine'),
+    path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
+];
+
+function copyDirectoryRecursive(sourceDir, targetDir) {
+    fs.mkdirSync(targetDir, { recursive: true });
+    const entries = fs.readdirSync(sourceDir, { withFileTypes: true });
+
+    for (const entry of entries) {
+        const sourcePath = path.join(sourceDir, entry.name);
+        const targetPath = path.join(targetDir, entry.name);
+
+        if (entry.isDirectory()) {
+            copyDirectoryRecursive(sourcePath, targetPath);
+            continue;
+        }
+
+        if (!entry.isFile()) continue;
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.copyFileSync(sourcePath, targetPath);
+    }
+}
+
+function copyRuntimeItemIfExists(sourceRootDir, targetRootDir, relativePath) {
+    const sourcePath = path.join(sourceRootDir, relativePath);
+    if (!fs.existsSync(sourcePath)) return;
+
+    const targetPath = path.join(targetRootDir, relativePath);
+    const stats = fs.statSync(sourcePath);
+
+    if (stats.isDirectory()) {
+        copyDirectoryRecursive(sourcePath, targetPath);
+        return;
+    }
+
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(sourcePath, targetPath);
+}
+
+function ensurePackagedRuntimeReady() {
+    if (!app.isPackaged) return path.resolve(__dirname, '..');
+    if (packagedRuntimeRootDir) return packagedRuntimeRootDir;
+
+    const runtimeRootDir = path.join(app.getPath('userData'), 'runtime');
+    const runtimeVersionMarker = path.join(runtimeRootDir, '.runtime-version');
+    const expectedVersion = String(app.getVersion() || '0');
+
+    let hasValidRuntime = false;
+    try {
+        hasValidRuntime = fs.existsSync(path.join(runtimeRootDir, 'server.py'))
+            && fs.existsSync(runtimeVersionMarker)
+            && fs.readFileSync(runtimeVersionMarker, 'utf8').trim() === expectedVersion;
+    } catch {
+        hasValidRuntime = false;
+    }
+
+    if (!hasValidRuntime) {
+        fs.rmSync(runtimeRootDir, { recursive: true, force: true });
+        fs.mkdirSync(runtimeRootDir, { recursive: true });
+
+        const packagedSourceRootDir = app.getAppPath();
+        for (const relativePath of PACKAGED_RUNTIME_ITEMS) {
+            copyRuntimeItemIfExists(packagedSourceRootDir, runtimeRootDir, relativePath);
+        }
+
+        fs.writeFileSync(runtimeVersionMarker, expectedVersion, 'utf8');
+    }
+
+    packagedRuntimeRootDir = runtimeRootDir;
+    return packagedRuntimeRootDir;
+}
+
+function getRuntimeRootDir() {
+    if (app.isPackaged) return ensurePackagedRuntimeReady();
+    return path.resolve(__dirname, '..');
+}
+
+function getIconAbsolutePath() {
+    return path.join(getRuntimeRootDir(), ICON_RELATIVE_PATH);
+}
 
 function parseServerUrl(urlString) {
     const parsed = new URL(urlString);
@@ -131,10 +217,16 @@ function startServer() {
         return false;
     }
 
-    const serverScript = path.join(ROOT_DIR, 'server.py');
+    const runtimeRoot = getRuntimeRootDir();
+    const serverScript = path.join(runtimeRoot, 'server.py');
+    if (!fs.existsSync(serverScript)) {
+        console.error(`[electron] server.py not found at ${serverScript}`);
+        return false;
+    }
+
     serverManagedByElectron = true;
     serverProcess = spawn(python.command, [...python.args, serverScript], {
-        cwd: ROOT_DIR,
+        cwd: runtimeRoot,
         env: { ...process.env, PYTHONUNBUFFERED: '1' },
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
@@ -179,6 +271,7 @@ function stopServer() {
 }
 
 function createMainWindow() {
+    const iconPath = getIconAbsolutePath();
     mainWindow = new BrowserWindow({
         width: 1600,
         height: 980,
@@ -187,7 +280,7 @@ function createMainWindow() {
         backgroundColor: '#111111',
         show: false,
         autoHideMenuBar: true,
-        icon: fs.existsSync(ICON_ABSOLUTE_PATH) ? ICON_ABSOLUTE_PATH : undefined,
+        icon: fs.existsSync(iconPath) ? iconPath : undefined,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
@@ -276,8 +369,9 @@ app.whenReady().then(() => {
         app.setAppUserModelId('com.edge.engine');
     }
 
-    if (process.platform === 'darwin' && app.dock && fs.existsSync(ICON_ABSOLUTE_PATH)) {
-        app.dock.setIcon(ICON_ABSOLUTE_PATH);
+    const iconPath = getIconAbsolutePath();
+    if (process.platform === 'darwin' && app.dock && fs.existsSync(iconPath)) {
+        app.dock.setIcon(iconPath);
     }
 
     bootstrap().catch((error) => {

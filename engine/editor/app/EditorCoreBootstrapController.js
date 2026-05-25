@@ -60,6 +60,22 @@
         documentRef,
         getEngine: () => windowRef.engineRef,
         getLayoutManager: () => windowRef.layoutMgr,
+        getViewportHost: () => {
+            const layoutMgr = windowRef.layoutMgr;
+            if (layoutMgr && layoutMgr.panels && typeof layoutMgr.panels.forEach === 'function') {
+                let resolved = null;
+                layoutMgr.panels.forEach((panel) => {
+                    if (resolved) return;
+                    if (!panel || panel.type !== 'viewport') return;
+                    const host = panel.content && typeof panel.content.querySelector === 'function'
+                        ? panel.content.querySelector('#panel-viewport-container')
+                        : null;
+                    if (host) resolved = host;
+                });
+                if (resolved) return resolved;
+            }
+            return documentRef.getElementById('panel-viewport-container');
+        },
         refreshDebugPanel: () => windowRef.refreshDebugPanel && windowRef.refreshDebugPanel()
     });
 
