@@ -137,6 +137,7 @@ export class ParticleEmitter extends Empty {
         this._nonLoopEmissionFinished = false;
         this._burstTriggered = false;
         this._activeLastFrame = false;
+        this._destroyRequested = false;
 
         this._hasLastWorldPosition = false;
         this._lastWorldPosition = new THREE.Vector3();
@@ -420,6 +421,7 @@ export class ParticleEmitter extends Empty {
         this._nonLoopEmissionFinished = false;
         this._burstTriggered = false;
         this._activeLastFrame = false;
+        this._destroyRequested = false;
         this._hasLastWorldPosition = false;
         this._simulationSpace = this.space === 'world' ? 'world' : 'local';
 
@@ -804,8 +806,12 @@ export class ParticleEmitter extends Empty {
         this._syncAttributes();
 
         if (!this.loop && this._nonLoopEmissionFinished && this._particles.length === 0 && this.destroyWhenFinished) {
-            this.enabled = false;
-            this._activeLastFrame = false;
+            if (engine && engine.isPlaying) {
+                this._destroyRequested = true;
+            } else {
+                this.enabled = false;
+                this._activeLastFrame = false;
+            }
         }
     }
 

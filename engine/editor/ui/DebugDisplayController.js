@@ -161,6 +161,36 @@ export function createDebugDisplayController(options = {}) {
         runtimeRoot.style.pointerEvents = 'auto';
     }
 
+    function resetRuntimeCursorStateForSimulation(engine) {
+        const manager = engine && engine.guiManager ? engine.guiManager : null;
+        if (!manager) return;
+
+        try {
+            if (typeof manager.setCursorVisible === 'function') {
+                manager.setCursorVisible(true);
+            }
+            if (typeof manager.setCursor === 'function') {
+                manager.setCursor('');
+            }
+            if (typeof manager.syncSystemCursorVisibility === 'function') {
+                manager.syncSystemCursorVisibility();
+            }
+            if (typeof manager.refreshCursorElement === 'function') {
+                manager.refreshCursorElement();
+            }
+        } catch (_error) {
+            // Keep simulation start resilient even if cursor reset fails.
+        }
+    }
+
+    function clearRuntimeProjectScriptCache(engine) {
+        if (!engine) return;
+        const cache = engine.projectScriptCache;
+        if (cache && typeof cache.clear === 'function') {
+            cache.clear();
+        }
+    }
+
     function hideRuntimeGUIRoot() {
         if (typeof document === 'undefined') return;
         const runtimeRoot = document.getElementById('EDGE-runtime-gui-root');
@@ -267,7 +297,9 @@ export function createDebugDisplayController(options = {}) {
             editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null
         };
 
+        clearRuntimeProjectScriptCache(engine);
         ensureRuntimeGUIManagerForSimulation(engine);
+        resetRuntimeCursorStateForSimulation(engine);
         applySceneInitialCameraForSimulation(engine, simulationSession.currentSceneInitialCamera);
         resetEditorCameraInputState(engine);
 
@@ -354,6 +386,7 @@ export function createDebugDisplayController(options = {}) {
             engine.guiManager.setRuntimeContainerElement(null);
         }
         hideRuntimeGUIRoot();
+        resetRuntimeCursorStateForSimulation(engine);
         forceRestoreEditorCursorState(engine);
     }
 

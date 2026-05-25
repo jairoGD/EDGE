@@ -18,7 +18,7 @@ import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
-import { ParticleEmitter } from './ParticleEmitter.js?v=9';
+import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
 import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
@@ -2040,12 +2040,24 @@ export class Engine {
             const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
                 ? this.time.deltaTime
                 : (1 / 60);
+            const emittersPendingRemoval = [];
             this.gameObjects.forEach((go) => {
                 if (!go || go.enabled === false) return;
                 if (typeof go.updateParticleEmitter === 'function') {
                     go.updateParticleEmitter(dt, this);
+                    if (go._destroyRequested === true) {
+                        emittersPendingRemoval.push(go);
+                    }
                 }
             });
+            if (emittersPendingRemoval.length > 0) {
+                const uniqueEmitters = [...new Set(emittersPendingRemoval)];
+                uniqueEmitters.forEach((emitter) => {
+                    if (!emitter || emitter.__removedFromEngine === true) return;
+                    emitter._destroyRequested = false;
+                    this.removeGameObject(emitter);
+                });
+            }
         }
 
         this.gameObjects.forEach(go => {
