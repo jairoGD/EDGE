@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -13,10 +13,10 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=32';
+} from '../../shared/GUIAsset.js?v=33';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v54';
+const GUI_EDITOR_VERSION = 'v55';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -95,6 +95,12 @@ const VIEWPORT_INPUT_IDS = new Set(['gc-window-width', 'gc-window-height']);
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
 const GUI_SCROLLBAR_STYLE_TAG_ID = 'EDGE-gui-scrollbar-style';
+const WIDGET_INSPECTOR_TABS = Object.freeze([
+    { key: 'general', label: 'General' },
+    { key: 'appearance', label: 'Appearance' },
+    { key: 'type', label: 'Type' },
+    { key: 'logic', label: 'Logic' }
+]);
 const LEGACY_PANEL_SCROLLBAR_ARROW_COLOR = 'rgba(40, 56, 84, 0.92)';
 const LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR = 'rgba(74, 101, 145, 0.97)';
 const DEFAULT_PANEL_SCROLLBAR_STYLE = Object.freeze({
@@ -732,6 +738,7 @@ class GUIEditorPanelController {
         this.inspectorSectionCollapse = this.panel.state.guiInspectorSectionCollapse;
         this.panel.state.guiSnapSettings = normalizeGUISnapSettings(this.panel.state.guiSnapSettings);
         this.snapSettings = this.panel.state.guiSnapSettings;
+        this.panel.state.guiWidgetInspectorTab = this.normalizeWidgetInspectorTabKey(this.panel.state.guiWidgetInspectorTab);
         this.panel.state.guiEditorController = this;
         this.ensureSharedScrollbarStyleTag();
         bindViewportInputsOnce();
@@ -5217,9 +5224,16 @@ class GUIEditorPanelController {
         if (supportsFontControls) this.ensureFontItemsLoadedForInspector();
 
         this.inspectorContent.appendChild(this.createInspectorTitle(formatWidgetTypeLabel(widget.type)));
+        const inspectorTabs = this.createWidgetInspectorTabs();
+        const generalTab = inspectorTabs.panels.general;
+        const appearanceTab = inspectorTabs.panels.appearance;
+        const typeTab = inspectorTabs.panels.type;
+        const logicTab = inspectorTabs.panels.logic;
+        this.inspectorContent.appendChild(inspectorTabs.root);
+
         const genericSection = this.createInspectorSectionCard('General', `widget-${widget.type}-general`);
         const genericBody = genericSection.body;
-        this.inspectorContent.appendChild(genericSection.section);
+        generalTab.appendChild(genericSection.section);
 
         const identityBlock = this.createInspectorSubgroup('Identity', { marginBottom: '7px' });
         const anchorBlock = this.createInspectorSubgroup('Anchor And Offset', { marginBottom: '7px' });
@@ -5477,7 +5491,7 @@ class GUIEditorPanelController {
             const typographySectionTitle = widget.type === 'button' ? 'Button' : (widget.type === 'label' ? 'Label' : 'Typography');
             const typographySection = this.createInspectorSectionCard(typographySectionTitle, `widget-${widget.type}-typography`);
             const typographyBody = typographySection.body;
-            this.inspectorContent.appendChild(typographySection.section);
+            appearanceTab.appendChild(typographySection.section);
             const currentFontPath = typeof widget.fontPath === 'string' ? widget.fontPath : '';
             const fontOptions = this.getFontPickerOptions();
             if (currentFontPath && !fontOptions.some((option) => option.value === currentFontPath)) {
@@ -5557,44 +5571,56 @@ class GUIEditorPanelController {
         }
 
         if (widget.type === 'grid-layout') {
-            this.renderGridLayoutInspector(widget);
+            this.renderGridLayoutInspector(widget, typeTab);
         }
         if (widget.type === 'panel') {
-            this.renderPanelWidgetInspector(widget);
+            this.renderPanelWidgetInspector(widget, typeTab);
         }
 
         if (widget.type === 'slider') {
-            this.renderSliderWidgetInspector(widget);
+            this.renderSliderWidgetInspector(widget, typeTab);
         }
         if (widget.type === 'progress-bar') {
-            this.renderProgressBarWidgetInspector(widget);
+            this.renderProgressBarWidgetInspector(widget, typeTab);
         }
         if (widget.type === 'switch') {
-            this.renderSwitchWidgetInspector(widget);
+            this.renderSwitchWidgetInspector(widget, typeTab);
         }
         if (widget.type === 'tabs') {
-            this.renderTabsWidgetInspector(widget);
+            this.renderTabsWidgetInspector(widget, typeTab);
         }
         if (widget.type === 'dropdown') {
-            this.renderDropdownWidgetInspector(widget);
+            this.renderDropdownWidgetInspector(widget, typeTab);
         }
 
         if (widget.type === 'button') {
-            this.renderButtonAppearanceInspector(widget);
+            this.renderButtonAppearanceInspector(widget, typeTab);
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
         if (widget.type === 'sprite') {
-            this.renderSpriteWidgetInspector(widget);
+            this.renderSpriteWidgetInspector(widget, typeTab);
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
         if (widget.type === 'mask') {
-            this.renderSpriteWidgetInspector(widget);
+            this.renderSpriteWidgetInspector(widget, typeTab);
+            this.renderWidgetLogicInspector(widget, logicTab);
+            this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+            this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
             return;
         }
 
         const styleSection = this.createInspectorSectionCard('Appearance', `widget-${widget.type}-style`);
         const styleBody = styleSection.body;
-        this.inspectorContent.appendChild(styleSection.section);
+        appearanceTab.appendChild(styleSection.section);
 
         const textBlock = this.createInspectorSubgroup('Text', { marginBottom: '7px' });
         textBlock.body.appendChild(this.compactifyField(this.createWidgetColorField(widget.id, 'color', 'Text Color', widget.color, (value) => {
@@ -5947,13 +5973,18 @@ class GUIEditorPanelController {
             textFxBlock.body.appendChild(textFxMetricsGrid);
             styleBody.appendChild(textFxBlock.container);
         }
+
+        this.renderWidgetLogicInspector(widget, logicTab);
+        this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
+        this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');
+        this.ensureWidgetInspectorTabHasContent(logicTab, 'No logic attachments.');
     }
 
-    renderButtonAppearanceInspector(widget) {
+    renderButtonAppearanceInspector(widget, targetContainer = this.inspectorContent) {
         const mode = normalizeButtonAppearanceMode(widget.appearanceMode);
         const section = this.createInspectorSectionCard('Appearance', 'widget-button-appearance');
         const target = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         target.appendChild(this.createSelectField('Appearance', mode, [
             { value: 'default', label: 'Default' },
@@ -5979,8 +6010,8 @@ class GUIEditorPanelController {
         target.appendChild(this.createButtonDefaultStyleEditor(widget.id));
     }
 
-    renderSpriteWidgetInspector(widget) {
-        this.inspectorContent.appendChild(this.createSpriteWidgetEditor(widget.id));
+    renderSpriteWidgetInspector(widget, targetContainer = this.inspectorContent) {
+        targetContainer.appendChild(this.createSpriteWidgetEditor(widget.id));
     }
 
     createScrollbarStyleInspectorBlock(widget, commitPatch, historyLabelPrefix = 'Panel') {
@@ -6103,10 +6134,10 @@ class GUIEditorPanelController {
         return styleBlock.container;
     }
 
-    renderPanelWidgetInspector(widget) {
+    renderPanelWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-panel-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const currentSide = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none').side;
         const scrollingBlock = this.createInspectorSubgroup('Scrolling', { marginBottom: '0' });
@@ -6127,7 +6158,7 @@ class GUIEditorPanelController {
         body.appendChild(scrollingBlock.container);
     }
 
-    renderGridLayoutInspector(widget) {
+    renderGridLayoutInspector(widget, targetContainer = this.inspectorContent) {
         const gridPadding = Array.isArray(widget.gridPadding) && widget.gridPadding.length >= 4
             ? widget.gridPadding
             : [8, 8, 8, 8];
@@ -6150,7 +6181,7 @@ class GUIEditorPanelController {
 
         const section = this.createInspectorSectionCard('Grid Layout', 'widget-grid-layout');
         const target = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const currentScrollbarSide = resolvePanelScrollbarBehavior(widget?.panelScrollbarSide, 'none').side;
         const flowBlock = this.createInspectorSubgroup('Flow And Constraint', { marginBottom: '7px' });
@@ -6278,10 +6309,10 @@ class GUIEditorPanelController {
         return { minValue, maxValue, value, step };
     }
 
-    renderSliderWidgetInspector(widget) {
+    renderSliderWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-slider-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const commitRangePatch = (label, patch = {}, rerenderInspector = false) => {
             this.recordEditorMutation(label, () => {
@@ -6332,10 +6363,10 @@ class GUIEditorPanelController {
         body.appendChild(rangeBlock.container);
     }
 
-    renderProgressBarWidgetInspector(widget) {
+    renderProgressBarWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-progress-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const commitRangePatch = (label, patch = {}, rerenderInspector = false) => {
             this.recordEditorMutation(label, () => {
@@ -6414,10 +6445,10 @@ class GUIEditorPanelController {
         body.appendChild(visualBlock.container);
     }
 
-    renderSwitchWidgetInspector(widget) {
+    renderSwitchWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-switch-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
         const appearance = normalizeSwitchAppearance(widget.switchAppearance, 'toggle');
 
         const stateBlock = this.createInspectorSubgroup('State', { marginBottom: '7px' });
@@ -6617,10 +6648,10 @@ class GUIEditorPanelController {
         }
     }
 
-    renderTabsWidgetInspector(widget) {
+    renderTabsWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-tabs-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const pageWidgets = this.editor.getWidgetChildren(this.editor.selectedInterfaceId, widget.id);
         const tabs = this.getTabsPreviewList(widget, pageWidgets);
@@ -6662,10 +6693,10 @@ class GUIEditorPanelController {
 
     }
 
-    renderDropdownWidgetInspector(widget) {
+    renderDropdownWidgetInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Appearance', 'widget-dropdown-settings');
         const body = section.body;
-        this.inspectorContent.appendChild(section.section);
+        targetContainer.appendChild(section.section);
 
         const optionWidgets = this.editor.getWidgetChildren(this.editor.selectedInterfaceId, widget.id);
         const options = this.getDropdownPreviewList(widget, optionWidgets);
@@ -7589,7 +7620,7 @@ class GUIEditorPanelController {
             height: '24px',
             padding: '0',
             lineHeight: '1'
-        }, '×');
+        }, '\u00D7');
         closeButton.type = 'button';
         closeButton.addEventListener('click', (event) => {
             event.preventDefault();
@@ -8895,6 +8926,745 @@ class GUIEditorPanelController {
         groupBody.appendChild(finalRow);
 
         return group;
+    }
+
+    normalizeWidgetInspectorTabKey(value) {
+        const fallback = WIDGET_INSPECTOR_TABS[0].key;
+        const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        return WIDGET_INSPECTOR_TABS.some((entry) => entry.key === raw) ? raw : fallback;
+    }
+
+    createWidgetInspectorTabs() {
+        const root = createElement('div', {
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '0'
+        });
+
+        const tabRow = createElement('div', {
+            display: 'grid',
+            gridTemplateColumns: `repeat(${WIDGET_INSPECTOR_TABS.length}, minmax(0, 1fr))`,
+            gap: '6px',
+            marginTop: '6px'
+        });
+
+        const panelsWrap = createElement('div', {
+            minHeight: '0',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            paddingTop: '6px'
+        });
+        let activeTab = this.normalizeWidgetInspectorTabKey(this.panel?.state?.guiWidgetInspectorTab);
+        const buttons = new Map();
+        const panels = {};
+
+        const applyActiveTab = () => {
+            WIDGET_INSPECTOR_TABS.forEach((entry) => {
+                const isActive = entry.key === activeTab;
+                const button = buttons.get(entry.key);
+                const panel = panels[entry.key];
+                if (button) {
+                    button.style.background = isActive ? '#3a4a64' : 'var(--editor-input-bg-alt)';
+                    button.style.borderColor = isActive ? '#56719a' : 'var(--editor-border-strong)';
+                    button.style.color = isActive ? '#dbe8ff' : 'var(--editor-text-soft)';
+                    button.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                }
+                if (panel) panel.style.display = isActive ? 'block' : 'none';
+            });
+        };
+
+        WIDGET_INSPECTOR_TABS.forEach((entry) => {
+            const button = createElement('button', {
+                padding: '6px 8px',
+                borderRadius: '4px',
+                border: '1px solid var(--editor-border-strong)',
+                background: 'var(--editor-input-bg-alt)',
+                color: 'var(--editor-text-soft)',
+                fontSize: '11px',
+                fontWeight: '700',
+                cursor: 'pointer',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em'
+            }, entry.label);
+            button.type = 'button';
+            button.setAttribute('role', 'tab');
+            button.setAttribute('aria-selected', 'false');
+            button.title = entry.label;
+
+            button.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                activeTab = entry.key;
+                if (this.panel && this.panel.state) {
+                    this.panel.state.guiWidgetInspectorTab = activeTab;
+                }
+                applyActiveTab();
+            });
+
+            const panel = createElement('div', { minHeight: '0' });
+            buttons.set(entry.key, button);
+            panels[entry.key] = panel;
+            tabRow.appendChild(button);
+            panelsWrap.appendChild(panel);
+        });
+
+        root.appendChild(tabRow);
+        root.appendChild(panelsWrap);
+        applyActiveTab();
+
+        return {
+            root,
+            panels,
+            setActiveTab: (tabKey) => {
+                activeTab = this.normalizeWidgetInspectorTabKey(tabKey);
+                if (this.panel && this.panel.state) this.panel.state.guiWidgetInspectorTab = activeTab;
+                applyActiveTab();
+            },
+            getActiveTab: () => activeTab
+        };
+    }
+
+    ensureWidgetInspectorTabHasContent(container, message) {
+        if (!container || container.childElementCount > 0) return;
+        container.appendChild(createElement('div', {
+            padding: '10px',
+            borderRadius: '6px',
+            border: '1px dashed var(--editor-border-strong)',
+            color: '#7f90aa',
+            fontSize: '11px'
+        }, message || 'No settings in this tab.'));
+    }
+
+    normalizeWidgetScriptEntriesForInspector(rawEntries) {
+        if (!Array.isArray(rawEntries)) return [];
+        const output = [];
+        const seen = new Set();
+        rawEntries.forEach((entry) => {
+            const source = entry && typeof entry === 'object' ? entry : {};
+            const rawPath = typeof source.path === 'string' ? source.path.trim() : '';
+            if (!rawPath) return;
+            const normalizedPath = rawPath.replace(/\\/g, '/');
+            const relativePath = this.relativizeProjectPath(normalizedPath).replace(/^\/+/, '');
+            const safePath = relativePath || normalizedPath.replace(/^\/+/, '');
+            if (!safePath) return;
+            const extension = safePath.toLowerCase().split('.').pop();
+            if (extension !== 'logic' && extension !== 'js') return;
+            const key = safePath.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            output.push({
+                path: safePath,
+                enabled: source.enabled !== false
+            });
+        });
+        return output;
+    }
+
+    getWidgetScriptEntriesByExtension(widget, extension) {
+        const safeExt = String(extension || '').trim().toLowerCase().replace(/^\./, '');
+        return this.normalizeWidgetScriptEntriesForInspector(widget?.scripts || [])
+            .filter((entry) => entry.path.toLowerCase().endsWith(`.${safeExt}`));
+    }
+
+    getWidgetPickerProjectRoot() {
+        return normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+    }
+
+    resolveWidgetAttachmentFullPath(filename, directory, defaultFolder) {
+        const projectRoot = this.getWidgetPickerProjectRoot();
+        if (!projectRoot) return '';
+        const safeFilename = String(filename || '').replace(/\\/g, '/').split('/').pop();
+        if (!safeFilename) return '';
+
+        let targetDir = String(directory || '').replace(/\\/g, '/').trim();
+        if (!targetDir) targetDir = `${projectRoot}/${defaultFolder}`;
+
+        const rootLower = projectRoot.toLowerCase();
+        const targetLower = targetDir.toLowerCase();
+        if (!targetLower.startsWith(rootLower)) {
+            if (targetDir.startsWith('/')) targetDir = `${projectRoot}${targetDir}`;
+            else targetDir = `${projectRoot}/${targetDir}`;
+        }
+
+        return `${targetDir.replace(/\/+$/, '')}/${safeFilename}`.replace(/([^:]\/)\/+?/g, '$1');
+    }
+
+    async createWidgetAttachmentFile(widgetId, config = {}) {
+        const extension = String(config.extension || '').trim();
+        const defaultFolder = String(config.defaultFolder || '').trim();
+        const template = typeof config.template === 'string' ? config.template : '';
+        const name = String(config.name || '').trim();
+        if (!name || !extension || !defaultFolder) return false;
+
+        const filename = name.toLowerCase().endsWith(extension.toLowerCase())
+            ? name
+            : `${name}${extension}`;
+
+        if (!/^[a-zA-Z0-9_\-.]+$/.test(filename)) {
+            if (window.showToast) window.showToast('Invalid filename. Use letters, numbers, dash, underscore, and dot.', 'warning');
+            return false;
+        }
+
+        const fullPath = this.resolveWidgetAttachmentFullPath(filename, config.directory, defaultFolder);
+        if (!fullPath) {
+            if (window.showToast) window.showToast('Project not loaded.', 'warning');
+            return false;
+        }
+
+        const response = await fetch('/api/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: fullPath, content: template })
+        });
+        if (!response.ok) {
+            const details = await response.text();
+            throw new Error(details || 'Failed to create file.');
+        }
+
+        const attached = this.addWidgetScriptAttachment(widgetId, fullPath, config.attachHistoryLabel || 'GUI: Attach Widget Script');
+        if (attached && window.showToast) {
+            window.showToast(`${filename} created and linked`, 'success');
+        }
+        return attached;
+    }
+
+    addWidgetScriptAttachment(widgetId, rawPath, historyLabel = 'GUI: Attach Widget Script') {
+        const interfaceId = this.editor.selectedInterfaceId;
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        const normalizedPath = this.relativizeProjectPath(String(rawPath || '').trim()).replace(/^\/+/, '');
+        if (!normalizedPath) return false;
+        const extension = normalizedPath.toLowerCase().split('.').pop();
+        if (extension !== 'logic' && extension !== 'js') return false;
+
+        const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        if (scripts.some((entry) => entry.path.toLowerCase() === normalizedPath.toLowerCase())) return false;
+
+        scripts.push({ path: normalizedPath, enabled: true });
+        this.recordEditorMutation(historyLabel, () => {
+            this.editor.updateWidget(interfaceId, widgetId, { scripts });
+        });
+        this.renderInspector();
+        return true;
+    }
+
+    removeWidgetScriptAttachment(widgetId, scriptPath, historyLabel = 'GUI: Unlink Widget Script') {
+        const interfaceId = this.editor.selectedInterfaceId;
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
+        const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        const nextScripts = scripts.filter((entry) => entry.path.toLowerCase() !== targetPath);
+        if (nextScripts.length === scripts.length) return false;
+
+        this.recordEditorMutation(historyLabel, () => {
+            this.editor.updateWidget(interfaceId, widgetId, { scripts: nextScripts });
+        });
+        this.renderInspector();
+        return true;
+    }
+
+    toggleWidgetScriptAttachment(widgetId, scriptPath, historyLabel = 'GUI: Toggle Widget Script') {
+        const interfaceId = this.editor.selectedInterfaceId;
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
+        const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        let changed = false;
+        const nextScripts = scripts.map((entry) => {
+            if (entry.path.toLowerCase() !== targetPath) return entry;
+            changed = true;
+            return {
+                path: entry.path,
+                enabled: entry.enabled === false
+            };
+        });
+        if (!changed) return false;
+
+        this.recordEditorMutation(historyLabel, () => {
+            this.editor.updateWidget(interfaceId, widgetId, { scripts: nextScripts });
+        });
+        this.renderInspector();
+        return true;
+    }
+
+    openWidgetScriptAttachment(path) {
+        const rawPath = String(path || '').trim();
+        if (!rawPath) return;
+        const normalizedPath = rawPath.replace(/\\/g, '/');
+        const extension = normalizedPath.toLowerCase().split('.').pop();
+        const absolutePath = this.resolveAssetPath(normalizedPath);
+        if (!absolutePath) return;
+
+        if (extension === 'logic') {
+            if (window.layoutMgr) window.layoutMgr.openPanel('logiceditor');
+            if (typeof window.uiLogicEditorLoad === 'function') window.uiLogicEditorLoad(absolutePath);
+            return;
+        }
+
+        if (extension === 'js') {
+            if (window.layoutMgr) window.layoutMgr.openPanel('scripteditor');
+            if (typeof window.uiScriptEditorLoad === 'function') window.uiScriptEditorLoad(absolutePath);
+        }
+    }
+
+    showWidgetScriptAttachmentPicker(widget, config = {}) {
+        if (!widget || !widget.id) return;
+
+        const projectRoot = this.getWidgetPickerProjectRoot();
+        if (!projectRoot) {
+            if (window.showToast) window.showToast('Open a project first.', 'warning');
+            return;
+        }
+
+        const mode = String(config.mode || '').trim().toLowerCase();
+        const extension = String(config.extension || '').trim().toLowerCase();
+        const defaultFolder = String(config.defaultFolder || '').trim().toLowerCase();
+        if (!mode || !extension || !defaultFolder) return;
+
+        const modalId = `gui-widget-${mode}-selector-modal`;
+        const existing = document.getElementById(modalId);
+        if (existing) existing.remove();
+
+        const listRoot = `${projectRoot}/${defaultFolder}`;
+        let pickerPath = listRoot;
+
+        const modal = createElement('div', {
+            position: 'fixed',
+            top: '0',
+            left: '0',
+            width: '100%',
+            height: '100%',
+            background: 'rgba(0,0,0,0.8)',
+            zIndex: '15000',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center'
+        });
+        modal.id = modalId;
+
+        modal.innerHTML = `
+            <div style="background: var(--editor-surface-3); padding: 20px; border-radius: 6px; width: 620px; max-height: 85vh; display: flex; flex-direction: column;">
+                <h3 style="color:#dcb67a; margin-top:0; display:flex; justify-content:space-between; align-items:center;">
+                    ${config.title || 'Select File'}
+                    <button id="${modalId}-new" style="padding:4px 8px; background:var(--editor-accent); color:var(--editor-button-active-text); border:none; font-size:11px; cursor:pointer;">${config.newButtonLabel || '+ New'}</button>
+                </h3>
+
+                <div id="${modalId}-create" style="display:none; background:#252525; padding:10px; margin-bottom:10px; border:1px solid var(--editor-border-strong);">
+                    <label style="color:#bbb; font-size:12px; display:block; margin-bottom:4px;">${config.nameLabel || 'Name'}:</label>
+                    <div style="display:flex; gap:6px; margin-bottom:10px;">
+                        <input type="text" id="${modalId}-name" placeholder="${config.placeholder || ''}" style="flex:1; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid #555; padding: 4px;">
+                        <span style="color:#666; font-size:12px; align-self:center;">${extension}</span>
+                    </div>
+                    <label style="color:#bbb; font-size:12px; display:block; margin-bottom:2px;">Save Location:</label>
+                    <div style="background: var(--editor-surface-1); border: 1px solid var(--editor-border-strong); border-radius: 3px; overflow: hidden;">
+                        <div style="padding:5px; border-bottom:1px solid var(--editor-border); background:#2a2a2a; color: var(--editor-text-muted); font-size:11px; font-family: monospace; display:flex; align-items:center; gap:5px;">
+                            <button id="${modalId}-up" style="background:none; border:none; color:var(--editor-accent); cursor:pointer; font-size:14px; padding:0 4px;" title="Go up">..</button>
+                            <span id="${modalId}-path">${listRoot}</span>
+                        </div>
+                        <div id="${modalId}-folders" style="height:120px; overflow-y:auto; padding:5px;">Loading folders...</div>
+                    </div>
+                    <div style="margin-top:12px; text-align:right;">
+                        <button id="${modalId}-cancel" style="padding:4px 8px; background:transparent; color:var(--editor-text-soft); border:none; cursor:pointer; font-size:11px;">Cancel</button>
+                        <button id="${modalId}-create-confirm" style="padding:4px 12px; background:var(--editor-accent); color:var(--editor-button-active-text); border:none; cursor:pointer; font-size:11px; font-weight:bold;">Create And Link</button>
+                    </div>
+                </div>
+
+                <div id="${modalId}-list-wrap">
+                    <input type="text" id="${modalId}-search" placeholder="${config.searchPlaceholder || 'Search...'}" style="width:100%; background:#252525; color:var(--editor-text); border:1px solid var(--editor-border-strong); padding:5px; margin-bottom:5px; box-sizing:border-box;">
+                    <div id="${modalId}-list" style="height:260px; overflow-y:auto; background:var(--editor-surface-1); padding:5px; border:1px solid var(--editor-border-strong);">Loading...</div>
+                </div>
+
+                <button id="${modalId}-close" style="padding:8px; background:var(--editor-border-strong); color:white; border:none; cursor:pointer; margin-top:10px;">Close</button>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        const createPanel = modal.querySelector(`#${modalId}-create`);
+        const listWrap = modal.querySelector(`#${modalId}-list-wrap`);
+        const buttonNew = modal.querySelector(`#${modalId}-new`);
+        const inputSearch = modal.querySelector(`#${modalId}-search`);
+        const list = modal.querySelector(`#${modalId}-list`);
+        const buttonClose = modal.querySelector(`#${modalId}-close`);
+        const buttonCancel = modal.querySelector(`#${modalId}-cancel`);
+        const buttonCreateConfirm = modal.querySelector(`#${modalId}-create-confirm`);
+        const inputName = modal.querySelector(`#${modalId}-name`);
+        const buttonUp = modal.querySelector(`#${modalId}-up`);
+        const pathLabel = modal.querySelector(`#${modalId}-path`);
+        const folderList = modal.querySelector(`#${modalId}-folders`);
+
+        const closeModal = () => {
+            if (modal && modal.isConnected) modal.remove();
+        };
+
+        const renderFolderList = async () => {
+            if (!folderList) return;
+            folderList.innerHTML = '<div style="color:#666; font-size:11px;">Loading...</div>';
+            try {
+                const response = await fetch(`/fs/list?path=${encodeURIComponent(pickerPath)}`);
+                const data = await response.json();
+                const folders = Array.isArray(data?.items)
+                    ? data.items.filter((item) => item && item.isDir)
+                    : [];
+                folders.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+
+                folderList.innerHTML = '';
+                if (!folders.length) {
+                    folderList.innerHTML = '<div style="color:#666; font-size:11px;">No sub-folders</div>';
+                    return;
+                }
+
+                folders.forEach((item) => {
+                    const row = createElement('div', {
+                        padding: '3px 5px',
+                        cursor: 'pointer',
+                        fontSize: '12px',
+                        color: 'var(--editor-text)'
+                    }, String(item.name || 'folder'));
+                    row.addEventListener('mouseenter', () => {
+                        row.style.background = 'var(--editor-border)';
+                    });
+                    row.addEventListener('mouseleave', () => {
+                        row.style.background = 'transparent';
+                    });
+                    row.addEventListener('click', () => {
+                        pickerPath = String(item.path || '').replace(/\\/g, '/');
+                        if (pathLabel) pathLabel.textContent = pickerPath;
+                        renderFolderList();
+                    });
+                    folderList.appendChild(row);
+                });
+            } catch (error) {
+                folderList.innerHTML = `<div style="color:red; font-size:11px;">${error.message}</div>`;
+            }
+        };
+
+        const renderAttachableList = async () => {
+            if (!list) return;
+            list.innerHTML = 'Loading...';
+            try {
+                const response = await fetch(`/fs/search?query=${encodeURIComponent(extension)}&root=${encodeURIComponent(listRoot)}`);
+                const data = await response.json();
+                const source = Array.isArray(data?.items)
+                    ? data.items
+                    : (Array.isArray(data?.results) ? data.results : []);
+                const seen = new Set();
+                const items = source
+                    .map((entry) => {
+                        const rawPath = String(entry?.path || '').replace(/\\/g, '/');
+                        const name = String(entry?.name || rawPath.split('/').pop() || '').trim();
+                        if (!rawPath || !name) return null;
+                        const lowerPath = rawPath.toLowerCase();
+                        if (!lowerPath.endsWith(extension)) return null;
+                        if (seen.has(lowerPath)) return null;
+                        seen.add(lowerPath);
+                        const relativePath = lowerPath.startsWith(listRoot.toLowerCase())
+                            ? rawPath.slice(listRoot.length).replace(/^\/+/, '')
+                            : rawPath;
+                        return { path: rawPath, name, relativePath };
+                    })
+                    .filter(Boolean)
+                    .sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { sensitivity: 'base' }));
+
+                if (!items.length) {
+                    list.innerHTML = `<div style="color:#666; padding:5px;">${config.emptyMessage || 'No files found.'}</div>`;
+                    return;
+                }
+
+                const renderFiltered = (filterText = '') => {
+                    list.innerHTML = '';
+                    const filter = String(filterText || '').toLowerCase();
+                    items.forEach((item) => {
+                        const nameHit = item.name.toLowerCase().includes(filter);
+                        const pathHit = item.relativePath.toLowerCase().includes(filter);
+                        if (filter && !nameHit && !pathHit) return;
+
+                        const row = createElement('div', {
+                            padding: '5px 6px',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid var(--editor-border)',
+                            color: 'var(--editor-text)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px'
+                        });
+
+                        const title = createElement('span', { fontSize: '12px' }, item.name);
+                        const subtitle = createElement('span', { fontSize: '10px', color: 'var(--editor-text-soft)' }, item.relativePath);
+                        row.appendChild(title);
+                        row.appendChild(subtitle);
+                        row.title = item.path;
+
+                        row.addEventListener('mouseenter', () => {
+                            row.style.background = 'var(--editor-border)';
+                        });
+                        row.addEventListener('mouseleave', () => {
+                            row.style.background = 'transparent';
+                        });
+                        row.addEventListener('click', () => {
+                            this.addWidgetScriptAttachment(widget.id, item.path, config.attachHistoryLabel || 'GUI: Attach Widget Script');
+                            closeModal();
+                        });
+
+                        list.appendChild(row);
+                    });
+                };
+
+                renderFiltered();
+                if (inputSearch) {
+                    inputSearch.oninput = (event) => {
+                        renderFiltered(event.target.value);
+                    };
+                }
+            } catch (error) {
+                list.innerHTML = `<div style="color:red; padding:5px;">${error.message}</div>`;
+            }
+        };
+
+        if (buttonUp) {
+            buttonUp.onclick = () => {
+                const rootLower = listRoot.toLowerCase();
+                const current = pickerPath.replace(/\/+$/, '');
+                if (current.toLowerCase() === rootLower) return;
+                const parts = current.split('/');
+                parts.pop();
+                let nextPath = parts.join('/') || listRoot;
+                if (!nextPath.toLowerCase().startsWith(rootLower)) nextPath = listRoot;
+                pickerPath = nextPath;
+                if (pathLabel) pathLabel.textContent = pickerPath;
+                renderFolderList();
+            };
+        }
+
+        if (buttonNew) {
+            buttonNew.onclick = () => {
+                if (createPanel) createPanel.style.display = 'block';
+                if (listWrap) listWrap.style.display = 'none';
+                buttonNew.style.display = 'none';
+                if (inputName) inputName.focus();
+                if (pathLabel) pathLabel.textContent = pickerPath;
+                renderFolderList();
+            };
+        }
+
+        if (buttonCancel) {
+            buttonCancel.onclick = () => {
+                if (createPanel) createPanel.style.display = 'none';
+                if (listWrap) listWrap.style.display = 'block';
+                if (buttonNew) buttonNew.style.display = 'inline-block';
+            };
+        }
+
+        if (buttonCreateConfirm) {
+            buttonCreateConfirm.onclick = async () => {
+                const value = String(inputName?.value || '').trim();
+                if (!value) return;
+                try {
+                    await this.createWidgetAttachmentFile(widget.id, {
+                        name: value,
+                        directory: pickerPath,
+                        extension,
+                        defaultFolder,
+                        template: typeof config.createTemplate === 'function' ? config.createTemplate(widget) : '',
+                        attachHistoryLabel: config.attachHistoryLabel || 'GUI: Attach Widget Script'
+                    });
+                    closeModal();
+                } catch (error) {
+                    if (window.showToast) window.showToast(error.message || 'Failed to create file.', 'error');
+                }
+            };
+        }
+
+        if (buttonClose) buttonClose.onclick = closeModal;
+        renderAttachableList();
+    }
+
+    openWidgetLogicPickerForWidget(widget) {
+        this.showWidgetScriptAttachmentPicker(widget, {
+            mode: 'logic',
+            title: 'Select Logic',
+            newButtonLabel: '+ New Logic',
+            nameLabel: 'Logic Name',
+            placeholder: 'MyLogic',
+            extension: '.logic',
+            defaultFolder: 'logics',
+            searchPlaceholder: 'Search logics...',
+            emptyMessage: 'No logic files found.',
+            attachHistoryLabel: 'GUI: Attach Widget Logic',
+            createTemplate: () => JSON.stringify({
+                last_node_id: 0,
+                last_link_id: 0,
+                nodes: [],
+                links: [],
+                groups: [],
+                config: {},
+                extra: {},
+                version: 0.4
+            }, null, 2)
+        });
+    }
+
+    openWidgetScriptPickerForWidget(widget) {
+        this.showWidgetScriptAttachmentPicker(widget, {
+            mode: 'script',
+            title: 'Select Script',
+            newButtonLabel: '+ New Script',
+            nameLabel: 'Script Name',
+            placeholder: 'MyScript',
+            extension: '.js',
+            defaultFolder: 'scripts',
+            searchPlaceholder: 'Search scripts...',
+            emptyMessage: 'No script files found.',
+            attachHistoryLabel: 'GUI: Attach Widget Script',
+            createTemplate: () => `export function start(ctx) {
+    // Runs once when this widget logic starts.
+}
+
+export function update(ctx) {
+    // Runs every frame.
+}
+`
+        });
+    }
+
+    renderWidgetLogicInspector(widget, targetContainer = this.inspectorContent) {
+        const section = this.createInspectorSectionCard('Logic', `widget-${widget.type}-logic`);
+        const body = section.body;
+        targetContainer.appendChild(section.section);
+
+        const createAttachmentBlock = (title, extension, onAdd) => {
+            const block = this.createInspectorSubgroup(title, { marginBottom: '10px' });
+            const header = createElement('div', {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '8px'
+            });
+            header.appendChild(createElement('span', {
+                fontSize: '10px',
+                fontWeight: '700',
+                textTransform: 'uppercase',
+                color: 'var(--editor-accent)'
+            }, `Attached ${title}`));
+
+            const addButton = createElement('button', {
+                fontSize: '10px',
+                padding: '2px 8px',
+                background: 'var(--editor-border-strong)',
+                color: 'var(--editor-text)',
+                border: '1px solid var(--editor-border-strong)',
+                borderRadius: '3px',
+                cursor: 'pointer'
+            }, '+ Add');
+            addButton.type = 'button';
+            addButton.addEventListener('click', () => onAdd());
+            header.appendChild(addButton);
+            block.body.appendChild(header);
+
+            const entries = this.getWidgetScriptEntriesByExtension(widget, extension);
+            if (entries.length === 0) {
+                block.body.appendChild(createElement('div', {
+                    color: 'var(--editor-border-strong)',
+                    fontSize: '11px',
+                    fontStyle: 'italic',
+                    padding: '4px'
+                }, 'None'));
+                return block.container;
+            }
+
+            entries.forEach((entry) => {
+                const row = createElement('div', {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    background: 'var(--editor-bg-elevated)',
+                    padding: '4px 6px',
+                    border: '1px solid var(--editor-border)',
+                    borderRadius: '3px',
+                    marginBottom: '4px'
+                });
+
+                const toggle = createElement('input');
+                toggle.type = 'checkbox';
+                toggle.checked = entry.enabled !== false;
+                toggle.addEventListener('change', () => {
+                    this.toggleWidgetScriptAttachment(widget.id, entry.path, `GUI: Toggle Widget ${extension.toUpperCase()} Enabled`);
+                });
+                row.appendChild(toggle);
+
+                const labelWrap = createElement('div', {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '1px',
+                    flex: '1',
+                    minWidth: '0'
+                });
+                const filename = entry.path.split('/').pop() || entry.path;
+                labelWrap.appendChild(createElement('span', {
+                    fontSize: '11px',
+                    color: '#c4d0e5',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                }, filename));
+                const pathText = createElement('span', {
+                    fontSize: '10px',
+                    color: 'var(--editor-text-soft)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                }, entry.path);
+                pathText.title = entry.path;
+                labelWrap.appendChild(pathText);
+                row.appendChild(labelWrap);
+
+                const unlinkButton = createElement('button', {
+                    fontSize: '10px',
+                    padding: '1px 6px',
+                    background: 'var(--editor-danger)',
+                    border: '1px solid var(--editor-danger-strong)',
+                    color: 'var(--editor-text)',
+                    borderRadius: '3px',
+                    cursor: 'pointer'
+                }, 'Unlink');
+                unlinkButton.type = 'button';
+                unlinkButton.addEventListener('click', () => {
+                    this.removeWidgetScriptAttachment(widget.id, entry.path, `GUI: Unlink Widget ${extension.toUpperCase()}`);
+                });
+                row.appendChild(unlinkButton);
+
+                const editButton = createElement('button', {
+                    fontSize: '10px',
+                    padding: '1px 8px',
+                    background: 'var(--editor-border-strong)',
+                    border: '1px solid var(--editor-border-strong)',
+                    color: 'var(--editor-text)',
+                    borderRadius: '3px',
+                    cursor: 'pointer'
+                }, 'Edit');
+                editButton.type = 'button';
+                editButton.addEventListener('click', () => {
+                    this.openWidgetScriptAttachment(entry.path);
+                });
+                row.appendChild(editButton);
+
+                block.body.appendChild(row);
+            });
+
+            return block.container;
+        };
+
+        body.appendChild(createAttachmentBlock('Logics', 'logic', () => {
+            this.openWidgetLogicPickerForWidget(widget);
+        }));
+        body.appendChild(createAttachmentBlock('Scripts', 'js', () => {
+            this.openWidgetScriptPickerForWidget(widget);
+        }));
     }
 
     createInspectorTitle(text) {

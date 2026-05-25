@@ -16,7 +16,7 @@ import {
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
     normalizeSwitchAppearance
-} from '../shared/GUIAsset.js?v=32';
+} from '../shared/GUIAsset.js?v=33';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -6637,6 +6637,22 @@ export class GUIManager {
             flipX: !!target.widget.flipX,
             flipY: !!target.widget.flipY
         };
+    }
+
+    setSpriteWidgetTexture(ref, texturePath = '') {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+
+        const nextTexturePath = texturePath == null ? '' : String(texturePath).trim();
+        target.widget.texturePath = nextTexturePath;
+
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.signature = '';
+            runtime.elapsed = 0;
+        }
+
+        return this.refreshSpriteWidgetTarget(target);
     }
 
     setSpriteWidgetActiveAnimation(ref, animationRef = '', options = {}) {

@@ -1,6 +1,6 @@
-import { NodeRegistry } from './NodeRegistry.js?v=84';
+import { NodeRegistry } from './NodeRegistry.js?v=86';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
@@ -1056,7 +1056,32 @@ export class LogicSystem {
         const inputs = Array.isArray(resolvedConfig.inputs) ? resolvedConfig.inputs : [];
         const outputs = Array.isArray(resolvedConfig.outputs) ? resolvedConfig.outputs : [];
         return [...inputs, ...outputs].some((port) => (
-            port && port.visibleWhenLinked !== undefined && port.visibleWhenLinked !== null
+            (port && port.visibleWhenLinked !== undefined && port.visibleWhenLinked !== null)
+            || this._isGuiWidgetIdAutoVisibilityPort(node, port, resolvedConfig)
+        ));
+    }
+
+    _isGuiWidgetIdAutoVisibilityPort(node, port, config = null) {
+        if (!node || !port) return false;
+        const portId = String(port.id || '').trim();
+        if (portId !== 'widgetId') return false;
+
+        const resolvedConfig = config || this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type) || {};
+        const category = String(resolvedConfig.category || '').trim().toUpperCase();
+        if (category !== 'GUI') return false;
+
+        const inputs = Array.isArray(resolvedConfig.inputs) ? resolvedConfig.inputs : [];
+        return inputs.some((inputPort) => String(inputPort && inputPort.id ? inputPort.id : '').trim() === 'widget');
+    }
+
+    _isNodeInputLinked(node, portId) {
+        if (!node || !portId) return false;
+        const nodeId = String(node.id || '');
+        const targetPortId = String(portId).trim();
+        return Array.isArray(this.links) && this.links.some((link) => (
+            link
+            && String(link.tNode || '') === nodeId
+            && String(link.tPort || '').trim() === targetPortId
         ));
     }
 
@@ -1102,6 +1127,12 @@ export class LogicSystem {
 
         const isPortVisibleForNode = (port) => {
             if (!port) return false;
+
+            if (this._isGuiWidgetIdAutoVisibilityPort(node, port, config)) {
+                const hasWidgetLinked = this._isNodeInputLinked(node, 'widget');
+                if (!hasWidgetLinked) return false;
+            }
+
             const rawVisibleWhenLinked = port.visibleWhenLinked;
             if (rawVisibleWhenLinked !== undefined && rawVisibleWhenLinked !== null) {
                 let linkedPortId = '';
@@ -6497,6 +6528,7 @@ const LogicUI = {
             else if (this._isSetStateStatePickerPort(node, port)) container = this.createSetStateStateField(node, port);
             else if (this._isGuiInterfacePickerPort(node, port)) container = this.createGuiInterfaceField(node, port);
             else if (this._isGuiWidgetIdPickerPort(node, port)) container = this.createGuiWidgetIdField(node, port);
+            else if (this._isGuiTexturePickerPort(node, port)) container = this.createGuiTextureField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
@@ -8385,6 +8417,99 @@ const LogicUI = {
                     this.notifyNodeDataChanged(node);
                 }
             });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isGuiTexturePickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.guiTexturePicker === true) return true;
+        return String(node.type || '') === 'EDGE-gui-sprite' && String(port.id || '') === 'spritePath';
+    },
+
+    _getProjectTexturesRootPath() {
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return projectRoot + '/textures';
+    },
+
+    createGuiTextureField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'textures/ui/sprite.png';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) {
+                if (window.showToast) window.showToast('File picker is not available.', 'warning');
+                return;
+            }
+
+            const texturesRoot = this._getProjectTexturesRootPath();
+            const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tga', '.tif', '.tiff', '.avif'];
+            window.showPicker('Select Sprite Texture', texturesRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, texturesRoot)) {
+                    if (window.showToast) window.showToast('Only textures inside the textures folder can be selected.', 'warning');
+                    return;
+                }
+
+                const lower = String(normalizedPickedPath).toLowerCase();
+                const isAllowed = allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast('Select an image file from the textures folder.', 'warning');
+                    return;
+                }
+
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, allowedExtensions, { rootPath: texturesRoot });
         });
         container.appendChild(button);
 

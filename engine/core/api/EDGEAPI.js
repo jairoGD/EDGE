@@ -601,6 +601,10 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetActiveAnimation(ref, animationName) : false;
     }
 
+    setSpriteWidgetTexture(ref, texturePath) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, texturePath) : false;
+    }
+
     setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {
         return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFrameRange(ref, animationName, startFrame, endFrame) : false;
     }

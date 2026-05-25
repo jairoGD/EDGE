@@ -570,6 +570,39 @@ function normalizeBoolean(value, fallback = true) {
     return typeof value === 'boolean' ? value : fallback;
 }
 
+function normalizeWidgetScriptEntry(rawEntry = {}) {
+    const source = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
+    const path = normalizeAssetRelativePath(
+        source.path
+        ?? source.file
+        ?? source.script
+        ?? source.logic,
+        ''
+    );
+    if (!path) return null;
+    const extension = path.toLowerCase().split('.').pop();
+    if (extension !== 'logic' && extension !== 'js') return null;
+    return {
+        path,
+        enabled: normalizeBoolean(source.enabled, true)
+    };
+}
+
+function normalizeWidgetScriptEntries(rawEntries) {
+    if (!Array.isArray(rawEntries)) return [];
+    const seen = new Set();
+    const output = [];
+    rawEntries.forEach((entry) => {
+        const normalized = normalizeWidgetScriptEntry(entry);
+        if (!normalized) return;
+        const key = normalized.path.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        output.push(normalized);
+    });
+    return output;
+}
+
 function clampInteger(value, fallback, min = -Infinity, max = Infinity) {
     return Math.floor(clampNumber(value, fallback, min, max));
 }
@@ -1642,6 +1675,7 @@ export function sanitizeWidget(raw = {}) {
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
         logicName: normalizeString(raw.logicName, ''),
+        scripts: normalizeWidgetScriptEntries(raw.scripts),
         action: normalizeString(raw.action, ''),
         color: normalizeColor(raw.color, defaults.color),
         backgroundColor: normalizeColor(raw.backgroundColor, defaults.backgroundColor),
@@ -2263,6 +2297,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
         logicName: overrides.logicName || '',
+        scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
         action: overrides.action || '',
         color: overrides.color ?? defaults.color,
         backgroundColor: overrides.backgroundColor ?? defaults.backgroundColor,

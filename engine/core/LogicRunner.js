@@ -4,7 +4,7 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=5';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=6';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
@@ -4105,10 +4105,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _resolveGuiWidgetRef(widgetRef, widgetIdRaw) {
-        return this.guiWidgets.resolveWidgetRef(widgetRef, widgetIdRaw);
+        const guiManager = this.engine && this.engine.guiManager ? this.engine.guiManager : null;
+        const resolveWidgetRecord = (guiManager && typeof guiManager.resolveWidgetRecord === 'function')
+            ? ((ref) => guiManager.resolveWidgetRecord(ref))
+            : null;
+        return this.guiWidgets.resolveWidgetRef(widgetRef, widgetIdRaw, {
+            context: this.context || null,
+            resolveWidgetRecord
+        });
     }
 
     _resolveGuiWidgetRefWithLegacy(node, logicData, index, widgetRef, widgetIdRaw, legacyIdRaw) {
+        const guiManager = this.engine && this.engine.guiManager ? this.engine.guiManager : null;
+        const resolveWidgetRecord = (guiManager && typeof guiManager.resolveWidgetRecord === 'function')
+            ? ((ref) => guiManager.resolveWidgetRecord(ref))
+            : null;
         return this.guiWidgets.resolveWidgetRefWithLegacy({
             node,
             logicData,
@@ -4116,6 +4127,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             widgetRef,
             widgetIdRaw,
             legacyIdRaw,
+            context: this.context || null,
+            resolveWidgetRecord,
             resolveData: (sourceNode, fieldId, sourceLogicData, component, sourceIndex) => this.resolveData(sourceNode, fieldId, sourceLogicData, component, sourceIndex)
         });
     }
@@ -4125,7 +4138,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             skipFollow: !!skipFollow,
             context: this.context || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
-            resolveWidgetRef: (widgetRef, widgetIdRaw) => this._resolveGuiWidgetRef(widgetRef, widgetIdRaw),
+            resolveWidgetRef: (widgetRef, widgetIdRaw, _sourceNode = null) => this._resolveGuiWidgetRef(widgetRef, widgetIdRaw),
             resolveWidgetRefWithLegacy: (sourceNode, widgetRef, widgetIdRaw, legacyIdRaw) => (
                 this._resolveGuiWidgetRefWithLegacy(sourceNode, logicData, index, widgetRef, widgetIdRaw, legacyIdRaw)
             ),

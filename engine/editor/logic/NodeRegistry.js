@@ -2616,7 +2616,7 @@ export class NodeRegistry {
                 category: 'GUI',
                 color: '#d97706',
                 inputs: [
-                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released'] },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released', 'focus', 'blur', 'input', 'change', 'submit'] },
                     { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
@@ -2750,6 +2750,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true }
                 ],
                 outputs: [
@@ -2764,6 +2765,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'enabled', label: 'Enabled', type: 'toggle', inline: true, defaultValue: true }
                 ],
                 outputs: [
@@ -2782,7 +2784,7 @@ export class NodeRegistry {
                         type: 'exec',
                         visibleFor: {
                             field: 'action',
-                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                            values: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
                         }
                     },
                     {
@@ -2791,11 +2793,20 @@ export class NodeRegistry {
                         type: 'select',
                         inline: true,
                         rerenderOnChange: true,
-                        options: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME'],
+                        options: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME'],
                         defaultValue: 'SET ANIMATION'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    {
+                        id: 'spritePath',
+                        label: 'Sprite',
+                        type: 'string',
+                        inline: true,
+                        placeholder: 'textures/ui/sprite.png',
+                        guiTexturePicker: true,
+                        visibleFor: { field: 'action', values: ['SET SPRITE'] }
+                    },
                     {
                         id: 'animationName',
                         label: 'Animation',
@@ -2888,7 +2899,7 @@ export class NodeRegistry {
                         type: 'exec',
                         visibleFor: {
                             field: 'action',
-                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                            values: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
                         }
                     },
                     { id: 'startFrame', label: 'Start', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },

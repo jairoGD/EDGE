@@ -17,7 +17,45 @@ export class GuiNodeExecutionService {
     _resolveWidgetRef(node, runtime) {
         const widgetRef = runtime.resolveData(node, 'widget');
         const widgetIdRaw = runtime.resolveData(node, 'widgetId');
-        return runtime.resolveWidgetRef(widgetRef, widgetIdRaw);
+        const resolvedRef = runtime.resolveWidgetRef(widgetRef, widgetIdRaw, node);
+        const edge = this._getEdgeApi();
+        if (!edge || typeof edge.getWidget !== 'function') return resolvedRef;
+        if (edge.getWidget(resolvedRef)) return resolvedRef;
+
+        const contextWidgetRef = this._resolveContextWidgetRef(runtime, edge);
+        return contextWidgetRef || resolvedRef;
+    }
+
+    _resolveContextWidgetRef(runtime, edge = null) {
+        const api = edge || this._getEdgeApi();
+        const context = runtime && runtime.context ? runtime.context : null;
+        if (!context) return '';
+        const candidates = [
+            context.widgetRef,
+            context.widget,
+            context.guiEvent && context.guiEvent.widget
+        ];
+        for (let i = 0; i < candidates.length; i++) {
+            const candidate = candidates[i];
+            if (!candidate) continue;
+            if (!api || typeof api.getWidget !== 'function') return candidate;
+            if (api.getWidget(candidate)) return candidate;
+        }
+        return '';
+    }
+
+    _resolveWidgetRefWithLegacy(node, runtime) {
+        const resolvedRef = runtime.resolveWidgetRefWithLegacy(
+            node,
+            runtime.resolveData(node, 'widget'),
+            runtime.resolveData(node, 'widgetId'),
+            runtime.resolveData(node, 'logicName')
+        );
+        const edge = this._getEdgeApi();
+        if (!edge || typeof edge.getWidget !== 'function') return resolvedRef;
+        if (edge.getWidget(resolvedRef)) return resolvedRef;
+        const contextWidgetRef = this._resolveContextWidgetRef(runtime, edge);
+        return contextWidgetRef || resolvedRef;
     }
 
     _handleGetGuiWidget(node, runtime) {
@@ -48,7 +86,8 @@ export class GuiNodeExecutionService {
     _resolveWidgetWorldConversionInput(node, runtime) {
         return runtime.resolveWidgetRef(
             runtime.resolveData(node, 'widget'),
-            runtime.resolveData(node, 'widgetId')
+            runtime.resolveData(node, 'widgetId'),
+            node
         );
     }
 
@@ -233,12 +272,7 @@ export class GuiNodeExecutionService {
 
     _handleSetWidgetText(node, runtime) {
         const edge = this._getEdgeApi();
-        const widgetRef = runtime.resolveWidgetRefWithLegacy(
-            node,
-            runtime.resolveData(node, 'widget'),
-            runtime.resolveData(node, 'widgetId'),
-            runtime.resolveData(node, 'logicName')
-        );
+        const widgetRef = this._resolveWidgetRefWithLegacy(node, runtime);
         const textValue = runtime.resolveData(node, 'text');
         if (edge) edge.setWidgetText(widgetRef, textValue);
         runtime.followExec('execOut');
@@ -257,12 +291,7 @@ export class GuiNodeExecutionService {
 
     _handleSetWidgetVisible(node, runtime) {
         const edge = this._getEdgeApi();
-        const widgetRef = runtime.resolveWidgetRefWithLegacy(
-            node,
-            runtime.resolveData(node, 'widget'),
-            runtime.resolveData(node, 'widgetId'),
-            runtime.resolveData(node, 'logicName')
-        );
+        const widgetRef = this._resolveWidgetRefWithLegacy(node, runtime);
         const visible = runtime.resolveData(node, 'visible');
         if (edge) edge.setWidgetVisible(widgetRef, !!visible);
         runtime.followExec('execOut');
@@ -271,12 +300,7 @@ export class GuiNodeExecutionService {
 
     _handleSetWidgetEnabled(node, runtime) {
         const edge = this._getEdgeApi();
-        const widgetRef = runtime.resolveWidgetRefWithLegacy(
-            node,
-            runtime.resolveData(node, 'widget'),
-            runtime.resolveData(node, 'widgetId'),
-            runtime.resolveData(node, 'logicName')
-        );
+        const widgetRef = this._resolveWidgetRefWithLegacy(node, runtime);
         const enabled = runtime.resolveData(node, 'enabled');
         if (edge) edge.setWidgetEnabled(widgetRef, !!enabled);
         runtime.followExec('execOut');
@@ -296,6 +320,13 @@ export class GuiNodeExecutionService {
 
         if (action === 'GET CURRENT FRAME') {
             data.frame = edge ? edge.getSpriteWidgetCurrentFrame(widgetRef, animationName) : 0;
+            return { handled: true, stop: true };
+        }
+
+        if (action === 'SET SPRITE') {
+            const spritePath = String(runtime.resolveData(node, 'spritePath') || '').trim();
+            if (edge) edge.setSpriteWidgetTexture(widgetRef, spritePath);
+            runtime.followExec('execOut');
             return { handled: true, stop: true };
         }
 
