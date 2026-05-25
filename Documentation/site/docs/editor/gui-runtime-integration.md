@@ -1,78 +1,105 @@
 # GUI Runtime Integration
 
-This is how your GUI stops being "just visuals" and starts reacting to gameplay.
+This is how GUI becomes gameplay-ready: widgets receive data, send events, and react in real time.
 
-## Main Goal
+## Runtime Targets: How Nodes Find a Widget
 
-Connect widgets to game logic so you can:
+Most GUI nodes can target widgets in two ways:
 
-- Show live values (HP, ammo, objective text).
-- React to player input (button click, switch change).
-- Open/close interfaces based on game state.
+- `Widget` input: direct widget reference.
+- `ID` input: widget `logicName`/id lookup.
 
-## What to Configure in the GUI Editor
+Important behavior:
 
-1. Set a unique `logicName` on runtime-controlled widgets.
-2. Keep names stable (renaming later can break bindings).
-3. Separate static decoration from functional widgets.
+- If a GUI node has `Widget` input and it is connected, `ID` appears.
+- If `Widget` is not connected, `ID` is hidden (cleaner inspector).
+- When logic is attached directly to a widget, leaving widget target empty uses that current widget as context (`self` behavior).
+
+## Widget-Local Logic vs External Logic
+
+You can run GUI behavior from:
+
+- External logic (GameObject/global logic): best for shared HUD systems and game state managers.
+- Widget-local logic (`Logic` tab on widget): best for behavior that belongs only to one widget/screen.
+
+Widget-local attachments support:
+
+- `.logic` files (`logics/` and subfolders)
+- `.js` files (`scripts/` and subfolders)
+
+Each attachment can be enabled/disabled individually.
+
+For `.js` widget scripts, common runtime entry points are:
+
+- `start()`
+- `update()`
+- `fixedUpdate()`
+- `onGUIClick(guiEvent)` (click event callback)
+
+## GUI Event States You Can Use
+
+`ON GUI CLICK` and GUI event dispatch support:
+
+- `click`
+- `hold`
+- `released`
+- `focus`
+- `blur`
+- `input`
+- `change`
+- `submit`
+
+Use cases:
+
+- `focus`/`blur`: input focus handling.
+- `input`: live typing updates.
+- `change`: value committed/changed.
+- `submit`: final text input submit flow.
+
+Important:
+
+- For `.logic` flows, you can filter all states above.
+- For `.js` callback hooks (`onGUIClick`), use it as click callback flow.
 
 ## Common Runtime Tasks
 
-### 1. Update text at runtime
-Use logic to set widget text for:
+### 1. Update text
+- `SET WIDGET TEXT` for labels, hints, counters.
 
-- quest text
-- ammo count
-- interaction prompts
+### 2. Update value widgets
+- `SLIDER`, `PROGRESS BAR`, `SWITCH` nodes for settings and status values.
 
-### 2. Update values (bars/sliders/switches)
-Use logic to set/get values for:
+### 3. Show/hide and enable/disable
+- `SET WIDGET VISIBLE` and `SET WIDGET ENABLED` for contextual UI behavior.
 
-- health/stamina progress bars
-- option sliders
-- on/off toggles
+### 4. Manage full interfaces
+- `MANAGE INTERFACE` (`set`, `add`, `remove`) for HUD/menu flow.
 
-### 3. Show/hide widgets
-Use visibility control for:
+### 5. Sprite widget runtime control
+- `SPRITE` node can animate, set frame, flip, pause/resume, and now swap texture (`SET SPRITE`).
 
-- contextual prompts
-- temporary warnings
-- combat-only HUD elements
+## Practical Rules
 
-### 4. Enable/disable interactions
-Keep widgets visible but non-interactive when needed (cooldown, locked action, unavailable option).
-
-### 5. React to clicks
-Handle GUI events in logic (for example with GUI click/event nodes), then route to gameplay actions.
-
-## Interface-Level Control
-
-You can manage whole interfaces at runtime (set/add/remove) for flows like:
-
-- switching from HUD to Pause Menu
-- opening inventory overlay
-- returning to gameplay UI
-
-## Practical Rules That Prevent Bugs
-
-1. Use one source of truth for important values (HP, ammo, objective state).
-2. Do not drive the same widget from multiple unrelated logic chains.
-3. Keep naming consistent across GUI and Logic Editor.
-4. Test every interactive screen in play mode, not only in editor preview.
+1. Keep one source of truth for gameplay values.
+2. Avoid two unrelated flows writing to the same widget at the same time.
+3. Keep `logicName` stable once integrated.
+4. Test interactive screens in play mode, not only editor layout.
 
 ## Quick Troubleshooting
 
-- Widget does not update:
-Check `logicName`, then confirm your logic path is running.
+- Widget not changing:
+Check target selection (`Widget`/`ID`/self context) and whether logic path is executing.
 
-- Click does nothing:
-Check if widget/interface is visible and interactive, and if event logic is connected.
+- Event not firing:
+Check widget visibility, enabled state, and event state filter (`click`, `input`, etc.).
 
-- Wrong widget updates:
-Check duplicate or reused `logicName`.
+- Wrong widget changed:
+Check duplicate names and verify which widget is linked in node inputs.
 
 ## See Also
 
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Editor Workflow](/editor/gui-editor-workflow)
-- [Logic Editor Concepts](/editor/logic-editor)
+- [GUI Components and States](/editor/gui-components-and-states)
+- [GUI API Reference](/scripting/api-gui)
+- [GUI Nodes (Audio, VFX, and Spawn)](/nodes/audio-vfx)

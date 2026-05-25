@@ -73,6 +73,36 @@ If a widget will be controlled by gameplay logic:
 2. Avoid renaming it late in production.
 3. Keep one clear purpose per widget (display value, receive click, etc.).
 
+## Event-Friendly Setup
+
+For interactive forms (especially `text-input`, `dropdown`, and settings widgets), plan events explicitly:
+
+- `click`, `hold`, `released` for pointer interaction.
+- `focus`, `blur` for input focus transitions.
+- `input` for live typing/value preview.
+- `change` for committed value changes.
+- `submit` for final confirmation (for example Enter in text input).
+
+This keeps UI logic predictable and avoids mixing one-shot actions with live-update actions.
+
+## Widget-Local Runtime Logic
+
+Any widget can have direct runtime attachments in Inspector `Logic` tab:
+
+- `.logic` (from `logics/` and subfolders)
+- `.js` (from `scripts/` and subfolders)
+
+Use widget-local logic when behavior belongs only to that widget. Use external logic when behavior is shared across many widgets/interfaces.
+
+## Sprite Widgets at Runtime
+
+For `sprite` widgets, runtime control supports:
+
+- animation selection and playback
+- frame control (set/get frame, frame range, fps)
+- loop and flip
+- sprite texture swap (`SET SPRITE`)
+
 ## See Also
 
 - [GUI Editor Workflow](/editor/gui-editor-workflow)

@@ -4,14 +4,35 @@
 
 ## Runtime Context
 
-Inside script execution (`start()`, `update()`), the engine provides:
+Inside script execution (`start()`, `update()`, `fixedUpdate()`), the engine provides:
 
 - `EDGE`
 - `edge` (alias)
-- `gameObject` (current script owner)
+- `gameObject` (current script owner/host)
 - `Input`
 - `Time`
 - `State`
+- `deltaTime`
+
+## Script Style (Important)
+
+Use plain function declarations in project scripts:
+
+```js
+function start() {}
+function update() {}
+function fixedUpdate() {}
+```
+
+Do not rely on module syntax like `export function ...` in regular project scripts.
+
+## Widget-Attached Script Context
+
+When a `.js` script is attached directly to a GUI widget:
+
+- It still receives normal script globals (`EDGE`, `gameObject`, `Input`, etc.).
+- `gameObject` is an internal widget logic host object.
+- For widget operations, prefer GUI API by widget id/logicName or widget-local logic nodes.
 
 ## How API Pages Are Organized
 

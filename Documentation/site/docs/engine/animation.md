@@ -1,47 +1,84 @@
 # Animation System
 
-EDGE animation is action-based and runs per object through `THREE.AnimationMixer`.
+EDGE 3D animation is action-based and runs per object using `THREE.AnimationMixer`.
 
-## Core Concepts You Actually Use
+## Core Terms
 
-- Action: a named animation clip on an object.
-- Loop: repeats continuously (`LoopRepeat`).
-- One-shot: plays once (`LoopOnce`).
-- Blend In / Blend Out: smooth transition timing.
-- Influence: action weight.
-- Playback mode:
-  - `replace` (main action flow)
-  - `overlay` (layered/additive style behavior)
+- Action: one named clip on an object.
+- Loop action: repeats continuously (`LoopRepeat`).
+- One-shot action: plays once (`LoopOnce`).
+- Blend In: fade time to reach full weight.
+- Blend Out: fade time to leave the pose.
+- Influence: action weight (`0..1`).
 
-## Practical Playback Behavior
+## What Happens When You Play an Action
 
-- One-shot actions are clamped on finish and keep the final pose (instead of snapping to bind pose).
-- Finished and loop events are tracked internally and can be used by logic flow.
-- You can control speed, loop, playback state, and stop/fade behavior at runtime.
+When `playAction` is requested:
 
-## Typical Gameplay Flow
+1. The action is loaded (if needed) from `actions/<name>.action`.
+2. Runtime settings are applied: speed, loop, blend, influence, mode, interrupt mode.
+3. The action becomes a playback request for the current frame.
+4. Replace actions are resolved so the most recent replace request stays as the main action.
+5. Other replace actions fade out or are cut, depending on interrupt mode.
 
-1. Trigger action from Logic Editor or script.
-2. Use blend values to avoid hard cuts.
-3. React to finish/loop events for transitions (for example Attack -> Idle).
-4. Keep locomotion loops separate from one-shot actions (hit, attack, cast, reload).
+## Blend In and Blend Out (Practical Meaning)
 
-## Controls You Can Drive from Logic/API
+- Higher `Blend In` gives smoother entry but slower reaction.
+- Higher `Blend Out` gives softer exit but slower transition.
+- `Blend Out = 0` cuts immediately.
+- One-shots clamp on last frame when finished (they do not snap back to bind pose).
 
-- Play action (with loop, blend, influence, mode).
-- Set action speed.
-- Set action loop.
-- Pause/resume playback.
-- Stop action with fade.
+## Playback Modes and Mixing
 
-## Best Practices
+### Replace
 
-1. Use loop for idle/move, one-shot for impact actions.
-2. Keep transitions explicit in your logic states.
-3. Test spam/rapid-trigger cases to avoid blend conflicts.
-4. Keep clip names clean and consistent.
+- Main full-body flow.
+- Use for locomotion and primary state actions (`idle`, `run`, `jump_loop`).
+- Only one replace request is kept as main winner in the frame.
+
+### Overlay
+
+- Layered behavior on top of replace.
+- Good for attack/cast/reaction layers while locomotion continues.
+
+### Additive
+
+- Additive is supported as a variant of overlay.
+- Use for subtle extra motion (recoil, breathing, camera-reactive offsets).
+
+## Interrupt Modes (Transition Policy)
+
+- `Smooth`: previous replace action exits using its own `Blend Out`.
+- `Responsive`: previous replace action exits using incoming `Blend In`.
+- `Instant`: previous replace action is cut immediately.
+
+Use `Instant` for hard gameplay priority (parry, hit-stop recovery). Use `Smooth` for normal character flow.
+
+## By Node vs By Script
+
+- In nodes (`PLAY ACTION`), interrupt is exposed as `Instant Interrupt` checkbox (on/off behavior).
+- In script (`EDGE.playAction`), interrupt accepts `Smooth`, `Responsive`, or `Instant`.
+
+## Recommended Setup Patterns
+
+1. Locomotion base:
+- Keep `idle/walk/run` in `Replace` mode.
+
+2. Combat layer:
+- Play attack/reaction as `Overlay` or `Additive`.
+
+3. One-shot transition:
+- Use `loop = false`.
+- React on finish event (`ON ACTION FINISHED`) to move state forward.
+
+## Common Mistakes
+
+- Using `Replace` for everything (kills layered behavior).
+- Very large blends on fast combat actions.
+- Triggering many conflicting replace actions every frame without clear state conditions.
+- Forgetting that one-shot finish should drive transition logic.
 
 ## See Also
 
-- [Engine: Prefabs](/engine/prefabs)
-- [Editor: Overview and Workflow](/editor/overview)
+- [Animation Nodes](/nodes/animation)
+- [Animation API Reference](/scripting/api-animation)

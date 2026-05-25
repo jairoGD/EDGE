@@ -1,51 +1,65 @@
 # GUI Editor Workflow
 
-Use this workflow when building a new UI screen, from first layout to playable result.
+Use this workflow to build a UI screen from layout to gameplay integration.
 
 ## Recommended Order
 
-1. Define screen purpose
-- Decide exactly what the screen does: display info, receive input, or both.
-- Keep one clear purpose per interface.
+1. Define the screen role
+- Decide if the interface is HUD, menu, popup, or input form.
+- Keep one clear role per interface.
 
-2. Create interface structure first
-- Add top-level interface (example: `HUD` or `PauseMenu`).
-- Add base containers (`panel`) before small elements.
-- Build parent/child hierarchy early (it avoids layout chaos later).
+2. Build hierarchy first
+- Create interface root (`HUD`, `PauseMenu`, etc.).
+- Add structural `panel` widgets first.
+- Add children after parents are in place.
 
-3. Place and anchor major blocks
-- Set anchor presets first (corners/center).
-- Then adjust size and offset.
-- Validate at more than one resolution before adding details.
+3. Anchor before fine positioning
+- Set anchors/pivot first.
+- Then adjust width, height, and offsets.
+- Validate layout at different aspect ratios.
 
 4. Add functional widgets
-- Labels for text values.
-- Buttons for actions.
-- Progress bars/sliders/switches where needed.
-- Tabs/dropdown/text-input only when the flow really needs them.
+- `label` for text.
+- `button` for actions.
+- `progress-bar`/`slider`/`switch` for values.
+- `tabs`, `dropdown`, `text-input` only when needed.
 
-5. Style states and readability
-- Make hover/click/disabled states visually obvious.
-- Check text contrast and font size for readability.
-- Keep spacing and radius consistent across the same screen.
+5. Style interaction states
+- Make hover/pressed/disabled clearly different.
+- Keep text readable at real gameplay scale.
+- Keep spacing/radius consistent on the same screen.
 
-6. Connect to gameplay
-- Assign `logicName` to widgets controlled by logic.
-- Use logic nodes to update values (text, percent, visibility, enabled state).
-- Wire button/switch events to gameplay actions.
+6. Choose runtime control model
+- `logicName` + external logic (GameObject/global logic) for shared systems.
+- Direct widget logic (widget `Logic` tab) for widget-local behavior.
 
-7. Test in play mode
-- Confirm click/toggle behavior.
-- Confirm values update during gameplay.
-- Confirm no overlap or clipping in different aspect ratios.
+7. Connect runtime behavior
+- Use GUI nodes/scripts to update text, values, visibility, and enabled state.
+- Bind interaction events (`click`, `hold`, `released`, `focus`, `blur`, `input`, `change`, `submit`) to gameplay actions.
 
-## Practical Checklist Before Shipping a Screen
+8. Test in play mode
+- Confirm interactions fire as expected.
+- Confirm runtime updates target the correct widget.
+- Confirm layout still works at your target resolutions.
+- Validate your UI in the same resolution/aspect profile used by your Game Controller setup.
 
-1. UI still works on your target resolutions.
-2. Important actions are reachable in one or two clicks.
-3. There are no hidden widgets blocking clicks.
-4. Every runtime-controlled widget has a unique `logicName`.
-5. Disabled/locked controls look clearly non-interactive.
+## Direct Widget Logic Workflow
+
+1. Select the widget.
+2. Open Inspector `Logic` tab.
+3. Attach:
+- `.logic` from `logics/` (and subfolders).
+- `.js` from `scripts/` (and subfolders).
+4. Enable/disable each attachment with its checkbox.
+5. Test in play mode.
+
+## Practical Checklist Before Shipping
+
+1. Every runtime-controlled widget has a unique `logicName`.
+2. No hidden/overlay widget is blocking clicks by accident.
+3. Interactive states are visually clear.
+4. Screen works in target resolutions/aspect ratios.
+5. Ownership is clear: widget-local logic vs global/object logic.
 
 ## Useful Editing Shortcuts
 
@@ -53,9 +67,10 @@ Use this workflow when building a new UI screen, from first layout to playable r
 - `Ctrl/Cmd + V`: paste widget.
 - `Shift + D`: duplicate widget.
 - `Delete` / `Backspace`: delete selected widget(s).
-- `Esc`: clear current selection.
+- `Esc`: clear selection.
 
 ## See Also
 
 - [GUI Editor Overview](/editor/gui-editor-overview)
 - [GUI Components and States](/editor/gui-components-and-states)
+- [GUI Runtime Integration](/editor/gui-runtime-integration)

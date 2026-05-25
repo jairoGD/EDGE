@@ -141,6 +141,10 @@ Adjust range safely (engine auto-fixes invalid min/max ordering).
 
 ## 8. Sprite Widgets (GUI Sprite Animations)
 
+### `EDGE.setSpriteWidgetTexture(ref, texturePath)`
+
+Swaps the sprite widget texture at runtime (uses your `textures/` assets).
+
 ### `EDGE.setSpriteWidgetAnimation(ref, animationName)`
 
 Sets active animation and starts playback.
@@ -231,6 +235,8 @@ Returns:
 - Use one logic flow per important widget to avoid conflicting writes.
 - For sliders/progress bars, work in `0..1` percent space for simple gameplay math.
 - Use `setInterface` for full screen changes (HUD -> Pause), and `add/removeInterface` for overlays.
+- If you attach logic directly to a widget, GUI nodes can use that widget as context when no explicit target is provided.
+- In `.js` scripts, `onGUIClick(guiEvent)` handles click callbacks; for extended GUI event states (`hold`, `focus`, `input`, `change`, etc.), use logic-node event flow (`ON GUI CLICK` node).
 
 ## See Also
 

@@ -163,6 +163,21 @@ function update() {
 - Prefer `State` for script-local persistence.
 - Use mapped actions/axes in project input config for easier rebinding later.
 
+## 7. Hook Summary (JS Scripts)
+
+Common lifecycle hooks:
+
+- `start()`
+- `update()`
+- `fixedUpdate()`
+
+Common event hooks:
+
+- `onMessage(payload)`
+- `onCollision(other)`, `onCollisionEnter(other)`, `onCollisionExit(other)`
+- `onTrigger(other)`, `onTriggerEnter(other)`, `onTriggerExit(other)`
+- `onGUIClick(guiEvent)` (click event callback)
+
 ## See Also
 
 - [System API Reference](/scripting/api-system)

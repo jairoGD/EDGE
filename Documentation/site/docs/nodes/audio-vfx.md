@@ -38,6 +38,11 @@ Parameters:
 
 ## GUI
 
+Notes:
+
+- In GUI nodes that have both `Widget` and `ID`, the `ID` field appears when `Widget` is linked.
+- In widget-local logic context, leaving widget target empty can resolve to the current widget (`self`).
+
 ### `GET CURSOR POSITION` (`EDGE-get-mouse-position`)
 
 Reads `GET CURSOR POSITION` data/state and returns values through data outputs.
@@ -146,7 +151,7 @@ Triggers flow when the `ON GUI CLICK` event happens.
 
 Parameters:
 
-- `State` (id: `state`, type: `select`) (options: `click`, `hold`, `released`)
+- `State` (id: `state`, type: `select`) (options: `click`, `hold`, `released`, `focus`, `blur`, `input`, `change`, `submit`)
 - `ID` (id: `logicName`, type: `string`)
 
 Data outputs:
@@ -249,9 +254,10 @@ Executes the `SPRITE` action according to connected parameters.
 
 Parameters:
 
-- `Action` (id: `action`, type: `select`) (default: `SET ANIMATION`; options: `SET ANIMATION`, `FRAME RANGE`, `ANIMATION FPS`, `SET LOOP`, `SPRITE FLIP`, `GET CURRENT FRAME`, `SET FRAME`, `STOP ANIMATION`, `PAUSE / RESUME`)
+- `Action` (id: `action`, type: `select`) (default: `SET ANIMATION`; options: `SET ANIMATION`, `SET SPRITE`, `FRAME RANGE`, `ANIMATION FPS`, `SET LOOP`, `SPRITE FLIP`, `GET CURRENT FRAME`, `SET FRAME`, `STOP ANIMATION`, `PAUSE / RESUME`)
 - `Widget` (id: `widget`, type: `object`)
 - `ID` (id: `widgetId`, type: `string`)
+- `Sprite` (id: `spritePath`, type: `string`) - Texture path (typically from `textures/`).
 - `Animation` (id: `animationName`, type: `string`)
 - `Start` (id: `startFrame`, type: `int`) (default: `1`; min: `1`; step: `1`)
 - `End` (id: `endFrame`, type: `int`) (default: `1`; min: `1`; step: `1`)

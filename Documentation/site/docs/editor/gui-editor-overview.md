@@ -1,38 +1,63 @@
 # GUI Editor Overview
 
-The GUI Editor is where you create your in-game UI: HUD, menus, dialogue panels, and interactive screens.
+The GUI Editor is where you build all game UI: HUD, menus, popups, and interactive screens.
 
 ## What You Build Here
 
-- HUD elements (health, ammo, stamina, objective text).
+- Gameplay HUD (`HP`, ammo, stamina, objective text).
 - Menus (pause, options, inventory, settings).
-- Interaction UI (dialogue choices, prompts, buttons, tabs, dropdowns).
+- Interactive UI (buttons, tabs, sliders, dropdowns, text input).
 
-## The 3 Areas You Use Most
+## Main Areas
 
 1. Outliner
 - Shows interfaces and widget hierarchy.
-- Use it to organize parents/children and reorder elements.
+- Use it to create parent/child structure and reorder UI layers.
 
 2. Stage
-- Visual canvas where you position and resize widgets.
-- This is your direct "what the player sees" area.
+- Visual canvas where you place and resize widgets.
+- This is your direct layout preview area.
 
 3. Inspector
-- Edit properties of the selected widget (size, colors, text, anchor, behavior).
-- Use this to style and configure interaction.
+- Edits properties of the selected interface/widget.
+- This is where you configure visuals, behavior, and runtime bindings.
 
-## Core Concepts (User-Focused)
+## Core Concepts
 
-- Interface: a top-level UI layer (for example `HUD`, `PauseMenu`, `Inventory`).
-- Widget: a UI element (button, label, panel, sprite, slider, switch, etc.).
-- Layer order: interfaces with higher visual priority should be placed above others.
-- Anchor and pivot: controls how elements stay positioned across different resolutions.
-- `logicName`: the identifier used by Logic Editor/runtime to find a widget.
+- Interface: a top-level UI layer (`HUD`, `PauseMenu`, `Inventory`).
+- Widget: one UI element (`button`, `label`, `sprite`, etc.).
+- Layer order: top interfaces draw above lower ones.
+- Anchor and pivot: keeps layout stable across different aspect ratios.
+- `logicName`: runtime identifier used by nodes/scripts to target a widget.
+
+## Widget Inspector Tabs
+
+Each widget uses four tabs:
+
+- `General`: base settings, naming, transform-related setup.
+- `Appearance`: visual style (text, colors, sprites, states).
+- `Type`: widget-specific behavior (for example slider, switch, tabs config).
+- `Logic`: attach `.logic` and `.js` files directly to this widget.
+
+## Logic Tab (Direct Widget Logic)
+
+In the `Logic` tab, you can attach runtime files directly to a widget:
+
+- `.logic` files from `logics/` (including subfolders).
+- `.js` files from `scripts/` (including subfolders).
+
+For each attached file you can:
+
+- Enable/disable it with a checkbox.
+- Open it for editing.
+- Unlink it from the widget.
+
+Important behavior:
+
+- Attachments are stored per widget.
+- You can keep same file names in different folders, because selection uses the full path.
 
 ## Available Widget Types
-
-The editor supports these widget types:
 
 - `button`
 - `label`
@@ -49,11 +74,12 @@ The editor supports these widget types:
 
 ## Quick Start
 
-1. Create an interface for your screen (`HUD`, `PauseMenu`, etc.).
-2. Add root panels first, then add child widgets inside them.
-3. Set anchor presets before fine positioning.
-4. Fill `logicName` for widgets you want to control via logic.
-5. Save and test in play mode.
+1. Create an interface (`HUD`, `PauseMenu`, etc.).
+2. Add root `panel` widgets, then add child widgets.
+3. Set anchors before detailed positioning.
+4. Set unique `logicName` for runtime-controlled widgets.
+5. If needed, attach `.logic`/`.js` directly in widget `Logic` tab.
+6. Test in play mode.
 
 ## See Also
 

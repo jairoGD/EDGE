@@ -184,11 +184,38 @@ function update() {
 }
 ```
 
+## Recipe 7: GUI Button Script (Widget-Attached `.js`)
+
+Attach this script directly to a GUI `button` widget in the widget `Logic` tab.
+
+```js
+// ButtonWidget.js
+function onGUIClick(guiEvent) {
+  if (!guiEvent || !guiEvent.widget) return;
+  EDGE.setWidgetText(guiEvent.widget, 'Clicked!');
+}
+```
+
+Use this for simple widget-local click behavior.
+
+## Recipe 8: Message Receiver (`onMessage`)
+
+Attach this script to any runtime object that should react to messages.
+
+```js
+// MessageReceiver.js
+function onMessage(payload) {
+  if (!payload || payload.message !== 'alarm') return;
+  EDGE.playSound('ui/alarm.wav', gameObject, { spatial: false, volume: 0.8 });
+}
+```
+
 ## Notes
 
 - Recipes use existing runtime APIs exactly as implemented in the engine.
 - When a recipe uses object/interface/widget names, create those names exactly in your scene/project.
 - For input, recipes intentionally use both mapped actions (`Input.axis`, `Input.pressed`) and raw key fallback (`Input.keysPressed`) so they work in clean projects too.
+- For non-click GUI event states (`hold`, `focus`, `blur`, `input`, `change`, `submit`), use `.logic` event nodes (`ON GUI CLICK`) instead of JS callback hooks.
 
 ## See Also
 

@@ -99,6 +99,11 @@ Data outputs:
 
 - `Action` (id: `finishedAction`, type: `string`)
 
+Notes:
+
+- Best used with one-shot actions (`loop = false`).
+- Use `Action` filter when you only want a specific clip to trigger this event.
+
 ### `ON INPUT` (`EDGE-on-input`)
 
 Triggers flow when the `ON INPUT` event happens.

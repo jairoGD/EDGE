@@ -28,6 +28,43 @@ function update() {
 - `EDGE.playAction(...)` expects a direct GameObject instance (not just a string name).
 - Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` accept object references (name, UUID, or object instance).
 
+## How Blending Works in Practice
+
+- `blendIn`: how long the new action takes to reach target weight.
+- `blendOut`: how long replaced actions take to leave the pose.
+- `influence`: final target weight (`0..1`) for the action.
+
+Quick tuning rule:
+
+- Fast combat: small blends (`0.03` to `0.12`)
+- Locomotion: medium blends (`0.08` to `0.25`)
+
+## Playback Modes (Mixing)
+
+- `Replace`: base full-body action flow.
+- `Overlay`: layered playback over base actions.
+- `Additive`: additive layered playback (good for subtle extra motion).
+
+Common pattern:
+
+1. Keep movement in `Replace`.
+2. Fire reactions/attacks in `Overlay` or `Additive`.
+3. Stop/fade overlay when it should end.
+
+## Interrupt Mode (Script API Only)
+
+`EDGE.playAction(..., mode, interruptMode)` supports:
+
+- `Smooth`
+- `Responsive`
+- `Instant`
+
+Meaning:
+
+- `Smooth`: old replace action exits with its own `blendOut`.
+- `Responsive`: old replace action exits using incoming `blendIn`.
+- `Instant`: old replace action is cut immediately.
+
 ## 1. Play Actions
 
 ### `EDGE.playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth')`
@@ -51,6 +88,16 @@ Return:
 - Action handle when successful.
 - `null` when object/action is invalid.
 - On first load, action creation can be asynchronous internally, so behavior may not be immediate in the same frame.
+
+Example (layered attack over run):
+
+```js
+const player = EDGE.getObject('Player');
+if (!player) return;
+
+EDGE.playAction(player, 'player_run', 1.0, true, 0.12, 0.12, 1.0, 'Replace', 'Smooth');
+EDGE.playAction(player, 'player_attack', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
+```
 
 ## 2. Query Current Action
 
@@ -153,6 +200,15 @@ if (!enemy) return;
 EDGE.playAction(enemy, 'enemy_hit', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
 ```
 
+### Additive recoil layer
+
+```js
+const player = EDGE.getObject('Player');
+if (!player) return;
+
+EDGE.playAction(player, 'player_recoil', 1.0, false, 0.03, 0.08, 0.6, 'Additive', 'Instant');
+```
+
 ### Temporary slow motion on one action
 
 ```js
@@ -168,9 +224,12 @@ EDGE.setActionSpeed(boss, 'boss_attack', 0.5);
 - Calling control methods before the object/action is valid.
 - Mixing too many replace actions every frame without clear transition conditions.
 - Using `loop = false` for an action that should remain active (it will finish and clamp).
+- Using high influence additive layers for long periods (can over-deform pose visually).
 
 ## See Also
 
+- [Engine: Animation](/engine/animation)
+- [Animation Nodes](/nodes/animation)
 - [GameObject API Reference](/scripting/api-gameobject)
 - [Practical Recipes](/scripting/practical-recipes)
 - [Lifecycle and Events](/scripting/events-lifecycle)
