@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=7';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=34';
 
 import {
     createDefaultGUIAsset as createDefaultGUIAssetV9,
@@ -16,7 +16,7 @@ import {
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
     normalizeSwitchAppearance
-} from '../shared/GUIAsset.js?v=33';
+} from '../shared/GUIAsset.js?v=34';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",

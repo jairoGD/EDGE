@@ -1674,6 +1674,10 @@ export function sanitizeWidget(raw = {}) {
         text: normalizeString(raw.text, defaults.text),
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
+        lockChildrenSelection: normalizeBoolean(
+            raw.lockChildrenSelection ?? raw.childrenSelectionLocked ?? raw.groupSelectionLocked,
+            false
+        ),
         logicName: normalizeString(raw.logicName, ''),
         scripts: normalizeWidgetScriptEntries(raw.scripts),
         action: normalizeString(raw.action, ''),
@@ -2296,6 +2300,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         text: overrides.text ?? defaults.text,
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
+        lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',
         scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
         action: overrides.action || '',

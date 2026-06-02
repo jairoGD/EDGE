@@ -13,7 +13,7 @@
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=33';
+} from '../../shared/GUIAsset.js?v=34';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
