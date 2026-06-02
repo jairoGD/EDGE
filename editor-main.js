@@ -49,6 +49,21 @@ if (typeof window.uiBuildForWeb !== 'function') {
     };
 }
 
+if (typeof window.uiBuildForWindows !== 'function') {
+    window.uiBuildForWindows = () => {
+        const workflow = window.__projectWorkflowBootstrapController;
+        if (workflow && typeof workflow.uiBuildForWindows === 'function') {
+            return workflow.uiBuildForWindows();
+        }
+        const message = 'Build for Windows is not ready yet. Reload the editor (Ctrl+F5).';
+        if (typeof window.showToast === 'function') {
+            window.showToast(message, 'error');
+            return;
+        }
+        if (typeof window.alert === 'function') window.alert(message);
+    };
+}
+
 (async () => {
     const startupLoading = createStartupLoadingBridge();
     startupLoading.setProgress(2);

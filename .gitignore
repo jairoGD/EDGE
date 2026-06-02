@@ -9,3 +9,5 @@ build/
 build-temp/
 build-exe*/
 build-no-installer*/
+engine/windows-build-template/win-unpacked/
+engine/windows-build-template/template-manifest.json

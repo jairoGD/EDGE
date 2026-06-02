@@ -50,8 +50,8 @@ import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDro
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=1';
 import { createAnchoredPanelController } from '../ui/AnchoredPanelController.js?v=1';
 import { createContextMenuController } from '../ui/ContextMenuController.js?v=2';
-import { createFilePickerController } from '../ui/FilePickerController.js?v=10';
-import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=14';
+import { createFilePickerController } from '../ui/FilePickerController.js?v=11';
+import { createProjectWorkflowBootstrapController } from '../project/ProjectWorkflowBootstrapController.js?v=20';
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=2';

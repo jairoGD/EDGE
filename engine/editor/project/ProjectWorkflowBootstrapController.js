@@ -627,6 +627,309 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         };
     }
 
+    const WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH = 'engine/windows-build-template/win-unpacked';
+    const ELECTRON_DIST_RUNTIME_PATH = 'node_modules/electron/dist';
+
+    function sanitizeWindowsFileName(value, fallback = 'EDGE Game') {
+        const cleaned = String(value || '')
+            .trim()
+            .replace(/[<>:"/\\|?*\x00-\x1F]/g, '-')
+            .replace(/\s+/g, ' ')
+            .replace(/[. ]+$/g, '')
+            .trim();
+        return cleaned || fallback;
+    }
+
+    function getFileExtension(path) {
+        const match = String(path || '').match(/\.([a-z0-9]+)$/i);
+        return match ? match[1].toLowerCase() : '';
+    }
+
+    async function directoryHasFile(directoryPath, fileName) {
+        const items = await listDirectory(directoryPath);
+        const expected = String(fileName || '').toLowerCase();
+        return items.some((item) => !item.isDir && String(item.name || '').toLowerCase() === expected);
+    }
+
+    async function deletePathIfExists(path) {
+        try {
+            await windowRef.fetch('/api/delete', {
+                method: 'POST',
+                body: JSON.stringify({ path })
+            });
+        } catch (_error) {
+            // Best effort cleanup only.
+        }
+    }
+
+    async function createFolderIfMissing(path) {
+        const normalizedPath = normalizeFsPath(path);
+        if (!normalizedPath) return;
+
+        try {
+            const response = await windowRef.fetch('/fs/list?path=' + encodeURIComponent(normalizedPath));
+            if (response.ok) return;
+        } catch (_error) {
+            // Fall through and try to create it.
+        }
+
+        await apiPostJson('/api/create_folder', { path: normalizedPath }, { allowConflict: true });
+    }
+
+    async function getWindowsBuildTemplateStatus() {
+        const ready = await directoryHasFile(WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH, 'electron.exe');
+        const localElectronRuntimeReady = await directoryHasFile(ELECTRON_DIST_RUNTIME_PATH, 'electron.exe');
+        return {
+            ready,
+            localElectronRuntimeReady,
+            templatePath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH,
+            localElectronRuntimePath: ELECTRON_DIST_RUNTIME_PATH
+        };
+    }
+
+    async function ensureWindowsRuntimeTemplate(repairTemplate = true) {
+        if (await directoryHasFile(WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH, 'electron.exe')) {
+            return {
+                runtimePath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH,
+                repaired: false,
+                source: 'template'
+            };
+        }
+
+        if (!repairTemplate) {
+            throw new Error('Windows build template is missing. Enable template repair or restore engine/windows-build-template/win-unpacked.');
+        }
+
+        if (await directoryHasFile(ELECTRON_DIST_RUNTIME_PATH, 'electron.exe')) {
+            await createFolderIfMissing('engine/windows-build-template');
+            await deletePathIfExists(WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH);
+            await apiPostJson('/api/copy', {
+                sourcePath: ELECTRON_DIST_RUNTIME_PATH,
+                destinationPath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH
+            });
+            return {
+                runtimePath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH,
+                repaired: true,
+                source: 'local-electron'
+            };
+        }
+
+        try {
+            const response = await apiPostJson('/api/repair_windows_build_template', {});
+            const data = await response.json().catch(() => ({}));
+            return {
+                runtimePath: WINDOWS_BUILD_TEMPLATE_RUNTIME_PATH,
+                repaired: !!data.repaired,
+                source: 'server-repair'
+            };
+        } catch (error) {
+            throw new Error('Windows runtime is missing. Install dependencies or restart the editor after updating the engine. Details: ' + resolveErrorMessage(error));
+        }
+    }
+
+    async function copyWindowsRuntimeToOutput(runtimePath, finalBuildRoot) {
+        await deletePathIfExists(finalBuildRoot);
+        await apiPostJson('/api/copy', {
+            sourcePath: runtimePath,
+            destinationPath: finalBuildRoot
+        });
+    }
+
+    function buildWindowsPlayerMainJs() {
+        return `const { app, BrowserWindow, protocol, net, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+protocol.registerSchemesAsPrivileged([
+    {
+        scheme: 'edge-game',
+        privileges: {
+            standard: true,
+            secure: true,
+            supportFetchAPI: true,
+            corsEnabled: true,
+            stream: true
+        }
+    }
+]);
+
+const APP_ROOT = __dirname;
+const GAME_ROOT = path.join(APP_ROOT, 'game');
+const CONFIG_PATH = path.join(GAME_ROOT, 'build-config.json');
+const ICON_PATHS = [
+    path.join(APP_ROOT, 'app-icon.ico'),
+    path.join(APP_ROOT, 'app-icon.png'),
+    path.join(APP_ROOT, 'app-icon.jpg'),
+    path.join(APP_ROOT, 'app-icon.jpeg'),
+    path.join(APP_ROOT, 'app-icon.webp'),
+    path.join(APP_ROOT, 'app-icon.bmp'),
+    path.join(APP_ROOT, 'app-icon.gif'),
+    path.join(APP_ROOT, 'app-icon.svg')
+];
+
+function readConfig() {
+    try {
+        return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    } catch (_error) {
+        return {};
+    }
+}
+
+function findIconPath() {
+    for (const iconPath of ICON_PATHS) {
+        if (fs.existsSync(iconPath)) return iconPath;
+    }
+    return undefined;
+}
+
+function safeGamePath(requestPath) {
+    const decodedPath = decodeURIComponent(String(requestPath || '/'));
+    const withoutLeadingSlash = decodedPath.replace(/^\\/+/, '') || 'index.html';
+    const normalizedPath = path.normalize(withoutLeadingSlash);
+    const absolutePath = path.resolve(GAME_ROOT, normalizedPath);
+    const relativePath = path.relative(GAME_ROOT, absolutePath);
+    if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) return null;
+    return absolutePath;
+}
+
+function registerGameProtocol() {
+    protocol.handle('edge-game', (request) => {
+        const url = new URL(request.url);
+        let filePath = safeGamePath(url.pathname);
+        if (!filePath) return new Response('Forbidden', { status: 403 });
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+            filePath = path.join(filePath, 'index.html');
+        }
+        if (!fs.existsSync(filePath)) return new Response('Not found', { status: 404 });
+        return net.fetch(pathToFileURL(filePath).toString());
+    });
+}
+
+function createWindow() {
+    const config = readConfig();
+    const render = config.render || {};
+    const iconPath = findIconPath();
+    const width = Number.isFinite(Number(render.windowWidth)) ? Number(render.windowWidth) : 1280;
+    const height = Number.isFinite(Number(render.windowHeight)) ? Number(render.windowHeight) : 720;
+
+    const windowRef = new BrowserWindow({
+        width,
+        height,
+        minWidth: 320,
+        minHeight: 240,
+        fullscreen: !!config.fullscreen,
+        backgroundColor: '#000000',
+        autoHideMenuBar: true,
+        show: false,
+        icon: iconPath,
+        webPreferences: {
+            preload: path.join(APP_ROOT, 'preload.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: false
+        }
+    });
+
+    windowRef.setMenuBarVisibility(false);
+    windowRef.once('ready-to-show', () => windowRef.show());
+    windowRef.webContents.setWindowOpenHandler(({ url }) => {
+        if (/^https?:/i.test(url)) shell.openExternal(url).catch(() => undefined);
+        return { action: 'deny' };
+    });
+    windowRef.loadURL('edge-game://game/index.html');
+}
+
+app.whenReady().then(() => {
+    const config = readConfig();
+    app.setName(String(config.gameName || 'EDGE Game'));
+    if (process.platform === 'win32') app.setAppUserModelId(String(config.appId || 'com.edge.exported-game'));
+    registerGameProtocol();
+    createWindow();
+});
+
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+`;
+    }
+
+    function buildWindowsPlayerPreloadJs() {
+        return `const { contextBridge } = require('electron');
+
+contextBridge.exposeInMainWorld('edgeDesktop', {
+    platform: process.platform,
+    versions: {
+        chrome: process.versions.chrome,
+        electron: process.versions.electron,
+        node: process.versions.node
+    }
+});
+`;
+    }
+
+    async function writeWindowsPlayerApp(finalBuildRoot, buildConfig, iconPath = '') {
+        const appRoot = joinPath(finalBuildRoot, 'resources/app');
+        await apiPostJson('/api/create_folder', { path: appRoot }, { allowConflict: true });
+        await apiPostJson('/api/create_folder', { path: joinPath(appRoot, 'game') }, { allowConflict: true });
+
+        await writeTextFile(joinPath(appRoot, 'package.json'), JSON.stringify({
+            name: 'edge-exported-game',
+            version: String(buildConfig.version || '1.0.0'),
+            private: true,
+            main: 'main.js'
+        }, null, 2));
+        await writeTextFile(joinPath(appRoot, 'main.js'), buildWindowsPlayerMainJs());
+        await writeTextFile(joinPath(appRoot, 'preload.js'), buildWindowsPlayerPreloadJs());
+        await writeTextFile(joinPath(appRoot, 'windows-build-metadata.json'), JSON.stringify(buildConfig, null, 2));
+
+        if (iconPath) {
+            const extension = getFileExtension(iconPath);
+            if (['ico', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'svg'].includes(extension)) {
+                await apiPostJson('/api/copy', {
+                    sourcePath: iconPath,
+                    destinationPath: joinPath(appRoot, `app-icon.${extension}`)
+                });
+            }
+        }
+    }
+
+    async function editWindowsExeResources(exePath, buildConfig, iconPath = '') {
+        const response = await windowRef.fetch('/api/edit_windows_executable_resources', {
+            method: 'POST',
+            body: JSON.stringify({
+                exePath,
+                iconPath,
+                metadata: buildConfig
+            })
+        });
+
+        let payload = null;
+        let text = '';
+        try {
+            text = await response.text();
+            payload = text ? JSON.parse(text) : null;
+        } catch (_error) {
+            payload = null;
+        }
+
+        if (!response.ok) {
+            let reason = payload && payload.reason
+                ? payload.reason
+                : (text ? text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : `status ${response.status}`);
+            if (response.status === 404 && /api endpoint not found/i.test(reason)) {
+                reason = 'The Windows icon endpoint is not active yet. Fully close and reopen the editor so server.py restarts.';
+            }
+            throw new Error(reason);
+        }
+
+        return payload || { success: true };
+    }
+
     function ensureWebBuildProgressStyles() {
         const styleId = 'web-build-progress-style';
         if (documentRef.getElementById(styleId)) return;
@@ -697,7 +1000,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         documentRef.head.appendChild(style);
     }
 
-    function createWebBuildProgressOverlay(initialStatus = 'Preparing web build...') {
+    function createWebBuildProgressOverlay(initialStatus = 'Preparing web build...', title = 'Building Project For Web', ariaLabel = 'Web build progress') {
         ensureWebBuildProgressStyles();
 
         const previous = documentRef.getElementById('web-build-progress-overlay');
@@ -706,8 +1009,8 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         const overlay = documentRef.createElement('div');
         overlay.id = 'web-build-progress-overlay';
         overlay.innerHTML = `
-            <div id="web-build-progress-box" role="status" aria-live="polite" aria-label="Web build progress">
-                <div id="web-build-progress-title">Building Project For Web</div>
+            <div id="web-build-progress-box" role="status" aria-live="polite" aria-label="${escapeHtml(ariaLabel)}">
+                <div id="web-build-progress-title">${escapeHtml(title)}</div>
                 <div id="web-build-progress-row">
                     <div id="web-build-progress-status"></div>
                     <div id="web-build-progress-percent">0%</div>
@@ -767,7 +1070,8 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         const style = documentRef.createElement('style');
         style.id = styleId;
         style.textContent = `
-            #web-build-overlay {
+            #web-build-overlay,
+            #windows-build-overlay {
                 position: fixed;
                 inset: 0;
                 background: rgba(0, 0, 0, 0.68);
@@ -802,7 +1106,8 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 font-size: 15px;
                 font-weight: 700;
             }
-            #web-build-close {
+            #web-build-close,
+            #windows-build-close {
                 background: transparent;
                 color: var(--editor-text-soft, #999);
                 border: 1px solid var(--editor-border, #444);
@@ -813,7 +1118,8 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 font-size: 14px;
                 line-height: 1;
             }
-            #web-build-close:hover {
+            #web-build-close:hover,
+            #windows-build-close:hover {
                 color: var(--editor-text, #ddd);
                 border-color: var(--editor-border-strong, #666);
             }
@@ -947,16 +1253,19 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 justify-content: flex-end;
                 gap: 10px;
             }
-            #web-build-cancel {
+            #web-build-cancel,
+            #windows-build-cancel {
                 background: var(--editor-surface-1, #2b2b2b);
             }
-            #web-build-submit {
+            #web-build-submit,
+            #windows-build-submit {
                 background: var(--editor-accent, #2f7fff);
                 border-color: var(--editor-accent, #2f7fff);
                 color: #fff;
                 font-weight: 600;
             }
-            #web-build-submit:hover {
+            #web-build-submit:hover,
+            #windows-build-submit:hover {
                 filter: brightness(1.08);
             }
             @media (max-width: 680px) {
@@ -1182,6 +1491,292 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         });
     }
 
+    async function openWindowsBuildDialog(initialData = {}) {
+        ensureWebBuildDialogStyles();
+
+        const previous = documentRef.getElementById('windows-build-overlay');
+        if (previous) previous.remove();
+
+        const templateStatus = await getWindowsBuildTemplateStatus();
+
+        return new Promise((resolve) => {
+            const defaultGameName = sanitizeText(initialData.gameName, 'EDGEGame');
+            const defaultBuildFolder = sanitizeFolderName(initialData.buildFolderName || `${defaultGameName}-Windows`, 'windows-build');
+            const defaultOutputFolder = normalizeFsPath(initialData.outputFolder || '');
+            const canUsePicker = typeof showPicker === 'function';
+
+            const overlay = documentRef.createElement('div');
+            overlay.id = 'windows-build-overlay';
+            overlay.innerHTML = `
+                <div id="web-build-box" role="dialog" aria-modal="true" aria-label="Build For Windows">
+                    <div id="web-build-header">
+                        <div id="web-build-title">Build > For Windows</div>
+                        <button id="windows-build-close" type="button" title="Close">x</button>
+                    </div>
+                    <div id="web-build-body">
+                        <div class="web-build-grid">
+                            <label class="web-build-field">
+                                <span>Game Name</span>
+                                <input id="windows-build-game-name" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Version</span>
+                                <input id="windows-build-version" class="web-build-input" type="text" maxlength="40">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Author / Studio</span>
+                                <input id="windows-build-author" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field">
+                                <span>Build Folder Name</span>
+                                <input id="windows-build-folder" class="web-build-input" type="text" maxlength="120">
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Description</span>
+                                <textarea id="windows-build-description" class="web-build-textarea" maxlength="300"></textarea>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Output Folder</span>
+                                <div class="web-build-folder-row">
+                                    <input id="windows-build-output-folder" class="web-build-input" type="text" placeholder="C:/...">
+                                    <button id="windows-build-browse-output" class="web-build-btn" type="button">Choose...</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>ICON <small style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--editor-text-soft,#9a9a9a);">Recommended: 256 x 256 px PNG or ICO</small></span>
+                                <div class="web-build-folder-row">
+                                    <input id="windows-build-icon-path" class="web-build-input" type="text" placeholder="Optional image file">
+                                    <button id="windows-build-browse-icon" class="web-build-btn" type="button">Choose...</button>
+                                    <button id="windows-build-clear-icon" class="web-build-btn" type="button">Clear</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Extras</span>
+                                <label class="web-build-check">
+                                    <input id="windows-build-fullscreen" type="checkbox">
+                                    Start in fullscreen
+                                </label>
+                                <label class="web-build-check">
+                                    <input id="windows-build-repair-template" type="checkbox" checked>
+                                    Repair/regenerate missing Windows template automatically
+                                </label>
+                                <label class="web-build-check">
+                                    <input id="windows-build-open-folder" type="checkbox" checked>
+                                    Open generated executable in Explorer when finished
+                                </label>
+                            </label>
+                        </div>
+                        <div id="web-build-runtime-box">
+                            <div id="web-build-runtime-title">Useful Runtime Info (Game Controller + Windows Template)</div>
+                            <div class="web-build-runtime-line"><span>Initial Scene</span><b id="windows-build-info-scene"></b></div>
+                            <div class="web-build-runtime-line"><span>Window Size</span><b id="windows-build-info-resolution"></b></div>
+                            <div class="web-build-runtime-line"><span>Render Options</span><b id="windows-build-info-render"></b></div>
+                            <div class="web-build-runtime-line"><span>Template</span><b id="windows-build-info-template"></b></div>
+                        </div>
+                        <div id="web-build-error"></div>
+                    </div>
+                    <div id="web-build-footer">
+                        <button id="windows-build-repair-now" class="web-build-btn" type="button">Repair Template Now</button>
+                        <button id="windows-build-cancel" class="web-build-btn" type="button">Cancel</button>
+                        <button id="windows-build-submit" class="web-build-btn" type="button">Generate Windows Build</button>
+                    </div>
+                </div>
+            `;
+
+            documentRef.body.appendChild(overlay);
+
+            const gameNameInput = overlay.querySelector('#windows-build-game-name');
+            const versionInput = overlay.querySelector('#windows-build-version');
+            const authorInput = overlay.querySelector('#windows-build-author');
+            const folderInput = overlay.querySelector('#windows-build-folder');
+            const descriptionInput = overlay.querySelector('#windows-build-description');
+            const outputFolderInput = overlay.querySelector('#windows-build-output-folder');
+            const iconPathInput = overlay.querySelector('#windows-build-icon-path');
+            const browseOutputBtn = overlay.querySelector('#windows-build-browse-output');
+            const browseIconBtn = overlay.querySelector('#windows-build-browse-icon');
+            const clearIconBtn = overlay.querySelector('#windows-build-clear-icon');
+            const fullscreenCheckbox = overlay.querySelector('#windows-build-fullscreen');
+            const repairTemplateCheckbox = overlay.querySelector('#windows-build-repair-template');
+            const openFolderCheckbox = overlay.querySelector('#windows-build-open-folder');
+            const repairNowBtn = overlay.querySelector('#windows-build-repair-now');
+            const cancelBtn = overlay.querySelector('#windows-build-cancel');
+            const submitBtn = overlay.querySelector('#windows-build-submit');
+            const closeBtn = overlay.querySelector('#windows-build-close');
+            const errorBox = overlay.querySelector('#web-build-error');
+            const templateInfoEl = overlay.querySelector('#windows-build-info-template');
+
+            overlay.querySelector('#windows-build-info-scene').textContent = sanitizeText(initialData.initialScene, 'scenes/mainScene.scene');
+            overlay.querySelector('#windows-build-info-resolution').textContent = `${initialData.windowWidth || 1280} x ${initialData.windowHeight || 720}`;
+            overlay.querySelector('#windows-build-info-render').textContent = `FPS: ${initialData.fpsLimit || 0} | AA: ${initialData.antialias ? 'ON' : 'OFF'} | Mipmaps: ${initialData.useMipmaps ? 'ON' : 'OFF'} | UI Mipmaps: ${initialData.useInterfaceMipmaps ? 'ON' : 'OFF'}`;
+
+            function renderTemplateStatus(status) {
+                if (!templateInfoEl) return;
+                const ready = !!(status && status.ready);
+                const localReady = !!(status && status.localElectronRuntimeReady);
+                templateInfoEl.textContent = ready
+                    ? 'Ready'
+                    : (localReady ? 'Missing, can regenerate offline' : 'Missing, needs dependencies');
+                templateInfoEl.title = sanitizeText(status && (status.templatePath || status.templateRoot), '');
+            }
+            renderTemplateStatus(templateStatus);
+
+            gameNameInput.value = defaultGameName;
+            versionInput.value = sanitizeText(initialData.version, '1.0.0');
+            authorInput.value = sanitizeText(initialData.author, '');
+            folderInput.value = defaultBuildFolder;
+            descriptionInput.value = sanitizeText(initialData.description, '');
+            outputFolderInput.value = defaultOutputFolder;
+            iconPathInput.value = normalizeFsPath(initialData.iconPath || '');
+
+            if (!canUsePicker) {
+                browseOutputBtn.disabled = true;
+                browseIconBtn.disabled = true;
+                browseOutputBtn.title = 'Picker unavailable';
+                browseIconBtn.title = 'Picker unavailable';
+            }
+
+            let folderManuallyEdited = false;
+
+            function showDialogError(message) {
+                if (!message) {
+                    errorBox.textContent = '';
+                    errorBox.style.display = 'none';
+                    return;
+                }
+                errorBox.textContent = message;
+                errorBox.style.display = 'block';
+            }
+
+            function cleanup(result) {
+                windowRef.removeEventListener('keydown', onKeyDown, true);
+                overlay.remove();
+                resolve(result);
+            }
+
+            function submit() {
+                const gameName = sanitizeText(gameNameInput.value, defaultGameName);
+                const version = sanitizeText(versionInput.value, '1.0.0');
+                const author = sanitizeText(authorInput.value, '');
+                const description = sanitizeText(descriptionInput.value, '');
+                const outputFolder = normalizeFsPath(outputFolderInput.value);
+                const iconPath = normalizeFsPath(iconPathInput.value);
+                const buildFolderName = sanitizeFolderName(folderInput.value, sanitizeFolderName(`${gameName}-Windows`, 'windows-build'));
+
+                if (!gameName) {
+                    showDialogError('Game name is required.');
+                    gameNameInput.focus();
+                    return;
+                }
+                if (!outputFolder) {
+                    showDialogError('Please select an output folder.');
+                    outputFolderInput.focus();
+                    return;
+                }
+                if (iconPath && !/\.(ico|png|jpe?g|webp|bmp|gif|svg)$/i.test(iconPath)) {
+                    showDialogError('Icon must be an image file.');
+                    iconPathInput.focus();
+                    return;
+                }
+
+                const projectRoot = normalizeFsPath(initialData.projectRoot || '');
+                const requestedBuildRoot = joinPath(outputFolder, buildFolderName);
+                if (projectRoot && isSameOrDescendantPath(requestedBuildRoot, projectRoot)) {
+                    showDialogError('Choose an output folder outside the project folder to avoid recursive export.');
+                    outputFolderInput.focus();
+                    return;
+                }
+
+                showDialogError('');
+                cleanup({
+                    gameName,
+                    version,
+                    author,
+                    description,
+                    outputFolder,
+                    iconPath,
+                    requestedFolderName: buildFolderName,
+                    fullscreen: !!fullscreenCheckbox.checked,
+                    repairTemplate: !!repairTemplateCheckbox.checked,
+                    openFolderOnFinish: !!openFolderCheckbox.checked
+                });
+            }
+
+            function onKeyDown(event) {
+                if (documentRef.getElementById('modal-overlay')?.style.display === 'flex') return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    cleanup(null);
+                    return;
+                }
+                if (event.key === 'Enter' && event.target && event.target.tagName !== 'TEXTAREA') {
+                    event.preventDefault();
+                    submit();
+                }
+            }
+
+            gameNameInput.addEventListener('input', () => {
+                if (folderManuallyEdited) return;
+                folderInput.value = sanitizeFolderName(`${gameNameInput.value}-Windows`, 'windows-build');
+            });
+            folderInput.addEventListener('input', () => {
+                folderManuallyEdited = true;
+            });
+
+            browseOutputBtn.onclick = () => {
+                if (!canUsePicker) return;
+                const startPath = normalizeFsPath(outputFolderInput.value || defaultOutputFolder || initialData.projectRoot || 'C:/');
+                showPicker('Select Windows Build Output Folder', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    outputFolderInput.value = normalizeFsPath(pickedPath);
+                    showDialogError('');
+                });
+            };
+
+            browseIconBtn.onclick = () => {
+                if (!canUsePicker) return;
+                const currentIconPath = normalizeFsPath(iconPathInput.value);
+                const startPath = normalizeFsPath((currentIconPath && getParentPath(currentIconPath)) || initialData.projectRoot || outputFolderInput.value || 'C:/');
+                showPicker('Select Windows Build Icon', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    iconPathInput.value = normalizeFsPath(pickedPath);
+                    showDialogError('');
+                }, ['.ico', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.svg'], { confirmLabel: 'Use Icon' });
+            };
+
+            clearIconBtn.onclick = () => {
+                iconPathInput.value = '';
+                showDialogError('');
+            };
+
+            repairNowBtn.onclick = async () => {
+                repairNowBtn.disabled = true;
+                showDialogError('');
+                templateInfoEl.textContent = 'Repairing...';
+                try {
+                    const data = await ensureWindowsRuntimeTemplate(true);
+                    renderTemplateStatus(await getWindowsBuildTemplateStatus());
+                    notifyUser(data.repaired ? 'Windows build template repaired.' : 'Windows build template already ready.');
+                } catch (error) {
+                    renderTemplateStatus(await getWindowsBuildTemplateStatus());
+                    showDialogError('Template repair failed: ' + resolveErrorMessage(error));
+                } finally {
+                    repairNowBtn.disabled = false;
+                }
+            };
+
+            cancelBtn.onclick = () => cleanup(null);
+            closeBtn.onclick = () => cleanup(null);
+            submitBtn.onclick = () => submit();
+
+            overlay.addEventListener('mousedown', (event) => {
+                if (event.target === overlay) cleanup(null);
+            });
+
+            windowRef.addEventListener('keydown', onKeyDown, true);
+            windowRef.setTimeout(() => gameNameInput.focus(), 20);
+        });
+    }
+
     function buildWebReadme(buildConfig) {
         const lines = [
             `${buildConfig.gameName} - Web Build`,
@@ -1199,6 +1794,35 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             '1. Double-click Run-Web-Build.bat',
             '2. Or run manually: python -m http.server 8081',
             '3. Open: http://localhost:8081',
+            '',
+            'Metadata:',
+            `- Name: ${buildConfig.gameName}`,
+            `- Version: ${buildConfig.version}`,
+            `- Author: ${buildConfig.author || 'N/A'}`,
+            `- Generated At: ${buildConfig.generatedAt}`
+        ];
+        return lines.join('\n');
+    }
+
+    function buildWindowsReadme(buildConfig) {
+        const gameName = sanitizeText(buildConfig && buildConfig.gameName, 'EDGE Game');
+        const lines = [
+            `${gameName} - Windows Build`,
+            '',
+            'This folder was generated by EDGE Editor.',
+            '',
+            'Run:',
+            `- Double-click ${gameName}.exe`,
+            '',
+            'Contents:',
+            '- *.exe: Windows desktop launcher',
+            '- resources/app/: packaged EDGE game player',
+            '- resources/app/game/: exported game project and runtime files',
+            '- resources/app/game/build-config.json: game metadata and runtime settings',
+            '',
+            'Notes:',
+            '- Keep the .exe beside the generated resources/ folder.',
+            '- The game runs from a local Electron runtime and does not need the editor or Python server.',
             '',
             'Metadata:',
             `- Name: ${buildConfig.gameName}`,
@@ -1735,7 +2359,220 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         }
     }
 
+    async function uiBuildForWindows() {
+        const projectRoot = normalizeFsPath(windowRef.projectRoot || '');
+        if (!projectRoot) {
+            notifyUser('No project open!', 'error');
+            return;
+        }
+
+        try {
+            await projectSaveController.saveProject();
+        } catch (error) {
+            console.warn('Auto-save failed before Windows build:', error);
+        }
+
+        const projectData = await readJsonFile(joinPath(projectRoot, 'projectData.vv'), {});
+        const fallbackName = sanitizeText(projectData.name || projectRoot.split('/').filter(Boolean).pop(), 'EDGEGame');
+        const fallbackVersion = sanitizeText(projectData.version, '1.0.0');
+        const fallbackAuthor = sanitizeText(projectData.author, '');
+        const fallbackDescription = sanitizeText(projectData.description, '');
+
+        const gcData = windowRef.gcData || {};
+        const initialScene = sanitizeText(gcData.initialScene, 'scenes/mainScene.scene').replace(/^\/+/, '');
+        const globalLogicPath = sanitizeText(gcData.globalLogicPath, '').replace(/^\/+/, '');
+        const renderInfo = {
+            windowWidth: Number.isFinite(Number(gcData.windowWidth)) ? Number(gcData.windowWidth) : 1280,
+            windowHeight: Number.isFinite(Number(gcData.windowHeight)) ? Number(gcData.windowHeight) : 720,
+            internalRes: Number.isFinite(Number(gcData.internalRes)) ? Number(gcData.internalRes) : 1,
+            fpsLimit: Number.isFinite(Number(gcData.fpsLimit)) ? Number(gcData.fpsLimit) : 0,
+            antialias: gcData.antialias !== undefined ? !!gcData.antialias : true,
+            useMipmaps: gcData.useMipmaps !== undefined ? !!gcData.useMipmaps : true,
+            useInterfaceMipmaps: gcData.useInterfaceMipmaps !== undefined ? !!gcData.useInterfaceMipmaps : true,
+            vsync: gcData.vsync !== undefined ? !!gcData.vsync : true,
+            showFPS: !!(windowRef.engineRef && windowRef.engineRef.showFPS)
+        };
+
+        const dialogData = await openWindowsBuildDialog({
+            projectRoot,
+            gameName: fallbackName,
+            version: fallbackVersion,
+            author: fallbackAuthor,
+            description: fallbackDescription,
+            outputFolder: getParentPath(projectRoot) || projectRoot,
+            buildFolderName: sanitizeFolderName(`${fallbackName}-Windows`, 'windows-build'),
+            initialScene,
+            ...renderInfo
+        });
+
+        if (!dialogData) return;
+
+        const buildProgress = createWebBuildProgressOverlay(
+            'Starting Windows build...',
+            'Building Project For Windows',
+            'Windows build progress'
+        );
+        function updateBuildProgress(percent, status, details = '') {
+            if (!buildProgress) return;
+            buildProgress.setProgress(percent, status, details);
+        }
+        function mapRangeProgress(rangeStart, rangeEnd, completed, total) {
+            const start = Number(rangeStart);
+            const end = Number(rangeEnd);
+            const safeTotal = Number(total);
+            const safeCompleted = Number(completed);
+            if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+            if (!Number.isFinite(safeTotal) || safeTotal <= 0 || !Number.isFinite(safeCompleted)) return start;
+            const ratio = Math.max(0, Math.min(1, safeCompleted / safeTotal));
+            return start + (end - start) * ratio;
+        }
+
+        try {
+            notifyUser('Generating Windows build...');
+            updateBuildProgress(4, 'Preparing Windows output...', 'Validating target folder');
+
+            const requestedBuildRoot = joinPath(dialogData.outputFolder, dialogData.requestedFolderName);
+            const finalBuildRoot = await findAvailableBuildRoot(requestedBuildRoot);
+
+            if (isSameOrDescendantPath(finalBuildRoot, projectRoot)) {
+                throw new Error('Windows build output must stay outside the project folder to avoid recursive copying.');
+            }
+
+            const buildConfig = {
+                gameName: dialogData.gameName,
+                version: dialogData.version,
+                author: dialogData.author,
+                description: dialogData.description,
+                generatedAt: new Date().toISOString(),
+                assetCacheKey: Date.now().toString(36),
+                projectRoot: 'project',
+                projectAbsoluteRoot: projectRoot,
+                initialScene,
+                globalLogicPath,
+                fullscreen: !!dialogData.fullscreen,
+                appId: `com.edge.game.${sanitizeFolderName(dialogData.gameName, 'edge-game').toLowerCase()}`,
+                platform: 'windows',
+                render: renderInfo
+            };
+
+            updateBuildProgress(10, 'Preparing Windows template...', 'Checking local Electron runtime');
+            const templateInfo = await ensureWindowsRuntimeTemplate(dialogData.repairTemplate);
+            if (templateInfo.repaired) {
+                notifyUser('Windows build template was regenerated.');
+            }
+
+            updateBuildProgress(14, 'Copying Windows runtime...', finalBuildRoot);
+            await copyWindowsRuntimeToOutput(templateInfo.runtimePath, finalBuildRoot);
+            const exeName = sanitizeWindowsFileName(dialogData.gameName, 'EDGE Game') + '.exe';
+            const exePath = joinPath(finalBuildRoot, exeName);
+            await apiPostJson('/api/rename', {
+                oldPath: joinPath(finalBuildRoot, 'electron.exe'),
+                newPath: exePath
+            });
+            await writeWindowsPlayerApp(finalBuildRoot, buildConfig, dialogData.iconPath);
+            try {
+                updateBuildProgress(16, 'Applying executable metadata...', exePath);
+                await editWindowsExeResources(exePath, buildConfig, dialogData.iconPath);
+            } catch (error) {
+                notifyUser('Could not apply executable metadata/icon: ' + resolveErrorMessage(error), 'error');
+            }
+            const gameBuildRoot = joinPath(finalBuildRoot, 'resources/app/game');
+            updateBuildProgress(18, 'Windows player ready', gameBuildRoot);
+
+            notifyUser('Copying project files...');
+            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(gameBuildRoot, 'project'), {
+                onProgress: (progress) => {
+                    if (progress && progress.phase === 'scan') {
+                        updateBuildProgress(24, 'Scanning project files...', 'Preparing copy plan');
+                        return;
+                    }
+                    const completed = progress && Number(progress.completed);
+                    const total = progress && Number(progress.total);
+                    const fileCount = progress && Number(progress.fileCount);
+                    const directoryCount = progress && Number(progress.directoryCount);
+                    const percent = mapRangeProgress(28, 68, completed, total);
+                    let detail = 'Copying project files...';
+                    if (Number.isFinite(total) && total > 0) {
+                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                        const safeTotal = Math.max(0, Math.trunc(total));
+                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                        const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
+                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
+                    }
+                    updateBuildProgress(percent, 'Copying project files...', detail);
+                }
+            });
+
+            updateBuildProgress(70, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
+            notifyUser('Packaging runtime files...');
+            const runtimeCopyStats = await copyRuntimeEngineSubset(gameBuildRoot, {
+                onProgress: (progress) => {
+                    if (progress && progress.phase === 'scan') {
+                        updateBuildProgress(74, 'Resolving runtime dependencies...', 'Collecting required engine modules');
+                        return;
+                    }
+                    const completed = progress && Number(progress.completed);
+                    const total = progress && Number(progress.total);
+                    const fileCount = progress && Number(progress.fileCount);
+                    const extraDirectoryCount = progress && Number(progress.extraDirectoryCount);
+                    const percent = mapRangeProgress(76, 90, completed, total);
+                    let detail = 'Packaging runtime files...';
+                    if (Number.isFinite(total) && total > 0) {
+                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                        const safeTotal = Math.max(0, Math.trunc(total));
+                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                        const safeExtraDirectoryCount = Number.isFinite(extraDirectoryCount) ? Math.max(0, Math.trunc(extraDirectoryCount)) : 0;
+                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Asset Folders ${safeExtraDirectoryCount}`;
+                    }
+                    updateBuildProgress(percent, 'Packaging runtime files...', detail);
+                }
+            });
+
+            const generatedBuildFiles = [
+                { path: joinPath(gameBuildRoot, 'build-config.json'), name: 'game/build-config.json', content: JSON.stringify(buildConfig, null, 2) },
+                { path: joinPath(gameBuildRoot, 'index.html'), name: 'game/index.html', content: buildWebIndexHtml(buildConfig) },
+                { path: joinPath(finalBuildRoot, 'README.txt'), name: 'README.txt', content: buildWindowsReadme(buildConfig) }
+            ];
+
+            for (let i = 0; i < generatedBuildFiles.length; i++) {
+                const fileDef = generatedBuildFiles[i];
+                await writeTextFile(fileDef.path, fileDef.content);
+                const percent = mapRangeProgress(92, 99, i + 1, generatedBuildFiles.length);
+                updateBuildProgress(percent, 'Writing Windows build files...', `${fileDef.name} (${i + 1}/${generatedBuildFiles.length})`);
+            }
+
+            if (finalBuildRoot !== requestedBuildRoot) {
+                notifyUser('Target folder was in use. Build created at: ' + finalBuildRoot);
+            }
+            if (projectCopyStats.skippedBuildDirs > 0) {
+                notifyUser(`Ignored ${projectCopyStats.skippedBuildDirs} old web build folder(s) inside the project.`);
+            }
+            notifyUser(`Runtime packaged: ${runtimeCopyStats.fileCount} files + ${runtimeCopyStats.extraDirectoryCount} asset folders.`);
+            notifyUser('Windows build complete: ' + finalBuildRoot);
+            updateBuildProgress(100, 'Windows build complete', exePath);
+
+            if (dialogData.openFolderOnFinish) {
+                windowRef.fetch('/api/show_in_explorer', {
+                    method: 'POST',
+                    body: JSON.stringify({ path: exePath })
+                }).catch(() => undefined);
+            }
+
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 900);
+        } catch (error) {
+            console.error('Windows build failed:', error);
+            notifyUser('Windows build failed: ' + resolveErrorMessage(error), 'error');
+            updateBuildProgress(100, 'Windows build failed', resolveErrorMessage(error));
+            windowRef.setTimeout(() => {
+                if (buildProgress && !buildProgress.isClosed()) buildProgress.close();
+            }, 2600);
+        }
+    }
+
     windowRef.uiBuildForWeb = uiBuildForWeb;
+    windowRef.uiBuildForWindows = uiBuildForWindows;
 
     const controller = {
         projectSceneController,
@@ -1747,19 +2584,11 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         projectLifecycleController,
         projectSaveController,
         projectPlayController,
-        uiBuildForWeb
+        uiBuildForWeb,
+        uiBuildForWindows
     };
 
     windowRef.__projectWorkflowBootstrapController = controller;
     setEditorContextValue('projectWorkflowBootstrapController', controller);
     return controller;
 }
-
-
-
-
-
-
-
-
-

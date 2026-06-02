@@ -98,7 +98,17 @@ export function createFilePickerController(options = {}) {
 
     function isImageFileName(fileName) {
         const normalized = String(fileName || '').trim().toLowerCase();
-        return /\.(png|jpe?g|gif|webp|bmp|svg|tga)$/i.test(normalized);
+        return /\.(png|jpe?g|gif|webp|bmp|svg|tga|ico)$/i.test(normalized);
+    }
+
+    function normalizeAllowedExtensions(allowedExtensions) {
+        if (!Array.isArray(allowedExtensions)) return allowedExtensions;
+        const normalized = allowedExtensions
+            .map((extension) => String(extension || '').trim().toLowerCase())
+            .filter(Boolean)
+            .map((extension) => extension.startsWith('.') ? extension : `.${extension}`);
+        const uniqueExtensions = Array.from(new Set(normalized));
+        return uniqueExtensions.length > 0 ? uniqueExtensions : null;
     }
 
     function buildFilePreviewUrl(filePath) {
@@ -415,7 +425,7 @@ export function createFilePickerController(options = {}) {
         const searchInput = getSearchInputEl();
         if (searchInput) searchInput.value = '';
         pickerCallback = callback;
-        pickerAllowedExtensions = allowedExtensions;
+        pickerAllowedExtensions = normalizeAllowedExtensions(allowedExtensions);
         pickerSelectedPath = null;
         pickerSelectedPaths.clear();
         pickerMultiSelect = !!(pickerOptions && pickerOptions.multiSelect);
