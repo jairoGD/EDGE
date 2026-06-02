@@ -557,6 +557,18 @@ export class DataNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _handleConcatText(node, runtime) {
+        const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+        const parts = [];
+        for (let i = 0; i < n; i += 1) {
+            const value = runtime.resolveData(node, `dyn_${i}`);
+            parts.push(value == null ? '' : String(value));
+        }
+        const data = this._ensureNodeData(node);
+        data.output = parts.join('');
+        return { handled: true, stop: false };
+    }
+
     _handleConstFloat(node, runtime) {
         return this._handleToFloat(node, runtime);
     }
@@ -911,6 +923,7 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-to-float') return this._handleToFloat(node, runtime);
         if (node.type === 'EDGE-to-int') return this._handleToInt(node, runtime);
         if (node.type === 'EDGE-to-string') return this._handleToString(node, runtime);
+        if (node.type === 'EDGE-concat-text') return this._handleConcatText(node, runtime);
         if (node.type === 'EDGE-const-float') return this._handleConstFloat(node, runtime);
         if (node.type === 'EDGE-const-int') return this._handleConstInt(node, runtime);
         if (node.type === 'EDGE-const-string') return this._handleConstString(node, runtime);

@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=91';
+import { NodeRegistry } from './NodeRegistry.js?v=92';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
 
@@ -6531,6 +6531,7 @@ const LogicUI = {
             else if (this._isGuiTexturePickerPort(node, port)) container = this.createGuiTextureField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
+            else if (this._isDictKeyPickerPort(node, port)) container = this.createDictKeyField(system, node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
                 container = this.createSceneObjectField(node, { ...port, type: 'object', placeholder: port.placeholder || 'Select object...' });
             } else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
@@ -6900,6 +6901,181 @@ const LogicUI = {
             });
         }
         container.appendChild(input);
+        root.appendChild(container);
+        return root;
+    },
+
+    _isDictKeyPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.dictKeyPicker === true) return true;
+        const nodeType = String(node.type || '');
+        return (
+            String(port.id || '') === 'key' &&
+            (nodeType === 'EDGE-dict-get' || nodeType === 'EDGE-dict-set')
+        );
+    },
+
+    _normalizeDictKeyEntries(keys) {
+        const out = [];
+        const seen = new Set();
+        (Array.isArray(keys) ? keys : []).forEach((key) => {
+            const value = String(key == null ? '' : key).trim();
+            if (!value) return;
+            const lookup = value.toLowerCase();
+            if (seen.has(lookup)) return;
+            seen.add(lookup);
+            out.push(value);
+        });
+        out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        return out;
+    },
+
+    _collectDictionaryKeys(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+        return Object.keys(value);
+    },
+
+    _getLinkedSource(system, node, inputPortId) {
+        if (!system || !node || !Array.isArray(system.links)) return null;
+        const nodeId = String(node.id || '');
+        const portId = String(inputPortId || '');
+        const link = system.links.find((entry) => (
+            String(entry && entry.tNode || '') === nodeId &&
+            String(entry && entry.tPort || '') === portId
+        ));
+        if (!link || !Array.isArray(system.nodes)) return null;
+        const sourceNode = system.nodes.find((entry) => String(entry && entry.id || '') === String(link.sNode || ''));
+        if (!sourceNode) return null;
+        return { node: sourceNode, portId: String(link.sPort || '') };
+    },
+
+    _inferNodeOutputValue(system, sourceNode, outputPortId, visited = new Set()) {
+        if (!sourceNode || !sourceNode.data) return undefined;
+        const visitKey = `${String(sourceNode.id || '')}:${String(outputPortId || '')}`;
+        if (visited.has(visitKey)) return undefined;
+        visited.add(visitKey);
+
+        const data = sourceNode.data || {};
+        if (Object.prototype.hasOwnProperty.call(data, outputPortId)) return data[outputPortId];
+
+        const inferInput = (portId) => {
+            const linked = this._getLinkedSource(system, sourceNode, portId);
+            if (linked) return this._inferNodeOutputValue(system, linked.node, linked.portId, visited);
+            return data[portId];
+        };
+
+        switch (String(sourceNode.type || '')) {
+            case 'EDGE-dict-set': {
+                if (outputPortId !== 'dictOut') break;
+                const base = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                const result = (base && typeof base === 'object' && !Array.isArray(base)) ? { ...base } : {};
+                if (key) result[key] = inferInput('value');
+                return result;
+            }
+            case 'EDGE-dict-increment': {
+                if (outputPortId !== 'dictOut') break;
+                const base = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                const result = (base && typeof base === 'object' && !Array.isArray(base)) ? { ...base } : {};
+                if (key) result[key] = result[key] ?? 0;
+                return result;
+            }
+            case 'EDGE-dict-get': {
+                if (outputPortId !== 'output') break;
+                const dict = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                if (dict && typeof dict === 'object' && !Array.isArray(dict) && key && Object.prototype.hasOwnProperty.call(dict, key)) {
+                    return dict[key];
+                }
+                return inferInput('defaultValue');
+            }
+            case 'EDGE-array-find-by-key': {
+                if (outputPortId !== 'item') break;
+                const array = inferInput('array');
+                const key = String(inferInput('key') ?? '').trim();
+                const value = inferInput('value');
+                if (!Array.isArray(array)) break;
+                if (!key) return array.find((entry) => entry && typeof entry === 'object' && !Array.isArray(entry));
+                return array.find((entry) => (
+                    entry &&
+                    typeof entry === 'object' &&
+                    !Array.isArray(entry) &&
+                    Object.prototype.hasOwnProperty.call(entry, key) &&
+                    (value === undefined || String(entry[key]) === String(value))
+                ));
+            }
+            case 'EDGE-array-get':
+            case 'EDGE-array-get-safe': {
+                if (outputPortId !== 'item' && outputPortId !== 'output') break;
+                const array = inferInput('array');
+                const index = Number(inferInput('index'));
+                if (Array.isArray(array) && Number.isInteger(index) && index >= 0) return array[index];
+                return Array.isArray(array) ? array.find((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)) : undefined;
+            }
+            default:
+                break;
+        }
+
+        return undefined;
+    },
+
+    _getDictKeySuggestions(system, node, port) {
+        const dictInputId = String((port && port.dictInputId) || 'dict');
+        const keys = [];
+        if (node && node.data) keys.push(...this._collectDictionaryKeys(node.data[dictInputId]));
+        const linked = this._getLinkedSource(system, node, dictInputId);
+        if (linked) {
+            const value = this._inferNodeOutputValue(system, linked.node, linked.portId);
+            keys.push(...this._collectDictionaryKeys(value));
+        }
+        return this._normalizeDictKeyEntries(keys);
+    },
+
+    createDictKeyField(system, node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'key';
+
+        const listId = `logic-dict-key-${String(node.id || '').replace(/[^a-zA-Z0-9_-]/g, '_')}-${String(port.id || 'key').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const datalist = document.createElement('datalist');
+        datalist.id = listId;
+        input.setAttribute('list', listId);
+
+        const refreshSuggestions = () => {
+            const suggestions = this._getDictKeySuggestions(system, node, port);
+            datalist.innerHTML = '';
+            suggestions.forEach((key) => {
+                const option = document.createElement('option');
+                option.value = key;
+                datalist.appendChild(option);
+            });
+            input.title = suggestions.length
+                ? `Suggested keys: ${suggestions.join(', ')}`
+                : 'Connect a dictionary with known keys to see suggestions.';
+        };
+
+        refreshSuggestions();
+
+        input.addEventListener('focus', refreshSuggestions);
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+
+        container.appendChild(input);
+        container.appendChild(datalist);
         root.appendChild(container);
         return root;
     },

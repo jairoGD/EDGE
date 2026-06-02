@@ -403,24 +403,6 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: true };
     }
 
-    _handleFormatText(node, runtime) {
-        const template = String(runtime.resolveData(node, 'template') ?? '');
-        const values = runtime.resolveData(node, 'values');
-        const fallback = runtime.resolveData(node, 'fallback');
-        const data = this._ensureNodeData(node);
-        const resolvePath = (source, path) => {
-            const parts = String(path || '').split('.').map((part) => part.trim()).filter(Boolean);
-            let cursor = source;
-            for (const part of parts) {
-                if (cursor == null || typeof cursor !== 'object' || !Object.prototype.hasOwnProperty.call(cursor, part)) return fallback ?? '';
-                cursor = cursor[part];
-            }
-            return cursor == null ? '' : cursor;
-        };
-        data.text = template.replace(/\{([^{}]+)\}/g, (_match, key) => String(resolvePath(values, key)));
-        return { handled: true, stop: false };
-    }
-
     _handleSetWidgetStyleState(node, runtime) {
         const edge = this._getEdgeApi();
         const widgetRef = this._resolveWidgetRef(node, runtime);
@@ -1273,7 +1255,6 @@ export class GuiNodeExecutionService {
         if (node.type === 'EDGE-get-visible-child-range') return this._handleGetVisibleChildRange(node, runtime);
         if (node.type === 'EDGE-bind-widget-field') return this._handleBindWidgetField(node, runtime);
         if (node.type === 'EDGE-apply-data-to-widget') return this._handleApplyDataToWidget(node, runtime);
-        if (node.type === 'EDGE-format-text') return this._handleFormatText(node, runtime);
         if (node.type === 'EDGE-set-widget-style-state') return this._handleSetWidgetStyleState(node, runtime);
         if (node.type === 'EDGE-set-widget-color') return this._handleSetWidgetColor(node, runtime);
         if (node.type === 'EDGE-set-widget-opacity') return this._handleSetWidgetOpacity(node, runtime);

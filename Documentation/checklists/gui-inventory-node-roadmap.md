@@ -104,7 +104,7 @@ Roadmap de nodes core para construir interfaces dinamicas e presets plug and pla
   - Aplica um dictionary/objeto em um widget e seus filhos usando bindings configurados.
   - Multiuso para cards, rows, entradas de lista, tooltips e paineis de informacao.
 
-- [x] `FORMAT TEXT`
+- [x] `CONCAT TEXT`
   - Monta texto a partir de template e valores, como `"{name} x{count}"`.
   - Core de texto, sem formato hardcoded.
 

@@ -28,7 +28,10 @@
     {
       "name": "inventoryDirtyItem",
       "type": "Object",
-      "value": {},
+      "value": {
+        "uuid": "",
+        "name": ""
+      },
       "saveEnabled": false,
       "debugEnabled": false
     }

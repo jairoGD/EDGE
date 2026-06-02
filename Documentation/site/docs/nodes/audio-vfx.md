@@ -851,9 +851,9 @@ Data outputs:
 
 - `Dict` (id: `dictOut`, type: `object`)
 
-### `DICT GET` (`EDGE-dict-get`)
+### `DICT FIND BY KEY` (`EDGE-dict-get`)
 
-Executes the `DICT GET` action according to connected parameters.
+Reads one value from a dictionary/object using the key name. If the key does not exist, the `Default` input is returned.
 
 Parameters:
 
@@ -917,9 +917,9 @@ Data outputs:
 - `Value` (id: `value`, type: `object`)
 - `Success` (id: `success`, type: `boolean`)
 
-### `DICT SET` (`EDGE-dict-set`)
+### `DICT SET BY KEY` (`EDGE-dict-set`)
 
-Executes the `DICT SET` action according to connected parameters.
+Creates or updates one field in a dictionary/object using the key name, then outputs the updated dictionary.
 
 Parameters:
 

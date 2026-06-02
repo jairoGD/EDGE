@@ -4,7 +4,7 @@
     "itemId": "apple",
     "name": "Apple",
     "icon": "textures/itemIcons/apple.png",
-    "maxStack": 99,
+    "maxStack": 2,
     "description": "Sample Apple pickup used by the node-based inventory demo."
   },
   {
@@ -49,7 +49,7 @@
   },
   {
     "id": 7,
-    "itemId": "grimoire",
+    "itemId": "grimoireTeste",
     "name": "Grimoire",
     "icon": "textures/itemIcons/grimoire.png",
     "maxStack": 99,

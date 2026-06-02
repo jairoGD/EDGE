@@ -1248,6 +1248,18 @@ export class NodeRegistry {
                     { id: 'output', label: 'Value', type: 'string' }
                 ]
             },
+            'EDGE-concat-text': {
+                type: 'EDGE-concat-text',
+                title: 'CONCAT TEXT',
+                category: 'Utils',
+                color: '#95a5a6',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'any', label: '', inline: true, defaultValue: '' },
+                description: 'Combines all connected inputs into one text value, in order. Useful for labels like "HP: " + current + "/" + max, item counts, widget IDs, and any UI text built from multiple values.',
+                outputs: [
+                    { id: 'output', label: 'Text', type: 'string' }
+                ]
+            },
             'EDGE-const-float': {
                 type: 'EDGE-const-float',
                 title: 'FLOAT',
@@ -1814,9 +1826,9 @@ export class NodeRegistry {
             },
             'EDGE-array-get-safe': {
                 type: 'EDGE-array-get-safe',
-                title: 'ARRAY GET SAFE',
+                title: 'GET ARRAY ITEM IF EXISTS',
                 category: 'Array',
-                description: 'Reads an item without clamping out-of-range indexes.',
+                description: 'Reads an array item and tells if the index exists.',
                 color: '#16a085',
                 inputs: [
                     { id: 'array', label: 'Array', type: 'object' },
@@ -1900,24 +1912,24 @@ export class NodeRegistry {
             },
             'EDGE-array-upsert-by-key': {
                 type: 'EDGE-array-upsert-by-key',
-                title: 'ARRAY UPSERT BY KEY',
+                title: 'ADD OR UPDATE ARRAY ITEM',
                 category: 'Array',
-                description: 'Updates a dictionary item by key or pushes it when missing.',
+                description: 'Finds an item by field; updates it or adds a new item.',
                 color: '#16a085',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'array', label: 'Array', type: 'object' },
-                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'id' },
-                    { id: 'value', label: 'Value', type: 'object', inline: true },
-                    { id: 'item', label: 'Item', type: 'object', inline: true },
-                    { id: 'merge', label: 'Merge', type: 'toggle', inline: true, defaultValue: true }
+                    { id: 'key', label: 'Match Field', type: 'string', inline: true, defaultValue: 'id' },
+                    { id: 'value', label: 'Match Value', type: 'object', inline: true },
+                    { id: 'item', label: 'Item Data', type: 'object', inline: true },
+                    { id: 'merge', label: 'Merge Fields', type: 'toggle', inline: true, defaultValue: true }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'arrayOut', label: 'Array', type: 'object' },
                     { id: 'item', label: 'Item', type: 'object' },
                     { id: 'index', label: 'Index', type: 'int' },
-                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'found', label: 'Updated', type: 'boolean' },
                     { id: 'created', label: 'Created', type: 'boolean' },
                     { id: 'length', label: 'Length', type: 'int' }
                 ]
@@ -2130,14 +2142,14 @@ export class NodeRegistry {
             },
             'EDGE-dict-get': {
                 type: 'EDGE-dict-get',
-                title: 'DICT GET',
+                title: 'DICT FIND BY KEY',
                 category: 'Dictionary',
-                description: 'Gets a value from a dictionary by key.',
+                description: 'Reads one value from a dictionary/object using the key name. Example: key "qty" returns the item quantity. If the key is missing, Default is returned.',
                 color: '#16a085',
                 inputs: [
                     { id: 'dict', label: 'Dict', type: 'object' },
-                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
-                    { id: 'defaultValue', label: 'Default', type: 'object', inline: true }
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '', placeholder: 'id, name, qty...', dictKeyPicker: true, dictInputId: 'dict', description: 'Dictionary field name to read. When possible, connected dictionary keys are suggested.' },
+                    { id: 'defaultValue', label: 'Default', type: 'object', inline: true, description: 'Value returned when the key does not exist.' }
                 ],
                 outputs: [
                     { id: 'output', label: 'Value', type: 'object' }
@@ -2145,15 +2157,15 @@ export class NodeRegistry {
             },
             'EDGE-dict-set': {
                 type: 'EDGE-dict-set',
-                title: 'DICT SET',
+                title: 'DICT SET BY KEY',
                 category: 'Dictionary',
-                description: 'Sets a dictionary key to a value.',
+                description: 'Creates or updates one field in a dictionary/object using the key name. Example: key "qty" with value 3 stores qty = 3 and outputs the updated dictionary.',
                 color: '#16a085',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'dict', label: 'Dict', type: 'object' },
-                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
-                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '', placeholder: 'id, name, qty...', dictKeyPicker: true, dictInputId: 'dict', description: 'Dictionary field name to create or update. When possible, connected dictionary keys are suggested.' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true, description: 'Value to store in the selected key.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
@@ -3209,21 +3221,6 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'success', label: 'Success', type: 'boolean' }
-                ]
-            },
-            'EDGE-format-text': {
-                type: 'EDGE-format-text',
-                title: 'FORMAT TEXT',
-                category: 'GUI',
-                color: '#d97706',
-                description: 'Builds text by replacing {keys} with values from an object.',
-                inputs: [
-                    { id: 'template', label: 'Template', type: 'string', inline: true, defaultValue: '{name}' },
-                    { id: 'values', label: 'Values', type: 'object' },
-                    { id: 'fallback', label: 'Fallback', type: 'string', inline: true, defaultValue: '' }
-                ],
-                outputs: [
-                    { id: 'text', label: 'Text', type: 'string' }
                 ]
             },
             'EDGE-set-widget-style-state': {

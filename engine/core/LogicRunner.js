@@ -52,7 +52,6 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-get-visible-child-range',
     'EDGE-bind-widget-field',
     'EDGE-apply-data-to-widget',
-    'EDGE-format-text',
     'EDGE-set-widget-style-state',
     'EDGE-set-widget-color',
     'EDGE-set-widget-opacity',
@@ -2976,6 +2975,20 @@ export class LogicRunner {
 }\n`;
             }
 
+            if (node.type === 'EDGE-concat-text') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    const value = getVal(`dyn_${i}`);
+                    parts.push(`(() => {
+        const concatPart = ${value};
+        return concatPart == null ? "" : String(concatPart);
+    })`);
+                }
+                const nid = node.id.replace(/-/g, '_');
+                str += `node_${nid}_data["output"] = [${parts.join(', ')}].map((getConcatPart) => getConcatPart()).join("");\n`;
+            }
+
             if (node.type === 'EDGE-const-float') {
                 const value = getVal('value');
                 const nid = node.id.replace(/-/g, '_');
@@ -4663,8 +4676,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-add', 'EDGE-sub', 'EDGE-mul', 'EDGE-div', 'EDGE-mod', 'EDGE-pow',
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
-                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-sibling-index', 'EDGE-get-widget-data', 'EDGE-get-widget-rect', 'EDGE-get-widget-screen-rect', 'EDGE-get-widget-scroll', 'EDGE-get-visible-child-range', 'EDGE-format-text', 'EDGE-get-focused-widget', 'EDGE-get-focus-scope', 'EDGE-is-widget-focused', 'EDGE-get-focus-neighbor', 'EDGE-input-action', 'EDGE-input-axis-2d', 'EDGE-get-input-context', 'EDGE-get-active-ui-context', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-concat-text', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-sibling-index', 'EDGE-get-widget-data', 'EDGE-get-widget-rect', 'EDGE-get-widget-screen-rect', 'EDGE-get-widget-scroll', 'EDGE-get-visible-child-range', 'EDGE-get-focused-widget', 'EDGE-get-focus-scope', 'EDGE-is-widget-focused', 'EDGE-get-focus-neighbor', 'EDGE-input-action', 'EDGE-input-axis-2d', 'EDGE-get-input-context', 'EDGE-get-active-ui-context', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',

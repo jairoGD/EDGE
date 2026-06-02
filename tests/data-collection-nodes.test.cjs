@@ -71,3 +71,23 @@ test('Data collection nodes find, safely read, upsert, and increment dictionarie
     assert.equal(upsertNewNode.data.index, 2);
     assert.equal(list.length, 3);
 });
+
+test('Concat text joins dynamic inputs in order', async () => {
+    const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
+    const dataService = new DataNodeExecutionService(null);
+    const concatNode = {
+        type: 'EDGE-concat-text',
+        data: {
+            _dynamicPortCount: 5,
+            dyn_0: 'slot_',
+            dyn_1: 3,
+            dyn_2: '_count',
+            dyn_3: null,
+            dyn_4: '!'
+        }
+    };
+
+    dataService.handleNode(concatNode, createRuntime());
+
+    assert.equal(concatNode.data.output, 'slot_3_count!');
+});

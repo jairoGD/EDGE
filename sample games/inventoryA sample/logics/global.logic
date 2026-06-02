@@ -26,8 +26,8 @@
         {
           "id": "n_clear_slots_loop",
           "type": "EDGE-for-each",
-          "x": 520,
-          "y": 40,
+          "x": 462.21963990690347,
+          "y": -32.82366808025992,
           "data": {
             "useRange": true,
             "start": 0,
@@ -36,40 +36,32 @@
           }
         },
         {
-          "id": "n_clear_slot_index_values",
-          "type": "EDGE-dict-set",
-          "x": 790,
-          "y": 20,
-          "data": {
-            "dict": {},
-            "key": "index"
-          }
-        },
-        {
           "id": "n_clear_icon_id",
-          "type": "EDGE-format-text",
-          "x": 1050,
-          "y": -55,
+          "type": "EDGE-concat-text",
+          "x": 1020.8731452092254,
+          "y": -71.78369152026562,
           "data": {
-            "template": "slot_{index}_icon",
-            "fallback": ""
+            "_dynamicPortCount": 3,
+            "dyn_0": "slot_",
+            "dyn_2": "_icon"
           }
         },
         {
           "id": "n_clear_count_id",
-          "type": "EDGE-format-text",
-          "x": 1050,
-          "y": 90,
+          "type": "EDGE-concat-text",
+          "x": 1046.9894723730465,
+          "y": 108.81579766845918,
           "data": {
-            "template": "slot_{index}_count",
-            "fallback": ""
+            "_dynamicPortCount": 3,
+            "dyn_0": "slot_",
+            "dyn_2": "_count"
           }
         },
         {
           "id": "n_hide_slot_icon",
           "type": "EDGE-set-widget-visible",
-          "x": 1300,
-          "y": -30,
+          "x": 1293.2263128393547,
+          "y": -27.742104279784897,
           "data": {
             "visible": false
           }
@@ -139,8 +131,8 @@
         {
           "id": "n_pickup_qty",
           "type": "EDGE-dict-get",
-          "x": 1030,
-          "y": 240,
+          "x": 1044.9021117534198,
+          "y": 308.71529308521303,
           "data": {
             "key": "qty",
             "defaultValue": 1
@@ -149,8 +141,8 @@
         {
           "id": "n_increment_qty",
           "type": "EDGE-dict-increment",
-          "x": 1270,
-          "y": 300,
+          "x": 1279.6128793497762,
+          "y": 290.952584141387,
           "data": {
             "key": "qty"
           }
@@ -204,8 +196,8 @@
         {
           "id": "n_dirty_item_new",
           "type": "EDGE-set-global-var",
-          "x": 1510,
-          "y": 545,
+          "x": 1510.8278950974122,
+          "y": 670.8400548066553,
           "data": {
             "varName": "inventoryDirtyItem",
             "operation": "Assign"
@@ -240,33 +232,25 @@
           }
         },
         {
-          "id": "n_render_slot_index_values",
-          "type": "EDGE-dict-set",
-          "x": 2300,
-          "y": 420,
-          "data": {
-            "dict": {},
-            "key": "index"
-          }
-        },
-        {
           "id": "n_render_icon_id",
-          "type": "EDGE-format-text",
-          "x": 2560,
-          "y": 340,
+          "type": "EDGE-concat-text",
+          "x": 2568.2789509741224,
+          "y": 287.8426088630312,
           "data": {
-            "template": "slot_{index}_icon",
-            "fallback": ""
+            "_dynamicPortCount": 3,
+            "dyn_0": "slot_",
+            "dyn_2": "_icon"
           }
         },
         {
           "id": "n_render_count_id",
-          "type": "EDGE-format-text",
+          "type": "EDGE-concat-text",
           "x": 2560,
           "y": 485,
           "data": {
-            "template": "slot_{index}_count",
-            "fallback": ""
+            "_dynamicPortCount": 3,
+            "dyn_0": "slot_",
+            "dyn_2": "_count"
           }
         },
         {
@@ -310,8 +294,8 @@
         {
           "id": "n_set_item_icon",
           "type": "EDGE-gui-sprite",
-          "x": 3290,
-          "y": 360,
+          "x": 3325.4545608959397,
+          "y": 343.20573431244964,
           "data": {
             "action": "SET SPRITE"
           }
@@ -319,8 +303,15 @@
         {
           "id": "n_set_item_count",
           "type": "EDGE-set-widget-text",
-          "x": 3530,
-          "y": 360,
+          "x": 3599.66510211132,
+          "y": 360.62200984027965,
+          "data": {}
+        },
+        {
+          "id": "node_7b5yxe917",
+          "type": "EDGE-update",
+          "x": 50,
+          "y": 150,
           "data": {}
         }
       ],
@@ -340,44 +331,9 @@
           "tPort": "execIn"
         },
         {
-          "id": "l_clear_loop_exec_values",
-          "sNode": "n_clear_slots_loop",
-          "sPort": "loop",
-          "tNode": "n_clear_slot_index_values",
-          "tPort": "execIn"
-        },
-        {
-          "id": "l_clear_loop_index_value",
-          "sNode": "n_clear_slots_loop",
-          "sPort": "item",
-          "tNode": "n_clear_slot_index_values",
-          "tPort": "value"
-        },
-        {
-          "id": "l_clear_values_icon_id",
-          "sNode": "n_clear_slot_index_values",
-          "sPort": "dictOut",
-          "tNode": "n_clear_icon_id",
-          "tPort": "values"
-        },
-        {
-          "id": "l_clear_values_count_id",
-          "sNode": "n_clear_slot_index_values",
-          "sPort": "dictOut",
-          "tNode": "n_clear_count_id",
-          "tPort": "values"
-        },
-        {
-          "id": "l_clear_values_hide_icon_exec",
-          "sNode": "n_clear_slot_index_values",
-          "sPort": "execOut",
-          "tNode": "n_hide_slot_icon",
-          "tPort": "execIn"
-        },
-        {
           "id": "l_clear_icon_id_to_hide",
           "sNode": "n_clear_icon_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_hide_slot_icon",
           "tPort": "widgetId"
         },
@@ -391,7 +347,7 @@
         {
           "id": "l_clear_count_id_to_hide",
           "sNode": "n_clear_count_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_hide_slot_count",
           "tPort": "widgetId"
         },
@@ -405,7 +361,7 @@
         {
           "id": "l_clear_count_id_to_clear_text",
           "sNode": "n_clear_count_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_clear_slot_count_text",
           "tPort": "widgetId"
         },
@@ -501,13 +457,6 @@
           "tPort": "value"
         },
         {
-          "id": "l_dirty_index_existing_to_render",
-          "sNode": "n_dirty_index_existing",
-          "sPort": "execOut",
-          "tNode": "n_render_slot_index_values",
-          "tPort": "execIn"
-        },
-        {
           "id": "l_not_found_to_push",
           "sNode": "n_branch_found",
           "sPort": "false",
@@ -578,34 +527,6 @@
           "tPort": "value"
         },
         {
-          "id": "l_dirty_index_new_to_render",
-          "sNode": "n_dirty_index_new",
-          "sPort": "execOut",
-          "tNode": "n_render_slot_index_values",
-          "tPort": "execIn"
-        },
-        {
-          "id": "l_dirty_index_to_values",
-          "sNode": "n_get_dirty_index",
-          "sPort": "value",
-          "tNode": "n_render_slot_index_values",
-          "tPort": "value"
-        },
-        {
-          "id": "l_render_values_icon_id",
-          "sNode": "n_render_slot_index_values",
-          "sPort": "dictOut",
-          "tNode": "n_render_icon_id",
-          "tPort": "values"
-        },
-        {
-          "id": "l_render_values_count_id",
-          "sNode": "n_render_slot_index_values",
-          "sPort": "dictOut",
-          "tNode": "n_render_count_id",
-          "tPort": "values"
-        },
-        {
           "id": "l_dirty_item_to_icon",
           "sNode": "n_get_dirty_item",
           "sPort": "value",
@@ -620,16 +541,9 @@
           "tPort": "dict"
         },
         {
-          "id": "l_render_values_show_icon_exec",
-          "sNode": "n_render_slot_index_values",
-          "sPort": "execOut",
-          "tNode": "n_show_item_icon",
-          "tPort": "execIn"
-        },
-        {
           "id": "l_render_icon_id_show",
           "sNode": "n_render_icon_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_show_item_icon",
           "tPort": "widgetId"
         },
@@ -643,7 +557,7 @@
         {
           "id": "l_render_count_id_show",
           "sNode": "n_render_count_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_show_item_count",
           "tPort": "widgetId"
         },
@@ -657,7 +571,7 @@
         {
           "id": "l_render_icon_id_set_sprite_widget",
           "sNode": "n_render_icon_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_set_item_icon",
           "tPort": "widgetId"
         },
@@ -678,7 +592,7 @@
         {
           "id": "l_render_count_id_set_text_widget",
           "sNode": "n_render_count_id",
-          "sPort": "text",
+          "sPort": "output",
           "tNode": "n_set_item_count",
           "tPort": "widgetId"
         },
@@ -688,16 +602,65 @@
           "sPort": "output",
           "tNode": "n_set_item_count",
           "tPort": "text"
+        },
+        {
+          "id": "l_clear_loop_index_to_icon_id",
+          "sNode": "n_clear_slots_loop",
+          "sPort": "item",
+          "tNode": "n_clear_icon_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_clear_loop_index_to_count_id",
+          "sNode": "n_clear_slots_loop",
+          "sPort": "item",
+          "tNode": "n_clear_count_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_dirty_index_to_icon_id",
+          "sNode": "n_get_dirty_index",
+          "sPort": "value",
+          "tNode": "n_render_icon_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_dirty_index_to_count_id",
+          "sNode": "n_get_dirty_index",
+          "sPort": "value",
+          "tNode": "n_render_count_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_clear_loop_to_hide_icon",
+          "sNode": "n_clear_slots_loop",
+          "sPort": "loop",
+          "tNode": "n_hide_slot_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dirty_index_existing_to_show_icon",
+          "sNode": "n_dirty_index_existing",
+          "sPort": "execOut",
+          "tNode": "n_show_item_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dirty_index_new_to_show_icon",
+          "sNode": "n_dirty_index_new",
+          "sPort": "execOut",
+          "tNode": "n_show_item_icon",
+          "tPort": "execIn"
         }
       ],
-      "comment": "Dirty-slot stackable inventory: find stack by id, increment qty or push new item, then update only the changed slot."
+      "comment": "Dirty-slot stackable inventory: ARRAY FIND BY KEY finds existing stacks, DICT INCREMENT updates quantities, and CONCAT TEXT builds widget IDs for only the changed slot."
     }
   ],
   "activeStateId": "state_inventory_main",
   "startupStateId": "state_inventory_main",
   "transform": {
-    "x": 80,
-    "y": 70,
-    "zoom": 0.75
+    "x": -399.78089930687725,
+    "y": 319.97333393997553,
+    "zoom": 1.0980750000000057
   }
 }

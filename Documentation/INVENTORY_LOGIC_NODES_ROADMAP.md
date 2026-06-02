@@ -6,9 +6,9 @@ Reduce common inventory, shop, quest log, and menu graphs by adding reusable cor
 
 ## Phase 1 — Core Data Nodes
 
-- `ARRAY GET SAFE`: reads an array index without clamping out-of-range indexes; returns `item`, `found`, and `index`.
+- `GET ARRAY ITEM IF EXISTS`: reads an array index without clamping out-of-range indexes; returns `item`, `found`, and `index`.
 - `ARRAY FIND BY KEY`: searches an array of dictionaries by `key == value`; returns `item`, `index`, and `found`.
-- `ARRAY UPSERT BY KEY`: updates an existing dictionary in an array by key or pushes a new one; returns `arrayOut`, `item`, `index`, `found`, `created`, and `length`.
+- `ADD OR UPDATE ARRAY ITEM`: updates an existing dictionary in an array by field/value or pushes a new one; returns `arrayOut`, `item`, `index`, `updated`, `created`, and `length`.
 - `DICT INCREMENT`: increments a numeric dictionary field and returns `dictOut`, `value`, and `success`.
 
 ## Phase 2 — Targeted GUI Messaging
