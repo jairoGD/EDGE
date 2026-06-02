@@ -1,8 +1,10 @@
 import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=34';
 
 import {
+    createWidget,
     createDefaultGUIAsset as createDefaultGUIAssetV9,
     sanitizeGUIAsset as sanitizeGUIAssetV9,
+    sanitizeWidget,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
     getGridLayoutChildLocalRects,
@@ -6286,6 +6288,59 @@ export class GUIManager {
         return widget ? this.createWidgetRef(widget) : null;
     }
 
+    cloneWidgetRuntimeValue(value) {
+        if (value == null) return value;
+        if (typeof globalThis.structuredClone === 'function') {
+            try {
+                return globalThis.structuredClone(value);
+            } catch (_error) {
+                // Fall through to JSON clone.
+            }
+        }
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch (_error) {
+            return value;
+        }
+    }
+
+    normalizeRuntimeWidgetIdPrefix(value, fallback = 'widget') {
+        const raw = String(value || fallback || 'widget').trim().toLowerCase();
+        const slug = raw
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 48);
+        return slug || 'widget';
+    }
+
+    createUniqueRuntimeWidgetId(prefix = 'widget') {
+        const base = this.normalizeRuntimeWidgetIdPrefix(prefix, 'widget');
+        let candidate = base;
+        let counter = 1;
+        while (this.resolveWidgetInAsset(candidate)) {
+            candidate = `${base}-${counter}`;
+            counter += 1;
+        }
+        return candidate;
+    }
+
+    getDefaultRuntimeInterface() {
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        return interfaces.find((entry) => entry?.visible !== false) || interfaces[0] || null;
+    }
+
+    getInterfaceContainingWidget(widgetRefOrObject) {
+        const widgetId = typeof widgetRefOrObject === 'object'
+            ? String(widgetRefOrObject?.id || widgetRefOrObject?.widget?.id || '').trim()
+            : String(widgetRefOrObject || '').trim();
+        if (!widgetId) return null;
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        return interfaces.find((guiInterface) => (
+            Array.isArray(guiInterface?.widgets)
+            && guiInterface.widgets.some((widget) => String(widget?.id || '').trim() === widgetId)
+        )) || null;
+    }
+
     resolveWidgetHierarchyTarget(ref) {
         const record = this.resolveWidgetRecord(ref);
         const widget = record?.widget || this.resolveWidgetInAsset(ref);
@@ -6352,6 +6407,302 @@ export class GUIManager {
         return this.getWidgetChildren(ref, options)
             .map((child) => this.createWidgetHierarchyRef(child))
             .filter(Boolean);
+    }
+
+    getWidgetTemplate(ref) {
+        const query = String(ref || '').trim();
+        if (!query) return null;
+        const templates = Array.isArray(this.asset?.metadata?.widgetTemplates)
+            ? this.asset.metadata.widgetTemplates
+            : [];
+        let match = templates.find((template) => String(template?.id || '').trim() === query) || null;
+        if (match) return match;
+        const lowered = query.toLowerCase();
+        match = templates.find((template) => (
+            String(template?.id || '').trim().toLowerCase() === lowered
+            || String(template?.name || '').trim().toLowerCase() === lowered
+        )) || null;
+        return match;
+    }
+
+    collectWidgetDescendantsFromInterface(guiInterface, widgetId, bucket = new Set()) {
+        if (!guiInterface || !widgetId) return bucket;
+        const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+        widgets.forEach((widget) => {
+            if (String(widget?.parentId || '').trim() !== String(widgetId || '').trim()) return;
+            if (!widget?.id || bucket.has(widget.id)) return;
+            bucket.add(widget.id);
+            this.collectWidgetDescendantsFromInterface(guiInterface, widget.id, bucket);
+        });
+        return bucket;
+    }
+
+    isWidgetDescendantInInterface(guiInterface, widgetId, candidateParentId) {
+        if (!guiInterface || !widgetId || !candidateParentId) return false;
+        return this.collectWidgetDescendantsFromInterface(guiInterface, widgetId, new Set()).has(candidateParentId);
+    }
+
+    createWidgetRuntimeRef(widget) {
+        return widget ? this.createWidgetRef(widget) : null;
+    }
+
+    createWidgetRuntime(options = {}) {
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const guiInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : (this.resolveInterface(options.interfaceRef || options.interfaceName) || this.getDefaultRuntimeInterface());
+        if (!guiInterface) return null;
+
+        const idPrefix = options.idPrefix || options.prefix || options.type || 'widget';
+        const widget = createWidget(options.type || 'panel', {
+            id: this.createUniqueRuntimeWidgetId(idPrefix),
+            parentId: parentTarget?.widget?.id || null,
+            name: options.name || '',
+            logicName: options.logicName || '',
+            action: options.action || '',
+            x: options.x,
+            y: options.y,
+            width: options.width,
+            height: options.height,
+            visible: options.visible,
+            enabled: options.enabled,
+            pivot: Array.isArray(options.pivot) ? options.pivot : [0.5, 0.5]
+        });
+        widget.runtimeData = {};
+        widget._runtimeCreated = true;
+        guiInterface.widgets.push(widget);
+        this.render();
+        return this.createWidgetRuntimeRef(widget);
+    }
+
+    prepareRuntimeWidgetClone(sourceWidget, options = {}) {
+        if (!sourceWidget) return null;
+        const clone = this.cloneWidgetRuntimeValue(sourceWidget);
+        delete clone.id;
+        delete clone.parentId;
+        const baseName = clone.logicName || clone.name || clone.type || 'widget';
+        const idPrefix = options.idPrefix || options.prefix || baseName;
+        const nextId = this.createUniqueRuntimeWidgetId(idPrefix);
+        const logicPrefix = String(options.logicPrefix ?? options.idPrefix ?? options.prefix ?? '').trim();
+        const nextLogicName = logicPrefix
+            ? `${this.normalizeRuntimeWidgetIdPrefix(logicPrefix, 'widget')}_${this.normalizeRuntimeWidgetIdPrefix(baseName, 'widget')}`
+            : (clone.logicName || '');
+        const sanitized = sanitizeWidget({
+            ...clone,
+            id: nextId,
+            parentId: options.parentId || null,
+            logicName: nextLogicName
+        });
+        sanitized.runtimeData = this.cloneWidgetRuntimeValue(sourceWidget.runtimeData || {});
+        sanitized._runtimeCreated = true;
+        return sanitized;
+    }
+
+    instantiateWidgetTemplateRuntime(templateRef, options = {}) {
+        const template = typeof templateRef === 'object' && Array.isArray(templateRef?.widgets)
+            ? templateRef
+            : this.getWidgetTemplate(templateRef);
+        if (!template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+
+        const rootId = template.rootId || template.widgets[0]?.id || '';
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const guiInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : (this.resolveInterface(options.interfaceRef || options.interfaceName) || this.getDefaultRuntimeInterface());
+        if (!guiInterface) return null;
+
+        const sourceById = new Map(template.widgets.map((widget) => [widget.id, widget]));
+        const idMap = new Map();
+        const createdWidgets = [];
+        let rootWidget = null;
+
+        template.widgets.forEach((sourceWidget, index) => {
+            if (!sourceWidget?.id || !sourceById.has(sourceWidget.id)) return;
+            const isRoot = sourceWidget.id === rootId || (!rootWidget && index === 0);
+            const parentId = isRoot
+                ? (parentTarget?.widget?.id || null)
+                : (idMap.get(sourceWidget.parentId) || null);
+            const idPrefix = options.idPrefix
+                ? `${options.idPrefix}-${index}`
+                : (sourceWidget.logicName || sourceWidget.name || sourceWidget.type || `widget-${index}`);
+            const created = this.prepareRuntimeWidgetClone(sourceWidget, {
+                idPrefix,
+                logicPrefix: options.idPrefix || '',
+                parentId
+            });
+            if (!created) return;
+            idMap.set(sourceWidget.id, created.id);
+            createdWidgets.push(created);
+            if (isRoot) rootWidget = created;
+        });
+
+        if (createdWidgets.length === 0 || !rootWidget) return null;
+        guiInterface.widgets.push(...createdWidgets);
+        this.render();
+        return {
+            root: this.createWidgetRuntimeRef(rootWidget),
+            widgets: createdWidgets.map((widget) => this.createWidgetRuntimeRef(widget)).filter(Boolean)
+        };
+    }
+
+    cloneWidgetRuntime(ref, options = {}) {
+        const sourceTarget = this.resolveWidgetHierarchyTarget(ref);
+        if (!sourceTarget?.widget) return null;
+        const sourceInterface = this.getInterfaceContainingWidget(sourceTarget.widget);
+        if (!sourceInterface) return null;
+
+        const descendantIds = this.collectWidgetDescendantsFromInterface(sourceInterface, sourceTarget.widget.id, new Set());
+        const idsToClone = new Set([sourceTarget.widget.id, ...descendantIds]);
+        const sourceWidgets = sourceInterface.widgets.filter((widget) => idsToClone.has(widget.id));
+
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const targetInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : sourceInterface;
+        if (!targetInterface) return null;
+
+        const idMap = new Map();
+        const createdWidgets = [];
+        let rootWidget = null;
+        sourceWidgets.forEach((sourceWidget, index) => {
+            const isRoot = sourceWidget.id === sourceTarget.widget.id;
+            const parentId = isRoot
+                ? (parentTarget?.widget?.id || sourceTarget.widget.parentId || null)
+                : (idMap.get(sourceWidget.parentId) || null);
+            const idPrefix = options.idPrefix
+                ? `${options.idPrefix}-${index}`
+                : (sourceWidget.logicName || sourceWidget.name || sourceWidget.type || `widget-${index}`);
+            const created = this.prepareRuntimeWidgetClone(sourceWidget, {
+                idPrefix,
+                logicPrefix: options.idPrefix || '',
+                parentId
+            });
+            if (!created) return;
+            idMap.set(sourceWidget.id, created.id);
+            createdWidgets.push(created);
+            if (isRoot) rootWidget = created;
+        });
+
+        if (!rootWidget) return null;
+        targetInterface.widgets.push(...createdWidgets);
+        this.render();
+        return {
+            root: this.createWidgetRuntimeRef(rootWidget),
+            widgets: createdWidgets.map((widget) => this.createWidgetRuntimeRef(widget)).filter(Boolean)
+        };
+    }
+
+    destroyWidgetRuntime(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return false;
+        const idsToDelete = this.collectWidgetDescendantsFromInterface(guiInterface, target.widget.id, new Set([target.widget.id]));
+        guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.render();
+        return true;
+    }
+
+    clearWidgetChildrenRuntime(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return 0;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return 0;
+
+        const directChildren = this.getDirectWidgetChildrenFromAsset(target.widget).filter(Boolean);
+        const onlyRuntime = options.onlyRuntime !== false;
+        const includeHidden = options.includeHidden !== false;
+        const idsToDelete = new Set();
+        directChildren.forEach((child) => {
+            if (onlyRuntime && child._runtimeCreated !== true) return;
+            if (!includeHidden && child.visible === false) return;
+            idsToDelete.add(child.id);
+            this.collectWidgetDescendantsFromInterface(guiInterface, child.id, idsToDelete);
+        });
+        if (idsToDelete.size === 0) return 0;
+        guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.render();
+        return idsToDelete.size;
+    }
+
+    setWidgetParentRuntime(ref, parentRef = null) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const sourceInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!sourceInterface) return false;
+
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        if (parentTarget?.widget?.id === target.widget.id) return false;
+        if (parentTarget?.widget && sourceInterface === this.getInterfaceContainingWidget(parentTarget.widget)) {
+            if (this.isWidgetDescendantInInterface(sourceInterface, target.widget.id, parentTarget.widget.id)) return false;
+        }
+
+        const targetInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : sourceInterface;
+        if (!targetInterface) return false;
+
+        target.widget.parentId = parentTarget?.widget?.id || null;
+        if (targetInterface !== sourceInterface) {
+            const idsToMove = this.collectWidgetDescendantsFromInterface(sourceInterface, target.widget.id, new Set([target.widget.id]));
+            const movingWidgets = sourceInterface.widgets.filter((widget) => idsToMove.has(widget.id));
+            sourceInterface.widgets = sourceInterface.widgets.filter((widget) => !idsToMove.has(widget.id));
+            targetInterface.widgets.push(...movingWidgets);
+        }
+        this.render();
+        return true;
+    }
+
+    getWidgetSiblingIndex(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return -1;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return -1;
+        const parentId = String(target.widget.parentId || '').trim();
+        const siblings = (Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [])
+            .filter((widget) => String(widget?.parentId || '').trim() === parentId);
+        return siblings.findIndex((widget) => widget?.id === target.widget.id);
+    }
+
+    setWidgetRuntimeData(ref, key, value) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const safeKey = String(key || '').trim();
+        if (!target?.widget || !safeKey) return false;
+        if (!target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            target.widget.runtimeData = {};
+        }
+        target.widget.runtimeData[safeKey] = this.cloneWidgetRuntimeValue(value);
+        return true;
+    }
+
+    getWidgetRuntimeData(ref, key, fallback = null) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const safeKey = String(key || '').trim();
+        if (!target?.widget || !safeKey || !target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            return fallback;
+        }
+        return Object.prototype.hasOwnProperty.call(target.widget.runtimeData, safeKey)
+            ? target.widget.runtimeData[safeKey]
+            : fallback;
+    }
+
+    clearWidgetRuntimeData(ref, key = '') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        if (!target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            target.widget.runtimeData = {};
+            return true;
+        }
+        const safeKey = String(key || '').trim();
+        if (!safeKey) {
+            target.widget.runtimeData = {};
+            return true;
+        }
+        delete target.widget.runtimeData[safeKey];
+        return true;
     }
 
     setWidgetText(ref, text) {

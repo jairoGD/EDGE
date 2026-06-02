@@ -2642,6 +2642,7 @@ export class NodeRegistry {
                 title: 'GET WIDGET PARENT',
                 category: 'GUI',
                 color: '#d97706',
+                description: 'Returns the direct parent of a GUI widget.',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
@@ -2655,6 +2656,7 @@ export class NodeRegistry {
                 title: 'GET WIDGET CHILDREN',
                 category: 'GUI',
                 color: '#d97706',
+                description: 'Returns one direct child widget by index or name.',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
@@ -2692,6 +2694,7 @@ export class NodeRegistry {
                 title: 'GET WIDGET CHILD LIST',
                 category: 'GUI',
                 color: '#d97706',
+                description: 'Returns all direct children of a GUI widget.',
                 inputs: [
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
@@ -2699,6 +2702,188 @@ export class NodeRegistry {
                 outputs: [
                     { id: 'children', label: 'Children', type: 'array' },
                     { id: 'count', label: 'Count', type: 'int' }
+                ]
+            },
+            'EDGE-create-widget': {
+                type: 'EDGE-create-widget',
+                title: 'CREATE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Creates a new runtime GUI widget under an optional parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'widgetType',
+                        label: 'Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['panel', 'button', 'label', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'],
+                        defaultValue: 'panel'
+                    },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'name', label: 'Name', type: 'string', inline: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-widget' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-create-widget-from-template': {
+                type: 'EDGE-create-widget-from-template',
+                title: 'CREATE WIDGET FROM TEMPLATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Instantiates a saved widget template, including its child widgets.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'template', label: 'Template', type: 'string', inline: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-template' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Root', type: 'object' },
+                    { id: 'widgets', label: 'Widgets', type: 'array' }
+                ]
+            },
+            'EDGE-clone-widget': {
+                type: 'EDGE-clone-widget',
+                title: 'CLONE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Duplicates an existing widget and its child hierarchy at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Source', type: 'object' },
+                    { id: 'widgetId', label: 'Source ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-clone' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'clone', label: 'Clone', type: 'object' },
+                    { id: 'widgets', label: 'Widgets', type: 'array' }
+                ]
+            },
+            'EDGE-destroy-widget': {
+                type: 'EDGE-destroy-widget',
+                title: 'DESTROY WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Removes a runtime widget and all of its children.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-clear-widget-children': {
+                type: 'EDGE-clear-widget-children',
+                title: 'CLEAR WIDGET CHILDREN',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Removes child widgets from a container, useful before rebuilding a dynamic list.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'onlyRuntime', label: 'Only Runtime', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'includeHidden', label: 'Include Hidden', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'count', label: 'Removed', type: 'int' }
+                ]
+            },
+            'EDGE-set-widget-parent': {
+                type: 'EDGE-set-widget-parent',
+                title: 'SET WIDGET PARENT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a widget under another GUI widget as its new parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-sibling-index': {
+                type: 'EDGE-get-widget-sibling-index',
+                title: 'GET WIDGET SIBLING INDEX',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget position among children with the same parent.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'index', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-set-widget-data': {
+                type: 'EDGE-set-widget-data',
+                title: 'SET WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores custom runtime data on a widget, such as slot index or item ID.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true },
+                    { id: 'value', label: 'Value', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-data': {
+                type: 'EDGE-get-widget-data',
+                title: 'GET WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads custom runtime data stored on a widget.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true },
+                    { id: 'defaultValue', label: 'Default', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'any' }
+                ]
+            },
+            'EDGE-clear-widget-data': {
+                type: 'EDGE-clear-widget-data',
+                title: 'CLEAR WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Clears one custom data key, or all custom data when Key is empty.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
                 ]
             },
             'EDGE-gui-world-position': {

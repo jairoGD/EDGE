@@ -565,6 +565,46 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
     }
 
+    createWidget(options) {
+        return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
+    }
+
+    createWidgetFromTemplate(templateRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetTemplateRuntime(templateRef, options || {}) : null;
+    }
+
+    cloneWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.cloneWidgetRuntime(ref, options || {}) : null;
+    }
+
+    destroyWidget(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.destroyWidgetRuntime(ref) : false;
+    }
+
+    clearWidgetChildren(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetChildrenRuntime(ref, options || {}) : 0;
+    }
+
+    setWidgetParent(ref, parentRef) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetParentRuntime(ref, parentRef || null) : false;
+    }
+
+    getWidgetSiblingIndex(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetSiblingIndex(ref) : -1;
+    }
+
+    setWidgetData(ref, key, value) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetRuntimeData(ref, key, value) : false;
+    }
+
+    getWidgetData(ref, key, fallback = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRuntimeData(ref, key, fallback) : fallback;
+    }
+
+    clearWidgetData(ref, key = '') {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetRuntimeData(ref, key) : false;
+    }
+
     setWidgetText(ref, text) {
         return this.engine.guiManager ? this.engine.guiManager.setWidgetText(ref, text) : false;
     }
