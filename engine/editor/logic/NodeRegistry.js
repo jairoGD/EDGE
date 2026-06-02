@@ -2745,6 +2745,20 @@ export class NodeRegistry {
                     { id: 'output', label: 'Widget', type: 'object' }
                 ]
             },
+            'EDGE-get-current-widget': {
+                type: 'EDGE-get-current-widget',
+                title: 'GET CURRENT WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget currently running this widget logic or handling the current GUI event.',
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'id', label: 'ID', type: 'string' },
+                    { id: 'name', label: 'Name', type: 'string' },
+                    { id: 'logicName', label: 'Logic Name', type: 'string' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
             'EDGE-get-widget-parent': {
                 type: 'EDGE-get-widget-parent',
                 title: 'GET WIDGET PARENT',

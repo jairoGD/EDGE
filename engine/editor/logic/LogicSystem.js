@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=92';
+import { NodeRegistry } from './NodeRegistry.js?v=93';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
 
@@ -1130,7 +1130,8 @@ export class LogicSystem {
 
             if (this._isGuiWidgetIdAutoVisibilityPort(node, port, config)) {
                 const hasWidgetLinked = this._isNodeInputLinked(node, 'widget');
-                if (!hasWidgetLinked) return false;
+                const hasWidgetIdLinked = this._isNodeInputLinked(node, 'widgetId');
+                if (hasWidgetLinked && !hasWidgetIdLinked) return false;
             }
 
             const rawVisibleWhenLinked = port.visibleWhenLinked;

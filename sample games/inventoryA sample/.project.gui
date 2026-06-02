@@ -223,7 +223,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_apple",
           "scripts": [],
           "action": "",
@@ -269,10 +269,10 @@
         {
           "id": "slot_0_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_0",
           "name": "Slot 1 Icon",
-          "x": 50,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -286,10 +286,10 @@
             0
           ],
           "margin": [
-            50,
-            560,
-            -90,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -332,10 +332,10 @@
         {
           "id": "slot_0_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_0",
           "name": "Slot 1 Count",
-          "x": 69,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -349,10 +349,10 @@
             0
           ],
           "margin": [
-            69,
-            586,
-            -95,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -412,7 +412,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_potion",
           "scripts": [],
           "action": "",
@@ -458,10 +458,10 @@
         {
           "id": "slot_1_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_1",
           "name": "Slot 2 Icon",
-          "x": 119,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -475,10 +475,10 @@
             0
           ],
           "margin": [
-            119,
-            560,
-            -159,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -521,10 +521,10 @@
         {
           "id": "slot_1_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_1",
           "name": "Slot 2 Count",
-          "x": 138,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -538,10 +538,10 @@
             0
           ],
           "margin": [
-            138,
-            586,
-            -164,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -601,7 +601,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_sword",
           "scripts": [],
           "action": "",
@@ -647,10 +647,10 @@
         {
           "id": "slot_2_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_2",
           "name": "Slot 3 Icon",
-          "x": 188,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -664,10 +664,10 @@
             0
           ],
           "margin": [
-            188,
-            560,
-            -228,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -710,10 +710,10 @@
         {
           "id": "slot_2_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_2",
           "name": "Slot 3 Count",
-          "x": 207,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -727,10 +727,10 @@
             0
           ],
           "margin": [
-            207,
-            586,
-            -233,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -790,7 +790,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_shield",
           "scripts": [],
           "action": "",
@@ -836,10 +836,10 @@
         {
           "id": "slot_3_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_3",
           "name": "Slot 4 Icon",
-          "x": 257,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -853,10 +853,10 @@
             0
           ],
           "margin": [
-            257,
-            560,
-            -297,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -899,10 +899,10 @@
         {
           "id": "slot_3_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_3",
           "name": "Slot 4 Count",
-          "x": 276,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -916,10 +916,10 @@
             0
           ],
           "margin": [
-            276,
-            586,
-            -302,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -979,7 +979,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_helmet",
           "scripts": [],
           "action": "",
@@ -1025,10 +1025,10 @@
         {
           "id": "slot_4_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_4",
           "name": "Slot 5 Icon",
-          "x": 326,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -1042,10 +1042,10 @@
             0
           ],
           "margin": [
-            326,
-            560,
-            -366,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -1088,10 +1088,10 @@
         {
           "id": "slot_4_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_4",
           "name": "Slot 5 Count",
-          "x": 345,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -1105,10 +1105,10 @@
             0
           ],
           "margin": [
-            345,
-            586,
-            -371,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -1168,7 +1168,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_meat",
           "scripts": [],
           "action": "",
@@ -1214,10 +1214,10 @@
         {
           "id": "slot_5_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_5",
           "name": "Slot 6 Icon",
-          "x": 395,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -1231,10 +1231,10 @@
             0
           ],
           "margin": [
-            395,
-            560,
-            -435,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -1277,10 +1277,10 @@
         {
           "id": "slot_5_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_5",
           "name": "Slot 6 Count",
-          "x": 414,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -1294,10 +1294,10 @@
             0
           ],
           "margin": [
-            414,
-            586,
-            -440,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -1357,7 +1357,7 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": false,
+          "lockChildrenSelection": true,
           "logicName": "slot_grimoire",
           "scripts": [],
           "action": "",
@@ -1403,10 +1403,10 @@
         {
           "id": "slot_6_icon",
           "type": "sprite",
-          "parentId": null,
+          "parentId": "slot_6",
           "name": "Slot 7 Icon",
-          "x": 464,
-          "y": 560,
+          "x": 8,
+          "y": 8,
           "width": 40,
           "height": 40,
           "anchor": [
@@ -1420,10 +1420,10 @@
             0
           ],
           "margin": [
-            464,
-            560,
-            -504,
-            -600
+            8,
+            8,
+            -48,
+            -48
           ],
           "text": "",
           "visible": false,
@@ -1466,10 +1466,10 @@
         {
           "id": "slot_6_count",
           "type": "label",
-          "parentId": null,
+          "parentId": "slot_6",
           "name": "Slot 7 Count",
-          "x": 483,
-          "y": 586,
+          "x": 27,
+          "y": 34,
           "width": 26,
           "height": 18,
           "anchor": [
@@ -1483,10 +1483,10 @@
             0
           ],
           "margin": [
-            483,
-            586,
-            -509,
-            -604
+            27,
+            34,
+            -53,
+            -52
           ],
           "text": "",
           "visible": false,
@@ -1517,6 +1517,69 @@
           "scaleY": 1,
           "opacity": 1,
           "colorTextureLayers": {}
+        },
+        {
+          "id": "widget-vxetbompx2kh62",
+          "type": "sprite",
+          "parentId": null,
+          "name": "Sprite 8",
+          "x": 304,
+          "y": 254,
+          "width": 128,
+          "height": 128,
+          "anchor": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            240,
+            190,
+            -368,
+            -318
+          ],
+          "text": "Sprite",
+          "visible": true,
+          "enabled": true,
+          "lockChildrenSelection": false,
+          "logicName": "",
+          "scripts": [],
+          "action": "",
+          "color": "#ffffff",
+          "backgroundColor": "transparent",
+          "borderColor": "#ffffff",
+          "borderWidth": 0,
+          "radius": 0,
+          "fontSize": 16,
+          "fontWeight": 600,
+          "textLayout": "horizontal",
+          "textAlign": "left",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {},
+          "texturePath": "",
+          "animateTexture": false,
+          "flipX": false,
+          "flipY": false,
+          "spriteSheetColumns": 1,
+          "spriteSheetRows": 1,
+          "spriteAnimations": [],
+          "activeAnimationIndex": -1
         }
       ]
     }

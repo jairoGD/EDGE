@@ -25,9 +25,9 @@
                     "x": 1606.6771447783615,
                     "y": 116.10415379413973,
                     "data": {
-                        "moveSpeed": 5,
+                        "moveSpeed": 8,
                         "forwardAxis": "+Z",
-                        "turnSpeed": 10
+                        "turnSpeed": 13
                     }
                 },
                 {
@@ -129,7 +129,7 @@
                     "data": {
                         "minDist": 1,
                         "maxDist": 5,
-                        "baseDist": 2,
+                        "baseDist": 5,
                         "sensX": 1,
                         "sensY": 1,
                         "yOffset": 0.8,
@@ -329,8 +329,8 @@
     "activeStateId": "state_1780402452895",
     "startupStateId": null,
     "transform": {
-        "x": 353.4070132585773,
-        "y": -3.8368526788125905,
-        "zoom": 0.4240976183724884
+        "x": -1438.8676984413014,
+        "y": -113.19025834056134,
+        "zoom": 1.0000000000000098
     }
 }

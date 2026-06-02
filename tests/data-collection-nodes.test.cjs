@@ -1,6 +1,17 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+async function loadGuiNodeExecutionServiceForTest() {
+    const absolutePath = path.join(REPO_ROOT, 'engine/core/services/GuiNodeExecutionService.js');
+    const source = await fs.readFile(absolutePath, 'utf8');
+    const testSource = source.replace(/^import\s+\*\s+as\s+THREE\s+from\s+['"]three['"];\s*/m, 'const THREE = {};\n');
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(testSource)}`);
+}
 
 function createRuntime() {
     return {
@@ -90,4 +101,36 @@ test('Concat text joins dynamic inputs in order', async () => {
     dataService.handleNode(concatNode, createRuntime());
 
     assert.equal(concatNode.data.output, 'slot_3_count!');
+});
+
+test('Get current widget reads widget identity from GUI context', async () => {
+    const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
+    const widgetRef = {
+        id: 'slot_1_icon',
+        name: 'Slot Icon 1',
+        logicName: 'inventorySlotIcon',
+        type: 'sprite'
+    };
+    const service = new GuiNodeExecutionService({
+        EDGE: {
+            getWidget(ref) {
+                return ref && ref.id === widgetRef.id ? widgetRef : null;
+            }
+        }
+    });
+    const node = { type: 'EDGE-get-current-widget', data: {} };
+    const runtime = {
+        context: { widgetRef },
+        resolveData() {
+            return undefined;
+        }
+    };
+
+    service.handleNode(node, runtime);
+
+    assert.equal(node.data.widget, widgetRef);
+    assert.equal(node.data.id, 'slot_1_icon');
+    assert.equal(node.data.name, 'Slot Icon 1');
+    assert.equal(node.data.logicName, 'inventorySlotIcon');
+    assert.equal(node.data.type, 'sprite');
 });

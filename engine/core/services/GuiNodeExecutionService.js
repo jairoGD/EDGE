@@ -74,6 +74,22 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _handleGetCurrentWidget(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        const contextWidgetRef = this._resolveContextWidgetRef(runtime, edge);
+        const widget = edge && typeof edge.getWidget === 'function' && contextWidgetRef
+            ? edge.getWidget(contextWidgetRef)
+            : (contextWidgetRef || null);
+
+        data.widget = widget || null;
+        data.id = widget && widget.id != null ? String(widget.id) : '';
+        data.name = widget && widget.name != null ? String(widget.name) : '';
+        data.logicName = widget && widget.logicName != null ? String(widget.logicName) : '';
+        data.type = widget && widget.type != null ? String(widget.type) : '';
+        return { handled: true, stop: false };
+    }
+
     _handleGetWidgetParent(node, runtime) {
         const edge = this._getEdgeApi();
         const widgetRef = this._resolveWidgetRef(node, runtime);
@@ -1230,6 +1246,7 @@ export class GuiNodeExecutionService {
         if (!node || !node.type) return { handled: false, stop: false };
 
         if (node.type === 'EDGE-get-gui-widget') return this._handleGetGuiWidget(node, runtime);
+        if (node.type === 'EDGE-get-current-widget') return this._handleGetCurrentWidget(node, runtime);
         if (node.type === 'EDGE-get-widget-parent') return this._handleGetWidgetParent(node, runtime);
         if (node.type === 'EDGE-get-widget-children') return this._handleGetWidgetChildren(node, runtime);
         if (node.type === 'EDGE-get-widget-child-list') return this._handleGetWidgetChildList(node, runtime);
