@@ -21,13 +21,13 @@ import { SpotLight } from './SpotLight.js?v=105';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=8'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=202';
+import { LogicRunner } from './LogicRunner.js?v=204';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
-import { GUIManager } from './GUIManager.js?v=70';
+import { GUIManager } from './GUIManager.js?v=72';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';

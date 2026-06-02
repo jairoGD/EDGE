@@ -203,6 +203,54 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleSetWidgetSiblingIndex(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetSiblingIndex === 'function'
+            ? !!edge.setWidgetSiblingIndex(widgetRef, runtime.resolveData(node, 'index'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetGridLayoutSettings(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setGridLayoutSettings === 'function'
+            ? !!edge.setGridLayoutSettings(widgetRef, {
+                constraint: runtime.resolveData(node, 'constraint'),
+                constraintCount: runtime.resolveData(node, 'constraintCount'),
+                startAxis: runtime.resolveData(node, 'startAxis'),
+                startCorner: runtime.resolveData(node, 'startCorner'),
+                childSizing: runtime.resolveData(node, 'childSizing'),
+                spacingX: runtime.resolveData(node, 'spacingX'),
+                spacingY: runtime.resolveData(node, 'spacingY'),
+                paddingLeft: runtime.resolveData(node, 'paddingLeft'),
+                paddingTop: runtime.resolveData(node, 'paddingTop'),
+                paddingRight: runtime.resolveData(node, 'paddingRight'),
+                paddingBottom: runtime.resolveData(node, 'paddingBottom'),
+                containWidth: runtime.resolveData(node, 'containWidth'),
+                containHeight: runtime.resolveData(node, 'containHeight'),
+                scrollbarSide: runtime.resolveData(node, 'scrollbarSide')
+            })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleRefreshWidgetLayout(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveExplicitWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.refreshWidgetLayout === 'function'
+            ? !!edge.refreshWidgetLayout(widgetRef || null)
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleGetWidgetSiblingIndex(node, runtime) {
         const edge = this._getEdgeApi();
         const widgetRef = this._resolveWidgetRef(node, runtime);
@@ -241,6 +289,470 @@ export class GuiNodeExecutionService {
         const data = this._ensureNodeData(node);
         data.success = edge && typeof edge.clearWidgetData === 'function'
             ? !!edge.clearWidgetData(widgetRef, runtime.resolveData(node, 'key'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetWidgetRect(node, runtime, screen = false) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const rect = edge && typeof edge[screen ? 'getWidgetScreenRect' : 'getWidgetRect'] === 'function'
+            ? edge[screen ? 'getWidgetScreenRect' : 'getWidgetRect'](widgetRef)
+            : { x: 0, y: 0, width: 0, height: 0 };
+        const data = this._ensureNodeData(node);
+        data.rect = rect;
+        data.position = { x: Number(rect?.x) || 0, y: Number(rect?.y) || 0 };
+        data.size = { x: Number(rect?.width) || 0, y: Number(rect?.height) || 0 };
+        data.x = Number(rect?.x) || 0;
+        data.y = Number(rect?.y) || 0;
+        data.width = Number(rect?.width) || 0;
+        data.height = Number(rect?.height) || 0;
+        return { handled: true, stop: false };
+    }
+
+    _handleScrollWidgetToChild(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const childRef = this._resolveExplicitWidgetRef(node, runtime, 'child', 'childId');
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.scrollWidgetToChild === 'function'
+            ? !!edge.scrollWidgetToChild(widgetRef, childRef, { align: runtime.resolveData(node, 'align') || 'nearest' })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleScrollWidgetBy(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.scrollWidgetBy === 'function'
+            ? !!edge.scrollWidgetBy(widgetRef, runtime.resolveData(node, 'x'), runtime.resolveData(node, 'y'), {
+                mode: runtime.resolveData(node, 'mode') || 'pixels'
+            })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetWidgetScroll(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const scroll = edge && typeof edge.getWidgetScroll === 'function'
+            ? edge.getWidgetScroll(widgetRef)
+            : { x: 0, y: 0, maxX: 0, maxY: 0, percentX: 0, percentY: 0 };
+        const data = this._ensureNodeData(node);
+        data.scroll = scroll;
+        data.position = { x: Number(scroll?.x) || 0, y: Number(scroll?.y) || 0 };
+        data.max = { x: Number(scroll?.maxX) || 0, y: Number(scroll?.maxY) || 0 };
+        data.percent = { x: Number(scroll?.percentX) || 0, y: Number(scroll?.percentY) || 0 };
+        return { handled: true, stop: false };
+    }
+
+    _handleSetWidgetScroll(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetScroll === 'function'
+            ? !!edge.setWidgetScroll(widgetRef, {
+                x: runtime.resolveData(node, 'x'),
+                y: runtime.resolveData(node, 'y'),
+                mode: runtime.resolveData(node, 'mode') || 'pixels'
+            })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetVisibleChildRange(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const range = edge && typeof edge.getVisibleChildRange === 'function'
+            ? edge.getVisibleChildRange(widgetRef)
+            : { start: -1, end: -1, count: 0, visible: [] };
+        const data = this._ensureNodeData(node);
+        const start = Number(range?.start);
+        const end = Number(range?.end);
+        data.start = Number.isFinite(start) ? start : -1;
+        data.end = Number.isFinite(end) ? end : -1;
+        data.count = Number(range?.count) || 0;
+        data.visible = Array.isArray(range?.visible) ? range.visible : [];
+        return { handled: true, stop: false };
+    }
+
+    _handleBindWidgetField(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.bindWidgetField === 'function'
+            ? !!edge.bindWidgetField(widgetRef, runtime.resolveData(node, 'sourceKey'), runtime.resolveData(node, 'targetField'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleApplyDataToWidget(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.applyDataToWidget === 'function'
+            ? !!edge.applyDataToWidget(widgetRef, runtime.resolveData(node, 'data') || {})
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleFormatText(node, runtime) {
+        const template = String(runtime.resolveData(node, 'template') ?? '');
+        const values = runtime.resolveData(node, 'values');
+        const fallback = runtime.resolveData(node, 'fallback');
+        const data = this._ensureNodeData(node);
+        const resolvePath = (source, path) => {
+            const parts = String(path || '').split('.').map((part) => part.trim()).filter(Boolean);
+            let cursor = source;
+            for (const part of parts) {
+                if (cursor == null || typeof cursor !== 'object' || !Object.prototype.hasOwnProperty.call(cursor, part)) return fallback ?? '';
+                cursor = cursor[part];
+            }
+            return cursor == null ? '' : cursor;
+        };
+        data.text = template.replace(/\{([^{}]+)\}/g, (_match, key) => String(resolvePath(values, key)));
+        return { handled: true, stop: false };
+    }
+
+    _handleSetWidgetStyleState(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetStyleState === 'function'
+            ? !!edge.setWidgetStyleState(widgetRef, runtime.resolveData(node, 'state'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetWidgetColor(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetColor === 'function'
+            ? !!edge.setWidgetColor(widgetRef, runtime.resolveData(node, 'field'), runtime.resolveData(node, 'color'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetWidgetOpacity(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetOpacity === 'function'
+            ? !!edge.setWidgetOpacity(widgetRef, runtime.resolveData(node, 'opacity'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetSpriteWidgetTint(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setSpriteWidgetTint === 'function'
+            ? !!edge.setSpriteWidgetTint(widgetRef, runtime.resolveData(node, 'color'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetWidgetClass(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setWidgetClass === 'function'
+            ? !!edge.setWidgetClass(widgetRef, runtime.resolveData(node, 'className'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleAnimateWidget(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.animateWidget === 'function'
+            ? !!edge.animateWidget(widgetRef, {
+                x: runtime.resolveData(node, 'x'),
+                y: runtime.resolveData(node, 'y'),
+                opacity: runtime.resolveData(node, 'opacity'),
+                scaleX: runtime.resolveData(node, 'scaleX'),
+                scaleY: runtime.resolveData(node, 'scaleY'),
+                duration: runtime.resolveData(node, 'duration'),
+                easing: runtime.resolveData(node, 'easing')
+            })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _resolveScopeRef(node, runtime) {
+        return this._resolveExplicitWidgetRef(node, runtime, 'scope', 'scopeId');
+    }
+
+    _handleSetFocusedWidget(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setFocusedWidget === 'function'
+            ? !!edge.setFocusedWidget(widgetRef)
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetFocusedWidget(node) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.widget = edge && typeof edge.getFocusedWidget === 'function'
+            ? edge.getFocusedWidget()
+            : null;
+        return { handled: true, stop: false };
+    }
+
+    _handleMoveGuiFocus(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.widget = edge && typeof edge.moveGuiFocus === 'function'
+            ? edge.moveGuiFocus(runtime.resolveData(node, 'direction'), {
+                wrap: runtime.resolveData(node, 'wrap') !== false,
+                scopeRef: this._resolveScopeRef(node, runtime)
+            })
+            : null;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetDefaultFocus(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setDefaultFocus === 'function'
+            ? !!edge.setDefaultFocus(widgetRef)
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetFocusNavigation(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setFocusNavigation === 'function'
+            ? !!edge.setFocusNavigation(widgetRef, {
+                leftRef: this._resolveExplicitWidgetRef(node, runtime, 'left', 'leftId'),
+                rightRef: this._resolveExplicitWidgetRef(node, runtime, 'right', 'rightId'),
+                upRef: this._resolveExplicitWidgetRef(node, runtime, 'up', 'upId'),
+                downRef: this._resolveExplicitWidgetRef(node, runtime, 'down', 'downId')
+            })
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetFocusScope(node, runtime) {
+        const edge = this._getEdgeApi();
+        const scopeRef = this._resolveScopeRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.setFocusScope === 'function'
+            ? !!edge.setFocusScope(scopeRef || null)
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetFocusScope(node) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.scope = edge && typeof edge.getFocusScope === 'function' ? edge.getFocusScope() : null;
+        return { handled: true, stop: false };
+    }
+
+    _handleClearGuiFocus(node, runtime) {
+        const edge = this._getEdgeApi();
+        if (edge && typeof edge.clearGuiFocus === 'function') edge.clearGuiFocus();
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleIsWidgetFocused(node, runtime) {
+        const edge = this._getEdgeApi();
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.focused = edge && typeof edge.isWidgetFocused === 'function'
+            ? !!edge.isWidgetFocused(widgetRef)
+            : false;
+        return { handled: true, stop: false };
+    }
+
+    _handleGetFocusNeighbor(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.widget = edge && typeof edge.getFocusNeighbor === 'function'
+            ? edge.getFocusNeighbor(runtime.resolveData(node, 'direction'), {
+                wrap: runtime.resolveData(node, 'wrap') !== false,
+                scopeRef: this._resolveScopeRef(node, runtime)
+            })
+            : null;
+        return { handled: true, stop: false };
+    }
+
+    _handleActivateFocusedWidget(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.activateFocusedWidget === 'function'
+            ? !!edge.activateFocusedWidget(runtime.resolveData(node, 'state') || 'submit')
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _getInputActionState(actionName = '', state = 'down') {
+        const input = this.engine?.input;
+        const action = String(actionName || '').trim();
+        const mode = String(state || 'down').trim().toLowerCase();
+        if (!input || !action) return false;
+        if (action.toLowerCase() === 'any') {
+            if (mode === 'pressed') return !!input.anyPressed?.();
+            if (mode === 'released') return !!input.anyReleased?.();
+            return !!input.anyDown?.();
+        }
+        const configured = Array.isArray(input.config?.actions)
+            && input.config.actions.some((entry) => String(entry?.name || '').trim() === action);
+        if (configured) {
+            if (mode === 'pressed') return !!input.pressed(action);
+            if (mode === 'released') return !!input.released(action);
+            return !!input.down(action);
+        }
+        const aliases = {
+            submit: ['enter', ' ', 'space'],
+            confirm: ['enter', ' ', 'space'],
+            cancel: ['escape', 'backspace'],
+            left: ['arrowleft', 'a'],
+            right: ['arrowright', 'd'],
+            up: ['arrowup', 'w'],
+            down: ['arrowdown', 's'],
+            menu: ['tab', 'escape']
+        };
+        const keys = aliases[action.toLowerCase()] || [action.toLowerCase()];
+        if (mode === 'pressed') return keys.some((key) => input.keysPressed?.has(key));
+        if (mode === 'released') return keys.some((key) => input.keysReleased?.has(key));
+        return keys.some((key) => input.keys?.get(key) === true);
+    }
+
+    _handleInputAction(node, runtime) {
+        const action = runtime.resolveData(node, 'action');
+        const state = runtime.resolveData(node, 'state') || 'down';
+        const data = this._ensureNodeData(node);
+        data.active = this._getInputActionState(action, state);
+        return { handled: true, stop: false };
+    }
+
+    _handleInputAxis2D(node, runtime) {
+        const input = this.engine?.input;
+        const axisName = String(runtime.resolveData(node, 'axis') || '').trim();
+        let value = { x: 0, y: 0 };
+        if (input && axisName && Array.isArray(input.config?.axis2) && input.config.axis2.some((entry) => entry?.name === axisName)) {
+            value = input.axis2(axisName);
+        } else {
+            value = {
+                x: (this._getInputActionState(runtime.resolveData(node, 'right') || 'right', 'down') ? 1 : 0)
+                    - (this._getInputActionState(runtime.resolveData(node, 'left') || 'left', 'down') ? 1 : 0),
+                y: (this._getInputActionState(runtime.resolveData(node, 'down') || 'down', 'down') ? 1 : 0)
+                    - (this._getInputActionState(runtime.resolveData(node, 'up') || 'up', 'down') ? 1 : 0)
+            };
+        }
+        const data = this._ensureNodeData(node);
+        data.axis = {
+            x: Math.max(-1, Math.min(1, Number(value?.x) || 0)),
+            y: Math.max(-1, Math.min(1, Number(value?.y) || 0))
+        };
+        data.x = data.axis.x;
+        data.y = data.axis.y;
+        return { handled: true, stop: false };
+    }
+
+    _handleRepeatInput(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const action = runtime.resolveData(node, 'action');
+        const active = this._getInputActionState(action, 'down');
+        const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+        const delayMs = Math.max(0, Number(runtime.resolveData(node, 'initialDelay')) || 350);
+        const intervalMs = Math.max(1, Number(runtime.resolveData(node, 'interval')) || 80);
+        let pulse = false;
+        if (!active) {
+            data._repeatStartedAt = 0;
+            data._repeatNextAt = 0;
+        } else if (!data._repeatStartedAt) {
+            data._repeatStartedAt = now;
+            data._repeatNextAt = now + delayMs;
+            pulse = true;
+        } else if (now >= (Number(data._repeatNextAt) || 0)) {
+            data._repeatNextAt = now + intervalMs;
+            pulse = true;
+        }
+        data.active = active;
+        data.pulse = pulse;
+        if (pulse) runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleSetInputContext(node, runtime) {
+        const edge = this._getEdgeApi();
+        if (edge && typeof edge.setInputContext === 'function') edge.setInputContext(runtime.resolveData(node, 'context') || 'default');
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetInputContext(node) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.context = edge && typeof edge.getInputContext === 'function' ? edge.getInputContext() : 'default';
+        return { handled: true, stop: false };
+    }
+
+    _handlePushUiContext(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.pushUiContext === 'function'
+            ? !!edge.pushUiContext(runtime.resolveData(node, 'context'))
+            : false;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handlePopUiContext(node, runtime) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.context = edge && typeof edge.popUiContext === 'function'
+            ? edge.popUiContext(runtime.resolveData(node, 'context') || '')
+            : '';
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleGetActiveUiContext(node) {
+        const edge = this._getEdgeApi();
+        const data = this._ensureNodeData(node);
+        data.context = edge && typeof edge.getActiveUiContext === 'function' ? edge.getActiveUiContext() : '';
+        return { handled: true, stop: false };
+    }
+
+    _handleLockWidgetGroup(node, runtime) {
+        const edge = this._getEdgeApi();
+        const scopeRef = this._resolveScopeRef(node, runtime);
+        const data = this._ensureNodeData(node);
+        data.success = edge && typeof edge.lockWidgetGroup === 'function'
+            ? !!edge.lockWidgetGroup(scopeRef || null)
             : false;
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -421,12 +933,14 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: false };
     }
 
-    _handleOnGuiClick(node, runtime) {
+    _handleOnGuiClick(node, runtime, forcedState = null) {
         const filterNameRaw = runtime.resolveData(node, 'logicName');
         const stateFilterRaw = runtime.resolveData(node, 'state');
-        const stateFilter = (typeof stateFilterRaw === 'string' && stateFilterRaw.trim())
-            ? stateFilterRaw.trim().toLowerCase()
-            : 'click';
+        const stateFilter = forcedState
+            ? String(forcedState).trim().toLowerCase()
+            : ((typeof stateFilterRaw === 'string' && stateFilterRaw.trim())
+                ? stateFilterRaw.trim().toLowerCase()
+                : 'click');
         const filterName = filterNameRaw == null ? '' : String(filterNameRaw).trim();
 
         const guiEvent = runtime.context && runtime.context.guiEvent ? runtime.context.guiEvent : null;
@@ -445,6 +959,7 @@ export class GuiNodeExecutionService {
 
         const data = this._ensureNodeData(node);
         data.widget = guiEvent.widget || null;
+        data.previousWidget = guiEvent.previousWidget || null;
         data.action = guiEvent.action || '';
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -743,12 +1258,57 @@ export class GuiNodeExecutionService {
         if (node.type === 'EDGE-clear-widget-children') return this._handleClearWidgetChildren(node, runtime);
         if (node.type === 'EDGE-set-widget-parent') return this._handleSetWidgetParent(node, runtime);
         if (node.type === 'EDGE-get-widget-sibling-index') return this._handleGetWidgetSiblingIndex(node, runtime);
+        if (node.type === 'EDGE-set-widget-sibling-index') return this._handleSetWidgetSiblingIndex(node, runtime);
+        if (node.type === 'EDGE-set-grid-layout-settings') return this._handleSetGridLayoutSettings(node, runtime);
+        if (node.type === 'EDGE-refresh-widget-layout') return this._handleRefreshWidgetLayout(node, runtime);
         if (node.type === 'EDGE-set-widget-data') return this._handleSetWidgetData(node, runtime);
         if (node.type === 'EDGE-get-widget-data') return this._handleGetWidgetData(node, runtime);
         if (node.type === 'EDGE-clear-widget-data') return this._handleClearWidgetData(node, runtime);
+        if (node.type === 'EDGE-get-widget-rect') return this._handleGetWidgetRect(node, runtime, false);
+        if (node.type === 'EDGE-get-widget-screen-rect') return this._handleGetWidgetRect(node, runtime, true);
+        if (node.type === 'EDGE-scroll-widget-to-child') return this._handleScrollWidgetToChild(node, runtime);
+        if (node.type === 'EDGE-scroll-widget-by') return this._handleScrollWidgetBy(node, runtime);
+        if (node.type === 'EDGE-get-widget-scroll') return this._handleGetWidgetScroll(node, runtime);
+        if (node.type === 'EDGE-set-widget-scroll') return this._handleSetWidgetScroll(node, runtime);
+        if (node.type === 'EDGE-get-visible-child-range') return this._handleGetVisibleChildRange(node, runtime);
+        if (node.type === 'EDGE-bind-widget-field') return this._handleBindWidgetField(node, runtime);
+        if (node.type === 'EDGE-apply-data-to-widget') return this._handleApplyDataToWidget(node, runtime);
+        if (node.type === 'EDGE-format-text') return this._handleFormatText(node, runtime);
+        if (node.type === 'EDGE-set-widget-style-state') return this._handleSetWidgetStyleState(node, runtime);
+        if (node.type === 'EDGE-set-widget-color') return this._handleSetWidgetColor(node, runtime);
+        if (node.type === 'EDGE-set-widget-opacity') return this._handleSetWidgetOpacity(node, runtime);
+        if (node.type === 'EDGE-set-widget-sprite-tint') return this._handleSetSpriteWidgetTint(node, runtime);
+        if (node.type === 'EDGE-set-widget-class') return this._handleSetWidgetClass(node, runtime);
+        if (node.type === 'EDGE-animate-widget') return this._handleAnimateWidget(node, runtime);
+        if (node.type === 'EDGE-set-focused-widget') return this._handleSetFocusedWidget(node, runtime);
+        if (node.type === 'EDGE-get-focused-widget') return this._handleGetFocusedWidget(node, runtime);
+        if (node.type === 'EDGE-move-gui-focus') return this._handleMoveGuiFocus(node, runtime);
+        if (node.type === 'EDGE-set-default-focus') return this._handleSetDefaultFocus(node, runtime);
+        if (node.type === 'EDGE-set-focus-navigation') return this._handleSetFocusNavigation(node, runtime);
+        if (node.type === 'EDGE-set-focus-scope') return this._handleSetFocusScope(node, runtime);
+        if (node.type === 'EDGE-get-focus-scope') return this._handleGetFocusScope(node, runtime);
+        if (node.type === 'EDGE-clear-gui-focus') return this._handleClearGuiFocus(node, runtime);
+        if (node.type === 'EDGE-is-widget-focused') return this._handleIsWidgetFocused(node, runtime);
+        if (node.type === 'EDGE-get-focus-neighbor') return this._handleGetFocusNeighbor(node, runtime);
+        if (node.type === 'EDGE-activate-focused-widget') return this._handleActivateFocusedWidget(node, runtime);
+        if (node.type === 'EDGE-input-action') return this._handleInputAction(node, runtime);
+        if (node.type === 'EDGE-input-axis-2d') return this._handleInputAxis2D(node, runtime);
+        if (node.type === 'EDGE-repeat-input') return this._handleRepeatInput(node, runtime);
+        if (node.type === 'EDGE-set-input-context') return this._handleSetInputContext(node, runtime);
+        if (node.type === 'EDGE-get-input-context') return this._handleGetInputContext(node, runtime);
+        if (node.type === 'EDGE-push-ui-context') return this._handlePushUiContext(node, runtime);
+        if (node.type === 'EDGE-pop-ui-context') return this._handlePopUiContext(node, runtime);
+        if (node.type === 'EDGE-get-active-ui-context') return this._handleGetActiveUiContext(node, runtime);
+        if (node.type === 'EDGE-lock-widget-group') return this._handleLockWidgetGroup(node, runtime);
         if (node.type === 'EDGE-get-widget-value') return this._handleGetWidgetValue(node, runtime);
         if (node.type === 'EDGE-get-widget-text') return this._handleGetWidgetText(node, runtime);
         if (node.type === 'EDGE-on-gui-click') return this._handleOnGuiClick(node, runtime);
+        if (node.type === 'EDGE-on-gui-submit') return this._handleOnGuiClick(node, runtime, 'submit');
+        if (node.type === 'EDGE-on-gui-cancel') return this._handleOnGuiClick(node, runtime, 'cancel');
+        if (node.type === 'EDGE-on-gui-focus-changed') return this._handleOnGuiClick(node, runtime, 'focus-changed');
+        if (node.type === 'EDGE-on-gui-navigate') return this._handleOnGuiClick(node, runtime, 'navigate');
+        if (node.type === 'EDGE-on-widget-created') return this._handleOnGuiClick(node, runtime, 'widget-created');
+        if (node.type === 'EDGE-on-widget-destroyed') return this._handleOnGuiClick(node, runtime, 'widget-destroyed');
         if (node.type === 'EDGE-set-widget-text') return this._handleSetWidgetText(node, runtime);
         if (node.type === 'EDGE-set-widget-value') return this._handleSetWidgetValue(node, runtime);
         if (node.type === 'EDGE-set-widget-visible') return this._handleSetWidgetVisible(node, runtime);

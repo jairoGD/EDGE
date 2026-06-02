@@ -1,17 +1,21 @@
-# GUI Inventory Node Roadmap
+# GUI Runtime Node Roadmap
 
-Roadmap de nodes para permitir presets de GUI com comportamento pronto, especialmente inventarios dinamicos e menus estilo JRPG/console.
+Roadmap de nodes core para construir interfaces dinamicas e presets plug and play. Todos os nodes listados aqui devem ser multiuso para listas, grids, menus, paineis, HUDs, dialogs, seletores, formularios e qualquer UI dinamica.
 
-## Estado atual
+## Principio
 
-### Ja existe
+- Nodes core nao devem conhecer conceitos de um jogo especifico ou de um sistema especifico.
+- Presets podem ser especificos, mas devem ser montados com nodes genericos.
+- Exemplos podem ser especificos, mas o node em si precisa servir para varios sistemas.
+
+## Ja existe
 
 - `ON GUI CLICK`: detecta eventos de widgets, incluindo `click`, `hold`, `released`, `focus`, `blur`, `input`, `change` e `submit`.
 - `GET GUI WIDGET`: pega widget por ID/logical name.
 - `GET WIDGET PARENT`: pega o pai direto de um widget.
 - `GET WIDGET CHILDREN`: pega filho direto por indice ou nome.
 - `GET WIDGET CHILD LIST`: retorna a lista de filhos diretos.
-- `SET WIDGET TEXT` / `GET WIDGET TEXT`: controla texto de labels, botoes e inputs.
+- `SET WIDGET TEXT` / `GET WIDGET TEXT`: controla texto.
 - `SET WIDGET VALUE` / `GET WIDGET VALUE`: controla posicao, tamanho, opacidade, texto, valor, checked, aba ativa e opcao ativa.
 - `SET WIDGET VISIBLE` / `SET WIDGET ENABLED`: liga/desliga visibilidade e interacao.
 - `SPRITE`: troca sprite/textura, animacao, frame, loop e flip.
@@ -19,251 +23,201 @@ Roadmap de nodes para permitir presets de GUI com comportamento pronto, especial
 - `GRID LAYOUT`: pega quantidade de filhos visiveis e filho por indice/nome em grid layout.
 - `MANAGE INTERFACE`: mostra/oculta interfaces.
 - `KEY`: permite controle basico por teclado.
-- Nodes de `Array`, `Dictionary` e `FOR EACH`: permitem manter listas de itens, quantidades e percorrer dados.
+- Nodes de `Array`, `Dictionary` e `FOR EACH`: permitem trabalhar com dados dinamicos.
 
-### Limitacao atual principal
-
-Hoje ja da para manipular widgets existentes, mas ainda falta criar, duplicar, destruir, reparentar e configurar widgets em runtime. Sem isso, um inventario pode atualizar slots ja existentes, mas nao consegue crescer/diminuir de forma realmente dinamica sem deixar slots precriados escondidos.
-
-## Nodes essenciais para inventario dinamico
-
-### Criacao e vida util de widgets
+## Manipulacao dinamica de widgets
 
 - [x] `CREATE WIDGET`
   - Cria um widget novo em runtime.
-  - Entradas: `Type`, `Parent`, `Name`, `ID Prefix`, `Position`, `Size`.
-  - Saidas: `Widget`.
+  - Multiuso para qualquer UI criada por logica.
 
 - [x] `CREATE WIDGET FROM TEMPLATE`
-  - Instancia um widget template/preset, preservando filhos.
-  - Essencial para slots de inventario compostos por panel + sprite + label de quantidade.
-  - Entradas: `Template`, `Parent`, `ID Prefix`, `Index`.
-  - Saidas: `Root Widget`, `Created Widgets`.
+  - Instancia um template/preset de widget, preservando filhos.
+  - Multiuso para cards, linhas de lista, botoes compostos, celulas, dialogs e entradas de menu.
 
 - [x] `CLONE WIDGET`
   - Duplica um widget existente com filhos.
-  - Bom para usar um `SlotTemplate` escondido como fonte.
-  - Entradas: `Source Widget`, `Parent`, `ID Prefix`.
-  - Saidas: `Clone`.
+  - Multiuso para reaproveitar um widget modelo escondido.
 
 - [x] `DESTROY WIDGET`
   - Remove um widget e seus filhos.
-  - Entradas: `Widget`.
 
 - [x] `CLEAR WIDGET CHILDREN`
-  - Remove todos os filhos diretos de um container.
-  - Opcoes: `Only Runtime Created`, `Keep Template Children`, `Include Hidden`.
+  - Remove filhos de um container.
+  - Multiuso para reconstruir listas, grids e paineis.
 
-### Hierarquia e layout
+## Hierarquia, ordem e layout
 
 - [x] `SET WIDGET PARENT`
   - Move widget para outro container.
-  - Entradas: `Widget`, `Parent`, `Keep Local Transform`.
 
 - [x] `GET WIDGET SIBLING INDEX`
   - Retorna o indice do widget dentro do pai.
-  - Essencial para descobrir qual slot foi clicado/selecionado.
 
-- [ ] `SET WIDGET SIBLING INDEX`
-  - Reordena widgets dentro do pai.
-  - Util para ordenar inventario ou trocar slots.
+- [x] `SET WIDGET SIBLING INDEX`
+  - Reordena widgets dentro do mesmo pai.
 
-- [ ] `SET GRID LAYOUT SETTINGS`
-  - Configura colunas, linhas, gap, padding, cell size e direcao em runtime.
+- [x] `SET GRID LAYOUT SETTINGS`
+  - Configura colunas/linhas, gap, padding, cell size, direcao e scrollbar em runtime.
 
-- [ ] `REFRESH WIDGET LAYOUT`
-  - Forca recalculo visual depois de criar/remover/reparentar widgets.
+- [x] `REFRESH WIDGET LAYOUT`
+  - Forca recalculo visual depois de mudancas runtime.
 
-### Dados por widget
+- [x] `GET WIDGET RECT`
+  - Retorna posicao/tamanho atual do widget em coordenadas de GUI.
+
+- [x] `GET WIDGET SCREEN RECT`
+  - Retorna posicao/tamanho atual do widget em coordenadas de tela.
+
+- [x] `SCROLL WIDGET TO CHILD`
+  - Faz um container scrollavel mostrar um filho especifico.
+
+- [x] `SCROLL WIDGET BY`
+  - Move o scroll de um container por delta X/Y ou por pagina.
+
+- [x] `GET WIDGET SCROLL`
+  - Retorna scroll atual, max scroll e percentual.
+
+- [x] `SET WIDGET SCROLL`
+  - Define scroll por valor absoluto ou percentual.
+
+- [x] `GET VISIBLE CHILD RANGE`
+  - Retorna intervalo de filhos visiveis dentro de um container scrollavel.
+
+## Dados genericos por widget
 
 - [x] `SET WIDGET DATA`
-  - Salva metadados no widget, como `slotIndex`, `itemId`, `quantity`, `rarity`.
-  - Entradas: `Widget`, `Key`, `Value`.
+  - Salva dados temporarios no widget por `Key`/`Value`.
+  - Multiuso para indice, id externo, estado, categoria, payload etc.
 
 - [x] `GET WIDGET DATA`
-  - Le metadados do widget.
-  - Entradas: `Widget`, `Key`, `Default`.
-  - Saida: `Value`.
+  - Le dados temporarios do widget.
 
 - [x] `CLEAR WIDGET DATA`
-  - Limpa um campo especifico ou todos os dados temporarios do widget.
+  - Limpa um campo ou todos os dados temporarios do widget.
 
-- [ ] `BIND WIDGET TO DATA`
-  - Liga widget a uma entrada de array/dict.
-  - Bom para presets plug and play.
+- [x] `BIND WIDGET FIELD`
+  - Liga uma propriedade de widget a um caminho de dados, como `name`, `icon`, `enabled`, `value`.
+  - Deve ser generico, sem conhecer o significado do dado.
 
-### Visual e estado de slot
+- [x] `APPLY DATA TO WIDGET`
+  - Aplica um dictionary/objeto em um widget e seus filhos usando bindings configurados.
+  - Multiuso para cards, rows, entradas de lista, tooltips e paineis de informacao.
 
-- [ ] `SET WIDGET STYLE STATE`
-  - Aplica estado visual tipo `Normal`, `Selected`, `Disabled`, `Hovered`, `Pressed`.
+- [x] `FORMAT TEXT`
+  - Monta texto a partir de template e valores, como `"{name} x{count}"`.
+  - Core de texto, sem formato hardcoded.
 
-- [ ] `SET WIDGET COLOR`
-  - Atalho direto para background, border, text, tint e opacity.
+## Visual generico
 
-- [ ] `SET WIDGET SPRITE TINT`
-  - Permite indicar raridade, cooldown ou item bloqueado.
+- [x] `SET WIDGET STYLE STATE`
+  - Aplica um estado visual nomeado, como `Normal`, `Selected`, `Disabled`, `Warning`, `Active`.
+  - Os nomes devem ser livres/configuraveis.
 
-- [ ] `SET WIDGET BADGE`
-  - Atalho para mostrar quantidade, novo item, equipavel, bloqueado etc.
+- [x] `SET WIDGET COLOR`
+  - Atalho para mudar cor de texto, background, border ou tint.
 
-## Nodes importantes para inventario JRPG/console
+- [x] `SET WIDGET OPACITY`
+  - Atalho direto para opacidade.
 
-Inventario estilo JRPG nao deve depender de mouse. O foco principal precisa ser navegacao por teclado/gamepad, selecao, confirmacao, cancelamento e menus empilhados.
+- [x] `SET WIDGET SPRITE TINT`
+  - Muda tint/cor de um sprite widget.
 
-### Foco e navegacao
+- [x] `SET WIDGET CLASS`
+  - Adiciona/remove classe ou tag visual generica para estilo.
 
-- [ ] `SET FOCUSED WIDGET`
-  - Define qual widget esta selecionado pelo controle/teclado.
-  - Entradas: `Widget`, `Scroll Into View`.
+- [x] `ANIMATE WIDGET`
+  - Aplica animacao generica: pulse, shake, fade, scale, move.
+  - Deve receber parametros, sem codificar casos especificos.
 
-- [ ] `GET FOCUSED WIDGET`
-  - Retorna o widget atualmente focado.
+## Foco e navegacao por teclado/gamepad
 
-- [ ] `MOVE GUI FOCUS`
+- [x] `SET FOCUSED WIDGET`
+  - Define qual widget esta focado.
+
+- [x] `GET FOCUSED WIDGET`
+  - Retorna o widget focado.
+
+- [x] `MOVE GUI FOCUS`
   - Move foco em `Up`, `Down`, `Left`, `Right`.
-  - Opcoes: `Wrap`, `Clamp`, `Skip Disabled`, `Skip Hidden`.
-  - Deve funcionar bem com grid layouts.
 
-- [ ] `SET DEFAULT FOCUS`
-  - Define foco inicial quando a interface abre.
+- [x] `SET DEFAULT FOCUS`
+  - Define foco inicial para uma UI.
 
-- [ ] `CLEAR GUI FOCUS`
+- [x] `CLEAR GUI FOCUS`
   - Remove foco atual.
 
-- [ ] `IS WIDGET FOCUSED`
-  - Retorna booleano para aplicar highlight ou logica condicional.
+- [x] `IS WIDGET FOCUSED`
+  - Retorna booleano para logica condicional.
 
-- [ ] `GET FOCUS NEIGHBOR`
-  - Retorna o proximo widget navegavel numa direcao sem mover ainda.
-  - Util para preview e som de bloqueio.
+- [x] `GET FOCUS NEIGHBOR`
+  - Retorna o proximo widget navegavel numa direcao sem mover foco.
 
-- [ ] `SET FOCUS NAVIGATION`
+- [x] `SET FOCUS NAVIGATION`
   - Define vizinhos manuais: `Up`, `Down`, `Left`, `Right`.
-  - Importante para menus que nao sao uma grade perfeita.
 
-### Acao de menu
+- [x] `SET FOCUS SCOPE`
+  - Restringe navegacao a um container/interface.
 
-- [ ] `ACTIVATE FOCUSED WIDGET`
-  - Simula confirmacao no widget focado.
-  - Deve disparar evento equivalente a `submit` ou `click`.
+- [x] `GET FOCUS SCOPE`
+  - Retorna o escopo atual de navegacao.
 
-- [ ] `ON GUI SUBMIT`
-  - Evento para quando o jogador confirma o widget focado.
-  - Deve funcionar com `Enter`, `Space`, `A / Cross` ou input action equivalente.
+## Eventos GUI genericos
 
-- [ ] `ON GUI CANCEL`
-  - Evento para voltar/fechar menu.
-  - Deve funcionar com `Esc`, `Backspace`, `B / Circle`.
+- [x] `ACTIVATE FOCUSED WIDGET`
+  - Envia `submit`, `click` ou outro estado para o widget focado.
 
-- [ ] `ON GUI NAVIGATE`
-  - Evento de navegacao com direcao.
-  - Saidas: `Direction`, `Focused Widget`, `Previous Widget`.
+- [x] `ON GUI SUBMIT`
+  - Evento generico de confirmacao em widget focado.
 
-- [ ] `ON GUI FOCUS CHANGED`
+- [x] `ON GUI CANCEL`
+  - Evento generico de cancelamento.
+
+- [x] `ON GUI NAVIGATE`
+  - Evento generico de navegacao com direcao.
+
+- [x] `ON GUI FOCUS CHANGED`
   - Evento quando o foco muda.
-  - Saidas: `Current Widget`, `Previous Widget`, `Direction`.
 
-### Input abstrato para teclado/gamepad
+- [x] `ON WIDGET CREATED`
+  - Evento generico disparado quando widget runtime e criado.
 
-- [ ] `INPUT ACTION`
-  - Lê uma acao abstrata, como `UI Up`, `UI Down`, `Confirm`, `Cancel`, `Menu`.
-  - Mais adequado que usar teclas fixas em presets.
+- [x] `ON WIDGET DESTROYED`
+  - Evento generico disparado quando widget runtime e removido.
 
-- [ ] `INPUT AXIS 2D`
-  - Retorna vetor de navegacao para d-pad, analogico ou WASD.
+## Input abstrato
 
-- [ ] `REPEAT INPUT`
-  - Controla repeticao de navegacao segurando direcional.
-  - Entradas: `Pressed`, `Initial Delay`, `Repeat Rate`.
+- [x] `INPUT ACTION`
+  - Le uma action abstrata configuravel, como `Confirm`, `Cancel`, `Up`, `Down`.
+  - Deve funcionar para teclado, gamepad ou outro backend de input.
 
-- [ ] `SET INPUT CONTEXT`
-  - Troca contexto para `Gameplay`, `Menu`, `Dialogue`, `Inventory`.
-  - Evita personagem andar enquanto menu esta aberto.
+- [x] `INPUT AXIS 2D`
+  - Retorna vetor 2D de uma action/axis abstrata.
 
-### Scroll, paginas e listas grandes
+- [x] `REPEAT INPUT`
+  - Gera repeticao controlada ao segurar um input.
 
-- [ ] `SCROLL WIDGET TO CHILD`
-  - Faz container scrollar ate o slot focado.
+- [x] `SET INPUT CONTEXT`
+  - Troca contexto ativo de input, como `Gameplay`, `UI`, `Paused`.
+  - Os nomes devem ser livres.
 
-- [ ] `SCROLL WIDGET BY PAGE`
-  - Page up/down para listas grandes.
+- [x] `GET INPUT CONTEXT`
+  - Retorna contexto ativo.
 
-- [ ] `GET VISIBLE CHILD RANGE`
-  - Retorna quais indices estao visiveis num container scrollavel.
+## Pilha/escopo de interfaces
 
-- [ ] `SET INVENTORY PAGE`
-  - Atalho para trocar paginas de slot quando o inventario e paginado.
+- [x] `PUSH UI CONTEXT`
+  - Abre/ativa um contexto de UI e guarda estado anterior.
 
-- [ ] `GET PAGE FROM INDEX`
-  - Calcula pagina/linha/coluna a partir de indice.
+- [x] `POP UI CONTEXT`
+  - Fecha contexto atual e restaura o anterior.
 
-### Menu stack JRPG
+- [x] `GET ACTIVE UI CONTEXT`
+  - Retorna o contexto de UI atual.
 
-- [ ] `PUSH MENU`
-  - Abre submenu e guarda foco anterior.
+- [x] `LOCK WIDGET GROUP`
+  - Restringe interacao/foco a um grupo/container.
 
-- [ ] `POP MENU`
-  - Fecha submenu e restaura foco anterior.
+## Status
 
-- [ ] `GET ACTIVE MENU`
-  - Retorna menu/interface atual.
-
-- [ ] `LOCK MENU GROUP`
-  - Restringe navegacao a um painel/submenu.
-
-### Feedback de console
-
-- [ ] `PLAY UI SOUND`
-  - Sons padrao: `Move`, `Confirm`, `Cancel`, `Error`.
-
-- [ ] `SET SELECTION CURSOR`
-  - Move um cursor visual para o widget focado.
-
-- [ ] `SHAKE / PULSE WIDGET`
-  - Feedback para item invalido, slot bloqueado ou erro.
-
-- [ ] `SHOW ITEM DETAILS`
-  - Atualiza painel de detalhes com dados do item focado.
-
-## Preset recomendado: inventario JRPG basico
-
-### Widgets
-
-- `InventoryRoot`
-- `InventoryGrid`
-- `SlotTemplate`
-- `DetailsPanel`
-- `ItemNameLabel`
-- `ItemDescriptionLabel`
-- `ItemStatsPanel`
-- `GoldLabel`
-- `CategoryTabs`
-- `SelectionCursor`
-
-### Variaveis
-
-- `items`: array de dicionarios.
-- `selectedIndex`: inteiro.
-- `focusedSlot`: widget.
-- `category`: string.
-- `columns`: inteiro.
-- `visibleRows`: inteiro.
-- `page`: inteiro.
-
-### Logics
-
-- `Inventory_Open.logic`
-- `Inventory_RebuildSlots.logic`
-- `Inventory_UpdateSlot.logic`
-- `Inventory_MoveFocus.logic`
-- `Inventory_Submit.logic`
-- `Inventory_Cancel.logic`
-- `Inventory_ShowDetails.logic`
-
-## Ordem sugerida de implementacao
-
-1. `CREATE WIDGET FROM TEMPLATE`, `CLONE WIDGET`, `DESTROY WIDGET`, `CLEAR WIDGET CHILDREN`.
-2. `SET WIDGET PARENT`, `GET WIDGET SIBLING INDEX`, `SET WIDGET DATA`, `GET WIDGET DATA`.
-3. `SET FOCUSED WIDGET`, `GET FOCUSED WIDGET`, `MOVE GUI FOCUS`, `ACTIVATE FOCUSED WIDGET`.
-4. `INPUT ACTION`, `INPUT AXIS 2D`, `REPEAT INPUT`, `SET INPUT CONTEXT`.
-5. `SCROLL WIDGET TO CHILD`, `PUSH MENU`, `POP MENU`, `ON GUI CANCEL`, `ON GUI FOCUS CHANGED`.
+Todos os nodes core/multiuso planejados nesta lista foram implementados.

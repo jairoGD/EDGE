@@ -2835,6 +2835,69 @@ export class NodeRegistry {
                     { id: 'index', label: 'Index', type: 'int' }
                 ]
             },
+            'EDGE-set-widget-sibling-index': {
+                type: 'EDGE-set-widget-sibling-index',
+                title: 'SET WIDGET SIBLING INDEX',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a widget to a new position among siblings with the same parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-grid-layout-settings': {
+                type: 'EDGE-set-grid-layout-settings',
+                title: 'SET GRID LAYOUT SETTINGS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Updates Grid Layout columns, spacing, padding and sizing at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Grid', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'constraint', label: 'Constraint', type: 'select', inline: true, options: ['fixed-columns', 'fixed-rows', 'flexible'], defaultValue: 'fixed-columns' },
+                    { id: 'constraintCount', label: 'Count', type: 'int', inline: true, defaultValue: 4, min: 1 },
+                    { id: 'startAxis', label: 'Axis', type: 'select', inline: true, options: ['horizontal', 'vertical'], defaultValue: 'horizontal' },
+                    { id: 'startCorner', label: 'Corner', type: 'select', inline: true, options: ['top-left', 'top-right', 'bottom-left', 'bottom-right'], defaultValue: 'top-left' },
+                    { id: 'childSizing', label: 'Sizing', type: 'select', inline: true, options: ['stretch', 'contain', 'none'], defaultValue: 'contain' },
+                    { id: 'spacingX', label: 'Gap X', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'spacingY', label: 'Gap Y', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingLeft', label: 'Pad L', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingTop', label: 'Pad T', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingRight', label: 'Pad R', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingBottom', label: 'Pad B', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'containWidth', label: 'Cell W', type: 'float', inline: true, defaultValue: 100 },
+                    { id: 'containHeight', label: 'Cell H', type: 'float', inline: true, defaultValue: 100 },
+                    { id: 'scrollbarSide', label: 'Scroll', type: 'select', inline: true, options: ['none', 'right', 'left', 'up', 'down'], defaultValue: 'right' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-refresh-widget-layout': {
+                type: 'EDGE-refresh-widget-layout',
+                title: 'REFRESH WIDGET LAYOUT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Forces the GUI layout to rebuild after runtime changes.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
             'EDGE-set-widget-data': {
                 type: 'EDGE-set-widget-data',
                 title: 'SET WIDGET DATA',
@@ -2880,6 +2943,687 @@ export class NodeRegistry {
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'key', label: 'Key', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-rect': {
+                type: 'EDGE-get-widget-rect',
+                title: 'GET WIDGET RECT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns a widget local rect in GUI space.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'rect', label: 'Rect', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'size', label: 'Size', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'width', label: 'Width', type: 'float' },
+                    { id: 'height', label: 'Height', type: 'float' }
+                ]
+            },
+            'EDGE-get-widget-screen-rect': {
+                type: 'EDGE-get-widget-screen-rect',
+                title: 'GET WIDGET SCREEN RECT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns a widget rect after runtime layout and scrolling.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'rect', label: 'Rect', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'size', label: 'Size', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'width', label: 'Width', type: 'float' },
+                    { id: 'height', label: 'Height', type: 'float' }
+                ]
+            },
+            'EDGE-scroll-widget-to-child': {
+                type: 'EDGE-scroll-widget-to-child',
+                title: 'SCROLL WIDGET TO CHILD',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Scrolls a container until a child widget is visible.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Container', type: 'object' },
+                    { id: 'widgetId', label: 'Container ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'child', label: 'Child', type: 'object' },
+                    { id: 'childId', label: 'Child ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'align', label: 'Align', type: 'select', inline: true, options: ['nearest', 'center'], defaultValue: 'nearest' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-scroll-widget-by': {
+                type: 'EDGE-scroll-widget-by',
+                title: 'SCROLL WIDGET BY',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a scrollable widget by pixels or pages.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['pixels', 'page'], defaultValue: 'pixels' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-scroll': {
+                type: 'EDGE-get-widget-scroll',
+                title: 'GET WIDGET SCROLL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns scroll position, maximum scroll and percentages.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'scroll', label: 'Scroll', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'max', label: 'Max', type: 'vec2' },
+                    { id: 'percent', label: 'Percent', type: 'vec2' }
+                ]
+            },
+            'EDGE-set-widget-scroll': {
+                type: 'EDGE-set-widget-scroll',
+                title: 'SET WIDGET SCROLL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets a scrollable widget position in pixels or percent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['pixels', 'percent'], defaultValue: 'pixels' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-visible-child-range': {
+                type: 'EDGE-get-visible-child-range',
+                title: 'GET VISIBLE CHILD RANGE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns which direct children are visible inside a scroll viewport.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'start', label: 'Start', type: 'int' },
+                    { id: 'end', label: 'End', type: 'int' },
+                    { id: 'count', label: 'Count', type: 'int' },
+                    { id: 'visible', label: 'Visible', type: 'array' }
+                ]
+            },
+            'EDGE-bind-widget-field': {
+                type: 'EDGE-bind-widget-field',
+                title: 'BIND WIDGET FIELD',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Maps a data key to a widget field for later Apply Data.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'sourceKey', label: 'Source', type: 'string', inline: true },
+                    { id: 'targetField', label: 'Field', type: 'string', inline: true, defaultValue: 'text' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-apply-data-to-widget': {
+                type: 'EDGE-apply-data-to-widget',
+                title: 'APPLY DATA TO WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Applies dictionary data to widget fields or saved bindings.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'data', label: 'Data', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-format-text': {
+                type: 'EDGE-format-text',
+                title: 'FORMAT TEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Builds text by replacing {keys} with values from an object.',
+                inputs: [
+                    { id: 'template', label: 'Template', type: 'string', inline: true, defaultValue: '{name}' },
+                    { id: 'values', label: 'Values', type: 'object' },
+                    { id: 'fallback', label: 'Fallback', type: 'string', inline: true, defaultValue: '' }
+                ],
+                outputs: [
+                    { id: 'text', label: 'Text', type: 'string' }
+                ]
+            },
+            'EDGE-set-widget-style-state': {
+                type: 'EDGE-set-widget-style-state',
+                title: 'SET WIDGET STYLE STATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores a style state name on a widget for CSS or logic.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'state', label: 'State', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-color': {
+                type: 'EDGE-set-widget-color',
+                title: 'SET WIDGET COLOR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a widget color field at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'field', label: 'Field', type: 'select', inline: true, options: ['backgroundColor', 'color', 'borderColor', 'fillColor', 'checkedColor', 'uncheckedColor'], defaultValue: 'backgroundColor' },
+                    { id: 'color', label: 'Color', type: 'string', inline: true, defaultValue: '#ffffff' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-opacity': {
+                type: 'EDGE-set-widget-opacity',
+                title: 'SET WIDGET OPACITY',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a widget opacity from 0 to 1.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'opacity', label: 'Opacity', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-sprite-tint': {
+                type: 'EDGE-set-widget-sprite-tint',
+                title: 'SET WIDGET SPRITE TINT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores and applies a runtime tint color for sprite widgets.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Sprite', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'color', label: 'Color', type: 'string', inline: true, defaultValue: '#ffffff' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-class': {
+                type: 'EDGE-set-widget-class',
+                title: 'SET WIDGET CLASS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Assigns custom CSS classes to a widget element.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'className', label: 'Class', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-animate-widget': {
+                type: 'EDGE-animate-widget',
+                title: 'ANIMATE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Animates widget position, scale or opacity over time.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true },
+                    { id: 'y', label: 'Y', type: 'float', inline: true },
+                    { id: 'opacity', label: 'Opacity', type: 'float', inline: true },
+                    { id: 'scaleX', label: 'Scale X', type: 'float', inline: true },
+                    { id: 'scaleY', label: 'Scale Y', type: 'float', inline: true },
+                    { id: 'duration', label: 'Duration', type: 'float', inline: true, defaultValue: 0.25 },
+                    { id: 'easing', label: 'Easing', type: 'select', inline: true, options: ['linear', 'smooth'], defaultValue: 'smooth' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-focused-widget': {
+                type: 'EDGE-set-focused-widget',
+                title: 'SET FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets the current GUI keyboard/gamepad focus.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focused-widget': {
+                type: 'EDGE-get-focused-widget',
+                title: 'GET FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget currently selected by GUI focus.',
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-move-gui-focus': {
+                type: 'EDGE-move-gui-focus',
+                title: 'MOVE GUI FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves GUI focus in a direction for keyboard/gamepad navigation.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'direction', label: 'Direction', type: 'select', inline: true, options: ['left', 'right', 'up', 'down'], defaultValue: 'right' },
+                    { id: 'wrap', label: 'Wrap', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-set-default-focus': {
+                type: 'EDGE-set-default-focus',
+                title: 'SET DEFAULT FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores the widget that should receive focus first.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-clear-gui-focus': {
+                type: 'EDGE-clear-gui-focus',
+                title: 'CLEAR GUI FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Clears the current GUI keyboard/gamepad focus.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-is-widget-focused': {
+                type: 'EDGE-is-widget-focused',
+                title: 'IS WIDGET FOCUSED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Checks whether a widget is the current GUI focus.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'focused', label: 'Focused', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focus-neighbor': {
+                type: 'EDGE-get-focus-neighbor',
+                title: 'GET FOCUS NEIGHBOR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Finds the next focusable widget in a direction without moving focus.',
+                inputs: [
+                    { id: 'direction', label: 'Direction', type: 'select', inline: true, options: ['left', 'right', 'up', 'down'], defaultValue: 'right' },
+                    { id: 'wrap', label: 'Wrap', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-activate-focused-widget': {
+                type: 'EDGE-activate-focused-widget',
+                title: 'ACTIVATE FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Submits or activates the currently focused widget.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['submit', 'click', 'cancel'], defaultValue: 'submit' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-on-gui-submit': {
+                type: 'EDGE-on-gui-submit',
+                title: 'ON GUI SUBMIT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when a focused widget is submitted by keyboard/gamepad logic.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-gui-cancel': {
+                type: 'EDGE-on-gui-cancel',
+                title: 'ON GUI CANCEL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI logic sends a cancel action.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-gui-focus-changed': {
+                type: 'EDGE-on-gui-focus-changed',
+                title: 'ON GUI FOCUS CHANGED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI focus changes to another widget.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'previousWidget', label: 'Previous', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-set-focus-navigation': {
+                type: 'EDGE-set-focus-navigation',
+                title: 'SET FOCUS NAVIGATION',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets explicit focus neighbors for keyboard/gamepad navigation.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'left', label: 'Left', type: 'object' },
+                    { id: 'leftId', label: 'Left ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'right', label: 'Right', type: 'object' },
+                    { id: 'rightId', label: 'Right ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'up', label: 'Up', type: 'object' },
+                    { id: 'upId', label: 'Up ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'down', label: 'Down', type: 'object' },
+                    { id: 'downId', label: 'Down ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-focus-scope': {
+                type: 'EDGE-set-focus-scope',
+                title: 'SET FOCUS SCOPE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Limits GUI focus movement to one widget hierarchy.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focus-scope': {
+                type: 'EDGE-get-focus-scope',
+                title: 'GET FOCUS SCOPE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the current GUI focus scope widget.',
+                outputs: [
+                    { id: 'scope', label: 'Scope', type: 'object' }
+                ]
+            },
+            'EDGE-on-gui-navigate': {
+                type: 'EDGE-on-gui-navigate',
+                title: 'ON GUI NAVIGATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI focus moves by navigation logic.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'previousWidget', label: 'Previous', type: 'object' },
+                    { id: 'action', label: 'Direction', type: 'string' }
+                ]
+            },
+            'EDGE-on-widget-created': {
+                type: 'EDGE-on-widget-created',
+                title: 'ON WIDGET CREATED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires after a runtime widget is created.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-widget-destroyed': {
+                type: 'EDGE-on-widget-destroyed',
+                title: 'ON WIDGET DESTROYED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires before a runtime widget is removed.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-input-action': {
+                type: 'EDGE-input-action',
+                title: 'INPUT ACTION',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a named input action or common UI action alias.',
+                inputs: [
+                    { id: 'action', label: 'Action', type: 'string', inline: true, defaultValue: 'submit' },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['down', 'pressed', 'released'], defaultValue: 'pressed' }
+                ],
+                outputs: [
+                    { id: 'active', label: 'Active', type: 'boolean' }
+                ]
+            },
+            'EDGE-input-axis-2d': {
+                type: 'EDGE-input-axis-2d',
+                title: 'INPUT AXIS 2D',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a 2D input axis for menu navigation.',
+                inputs: [
+                    { id: 'axis', label: 'Axis', type: 'string', inline: true },
+                    { id: 'left', label: 'Left', type: 'string', inline: true, defaultValue: 'left' },
+                    { id: 'right', label: 'Right', type: 'string', inline: true, defaultValue: 'right' },
+                    { id: 'up', label: 'Up', type: 'string', inline: true, defaultValue: 'up' },
+                    { id: 'down', label: 'Down', type: 'string', inline: true, defaultValue: 'down' }
+                ],
+                outputs: [
+                    { id: 'axis', label: 'Axis', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-repeat-input': {
+                type: 'EDGE-repeat-input',
+                title: 'REPEAT INPUT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Creates repeat pulses while an input action is held.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'action', label: 'Action', type: 'string', inline: true, defaultValue: 'down' },
+                    { id: 'initialDelay', label: 'Delay ms', type: 'float', inline: true, defaultValue: 350 },
+                    { id: 'interval', label: 'Interval ms', type: 'float', inline: true, defaultValue: 80 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Pulse', type: 'exec' },
+                    { id: 'active', label: 'Active', type: 'boolean' },
+                    { id: 'pulse', label: 'Pulse', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-input-context': {
+                type: 'EDGE-set-input-context',
+                title: 'SET INPUT CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets the current UI input context name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string', inline: true, defaultValue: 'default' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-input-context': {
+                type: 'EDGE-get-input-context',
+                title: 'GET INPUT CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the current UI input context name.',
+                outputs: [
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-push-ui-context': {
+                type: 'EDGE-push-ui-context',
+                title: 'PUSH UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Pushes a UI context on the active context stack.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-pop-ui-context': {
+                type: 'EDGE-pop-ui-context',
+                title: 'POP UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Pops the active UI context, optionally matching a name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Expected', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-get-active-ui-context': {
+                type: 'EDGE-get-active-ui-context',
+                title: 'GET ACTIVE UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the top UI context on the stack.',
+                outputs: [
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-lock-widget-group': {
+                type: 'EDGE-lock-widget-group',
+                title: 'LOCK WIDGET GROUP',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Locks focus navigation to one widget group.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scope', label: 'Group', type: 'object' },
+                    { id: 'scopeId', label: 'Group ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },

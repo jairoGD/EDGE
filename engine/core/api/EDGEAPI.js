@@ -565,6 +565,34 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
     }
 
+    getWidgetRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    getWidgetScreenRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScreenRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    scrollWidgetToChild(ref, childRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetToChild(ref, childRef, options || {}) : false;
+    }
+
+    scrollWidgetBy(ref, dx = 0, dy = 0, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetBy(ref, dx, dy, options || {}) : false;
+    }
+
+    getWidgetScroll(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScroll(ref) : { x: 0, y: 0, maxX: 0, maxY: 0, percentX: 0, percentY: 0 };
+    }
+
+    setWidgetScroll(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetScroll(ref, options || {}) : false;
+    }
+
+    getVisibleChildRange(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getVisibleChildRange(ref) : { start: -1, end: -1, count: 0, visible: [] };
+    }
+
     createWidget(options) {
         return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
     }
@@ -593,6 +621,18 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetSiblingIndex(ref) : -1;
     }
 
+    setWidgetSiblingIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetSiblingIndexRuntime(ref, index) : false;
+    }
+
+    setGridLayoutSettings(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setGridLayoutSettingsRuntime(ref, options || {}) : false;
+    }
+
+    refreshWidgetLayout(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
+    }
+
     setWidgetData(ref, key, value) {
         return this.engine.guiManager ? this.engine.guiManager.setWidgetRuntimeData(ref, key, value) : false;
     }
@@ -603,6 +643,106 @@ export class EDGEAPI {
 
     clearWidgetData(ref, key = '') {
         return this.engine.guiManager ? this.engine.guiManager.clearWidgetRuntimeData(ref, key) : false;
+    }
+
+    bindWidgetField(ref, sourceKey, targetField) {
+        return this.engine.guiManager ? this.engine.guiManager.bindWidgetField(ref, sourceKey, targetField) : false;
+    }
+
+    applyDataToWidget(ref, data) {
+        return this.engine.guiManager ? this.engine.guiManager.applyDataToWidget(ref, data || {}) : false;
+    }
+
+    setWidgetStyleState(ref, state) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetStyleState(ref, state) : false;
+    }
+
+    setWidgetColor(ref, field, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetColor(ref, field, color) : false;
+    }
+
+    setWidgetOpacity(ref, opacity) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetValue(ref, 'Opacity', opacity) : false;
+    }
+
+    setSpriteWidgetTint(ref, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTint(ref, color) : false;
+    }
+
+    setWidgetClass(ref, className) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetClass(ref, className) : false;
+    }
+
+    animateWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.animateWidgetRuntime(ref, options || {}) : false;
+    }
+
+    setFocusedWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusedWidget(ref, options || {}) : false;
+    }
+
+    getFocusedWidget() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusedWidget() : null;
+    }
+
+    clearGuiFocus() {
+        return this.engine.guiManager ? this.engine.guiManager.clearGuiFocus() : false;
+    }
+
+    setDefaultFocus(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.setDefaultFocus(ref) : false;
+    }
+
+    setFocusNavigation(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusNavigation(ref, options || {}) : false;
+    }
+
+    setFocusScope(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusScope(ref) : false;
+    }
+
+    getFocusScope() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusScope() : null;
+    }
+
+    isWidgetFocused(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetFocused(ref) : false;
+    }
+
+    getFocusNeighbor(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusNeighbor(direction, options || {}) : null;
+    }
+
+    moveGuiFocus(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.moveGuiFocus(direction, options || {}) : null;
+    }
+
+    activateFocusedWidget(state = 'submit') {
+        return this.engine.guiManager ? this.engine.guiManager.activateFocusedWidget(state) : false;
+    }
+
+    setInputContext(name = 'default') {
+        return this.engine.guiManager ? this.engine.guiManager.setInputContext(name) : false;
+    }
+
+    getInputContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getInputContext() : 'default';
+    }
+
+    pushUiContext(name) {
+        return this.engine.guiManager ? this.engine.guiManager.pushUiContext(name) : false;
+    }
+
+    popUiContext(expectedName = '') {
+        return this.engine.guiManager ? this.engine.guiManager.popUiContext(expectedName) : '';
+    }
+
+    getActiveUiContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getActiveUiContext() : '';
+    }
+
+    lockWidgetGroup(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.lockWidgetGroup(ref) : false;
     }
 
     setWidgetText(ref, text) {
