@@ -1,0 +1,703 @@
+{
+  "states": [
+    {
+      "id": "state_inventory_main",
+      "name": "Main",
+      "color": "#3498db",
+      "nodes": [
+        {
+          "id": "n_start",
+          "type": "EDGE-start",
+          "x": 20,
+          "y": 40,
+          "data": {}
+        },
+        {
+          "id": "n_reset_inventory",
+          "type": "EDGE-set-global-var",
+          "x": 250,
+          "y": 40,
+          "data": {
+            "varName": "inventoryItems",
+            "operation": "Assign",
+            "value": []
+          }
+        },
+        {
+          "id": "n_clear_slots_loop",
+          "type": "EDGE-for-each",
+          "x": 520,
+          "y": 40,
+          "data": {
+            "useRange": true,
+            "start": 0,
+            "end": 7,
+            "step": 1
+          }
+        },
+        {
+          "id": "n_clear_slot_index_values",
+          "type": "EDGE-dict-set",
+          "x": 790,
+          "y": 20,
+          "data": {
+            "dict": {},
+            "key": "index"
+          }
+        },
+        {
+          "id": "n_clear_icon_id",
+          "type": "EDGE-format-text",
+          "x": 1050,
+          "y": -55,
+          "data": {
+            "template": "slot_{index}_icon",
+            "fallback": ""
+          }
+        },
+        {
+          "id": "n_clear_count_id",
+          "type": "EDGE-format-text",
+          "x": 1050,
+          "y": 90,
+          "data": {
+            "template": "slot_{index}_count",
+            "fallback": ""
+          }
+        },
+        {
+          "id": "n_hide_slot_icon",
+          "type": "EDGE-set-widget-visible",
+          "x": 1300,
+          "y": -30,
+          "data": {
+            "visible": false
+          }
+        },
+        {
+          "id": "n_hide_slot_count",
+          "type": "EDGE-set-widget-visible",
+          "x": 1540,
+          "y": -30,
+          "data": {
+            "visible": false
+          }
+        },
+        {
+          "id": "n_clear_slot_count_text",
+          "type": "EDGE-set-widget-text",
+          "x": 1780,
+          "y": -30,
+          "data": {
+            "text": ""
+          }
+        },
+        {
+          "id": "n_receive",
+          "type": "EDGE-receive-message",
+          "x": 20,
+          "y": 330,
+          "data": {
+            "messageName": "inventory.pickup"
+          }
+        },
+        {
+          "id": "n_get_inventory",
+          "type": "EDGE-get-global-var",
+          "x": 250,
+          "y": 330,
+          "data": {
+            "varName": "inventoryItems"
+          }
+        },
+        {
+          "id": "n_pickup_id",
+          "type": "EDGE-dict-get",
+          "x": 250,
+          "y": 470,
+          "data": {
+            "key": "id",
+            "defaultValue": ""
+          }
+        },
+        {
+          "id": "n_find_stack",
+          "type": "EDGE-array-find-by-key",
+          "x": 520,
+          "y": 350,
+          "data": {
+            "key": "id"
+          }
+        },
+        {
+          "id": "n_branch_found",
+          "type": "EDGE-branch",
+          "x": 790,
+          "y": 350,
+          "data": {}
+        },
+        {
+          "id": "n_pickup_qty",
+          "type": "EDGE-dict-get",
+          "x": 1030,
+          "y": 240,
+          "data": {
+            "key": "qty",
+            "defaultValue": 1
+          }
+        },
+        {
+          "id": "n_increment_qty",
+          "type": "EDGE-dict-increment",
+          "x": 1270,
+          "y": 300,
+          "data": {
+            "key": "qty"
+          }
+        },
+        {
+          "id": "n_dirty_item_existing",
+          "type": "EDGE-set-global-var",
+          "x": 1510,
+          "y": 300,
+          "data": {
+            "varName": "inventoryDirtyItem",
+            "operation": "Assign"
+          }
+        },
+        {
+          "id": "n_dirty_index_existing",
+          "type": "EDGE-set-global-var",
+          "x": 1750,
+          "y": 300,
+          "data": {
+            "varName": "inventoryDirtyIndex",
+            "operation": "Assign"
+          }
+        },
+        {
+          "id": "n_push_new_item",
+          "type": "EDGE-array-push",
+          "x": 1030,
+          "y": 585,
+          "data": {}
+        },
+        {
+          "id": "n_store_inventory",
+          "type": "EDGE-set-global-var",
+          "x": 1270,
+          "y": 585,
+          "data": {
+            "varName": "inventoryItems",
+            "operation": "Assign"
+          }
+        },
+        {
+          "id": "n_new_index",
+          "type": "EDGE-sub",
+          "x": 1510,
+          "y": 665,
+          "data": {
+            "b": 1
+          }
+        },
+        {
+          "id": "n_dirty_item_new",
+          "type": "EDGE-set-global-var",
+          "x": 1510,
+          "y": 545,
+          "data": {
+            "varName": "inventoryDirtyItem",
+            "operation": "Assign"
+          }
+        },
+        {
+          "id": "n_dirty_index_new",
+          "type": "EDGE-set-global-var",
+          "x": 1750,
+          "y": 585,
+          "data": {
+            "varName": "inventoryDirtyIndex",
+            "operation": "Assign"
+          }
+        },
+        {
+          "id": "n_get_dirty_index",
+          "type": "EDGE-get-global-var",
+          "x": 2050,
+          "y": 420,
+          "data": {
+            "varName": "inventoryDirtyIndex"
+          }
+        },
+        {
+          "id": "n_get_dirty_item",
+          "type": "EDGE-get-global-var",
+          "x": 2050,
+          "y": 560,
+          "data": {
+            "varName": "inventoryDirtyItem"
+          }
+        },
+        {
+          "id": "n_render_slot_index_values",
+          "type": "EDGE-dict-set",
+          "x": 2300,
+          "y": 420,
+          "data": {
+            "dict": {},
+            "key": "index"
+          }
+        },
+        {
+          "id": "n_render_icon_id",
+          "type": "EDGE-format-text",
+          "x": 2560,
+          "y": 340,
+          "data": {
+            "template": "slot_{index}_icon",
+            "fallback": ""
+          }
+        },
+        {
+          "id": "n_render_count_id",
+          "type": "EDGE-format-text",
+          "x": 2560,
+          "y": 485,
+          "data": {
+            "template": "slot_{index}_count",
+            "fallback": ""
+          }
+        },
+        {
+          "id": "n_item_icon",
+          "type": "EDGE-dict-get",
+          "x": 2560,
+          "y": 630,
+          "data": {
+            "key": "icon",
+            "defaultValue": ""
+          }
+        },
+        {
+          "id": "n_item_qty",
+          "type": "EDGE-dict-get",
+          "x": 2560,
+          "y": 770,
+          "data": {
+            "key": "qty",
+            "defaultValue": 0
+          }
+        },
+        {
+          "id": "n_show_item_icon",
+          "type": "EDGE-set-widget-visible",
+          "x": 2810,
+          "y": 360,
+          "data": {
+            "visible": true
+          }
+        },
+        {
+          "id": "n_show_item_count",
+          "type": "EDGE-set-widget-visible",
+          "x": 3050,
+          "y": 360,
+          "data": {
+            "visible": true
+          }
+        },
+        {
+          "id": "n_set_item_icon",
+          "type": "EDGE-gui-sprite",
+          "x": 3290,
+          "y": 360,
+          "data": {
+            "action": "SET SPRITE"
+          }
+        },
+        {
+          "id": "n_set_item_count",
+          "type": "EDGE-set-widget-text",
+          "x": 3530,
+          "y": 360,
+          "data": {}
+        }
+      ],
+      "links": [
+        {
+          "id": "l_start_reset_inventory",
+          "sNode": "n_start",
+          "sPort": "execOut",
+          "tNode": "n_reset_inventory",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_reset_inventory_clear_loop",
+          "sNode": "n_reset_inventory",
+          "sPort": "execOut",
+          "tNode": "n_clear_slots_loop",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_clear_loop_exec_values",
+          "sNode": "n_clear_slots_loop",
+          "sPort": "loop",
+          "tNode": "n_clear_slot_index_values",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_clear_loop_index_value",
+          "sNode": "n_clear_slots_loop",
+          "sPort": "item",
+          "tNode": "n_clear_slot_index_values",
+          "tPort": "value"
+        },
+        {
+          "id": "l_clear_values_icon_id",
+          "sNode": "n_clear_slot_index_values",
+          "sPort": "dictOut",
+          "tNode": "n_clear_icon_id",
+          "tPort": "values"
+        },
+        {
+          "id": "l_clear_values_count_id",
+          "sNode": "n_clear_slot_index_values",
+          "sPort": "dictOut",
+          "tNode": "n_clear_count_id",
+          "tPort": "values"
+        },
+        {
+          "id": "l_clear_values_hide_icon_exec",
+          "sNode": "n_clear_slot_index_values",
+          "sPort": "execOut",
+          "tNode": "n_hide_slot_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_clear_icon_id_to_hide",
+          "sNode": "n_clear_icon_id",
+          "sPort": "text",
+          "tNode": "n_hide_slot_icon",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_hide_icon_to_hide_count",
+          "sNode": "n_hide_slot_icon",
+          "sPort": "execOut",
+          "tNode": "n_hide_slot_count",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_clear_count_id_to_hide",
+          "sNode": "n_clear_count_id",
+          "sPort": "text",
+          "tNode": "n_hide_slot_count",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_hide_count_to_clear_text",
+          "sNode": "n_hide_slot_count",
+          "sPort": "execOut",
+          "tNode": "n_clear_slot_count_text",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_clear_count_id_to_clear_text",
+          "sNode": "n_clear_count_id",
+          "sPort": "text",
+          "tNode": "n_clear_slot_count_text",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_receive_find_exec",
+          "sNode": "n_receive",
+          "sPort": "execOut",
+          "tNode": "n_branch_found",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_inventory_to_find_array",
+          "sNode": "n_get_inventory",
+          "sPort": "value",
+          "tNode": "n_find_stack",
+          "tPort": "array"
+        },
+        {
+          "id": "l_receive_to_pickup_id",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_pickup_id",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_pickup_id_to_find_value",
+          "sNode": "n_pickup_id",
+          "sPort": "output",
+          "tNode": "n_find_stack",
+          "tPort": "value"
+        },
+        {
+          "id": "l_find_found_to_branch",
+          "sNode": "n_find_stack",
+          "sPort": "found",
+          "tNode": "n_branch_found",
+          "tPort": "condition"
+        },
+        {
+          "id": "l_found_to_increment",
+          "sNode": "n_branch_found",
+          "sPort": "true",
+          "tNode": "n_increment_qty",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_find_item_to_increment_dict",
+          "sNode": "n_find_stack",
+          "sPort": "item",
+          "tNode": "n_increment_qty",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_receive_to_pickup_qty",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_pickup_qty",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_pickup_qty_to_increment_amount",
+          "sNode": "n_pickup_qty",
+          "sPort": "output",
+          "tNode": "n_increment_qty",
+          "tPort": "amount"
+        },
+        {
+          "id": "l_increment_to_dirty_item_existing",
+          "sNode": "n_increment_qty",
+          "sPort": "execOut",
+          "tNode": "n_dirty_item_existing",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_increment_dict_to_dirty_item_existing",
+          "sNode": "n_increment_qty",
+          "sPort": "dictOut",
+          "tNode": "n_dirty_item_existing",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dirty_item_existing_to_dirty_index",
+          "sNode": "n_dirty_item_existing",
+          "sPort": "execOut",
+          "tNode": "n_dirty_index_existing",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_find_index_to_dirty_index_existing",
+          "sNode": "n_find_stack",
+          "sPort": "index",
+          "tNode": "n_dirty_index_existing",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dirty_index_existing_to_render",
+          "sNode": "n_dirty_index_existing",
+          "sPort": "execOut",
+          "tNode": "n_render_slot_index_values",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_not_found_to_push",
+          "sNode": "n_branch_found",
+          "sPort": "false",
+          "tNode": "n_push_new_item",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_inventory_to_push_array",
+          "sNode": "n_get_inventory",
+          "sPort": "value",
+          "tNode": "n_push_new_item",
+          "tPort": "array"
+        },
+        {
+          "id": "l_receive_content_to_push",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_push_new_item",
+          "tPort": "value"
+        },
+        {
+          "id": "l_push_to_store",
+          "sNode": "n_push_new_item",
+          "sPort": "execOut",
+          "tNode": "n_store_inventory",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_push_array_to_store",
+          "sNode": "n_push_new_item",
+          "sPort": "arrayOut",
+          "tNode": "n_store_inventory",
+          "tPort": "value"
+        },
+        {
+          "id": "l_store_to_dirty_item_new",
+          "sNode": "n_store_inventory",
+          "sPort": "execOut",
+          "tNode": "n_dirty_item_new",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_receive_content_to_dirty_item_new",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_dirty_item_new",
+          "tPort": "value"
+        },
+        {
+          "id": "l_push_length_to_new_index",
+          "sNode": "n_push_new_item",
+          "sPort": "length",
+          "tNode": "n_new_index",
+          "tPort": "a"
+        },
+        {
+          "id": "l_dirty_item_new_to_dirty_index",
+          "sNode": "n_dirty_item_new",
+          "sPort": "execOut",
+          "tNode": "n_dirty_index_new",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_new_index_to_dirty_index_new",
+          "sNode": "n_new_index",
+          "sPort": "output",
+          "tNode": "n_dirty_index_new",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dirty_index_new_to_render",
+          "sNode": "n_dirty_index_new",
+          "sPort": "execOut",
+          "tNode": "n_render_slot_index_values",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dirty_index_to_values",
+          "sNode": "n_get_dirty_index",
+          "sPort": "value",
+          "tNode": "n_render_slot_index_values",
+          "tPort": "value"
+        },
+        {
+          "id": "l_render_values_icon_id",
+          "sNode": "n_render_slot_index_values",
+          "sPort": "dictOut",
+          "tNode": "n_render_icon_id",
+          "tPort": "values"
+        },
+        {
+          "id": "l_render_values_count_id",
+          "sNode": "n_render_slot_index_values",
+          "sPort": "dictOut",
+          "tNode": "n_render_count_id",
+          "tPort": "values"
+        },
+        {
+          "id": "l_dirty_item_to_icon",
+          "sNode": "n_get_dirty_item",
+          "sPort": "value",
+          "tNode": "n_item_icon",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_dirty_item_to_qty",
+          "sNode": "n_get_dirty_item",
+          "sPort": "value",
+          "tNode": "n_item_qty",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_render_values_show_icon_exec",
+          "sNode": "n_render_slot_index_values",
+          "sPort": "execOut",
+          "tNode": "n_show_item_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_render_icon_id_show",
+          "sNode": "n_render_icon_id",
+          "sPort": "text",
+          "tNode": "n_show_item_icon",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_show_icon_show_count",
+          "sNode": "n_show_item_icon",
+          "sPort": "execOut",
+          "tNode": "n_show_item_count",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_render_count_id_show",
+          "sNode": "n_render_count_id",
+          "sPort": "text",
+          "tNode": "n_show_item_count",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_show_count_set_icon",
+          "sNode": "n_show_item_count",
+          "sPort": "execOut",
+          "tNode": "n_set_item_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_render_icon_id_set_sprite_widget",
+          "sNode": "n_render_icon_id",
+          "sPort": "text",
+          "tNode": "n_set_item_icon",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_item_icon_to_sprite_path",
+          "sNode": "n_item_icon",
+          "sPort": "output",
+          "tNode": "n_set_item_icon",
+          "tPort": "spritePath"
+        },
+        {
+          "id": "l_set_icon_set_count",
+          "sNode": "n_set_item_icon",
+          "sPort": "execOut",
+          "tNode": "n_set_item_count",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_render_count_id_set_text_widget",
+          "sNode": "n_render_count_id",
+          "sPort": "text",
+          "tNode": "n_set_item_count",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_item_qty_to_count_text",
+          "sNode": "n_item_qty",
+          "sPort": "output",
+          "tNode": "n_set_item_count",
+          "tPort": "text"
+        }
+      ],
+      "comment": "Dirty-slot stackable inventory: find stack by id, increment qty or push new item, then update only the changed slot."
+    }
+  ],
+  "activeStateId": "state_inventory_main",
+  "startupStateId": "state_inventory_main",
+  "transform": {
+    "x": 80,
+    "y": 70,
+    "zoom": 0.75
+  }
+}

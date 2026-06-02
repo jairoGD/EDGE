@@ -6,9 +6,9 @@ import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=10';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=2';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=4';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=3';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=6';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
@@ -106,6 +106,7 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-mouse-over',
     'EDGE-get-screen-position',
     'EDGE-send-message',
+    'EDGE-send-widget-message',
     'EDGE-receive-message',
     'EDGE-on-screen',
     // Interpreter-only nodes for now (new utility/runtime-heavy behavior).
@@ -4677,7 +4678,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-distance', 'EDGE-lerp-float', 'EDGE-lerp-vector',
                         'EDGE-random-int', 'EDGE-random-float', 'EDGE-normalize-vector',
                         'EDGE-vector-length', 'EDGE-dot-product', 'EDGE-get-active-camera',
-                        'EDGE-array-length', 'EDGE-array-get', 'EDGE-array-contains', 'EDGE-array-index-of',
+                        'EDGE-array-length', 'EDGE-array-get', 'EDGE-array-get-safe', 'EDGE-array-contains', 'EDGE-array-index-of', 'EDGE-array-find-by-key',
                         'EDGE-array-slice', 'EDGE-array-concat', 'EDGE-array-filter', 'EDGE-array-map',
                         'EDGE-array-sort', 'EDGE-array-shuffle', 'EDGE-array-reverse', 'EDGE-array-unique',
                         'EDGE-dict-get', 'EDGE-dict-has-key', 'EDGE-dict-keys', 'EDGE-dict-values', 'EDGE-dict-length',

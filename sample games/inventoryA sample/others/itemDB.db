@@ -1,0 +1,58 @@
+[
+  {
+    "id": 1,
+    "itemId": "apple",
+    "name": "Apple",
+    "icon": "textures/itemIcons/apple.png",
+    "maxStack": 99,
+    "description": "Sample Apple pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 2,
+    "itemId": "potion",
+    "name": "Potion",
+    "icon": "textures/itemIcons/potion.png",
+    "maxStack": 99,
+    "description": "Sample Potion pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 3,
+    "itemId": "sword",
+    "name": "Sword",
+    "icon": "textures/itemIcons/sword.png",
+    "maxStack": 99,
+    "description": "Sample Sword pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 4,
+    "itemId": "shield",
+    "name": "Shield",
+    "icon": "textures/itemIcons/shield.png",
+    "maxStack": 99,
+    "description": "Sample Shield pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 5,
+    "itemId": "helmet",
+    "name": "Helmet",
+    "icon": "textures/itemIcons/helmet.png",
+    "maxStack": 99,
+    "description": "Sample Helmet pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 6,
+    "itemId": "meat",
+    "name": "Meat",
+    "icon": "textures/itemIcons/meat.png",
+    "maxStack": 99,
+    "description": "Sample Meat pickup used by the node-based inventory demo."
+  },
+  {
+    "id": 7,
+    "itemId": "grimoire",
+    "name": "Grimoire",
+    "icon": "textures/itemIcons/grimoire.png",
+    "maxStack": 99,
+    "description": "Sample Grimoire pickup used by the node-based inventory demo."
+  }
+]

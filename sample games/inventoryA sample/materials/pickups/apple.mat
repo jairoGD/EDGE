@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "7539d4c8-c469-4b71-817c-c094e9962162",
+  "type": "MeshStandardMaterial",
+  "name": "Apple Pickup Material",
+  "color": 15158332,
+  "emissive": 15158332,
+  "emissiveIntensity": 0.15,
+  "roughness": 0.55,
+  "metalness": 0.05,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "reflectivity": 1,
+  "refractionRatio": 0.98,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}

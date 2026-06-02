@@ -1045,6 +1045,44 @@ export class Engine {
         return payload;
     }
 
+    sendWidgetLogicMessage(widgetReference, messageName, content, options = {}) {
+        const normalizedWidgetReference = String(widgetReference == null ? '' : widgetReference).trim();
+        if (!normalizedWidgetReference) return { success: false, count: 0, payloads: [] };
+
+        const lowered = normalizedWidgetReference.toLowerCase();
+        const entries = [];
+        if (this.widgetLogicRuntimeByKey && this.widgetLogicRuntimeByKey.size > 0) {
+            this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
+                if (!runtimeEntry || !runtimeEntry.host) return;
+                const widget = runtimeEntry.widget || null;
+                const candidates = [
+                    runtimeEntry.widgetId,
+                    widget && widget.id,
+                    widget && widget.name,
+                    widget && widget.logicName
+                ]
+                    .map((value) => String(value || '').trim().toLowerCase())
+                    .filter(Boolean);
+                if (candidates.includes(lowered)) entries.push(runtimeEntry);
+            });
+        }
+
+        const sender = options && options.sender ? options.sender : null;
+        const payloads = entries
+            .map((runtimeEntry) => this.sendLogicMessage(runtimeEntry.host, messageName, content, {
+                sender,
+                widgetTarget: normalizedWidgetReference,
+                broadcast: false
+            }))
+            .filter(Boolean);
+
+        return {
+            success: payloads.length > 0,
+            count: payloads.length,
+            payloads
+        };
+    }
+
     _drainLogicMessages(script) {
         if (!script || !Array.isArray(script._pendingLogicMessages) || script._pendingLogicMessages.length === 0) {
             return [];

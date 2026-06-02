@@ -122,6 +122,33 @@ export class EventNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _handleSendWidgetMessage(node, runtime) {
+        const widgetId = runtime.resolveData(node, 'widgetId');
+        const messageName = runtime.resolveData(node, 'messageName');
+        const content = runtime.resolveData(node, 'content');
+        const systemApi = this._getEdgeSystemApi();
+        const data = this._ensureNodeData(node);
+
+        if (systemApi && typeof systemApi.sendWidgetMessage === 'function') {
+            const result = systemApi.sendWidgetMessage(widgetId, messageName, content, {
+                sender: runtime.gameObject || null
+            }) || {};
+            data.success = !!result.success;
+            data.count = Number(result.count) || 0;
+        } else {
+            data.success = false;
+            data.count = 0;
+            runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
+                api: 'EDGE.System.sendWidgetMessage'
+            }, {
+                nodeLabel: runtime.describeNode(node)
+            });
+        }
+
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleReceiveMessage(node, runtime) {
         const messageFilterRaw = runtime.resolveData(node, 'messageName');
         const messageFilter = String(messageFilterRaw == null ? '' : messageFilterRaw).trim().toLowerCase();
@@ -145,6 +172,7 @@ export class EventNodeExecutionService {
         if (node.type === 'EDGE-on-timer') return this._handleOnTimer(node, runtime);
         if (node.type === 'EDGE-on-action-finished') return this._handleOnActionFinished(node, runtime);
         if (node.type === 'EDGE-send-message') return this._handleSendMessage(node, runtime);
+        if (node.type === 'EDGE-send-widget-message') return this._handleSendWidgetMessage(node, runtime);
         if (node.type === 'EDGE-receive-message') return this._handleReceiveMessage(node, runtime);
 
         return { handled: false, stop: false };

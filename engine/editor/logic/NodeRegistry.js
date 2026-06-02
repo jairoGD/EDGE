@@ -1601,6 +1601,24 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-send-widget-message': {
+                type: 'EDGE-send-widget-message',
+                title: 'SEND WIDGET MESSAGE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sends a message directly to widget logic by widget ID, name, or logic name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widgetId', label: 'Widget ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'messageName', label: 'Message', type: 'string', inline: true, defaultValue: '' },
+                    { id: 'content', label: 'Content', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'count', label: 'Count', type: 'int' }
+                ]
+            },
             'EDGE-receive-message': {
                 type: 'EDGE-receive-message',
                 title: 'RECEIVE MESSAGE',
@@ -1794,6 +1812,23 @@ export class NodeRegistry {
                     { id: 'output', label: 'Item', type: 'object' }
                 ]
             },
+            'EDGE-array-get-safe': {
+                type: 'EDGE-array-get-safe',
+                title: 'ARRAY GET SAFE',
+                category: 'Array',
+                description: 'Reads an item without clamping out-of-range indexes.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Item', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Found', type: 'boolean' }
+                ]
+            },
             'EDGE-array-set': {
                 type: 'EDGE-array-set',
                 title: 'ARRAY SET',
@@ -1863,6 +1898,30 @@ export class NodeRegistry {
                     { id: 'length', label: 'Length', type: 'int' }
                 ]
             },
+            'EDGE-array-upsert-by-key': {
+                type: 'EDGE-array-upsert-by-key',
+                title: 'ARRAY UPSERT BY KEY',
+                category: 'Array',
+                description: 'Updates a dictionary item by key or pushes it when missing.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'id' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true },
+                    { id: 'item', label: 'Item', type: 'object', inline: true },
+                    { id: 'merge', label: 'Merge', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'created', label: 'Created', type: 'boolean' },
+                    { id: 'length', label: 'Length', type: 'int' }
+                ]
+            },
             'EDGE-array-remove-at': {
                 type: 'EDGE-array-remove-at',
                 title: 'ARRAY REMOVE AT',
@@ -1923,6 +1982,24 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-array-find-by-key': {
+                type: 'EDGE-array-find-by-key',
+                title: 'ARRAY FIND BY KEY',
+                category: 'Array',
+                description: 'Finds a dictionary item in an array where Key equals Value.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'id' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Item', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Found', type: 'boolean' }
                 ]
             },
             'EDGE-array-slice': {
@@ -2082,6 +2159,25 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'dictOut', label: 'Dict', type: 'object' },
                     { id: 'valueOut', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-dict-increment': {
+                type: 'EDGE-dict-increment',
+                title: 'DICT INCREMENT',
+                category: 'Dictionary',
+                description: 'Adds Amount to a numeric dictionary key.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'qty' },
+                    { id: 'amount', label: 'Amount', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'dictOut', label: 'Dict', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'float' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
                 ]
             },
             'EDGE-dict-has-key': {

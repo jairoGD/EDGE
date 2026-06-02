@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "269b80f2-03fe-496b-8d54-b70e8b40e98f",
+  "type": "MeshStandardMaterial",
+  "name": "Sword Pickup Material",
+  "color": 14147048,
+  "emissive": 14147048,
+  "emissiveIntensity": 0.15,
+  "roughness": 0.55,
+  "metalness": 0.05,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "reflectivity": 1,
+  "refractionRatio": 0.98,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}

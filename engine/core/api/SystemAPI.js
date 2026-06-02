@@ -30,6 +30,14 @@ export class SystemAPI {
         return engine.sendLogicMessage(resolvedTarget, messageName, content, opts);
     }
 
+    sendWidgetMessage(widgetReference, messageName, content, options = {}) {
+        const engine = this.engine;
+        if (!engine || typeof engine.sendWidgetLogicMessage !== 'function') {
+            return { success: false, count: 0, payloads: [] };
+        }
+        return engine.sendWidgetLogicMessage(widgetReference, messageName, content, options);
+    }
+
     getCurrentScenePath() {
         const directPath = String((this.engine && this.engine.currentScenePath) || '').trim().replace(/\\/g, '/');
         if (directPath) return directPath;

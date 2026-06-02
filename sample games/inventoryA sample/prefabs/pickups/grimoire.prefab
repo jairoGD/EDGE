@@ -1,0 +1,114 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "preserve"
+  },
+  "roots": [
+    {
+      "name": "Grimoire Pickup",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/pickups/grimoire.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "c3202db1-b694-4736-9a09-bbb54a52a7df"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.28,
+          "y": 0.28,
+          "z": 0.28
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": true,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "SPHERE",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1.4,
+          "y": 1.4,
+          "z": 1.4
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/itemPickup.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "Pickup"
+      ],
+      "vars": [
+        {
+          "name": "itemId",
+          "type": "String",
+          "value": "grimoire",
+          "saveEnabled": false
+        },
+        {
+          "name": "itemName",
+          "type": "String",
+          "value": "Grimoire",
+          "saveEnabled": false
+        },
+        {
+          "name": "iconPath",
+          "type": "String",
+          "value": "textures/itemIcons/grimoire.png",
+          "saveEnabled": false
+        }
+      ],
+      "children": []
+    }
+  ]
+}

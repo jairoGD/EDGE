@@ -1,0 +1,254 @@
+{
+  "states": [
+    {
+      "id": "state_pickup_main",
+      "name": "Main",
+      "color": "#3498db",
+      "nodes": [
+        {
+          "id": "n_trigger",
+          "type": "EDGE-on-trigger-enter",
+          "x": 50,
+          "y": 60,
+          "data": {}
+        },
+        {
+          "id": "n_check_player",
+          "type": "EDGE-check-tag",
+          "x": 310,
+          "y": 165,
+          "data": {
+            "tag": "Player"
+          }
+        },
+        {
+          "id": "n_branch",
+          "type": "EDGE-branch",
+          "x": 580,
+          "y": 70,
+          "data": {}
+        },
+        {
+          "id": "n_get_item_id",
+          "type": "EDGE-get-var",
+          "x": 310,
+          "y": 330,
+          "data": {
+            "varName": "itemId"
+          }
+        },
+        {
+          "id": "n_get_item_name",
+          "type": "EDGE-get-var",
+          "x": 310,
+          "y": 450,
+          "data": {
+            "varName": "itemName"
+          }
+        },
+        {
+          "id": "n_get_item_icon",
+          "type": "EDGE-get-var",
+          "x": 310,
+          "y": 570,
+          "data": {
+            "varName": "iconPath"
+          }
+        },
+        {
+          "id": "n_item_dict_id",
+          "type": "EDGE-dict-set",
+          "x": 850,
+          "y": 40,
+          "data": {
+            "dict": {},
+            "key": "id"
+          }
+        },
+        {
+          "id": "n_item_dict_name",
+          "type": "EDGE-dict-set",
+          "x": 1120,
+          "y": 40,
+          "data": {
+            "key": "name"
+          }
+        },
+        {
+          "id": "n_item_dict_icon",
+          "type": "EDGE-dict-set",
+          "x": 1390,
+          "y": 40,
+          "data": {
+            "key": "icon"
+          }
+        },
+        {
+          "id": "n_item_dict_qty",
+          "type": "EDGE-dict-set",
+          "x": 1660,
+          "y": 40,
+          "data": {
+            "key": "qty",
+            "value": 1
+          }
+        },
+        {
+          "id": "n_send",
+          "type": "EDGE-send-message",
+          "x": 1930,
+          "y": 40,
+          "data": {
+            "targetMode": "All Objects",
+            "messageName": "inventory.pickup"
+          }
+        },
+        {
+          "id": "n_owner",
+          "type": "EDGE-get-owner",
+          "x": 1930,
+          "y": 240,
+          "data": {}
+        },
+        {
+          "id": "n_destroy",
+          "type": "EDGE-destroy-object",
+          "x": 2200,
+          "y": 40,
+          "data": {
+            "includeChildren": true
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l_trigger_branch",
+          "sNode": "n_trigger",
+          "sPort": "execOut",
+          "tNode": "n_branch",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_trigger_other_check",
+          "sNode": "n_trigger",
+          "sPort": "other",
+          "tNode": "n_check_player",
+          "tPort": "target"
+        },
+        {
+          "id": "l_check_branch_condition",
+          "sNode": "n_check_player",
+          "sPort": "output",
+          "tNode": "n_branch",
+          "tPort": "condition"
+        },
+        {
+          "id": "l_branch_make_id",
+          "sNode": "n_branch",
+          "sPort": "true",
+          "tNode": "n_item_dict_id",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_get_id_to_dict",
+          "sNode": "n_get_item_id",
+          "sPort": "value",
+          "tNode": "n_item_dict_id",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dict_id_exec_name",
+          "sNode": "n_item_dict_id",
+          "sPort": "execOut",
+          "tNode": "n_item_dict_name",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dict_id_to_name",
+          "sNode": "n_item_dict_id",
+          "sPort": "dictOut",
+          "tNode": "n_item_dict_name",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_get_name_to_dict",
+          "sNode": "n_get_item_name",
+          "sPort": "value",
+          "tNode": "n_item_dict_name",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dict_name_exec_icon",
+          "sNode": "n_item_dict_name",
+          "sPort": "execOut",
+          "tNode": "n_item_dict_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dict_name_to_icon",
+          "sNode": "n_item_dict_name",
+          "sPort": "dictOut",
+          "tNode": "n_item_dict_icon",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_get_icon_to_dict",
+          "sNode": "n_get_item_icon",
+          "sPort": "value",
+          "tNode": "n_item_dict_icon",
+          "tPort": "value"
+        },
+        {
+          "id": "l_dict_icon_exec_qty",
+          "sNode": "n_item_dict_icon",
+          "sPort": "execOut",
+          "tNode": "n_item_dict_qty",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dict_icon_to_qty",
+          "sNode": "n_item_dict_icon",
+          "sPort": "dictOut",
+          "tNode": "n_item_dict_qty",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_dict_qty_exec_send",
+          "sNode": "n_item_dict_qty",
+          "sPort": "execOut",
+          "tNode": "n_send",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_dict_qty_to_send_content",
+          "sNode": "n_item_dict_qty",
+          "sPort": "dictOut",
+          "tNode": "n_send",
+          "tPort": "content"
+        },
+        {
+          "id": "l_send_exec_destroy",
+          "sNode": "n_send",
+          "sPort": "execOut",
+          "tNode": "n_destroy",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_owner_destroy",
+          "sNode": "n_owner",
+          "sPort": "owner",
+          "tNode": "n_destroy",
+          "tPort": "target"
+        }
+      ],
+      "comment": "Pickup: builds an item dictionary from object vars, broadcasts it, then destroys this pickup."
+    }
+  ],
+  "activeStateId": "state_pickup_main",
+  "startupStateId": "state_pickup_main",
+  "transform": {
+    "x": 110,
+    "y": 120,
+    "zoom": 0.72
+  }
+}
