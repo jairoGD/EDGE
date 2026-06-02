@@ -2637,6 +2637,70 @@ export class NodeRegistry {
                     { id: 'output', label: 'Widget', type: 'object' }
                 ]
             },
+            'EDGE-get-widget-parent': {
+                type: 'EDGE-get-widget-parent',
+                title: 'GET WIDGET PARENT',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'parent', label: 'Parent', type: 'object' }
+                ]
+            },
+            'EDGE-get-widget-children': {
+                type: 'EDGE-get-widget-children',
+                title: 'GET WIDGET CHILDREN',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    {
+                        id: 'mode',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['By Index', 'By Name'],
+                        defaultValue: 'By Index'
+                    },
+                    {
+                        id: 'index',
+                        label: 'Index',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'mode', values: ['By Index'] }
+                    },
+                    {
+                        id: 'name',
+                        label: 'Name',
+                        type: 'string',
+                        inline: true,
+                        visibleFor: { field: 'mode', values: ['By Name'] }
+                    }
+                ],
+                outputs: [
+                    { id: 'child', label: 'Child', type: 'object' }
+                ]
+            },
+            'EDGE-get-widget-child-list': {
+                type: 'EDGE-get-widget-child-list',
+                title: 'GET WIDGET CHILD LIST',
+                category: 'GUI',
+                color: '#d97706',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'children', label: 'Children', type: 'array' },
+                    { id: 'count', label: 'Count', type: 'int' }
+                ]
+            },
             'EDGE-gui-world-position': {
                 type: 'EDGE-gui-world-position',
                 title: 'GUI WORLD POSITION',

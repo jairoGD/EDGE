@@ -6286,6 +6286,74 @@ export class GUIManager {
         return widget ? this.createWidgetRef(widget) : null;
     }
 
+    resolveWidgetHierarchyTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget) return null;
+        return { record, widget };
+    }
+
+    createWidgetHierarchyRef(recordOrWidget) {
+        if (!recordOrWidget) return null;
+        const record = recordOrWidget?.widget
+            ? recordOrWidget
+            : this.resolveWidgetRecord(recordOrWidget);
+        return this.createWidgetRef(record || recordOrWidget);
+    }
+
+    getWidgetParent(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const parentId = target?.widget?.parentId == null ? '' : String(target.widget.parentId).trim();
+        if (!parentId) return null;
+
+        const parentRecord = this.resolveWidgetRecord(parentId);
+        if (parentRecord) return this.createWidgetHierarchyRef(parentRecord);
+
+        const parentWidget = this.resolveWidgetInAsset(parentId);
+        return parentWidget ? this.createWidgetHierarchyRef(parentWidget) : null;
+    }
+
+    getWidgetChildren(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return [];
+
+        const visibleOnly = options.visibleOnly === true;
+        const children = this.getDirectWidgetChildrenFromAsset(target.widget).filter(Boolean);
+        return visibleOnly ? children.filter((child) => child.visible !== false) : children;
+    }
+
+    getWidgetChildCount(ref, options = {}) {
+        return this.getWidgetChildren(ref, options).length;
+    }
+
+    getWidgetChildByIndex(ref, index = 0, options = {}) {
+        const children = this.getWidgetChildren(ref, options);
+        const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+        return this.createWidgetHierarchyRef(children[safeIndex] || null);
+    }
+
+    getWidgetChildByName(ref, name = '', options = {}) {
+        const query = String(name || '').trim().toLowerCase();
+        if (!query) return null;
+
+        const child = this.getWidgetChildren(ref, options).find((entry) => {
+            const candidates = [
+                entry?.name,
+                entry?.logicName,
+                entry?.id
+            ].map((value) => String(value || '').trim().toLowerCase());
+            return candidates.includes(query);
+        }) || null;
+
+        return this.createWidgetHierarchyRef(child);
+    }
+
+    getWidgetChildList(ref, options = {}) {
+        return this.getWidgetChildren(ref, options)
+            .map((child) => this.createWidgetHierarchyRef(child))
+            .filter(Boolean);
+    }
+
     setWidgetText(ref, text) {
         const record = this.resolveWidgetRecord(ref);
         const nextText = text == null ? '' : String(text);

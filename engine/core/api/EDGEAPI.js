@@ -545,6 +545,26 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
     }
 
+    getWidgetParent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetParent(ref) : null;
+    }
+
+    getWidgetChildCount(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildCount(ref) : 0;
+    }
+
+    getWidgetChildByIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByIndex(ref, index) : null;
+    }
+
+    getWidgetChildByName(ref, name) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByName(ref, name) : null;
+    }
+
+    getWidgetChildList(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
+    }
+
     setWidgetText(ref, text) {
         return this.engine.guiManager ? this.engine.guiManager.setWidgetText(ref, text) : false;
     }

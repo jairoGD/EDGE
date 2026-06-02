@@ -4,7 +4,7 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=6';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=7';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
@@ -27,6 +27,9 @@ const _jitCache = Symbol('jitCache');
 const GUI_NODE_TYPES = new Set([
     'EDGE-on-gui-click',
     'EDGE-get-gui-widget',
+    'EDGE-get-widget-parent',
+    'EDGE-get-widget-children',
+    'EDGE-get-widget-child-list',
     'EDGE-set-widget-text',
     'EDGE-get-widget-text',
     'EDGE-get-widget-value',
@@ -4605,7 +4608,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
                         'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
