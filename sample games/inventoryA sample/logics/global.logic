@@ -1,666 +1,641 @@
 {
-    "states": [
+  "states": [
+    {
+      "id": "state_inventory_main",
+      "name": "Main",
+      "color": "#3498db",
+      "nodes": [
         {
-            "id": "state_inventory_main",
-            "name": "Main",
-            "color": "#3498db",
-            "nodes": [
-                {
-                    "id": "n_start",
-                    "type": "EDGE-start",
-                    "x": 20,
-                    "y": 40,
-                    "data": {}
-                },
-                {
-                    "id": "n_reset_inventory",
-                    "type": "EDGE-set-global-var",
-                    "x": 250,
-                    "y": 40,
-                    "data": {
-                        "varName": "inventoryItems",
-                        "operation": "Assign",
-                        "value": []
-                    }
-                },
-                {
-                    "id": "n_clear_slots_loop",
-                    "type": "EDGE-for-each",
-                    "x": 462.21963990690347,
-                    "y": -32.82366808025992,
-                    "data": {
-                        "useRange": true,
-                        "start": 0,
-                        "end": 7,
-                        "step": 1
-                    }
-                },
-                {
-                    "id": "n_clear_icon_id",
-                    "type": "EDGE-concat-text",
-                    "x": 1020.8731452092254,
-                    "y": -71.78369152026562,
-                    "data": {
-                        "_dynamicPortCount": 3,
-                        "dyn_0": "slot_",
-                        "dyn_2": "_icon"
-                    }
-                },
-                {
-                    "id": "n_clear_count_id",
-                    "type": "EDGE-concat-text",
-                    "x": 1046.9894723730465,
-                    "y": 108.81579766845918,
-                    "data": {
-                        "_dynamicPortCount": 3,
-                        "dyn_0": "slot_",
-                        "dyn_2": "_count"
-                    }
-                },
-                {
-                    "id": "n_hide_slot_icon",
-                    "type": "EDGE-set-widget-visible",
-                    "x": 1293.2263128393547,
-                    "y": -27.742104279784897,
-                    "data": {
-                        "visible": false
-                    }
-                },
-                {
-                    "id": "n_hide_slot_count",
-                    "type": "EDGE-set-widget-visible",
-                    "x": 1540,
-                    "y": -30,
-                    "data": {
-                        "visible": false
-                    }
-                },
-                {
-                    "id": "n_clear_slot_count_text",
-                    "type": "EDGE-set-widget-text",
-                    "x": 1780,
-                    "y": -30,
-                    "data": {
-                        "text": ""
-                    }
-                },
-                {
-                    "id": "n_receive",
-                    "type": "EDGE-receive-message",
-                    "x": 20,
-                    "y": 330,
-                    "data": {
-                        "messageName": "inventory.pickup"
-                    }
-                },
-                {
-                    "id": "n_get_inventory",
-                    "type": "EDGE-get-global-var",
-                    "x": 250,
-                    "y": 330,
-                    "data": {
-                        "varName": "inventoryItems"
-                    }
-                },
-                {
-                    "id": "n_pickup_id",
-                    "type": "EDGE-dict-get",
-                    "x": 250,
-                    "y": 470,
-                    "data": {
-                        "key": "id",
-                        "defaultValue": ""
-                    }
-                },
-                {
-                    "id": "n_find_stack",
-                    "type": "EDGE-array-find-by-key",
-                    "x": 520,
-                    "y": 350,
-                    "data": {
-                        "key": "id"
-                    }
-                },
-                {
-                    "id": "n_branch_found",
-                    "type": "EDGE-branch",
-                    "x": 790,
-                    "y": 350,
-                    "data": {}
-                },
-                {
-                    "id": "n_pickup_qty",
-                    "type": "EDGE-dict-get",
-                    "x": 1044.9021117534198,
-                    "y": 308.71529308521303,
-                    "data": {
-                        "key": "qty",
-                        "defaultValue": 1
-                    }
-                },
-                {
-                    "id": "n_increment_qty",
-                    "type": "EDGE-dict-increment",
-                    "x": 1279.6128793497762,
-                    "y": 290.952584141387,
-                    "data": {
-                        "key": "qty"
-                    }
-                },
-                {
-                    "id": "n_dirty_item_existing",
-                    "type": "EDGE-set-global-var",
-                    "x": 1510,
-                    "y": 300,
-                    "data": {
-                        "varName": "inventoryDirtyItem",
-                        "operation": "Assign"
-                    }
-                },
-                {
-                    "id": "n_dirty_index_existing",
-                    "type": "EDGE-set-global-var",
-                    "x": 1750,
-                    "y": 300,
-                    "data": {
-                        "varName": "inventoryDirtyIndex",
-                        "operation": "Assign"
-                    }
-                },
-                {
-                    "id": "n_push_new_item",
-                    "type": "EDGE-array-push",
-                    "x": 1030,
-                    "y": 585,
-                    "data": {}
-                },
-                {
-                    "id": "n_store_inventory",
-                    "type": "EDGE-set-global-var",
-                    "x": 1270,
-                    "y": 585,
-                    "data": {
-                        "varName": "inventoryItems",
-                        "operation": "Assign"
-                    }
-                },
-                {
-                    "id": "n_new_index",
-                    "type": "EDGE-sub",
-                    "x": 1510,
-                    "y": 665,
-                    "data": {
-                        "b": 1
-                    }
-                },
-                {
-                    "id": "n_dirty_item_new",
-                    "type": "EDGE-set-global-var",
-                    "x": 1510.8278950974122,
-                    "y": 670.8400548066553,
-                    "data": {
-                        "varName": "inventoryDirtyItem",
-                        "operation": "Assign"
-                    }
-                },
-                {
-                    "id": "n_dirty_index_new",
-                    "type": "EDGE-set-global-var",
-                    "x": 1750,
-                    "y": 585,
-                    "data": {
-                        "varName": "inventoryDirtyIndex",
-                        "operation": "Assign"
-                    }
-                },
-                {
-                    "id": "n_get_dirty_index",
-                    "type": "EDGE-get-global-var",
-                    "x": 2050,
-                    "y": 420,
-                    "data": {
-                        "varName": "inventoryDirtyIndex"
-                    }
-                },
-                {
-                    "id": "n_get_dirty_item",
-                    "type": "EDGE-get-global-var",
-                    "x": 2050,
-                    "y": 560,
-                    "data": {
-                        "varName": "inventoryDirtyItem"
-                    }
-                },
-                {
-                    "id": "n_render_icon_id",
-                    "type": "EDGE-concat-text",
-                    "x": 2568.2789509741224,
-                    "y": 287.8426088630312,
-                    "data": {
-                        "_dynamicPortCount": 3,
-                        "dyn_0": "slot_",
-                        "dyn_2": "_icon"
-                    }
-                },
-                {
-                    "id": "n_render_count_id",
-                    "type": "EDGE-concat-text",
-                    "x": 2560,
-                    "y": 485,
-                    "data": {
-                        "_dynamicPortCount": 3,
-                        "dyn_0": "slot_",
-                        "dyn_2": "_count"
-                    }
-                },
-                {
-                    "id": "n_item_icon",
-                    "type": "EDGE-dict-get",
-                    "x": 2560,
-                    "y": 630,
-                    "data": {
-                        "key": "icon",
-                        "defaultValue": ""
-                    }
-                },
-                {
-                    "id": "n_item_qty",
-                    "type": "EDGE-dict-get",
-                    "x": 2560,
-                    "y": 770,
-                    "data": {
-                        "key": "qty",
-                        "defaultValue": 0
-                    }
-                },
-                {
-                    "id": "n_show_item_icon",
-                    "type": "EDGE-set-widget-visible",
-                    "x": 2810,
-                    "y": 360,
-                    "data": {
-                        "visible": true
-                    }
-                },
-                {
-                    "id": "n_show_item_count",
-                    "type": "EDGE-set-widget-visible",
-                    "x": 3050,
-                    "y": 360,
-                    "data": {
-                        "visible": true
-                    }
-                },
-                {
-                    "id": "n_set_item_icon",
-                    "type": "EDGE-gui-sprite",
-                    "x": 3325.4545608959397,
-                    "y": 343.20573431244964,
-                    "data": {
-                        "action": "SET SPRITE"
-                    }
-                },
-                {
-                    "id": "n_set_item_count",
-                    "type": "EDGE-set-widget-text",
-                    "x": 3599.66510211132,
-                    "y": 360.62200984027965,
-                    "data": {}
-                },
-                {
-                    "id": "node_7b5yxe917",
-                    "type": "EDGE-update",
-                    "x": 50,
-                    "y": 150,
-                    "data": {}
-                }
-            ],
-            "links": [
-                {
-                    "id": "l_start_reset_inventory",
-                    "sNode": "n_start",
-                    "sPort": "execOut",
-                    "tNode": "n_reset_inventory",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_reset_inventory_clear_loop",
-                    "sNode": "n_reset_inventory",
-                    "sPort": "execOut",
-                    "tNode": "n_clear_slots_loop",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_clear_icon_id_to_hide",
-                    "sNode": "n_clear_icon_id",
-                    "sPort": "output",
-                    "tNode": "n_hide_slot_icon",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_hide_icon_to_hide_count",
-                    "sNode": "n_hide_slot_icon",
-                    "sPort": "execOut",
-                    "tNode": "n_hide_slot_count",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_clear_count_id_to_hide",
-                    "sNode": "n_clear_count_id",
-                    "sPort": "output",
-                    "tNode": "n_hide_slot_count",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_hide_count_to_clear_text",
-                    "sNode": "n_hide_slot_count",
-                    "sPort": "execOut",
-                    "tNode": "n_clear_slot_count_text",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_clear_count_id_to_clear_text",
-                    "sNode": "n_clear_count_id",
-                    "sPort": "output",
-                    "tNode": "n_clear_slot_count_text",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_receive_find_exec",
-                    "sNode": "n_receive",
-                    "sPort": "execOut",
-                    "tNode": "n_branch_found",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_inventory_to_find_array",
-                    "sNode": "n_get_inventory",
-                    "sPort": "value",
-                    "tNode": "n_find_stack",
-                    "tPort": "array"
-                },
-                {
-                    "id": "l_receive_to_pickup_id",
-                    "sNode": "n_receive",
-                    "sPort": "content",
-                    "tNode": "n_pickup_id",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "l_pickup_id_to_find_value",
-                    "sNode": "n_pickup_id",
-                    "sPort": "output",
-                    "tNode": "n_find_stack",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_find_found_to_branch",
-                    "sNode": "n_find_stack",
-                    "sPort": "found",
-                    "tNode": "n_branch_found",
-                    "tPort": "condition"
-                },
-                {
-                    "id": "l_found_to_increment",
-                    "sNode": "n_branch_found",
-                    "sPort": "true",
-                    "tNode": "n_increment_qty",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_find_item_to_increment_dict",
-                    "sNode": "n_find_stack",
-                    "sPort": "item",
-                    "tNode": "n_increment_qty",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "l_receive_to_pickup_qty",
-                    "sNode": "n_receive",
-                    "sPort": "content",
-                    "tNode": "n_pickup_qty",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "l_pickup_qty_to_increment_amount",
-                    "sNode": "n_pickup_qty",
-                    "sPort": "output",
-                    "tNode": "n_increment_qty",
-                    "tPort": "amount"
-                },
-                {
-                    "id": "l_increment_to_dirty_item_existing",
-                    "sNode": "n_increment_qty",
-                    "sPort": "execOut",
-                    "tNode": "n_dirty_item_existing",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_increment_dict_to_dirty_item_existing",
-                    "sNode": "n_increment_qty",
-                    "sPort": "dictOut",
-                    "tNode": "n_dirty_item_existing",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_dirty_item_existing_to_dirty_index",
-                    "sNode": "n_dirty_item_existing",
-                    "sPort": "execOut",
-                    "tNode": "n_dirty_index_existing",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_find_index_to_dirty_index_existing",
-                    "sNode": "n_find_stack",
-                    "sPort": "index",
-                    "tNode": "n_dirty_index_existing",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_not_found_to_push",
-                    "sNode": "n_branch_found",
-                    "sPort": "false",
-                    "tNode": "n_push_new_item",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_inventory_to_push_array",
-                    "sNode": "n_get_inventory",
-                    "sPort": "value",
-                    "tNode": "n_push_new_item",
-                    "tPort": "array"
-                },
-                {
-                    "id": "l_receive_content_to_push",
-                    "sNode": "n_receive",
-                    "sPort": "content",
-                    "tNode": "n_push_new_item",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_push_to_store",
-                    "sNode": "n_push_new_item",
-                    "sPort": "execOut",
-                    "tNode": "n_store_inventory",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_push_array_to_store",
-                    "sNode": "n_push_new_item",
-                    "sPort": "arrayOut",
-                    "tNode": "n_store_inventory",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_store_to_dirty_item_new",
-                    "sNode": "n_store_inventory",
-                    "sPort": "execOut",
-                    "tNode": "n_dirty_item_new",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_receive_content_to_dirty_item_new",
-                    "sNode": "n_receive",
-                    "sPort": "content",
-                    "tNode": "n_dirty_item_new",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_push_length_to_new_index",
-                    "sNode": "n_push_new_item",
-                    "sPort": "length",
-                    "tNode": "n_new_index",
-                    "tPort": "a"
-                },
-                {
-                    "id": "l_dirty_item_new_to_dirty_index",
-                    "sNode": "n_dirty_item_new",
-                    "sPort": "execOut",
-                    "tNode": "n_dirty_index_new",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_new_index_to_dirty_index_new",
-                    "sNode": "n_new_index",
-                    "sPort": "output",
-                    "tNode": "n_dirty_index_new",
-                    "tPort": "value"
-                },
-                {
-                    "id": "l_dirty_item_to_icon",
-                    "sNode": "n_get_dirty_item",
-                    "sPort": "value",
-                    "tNode": "n_item_icon",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "l_dirty_item_to_qty",
-                    "sNode": "n_get_dirty_item",
-                    "sPort": "value",
-                    "tNode": "n_item_qty",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "l_render_icon_id_show",
-                    "sNode": "n_render_icon_id",
-                    "sPort": "output",
-                    "tNode": "n_show_item_icon",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_show_icon_show_count",
-                    "sNode": "n_show_item_icon",
-                    "sPort": "execOut",
-                    "tNode": "n_show_item_count",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_render_count_id_show",
-                    "sNode": "n_render_count_id",
-                    "sPort": "output",
-                    "tNode": "n_show_item_count",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_show_count_set_icon",
-                    "sNode": "n_show_item_count",
-                    "sPort": "execOut",
-                    "tNode": "n_set_item_icon",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_render_icon_id_set_sprite_widget",
-                    "sNode": "n_render_icon_id",
-                    "sPort": "output",
-                    "tNode": "n_set_item_icon",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_item_icon_to_sprite_path",
-                    "sNode": "n_item_icon",
-                    "sPort": "output",
-                    "tNode": "n_set_item_icon",
-                    "tPort": "spritePath"
-                },
-                {
-                    "id": "l_set_icon_set_count",
-                    "sNode": "n_set_item_icon",
-                    "sPort": "execOut",
-                    "tNode": "n_set_item_count",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_render_count_id_set_text_widget",
-                    "sNode": "n_render_count_id",
-                    "sPort": "output",
-                    "tNode": "n_set_item_count",
-                    "tPort": "widgetId"
-                },
-                {
-                    "id": "l_item_qty_to_count_text",
-                    "sNode": "n_item_qty",
-                    "sPort": "output",
-                    "tNode": "n_set_item_count",
-                    "tPort": "text"
-                },
-                {
-                    "id": "l_clear_loop_index_to_icon_id",
-                    "sNode": "n_clear_slots_loop",
-                    "sPort": "item",
-                    "tNode": "n_clear_icon_id",
-                    "tPort": "dyn_1"
-                },
-                {
-                    "id": "l_clear_loop_index_to_count_id",
-                    "sNode": "n_clear_slots_loop",
-                    "sPort": "item",
-                    "tNode": "n_clear_count_id",
-                    "tPort": "dyn_1"
-                },
-                {
-                    "id": "l_dirty_index_to_icon_id",
-                    "sNode": "n_get_dirty_index",
-                    "sPort": "value",
-                    "tNode": "n_render_icon_id",
-                    "tPort": "dyn_1"
-                },
-                {
-                    "id": "l_dirty_index_to_count_id",
-                    "sNode": "n_get_dirty_index",
-                    "sPort": "value",
-                    "tNode": "n_render_count_id",
-                    "tPort": "dyn_1"
-                },
-                {
-                    "id": "l_clear_loop_to_hide_icon",
-                    "sNode": "n_clear_slots_loop",
-                    "sPort": "loop",
-                    "tNode": "n_hide_slot_icon",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_dirty_index_existing_to_show_icon",
-                    "sNode": "n_dirty_index_existing",
-                    "sPort": "execOut",
-                    "tNode": "n_show_item_icon",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "l_dirty_index_new_to_show_icon",
-                    "sNode": "n_dirty_index_new",
-                    "sPort": "execOut",
-                    "tNode": "n_show_item_icon",
-                    "tPort": "execIn"
-                }
-            ],
-            "comment": "Dirty-slot stackable inventory: ARRAY FIND BY KEY finds existing stacks, DICT INCREMENT updates quantities, and CONCAT TEXT builds widget IDs for only the changed slot."
+          "id": "frame_boot",
+          "type": "EDGE-frame",
+          "x": -20,
+          "y": -80,
+          "data": {
+            "frameWidth": 620,
+            "frameHeight": 220,
+            "frameTitle": "1) Start: reset inventory array"
+          }
+        },
+        {
+          "id": "frame_pickup",
+          "type": "EDGE-frame",
+          "x": -20,
+          "y": 240,
+          "data": {
+            "frameWidth": 2960,
+            "frameHeight": 900,
+            "frameTitle": "2) Pickup: stack item, then draw the changed slot directly"
+          }
+        },
+        {
+          "id": "n_start",
+          "type": "EDGE-start",
+          "x": 40,
+          "y": 20,
+          "data": {
+            "_frameParentId": "frame_boot"
+          }
+        },
+        {
+          "id": "n_reset_inventory",
+          "type": "EDGE-set-global-var",
+          "x": 260,
+          "y": 20,
+          "data": {
+            "varName": "inventoryItems",
+            "operation": "Assign",
+            "value": [],
+            "_frameParentId": "frame_boot"
+          }
+        },
+        {
+          "id": "n_update_required",
+          "type": "EDGE-update",
+          "x": 40,
+          "y": 120,
+          "data": {}
+        },
+        {
+          "id": "n_receive",
+          "type": "EDGE-receive-message",
+          "x": 40,
+          "y": 360,
+          "data": {
+            "messageName": "inventory.pickup",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_get_inventory",
+          "type": "EDGE-get-global-var",
+          "x": 260,
+          "y": 310,
+          "data": {
+            "varName": "inventoryItems",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_pickup_id",
+          "type": "EDGE-dict-get",
+          "x": 260,
+          "y": 470,
+          "data": {
+            "key": "itemId",
+            "defaultValue": "",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_find_stack",
+          "type": "EDGE-array-find-by-key",
+          "x": 520,
+          "y": 350,
+          "data": {
+            "key": "itemId",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_branch_found",
+          "type": "EDGE-branch",
+          "x": 780,
+          "y": 360,
+          "data": {
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_increment_qty",
+          "type": "EDGE-dict-increment",
+          "x": 1040,
+          "y": 260,
+          "data": {
+            "key": "qty",
+            "amount": 1,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_slot_id",
+          "type": "EDGE-concat-text",
+          "x": 1280,
+          "y": 260,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_0": "slot_",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_push_new_item",
+          "type": "EDGE-array-push",
+          "x": 1040,
+          "y": 540,
+          "data": {
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_store_inventory",
+          "type": "EDGE-set-global-var",
+          "x": 1280,
+          "y": 540,
+          "data": {
+            "varName": "inventoryItems",
+            "operation": "Assign",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_index",
+          "type": "EDGE-sub",
+          "x": 1280,
+          "y": 680,
+          "data": {
+            "b": 1,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_slot_id",
+          "type": "EDGE-concat-text",
+          "x": 1520,
+          "y": 540,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_0": "slot_",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_icon_id",
+          "type": "EDGE-concat-text",
+          "x": 1520,
+          "y": 220,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_1": "_icon",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_count_id",
+          "type": "EDGE-concat-text",
+          "x": 1520,
+          "y": 360,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_1": "_count",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_qty_value",
+          "type": "EDGE-dict-get",
+          "x": 1280,
+          "y": 120,
+          "data": {
+            "key": "qty",
+            "defaultValue": 0,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_set_icon_sprite",
+          "type": "EDGE-gui-sprite",
+          "x": 1760,
+          "y": 220,
+          "data": {
+            "action": "SET SPRITE",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_set_count_text",
+          "type": "EDGE-set-widget-text",
+          "x": 2000,
+          "y": 220,
+          "data": {
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_show_icon",
+          "type": "EDGE-set-widget-visible",
+          "x": 2240,
+          "y": 220,
+          "data": {
+            "visible": true,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_existing_show_count",
+          "type": "EDGE-set-widget-visible",
+          "x": 2480,
+          "y": 220,
+          "data": {
+            "visible": true,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_icon_id",
+          "type": "EDGE-concat-text",
+          "x": 1760,
+          "y": 500,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_1": "_icon",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_count_id",
+          "type": "EDGE-concat-text",
+          "x": 1760,
+          "y": 640,
+          "data": {
+            "_dynamicPortCount": 2,
+            "dyn_1": "_count",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_qty_value",
+          "type": "EDGE-dict-get",
+          "x": 1520,
+          "y": 820,
+          "data": {
+            "key": "qty",
+            "defaultValue": 0,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_set_icon_sprite",
+          "type": "EDGE-gui-sprite",
+          "x": 2000,
+          "y": 500,
+          "data": {
+            "action": "SET SPRITE",
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_set_count_text",
+          "type": "EDGE-set-widget-text",
+          "x": 2240,
+          "y": 500,
+          "data": {
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_show_icon",
+          "type": "EDGE-set-widget-visible",
+          "x": 2480,
+          "y": 500,
+          "data": {
+            "visible": true,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_new_show_count",
+          "type": "EDGE-set-widget-visible",
+          "x": 2720,
+          "y": 500,
+          "data": {
+            "visible": true,
+            "_frameParentId": "frame_pickup"
+          }
+        },
+        {
+          "id": "n_pickup_icon_path",
+          "type": "EDGE-concat-text",
+          "x": 520,
+          "y": 560,
+          "data": {
+            "_dynamicPortCount": 3,
+            "dyn_0": "textures/itemIcons/",
+            "dyn_2": ".png",
+            "_frameParentId": "frame_pickup"
+          }
         }
-    ],
-    "activeStateId": "state_inventory_main",
-    "startupStateId": "state_inventory_main",
-    "transform": {
-        "x": -399.78089930687725,
-        "y": 319.97333393997553,
-        "zoom": 1.0980750000000057
+      ],
+      "links": [
+        {
+          "id": "l_start_reset",
+          "sNode": "n_start",
+          "sPort": "execOut",
+          "tNode": "n_reset_inventory",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_receive_exec",
+          "sNode": "n_receive",
+          "sPort": "execOut",
+          "tNode": "n_branch_found",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_inventory_array",
+          "sNode": "n_get_inventory",
+          "sPort": "value",
+          "tNode": "n_find_stack",
+          "tPort": "array"
+        },
+        {
+          "id": "l_receive_to_pickup_id",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_pickup_id",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_pickup_id_to_find",
+          "sNode": "n_pickup_id",
+          "sPort": "output",
+          "tNode": "n_find_stack",
+          "tPort": "value"
+        },
+        {
+          "id": "l_found_condition",
+          "sNode": "n_find_stack",
+          "sPort": "found",
+          "tNode": "n_branch_found",
+          "tPort": "condition"
+        },
+        {
+          "id": "l_found_to_increment",
+          "sNode": "n_branch_found",
+          "sPort": "true",
+          "tNode": "n_increment_qty",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_existing_item_to_increment",
+          "sNode": "n_find_stack",
+          "sPort": "item",
+          "tNode": "n_increment_qty",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_existing_index_to_slot_id",
+          "sNode": "n_find_stack",
+          "sPort": "index",
+          "tNode": "n_existing_slot_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_not_found_to_push",
+          "sNode": "n_branch_found",
+          "sPort": "false",
+          "tNode": "n_push_new_item",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_inventory_to_push",
+          "sNode": "n_get_inventory",
+          "sPort": "value",
+          "tNode": "n_push_new_item",
+          "tPort": "array"
+        },
+        {
+          "id": "l_receive_to_push",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_push_new_item",
+          "tPort": "value"
+        },
+        {
+          "id": "l_push_to_store",
+          "sNode": "n_push_new_item",
+          "sPort": "execOut",
+          "tNode": "n_store_inventory",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_push_array_to_store",
+          "sNode": "n_push_new_item",
+          "sPort": "arrayOut",
+          "tNode": "n_store_inventory",
+          "tPort": "value"
+        },
+        {
+          "id": "l_push_length_to_new_index",
+          "sNode": "n_push_new_item",
+          "sPort": "length",
+          "tNode": "n_new_index",
+          "tPort": "a"
+        },
+        {
+          "id": "l_new_index_to_slot_id",
+          "sNode": "n_new_index",
+          "sPort": "output",
+          "tNode": "n_new_slot_id",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_existing_slot_id_to_icon_id",
+          "sNode": "n_existing_slot_id",
+          "sPort": "output",
+          "tNode": "n_existing_icon_id",
+          "tPort": "dyn_0"
+        },
+        {
+          "id": "l_existing_slot_id_to_count_id",
+          "sNode": "n_existing_slot_id",
+          "sPort": "output",
+          "tNode": "n_existing_count_id",
+          "tPort": "dyn_0"
+        },
+        {
+          "id": "l_existing_item_to_qty_value",
+          "sNode": "n_increment_qty",
+          "sPort": "dictOut",
+          "tNode": "n_existing_qty_value",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_increment_to_existing_sprite",
+          "sNode": "n_increment_qty",
+          "sPort": "execOut",
+          "tNode": "n_existing_set_icon_sprite",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_existing_icon_id_to_sprite",
+          "sNode": "n_existing_icon_id",
+          "sPort": "output",
+          "tNode": "n_existing_set_icon_sprite",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_existing_sprite_to_text",
+          "sNode": "n_existing_set_icon_sprite",
+          "sPort": "execOut",
+          "tNode": "n_existing_set_count_text",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_existing_count_id_to_text",
+          "sNode": "n_existing_count_id",
+          "sPort": "output",
+          "tNode": "n_existing_set_count_text",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_existing_qty_value_to_text",
+          "sNode": "n_existing_qty_value",
+          "sPort": "output",
+          "tNode": "n_existing_set_count_text",
+          "tPort": "text"
+        },
+        {
+          "id": "l_existing_text_to_show_icon",
+          "sNode": "n_existing_set_count_text",
+          "sPort": "execOut",
+          "tNode": "n_existing_show_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_existing_icon_id_to_show",
+          "sNode": "n_existing_icon_id",
+          "sPort": "output",
+          "tNode": "n_existing_show_icon",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_existing_show_icon_to_show_count",
+          "sNode": "n_existing_show_icon",
+          "sPort": "execOut",
+          "tNode": "n_existing_show_count",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_existing_count_id_to_show",
+          "sNode": "n_existing_count_id",
+          "sPort": "output",
+          "tNode": "n_existing_show_count",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_store_to_new_sprite",
+          "sNode": "n_store_inventory",
+          "sPort": "execOut",
+          "tNode": "n_new_set_icon_sprite",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_new_slot_id_to_icon_id",
+          "sNode": "n_new_slot_id",
+          "sPort": "output",
+          "tNode": "n_new_icon_id",
+          "tPort": "dyn_0"
+        },
+        {
+          "id": "l_new_slot_id_to_count_id",
+          "sNode": "n_new_slot_id",
+          "sPort": "output",
+          "tNode": "n_new_count_id",
+          "tPort": "dyn_0"
+        },
+        {
+          "id": "l_receive_to_new_qty_value",
+          "sNode": "n_receive",
+          "sPort": "content",
+          "tNode": "n_new_qty_value",
+          "tPort": "dict"
+        },
+        {
+          "id": "l_new_icon_id_to_sprite",
+          "sNode": "n_new_icon_id",
+          "sPort": "output",
+          "tNode": "n_new_set_icon_sprite",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_new_sprite_to_text",
+          "sNode": "n_new_set_icon_sprite",
+          "sPort": "execOut",
+          "tNode": "n_new_set_count_text",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_new_count_id_to_text",
+          "sNode": "n_new_count_id",
+          "sPort": "output",
+          "tNode": "n_new_set_count_text",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_new_qty_value_to_text",
+          "sNode": "n_new_qty_value",
+          "sPort": "output",
+          "tNode": "n_new_set_count_text",
+          "tPort": "text"
+        },
+        {
+          "id": "l_new_text_to_show_icon",
+          "sNode": "n_new_set_count_text",
+          "sPort": "execOut",
+          "tNode": "n_new_show_icon",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_new_icon_id_to_show",
+          "sNode": "n_new_icon_id",
+          "sPort": "output",
+          "tNode": "n_new_show_icon",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_new_show_icon_to_show_count",
+          "sNode": "n_new_show_icon",
+          "sPort": "execOut",
+          "tNode": "n_new_show_count",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_new_count_id_to_show",
+          "sNode": "n_new_count_id",
+          "sPort": "output",
+          "tNode": "n_new_show_count",
+          "tPort": "widgetId"
+        },
+        {
+          "id": "l_pickup_id_to_icon_path",
+          "sNode": "n_pickup_id",
+          "sPort": "output",
+          "tNode": "n_pickup_icon_path",
+          "tPort": "dyn_1"
+        },
+        {
+          "id": "l_icon_path_to_existing_sprite",
+          "sNode": "n_pickup_icon_path",
+          "sPort": "output",
+          "tNode": "n_existing_set_icon_sprite",
+          "tPort": "spritePath"
+        },
+        {
+          "id": "l_icon_path_to_new_sprite",
+          "sNode": "n_pickup_icon_path",
+          "sPort": "output",
+          "tNode": "n_new_set_icon_sprite",
+          "tPort": "spritePath"
+        }
+      ],
+      "comment": "Runtime-safe inventory: pickups send item dictionaries, global stacks inventoryItems[], builds the icon texture from itemId, then directly updates slot_N_icon and slot_N_count."
     }
+  ],
+  "activeStateId": "state_inventory_main",
+  "startupStateId": "state_inventory_main",
+  "transform": {
+    "x": 55,
+    "y": 140,
+    "zoom": 0.62
+  }
 }

@@ -167,7 +167,7 @@
             -465,
             -654
           ],
-          "text": "Dirty-slot inventory: repeated IDs stack; only the changed slot is redrawn.",
+          "text": "Global logic stacks items; each slot widget redraws itself from widget vars.",
           "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
@@ -228,8 +228,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_apple",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -274,7 +295,7 @@
           "id": "slot_0_icon",
           "type": "sprite",
           "parentId": "slot_0",
-          "name": "Slot 1 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -338,7 +359,7 @@
           "id": "slot_0_count",
           "type": "label",
           "parentId": "slot_0",
-          "name": "Slot 1 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -420,8 +441,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_potion",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -466,7 +508,7 @@
           "id": "slot_1_icon",
           "type": "sprite",
           "parentId": "slot_1",
-          "name": "Slot 2 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -530,7 +572,7 @@
           "id": "slot_1_count",
           "type": "label",
           "parentId": "slot_1",
-          "name": "Slot 2 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -612,8 +654,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_sword",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -658,7 +721,7 @@
           "id": "slot_2_icon",
           "type": "sprite",
           "parentId": "slot_2",
-          "name": "Slot 3 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -722,7 +785,7 @@
           "id": "slot_2_count",
           "type": "label",
           "parentId": "slot_2",
-          "name": "Slot 3 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -804,8 +867,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_shield",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -850,7 +934,7 @@
           "id": "slot_3_icon",
           "type": "sprite",
           "parentId": "slot_3",
-          "name": "Slot 4 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -914,7 +998,7 @@
           "id": "slot_3_count",
           "type": "label",
           "parentId": "slot_3",
-          "name": "Slot 4 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -996,8 +1080,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_helmet",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -1042,7 +1147,7 @@
           "id": "slot_4_icon",
           "type": "sprite",
           "parentId": "slot_4",
-          "name": "Slot 5 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -1106,7 +1211,7 @@
           "id": "slot_4_count",
           "type": "label",
           "parentId": "slot_4",
-          "name": "Slot 5 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -1188,8 +1293,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_meat",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -1234,7 +1360,7 @@
           "id": "slot_5_icon",
           "type": "sprite",
           "parentId": "slot_5",
-          "name": "Slot 6 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -1298,7 +1424,7 @@
           "id": "slot_5_count",
           "type": "label",
           "parentId": "slot_5",
-          "name": "Slot 6 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,
@@ -1380,8 +1506,29 @@
           "enabled": true,
           "lockChildrenSelection": true,
           "logicName": "slot_grimoire",
-          "scripts": [],
-          "vars": [],
+          "scripts": [
+            {
+              "path": "/logics/slot.logic",
+              "enabled": true,
+              "state": {}
+            }
+          ],
+          "vars": [
+            {
+              "name": "iconPath",
+              "type": "String",
+              "value": "",
+              "saveEnabled": false,
+              "debugEnabled": false
+            },
+            {
+              "name": "quantity",
+              "type": "Int",
+              "value": 0,
+              "saveEnabled": false,
+              "debugEnabled": false
+            }
+          ],
           "action": "",
           "color": "#f4f6fb",
           "backgroundColor": "#1f2937dd",
@@ -1426,7 +1573,7 @@
           "id": "slot_6_icon",
           "type": "sprite",
           "parentId": "slot_6",
-          "name": "Slot 7 Icon",
+          "name": "Icon",
           "x": 8,
           "y": 8,
           "width": 40,
@@ -1490,7 +1637,7 @@
           "id": "slot_6_count",
           "type": "label",
           "parentId": "slot_6",
-          "name": "Slot 7 Count",
+          "name": "Count",
           "x": 27,
           "y": 34,
           "width": 26,

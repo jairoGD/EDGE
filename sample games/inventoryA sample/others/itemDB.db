@@ -49,7 +49,7 @@
   },
   {
     "id": 7,
-    "itemId": "grimoireTeste",
+    "itemId": "grimoire",
     "name": "Grimoire",
     "icon": "textures/itemIcons/grimoire.png",
     "maxStack": 99,

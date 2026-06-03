@@ -841,8 +841,26 @@ export class LogicRunner {
     }
 
     _setGlobalVariableValue(varName, value, operation = 'Assign', options = {}) {
-        const variable = this._findGlobalVariable(varName);
-        if (!variable) return false;
+        let variable = this._findGlobalVariable(varName);
+        if (!variable) {
+            const variables = this._getCurrentGlobalVariables();
+            if (!Array.isArray(variables)) return false;
+            const normalizedName = String(varName == null ? '' : varName).trim();
+            if (!normalizedName) return false;
+            const inferredType = Array.isArray(value)
+                ? 'Array'
+                : (value && typeof value === 'object'
+                    ? 'Object'
+                    : this._getLogicValueType(value));
+            variable = {
+                name: normalizedName,
+                type: this._normalizeLogicVariableTypeName(inferredType),
+                value: this._coerceLogicVariableValue(inferredType, value),
+                saveEnabled: false,
+                debugEnabled: false
+            };
+            variables.push(variable);
+        }
         return this._applyLogicVariableOperation(variable, value, operation, options);
     }
 

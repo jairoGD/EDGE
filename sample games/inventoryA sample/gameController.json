@@ -16,24 +16,7 @@
       "type": "Array",
       "value": [],
       "saveEnabled": false,
-      "debugEnabled": false
-    },
-    {
-      "name": "inventoryDirtyIndex",
-      "type": "Int",
-      "value": -1,
-      "saveEnabled": false,
-      "debugEnabled": false
-    },
-    {
-      "name": "inventoryDirtyItem",
-      "type": "Object",
-      "value": {
-        "uuid": "",
-        "name": ""
-      },
-      "saveEnabled": false,
-      "debugEnabled": false
+      "debugEnabled": true
     }
   ],
   "actions": [
