@@ -60,6 +60,7 @@ const DEFAULT_PANEL_SCROLLBAR_COLORS = Object.freeze({
 const DEFAULT_TABS = ['Tab 1', 'Tab 2', 'Tab 3'];
 const MAX_COLOR_TEXTURE_LAYER_COUNT = 24;
 const TRANSPARENT_PIXEL_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+const WIDGET_VARIABLE_TYPES = new Set(['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab']);
 let supportsColorLayerCrossFadeCache = null;
 
 export const GUI_WIDGET_ANCHOR_PRESETS = Object.freeze({
@@ -600,6 +601,120 @@ function normalizeWidgetScriptEntries(rawEntries) {
         seen.add(key);
         output.push(normalized);
     });
+    return output;
+}
+
+function normalizeWidgetVariableType(value) {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (WIDGET_VARIABLE_TYPES.has(raw)) return raw;
+    const lower = raw.toLowerCase();
+    if (lower === 'number' || lower === 'double') return 'Float';
+    if (lower === 'integer') return 'Int';
+    if (lower === 'bool') return 'Boolean';
+    if (lower === 'list') return 'Array';
+    if (lower === 'dictionary' || lower === 'dict' || lower === 'json') return 'Object';
+    if (lower === 'prefab') return 'Prefab';
+    return 'Float';
+}
+
+function cloneWidgetVariableValue(value) {
+    if (value == null || typeof value !== 'object') return value;
+    if (typeof globalThis.structuredClone === 'function') {
+        try {
+            return globalThis.structuredClone(value);
+        } catch (_error) {
+            // Fall through to JSON clone.
+        }
+    }
+    try {
+        return JSON.parse(JSON.stringify(value));
+    } catch (_error) {
+        return Array.isArray(value) ? [...value] : { ...value };
+    }
+}
+
+function defaultWidgetVariableValue(type) {
+    if (type === 'Boolean') return false;
+    if (type === 'String' || type === 'Prefab') return '';
+    if (type === 'Array') return [];
+    if (type === 'Object') return null;
+    if (type === 'Vector2') return { x: 0, y: 0 };
+    if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
+    return 0;
+}
+
+function normalizeWidgetVariableValue(type, value) {
+    if (type === 'Boolean') {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return value !== 0;
+        if (typeof value === 'string') {
+            const raw = value.trim().toLowerCase();
+            if (raw === 'true' || raw === '1' || raw === 'yes' || raw === 'on') return true;
+            if (raw === 'false' || raw === '0' || raw === 'no' || raw === 'off') return false;
+        }
+        return false;
+    }
+    if (type === 'String') return value == null ? '' : String(value);
+    if (type === 'Prefab') return normalizeAssetRelativePath(value, '');
+    if (type === 'Array') return Array.isArray(value) ? cloneWidgetVariableValue(value) : [];
+    if (type === 'Object') {
+        if (value == null) return null;
+        return typeof value === 'object' ? cloneWidgetVariableValue(value) : value;
+    }
+    if (type === 'Vector2' || type === 'Vector3') {
+        const source = value && typeof value === 'object' ? value : {};
+        const out = {
+            x: clampNumber(source.x, 0),
+            y: clampNumber(source.y, 0)
+        };
+        if (type === 'Vector3') out.z = clampNumber(source.z, 0);
+        return out;
+    }
+    const numberValue = Number(value);
+    if (!Number.isFinite(numberValue)) return 0;
+    return type === 'Int' ? Math.trunc(numberValue) : numberValue;
+}
+
+function normalizeWidgetVariableName(value, fallback = 'var') {
+    const raw = String(value == null ? '' : value).trim();
+    const candidate = raw
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .replace(/^[0-9_]+/, '');
+    return candidate || fallback;
+}
+
+function makeUniqueWidgetVariableName(name, usedNames) {
+    const base = normalizeWidgetVariableName(name, 'var');
+    let candidate = base;
+    let counter = 1;
+    while (usedNames.has(candidate.toLowerCase())) {
+        candidate = `${base}_${counter}`;
+        counter += 1;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
+}
+
+export function normalizeWidgetVariables(rawVariables = []) {
+    if (!Array.isArray(rawVariables)) return [];
+    const usedNames = new Set();
+    const output = [];
+
+    rawVariables.forEach((entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        const type = normalizeWidgetVariableType(entry.type);
+        output.push({
+            name: makeUniqueWidgetVariableName(entry.name, usedNames),
+            type,
+            value: Object.prototype.hasOwnProperty.call(entry, 'value')
+                ? normalizeWidgetVariableValue(type, entry.value)
+                : defaultWidgetVariableValue(type),
+            saveEnabled: normalizeBoolean(entry.saveEnabled, false),
+            debugEnabled: normalizeBoolean(entry.debugEnabled, false)
+        });
+    });
+
     return output;
 }
 
@@ -1680,6 +1795,7 @@ export function sanitizeWidget(raw = {}) {
         ),
         logicName: normalizeString(raw.logicName, ''),
         scripts: normalizeWidgetScriptEntries(raw.scripts),
+        vars: normalizeWidgetVariables(raw.vars),
         action: normalizeString(raw.action, ''),
         color: normalizeColor(raw.color, defaults.color),
         backgroundColor: normalizeColor(raw.backgroundColor, defaults.backgroundColor),
@@ -2303,6 +2419,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',
         scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
+        vars: Array.isArray(overrides.vars) ? overrides.vars : [],
         action: overrides.action || '',
         color: overrides.color ?? defaults.color,
         backgroundColor: overrides.backgroundColor ?? defaults.backgroundColor,

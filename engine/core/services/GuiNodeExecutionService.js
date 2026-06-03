@@ -90,6 +90,184 @@ export class GuiNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _cloneRuntimeValue(value) {
+        if (value == null || typeof value !== 'object') return value;
+        if (typeof globalThis.structuredClone === 'function') {
+            try {
+                return globalThis.structuredClone(value);
+            } catch (_error) {
+                // Fall through to JSON clone.
+            }
+        }
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch (_error) {
+            return Array.isArray(value) ? [...value] : { ...value };
+        }
+    }
+
+    _normalizeWidgetVariableType(typeName, runtime) {
+        if (runtime && typeof runtime.normalizeLogicVariableTypeName === 'function') {
+            return runtime.normalizeLogicVariableTypeName(typeName);
+        }
+        const raw = String(typeName || 'Float').trim();
+        const lower = raw.toLowerCase();
+        if (lower === 'int' || lower === 'integer') return 'Int';
+        if (lower === 'string' || lower === 'text') return 'String';
+        if (lower === 'boolean' || lower === 'bool') return 'Boolean';
+        if (lower === 'array' || lower === 'list') return 'Array';
+        if (lower === 'object' || lower === 'dict' || lower === 'dictionary' || lower === 'json') return 'Object';
+        if (lower === 'vector2' || lower === 'vec2') return 'Vector2';
+        if (lower === 'vector3' || lower === 'vec3') return 'Vector3';
+        if (lower === 'prefab') return 'Prefab';
+        return 'Float';
+    }
+
+    _defaultWidgetVariableValue(typeName) {
+        if (typeName === 'Boolean') return false;
+        if (typeName === 'String' || typeName === 'Prefab') return '';
+        if (typeName === 'Array') return [];
+        if (typeName === 'Object') return {};
+        if (typeName === 'Vector2') return { x: 0, y: 0 };
+        if (typeName === 'Vector3') return { x: 0, y: 0, z: 0 };
+        return 0;
+    }
+
+    _coerceWidgetVariableValue(typeName, value, runtime) {
+        const type = this._normalizeWidgetVariableType(typeName, runtime);
+        if (runtime && typeof runtime.coerceLogicVariableValue === 'function') {
+            return runtime.coerceLogicVariableValue(type, value);
+        }
+        if (type === 'Boolean') return value === true || value === 1 || String(value).trim().toLowerCase() === 'true';
+        if (type === 'String') return value == null ? '' : String(value);
+        if (type === 'Prefab') return String(value || '').replace(/\\/g, '/');
+        if (type === 'Array') return Array.isArray(value) ? this._cloneRuntimeValue(value) : [];
+        if (type === 'Object') return value && typeof value === 'object' ? this._cloneRuntimeValue(value) : {};
+        if (type === 'Vector2') {
+            return {
+                x: Number(value && value.x) || 0,
+                y: Number(value && value.y) || 0
+            };
+        }
+        if (type === 'Vector3') {
+            return {
+                x: Number(value && value.x) || 0,
+                y: Number(value && value.y) || 0,
+                z: Number(value && value.z) || 0
+            };
+        }
+        const numeric = Number(value);
+        return type === 'Int'
+            ? Math.trunc(Number.isFinite(numeric) ? numeric : 0)
+            : (Number.isFinite(numeric) ? numeric : 0);
+    }
+
+    _resolveWidgetVariableTarget(node, runtime) {
+        const widgetRef = this._resolveWidgetRef(node, runtime);
+        const manager = this.engine && this.engine.guiManager ? this.engine.guiManager : null;
+        if (manager && typeof manager.resolveWidgetHierarchyTarget === 'function') {
+            const target = manager.resolveWidgetHierarchyTarget(widgetRef);
+            if (target?.widget) return { widget: target.widget, ref: widgetRef, mutable: true };
+        }
+
+        const edge = this._getEdgeApi();
+        const widget = edge && typeof edge.getWidget === 'function' ? edge.getWidget(widgetRef) : null;
+        return widget ? { widget, ref: widgetRef, mutable: false } : { widget: null, ref: widgetRef, mutable: false };
+    }
+
+    _findWidgetVariable(widget, varName) {
+        const safeName = String(varName || '').trim();
+        const variables = Array.isArray(widget?.vars) ? widget.vars : [];
+        if (!safeName) return { variable: null, index: -1, variables };
+        const index = variables.findIndex((entry) => entry && String(entry.name || '').trim() === safeName);
+        return {
+            variable: index >= 0 ? variables[index] : null,
+            index,
+            variables
+        };
+    }
+
+    _handleGetWidgetVar(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const target = this._resolveWidgetVariableTarget(node, runtime);
+        const varName = runtime.resolveData(node, 'varName');
+        const fallback = runtime.resolveData(node, 'defaultValue');
+        const found = this._findWidgetVariable(target.widget, varName);
+
+        if (!target.widget || !found.variable) {
+            data.value = fallback;
+            data.found = false;
+            data.type = '';
+            return { handled: true, stop: false };
+        }
+
+        data.value = found.variable.value;
+        data.found = true;
+        data.type = String(found.variable.type || '');
+        return { handled: true, stop: false };
+    }
+
+    _handleSetWidgetVar(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const target = this._resolveWidgetVariableTarget(node, runtime);
+        const varName = String(runtime.resolveData(node, 'varName') || '').trim();
+        const inputValue = runtime.resolveData(node, 'value');
+        const operation = runtime.resolveData(node, 'operation') || 'Assign';
+        const createMissingRaw = runtime.resolveData(node, 'createMissing');
+        const createMissing = createMissingRaw === true
+            || createMissingRaw === 1
+            || String(createMissingRaw == null ? '' : createMissingRaw).trim().toLowerCase() === 'true';
+
+        data.success = false;
+        data.found = false;
+        data.created = false;
+        data.value = undefined;
+        data.type = '';
+
+        if (!target.widget || !target.mutable || !varName) {
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (!Array.isArray(target.widget.vars)) target.widget.vars = [];
+        const found = this._findWidgetVariable(target.widget, varName);
+        let variable = found.variable;
+        data.found = !!variable;
+
+        if (!variable && createMissing) {
+            const type = this._normalizeWidgetVariableType(runtime.resolveData(node, 'varType') || 'Float', runtime);
+            variable = {
+                name: varName,
+                type,
+                value: this._defaultWidgetVariableValue(type),
+                saveEnabled: false,
+                debugEnabled: false
+            };
+            target.widget.vars.push(variable);
+            data.created = true;
+        }
+
+        if (!variable) {
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (typeof runtime.applyLogicVariableOperation === 'function') {
+            runtime.applyLogicVariableOperation(variable, inputValue, operation, {
+                nodeLabel: 'SET WIDGET VAR',
+                objectName: String(target.widget.logicName || target.widget.name || target.widget.id || '')
+            });
+        } else {
+            variable.value = this._coerceWidgetVariableValue(variable.type, inputValue, runtime);
+        }
+
+        data.success = true;
+        data.value = variable.value;
+        data.type = String(variable.type || '');
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _handleGetWidgetParent(node, runtime) {
         const edge = this._getEdgeApi();
         const widgetRef = this._resolveWidgetRef(node, runtime);
@@ -1247,6 +1425,8 @@ export class GuiNodeExecutionService {
 
         if (node.type === 'EDGE-get-gui-widget') return this._handleGetGuiWidget(node, runtime);
         if (node.type === 'EDGE-get-current-widget') return this._handleGetCurrentWidget(node, runtime);
+        if (node.type === 'EDGE-get-widget-var') return this._handleGetWidgetVar(node, runtime);
+        if (node.type === 'EDGE-set-widget-var') return this._handleSetWidgetVar(node, runtime);
         if (node.type === 'EDGE-get-widget-parent') return this._handleGetWidgetParent(node, runtime);
         if (node.type === 'EDGE-get-widget-children') return this._handleGetWidgetChildren(node, runtime);
         if (node.type === 'EDGE-get-widget-child-list') return this._handleGetWidgetChildList(node, runtime);

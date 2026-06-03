@@ -1,6 +1,6 @@
-import { NodeRegistry } from './NodeRegistry.js?v=93';
+import { NodeRegistry } from './NodeRegistry.js?v=94';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
@@ -8367,6 +8367,167 @@ const LogicUI = {
         return result;
     },
 
+    _getProjectGUIEditorForLogicSuggestions() {
+        try {
+            return getProjectGUIEditorSingleton();
+        } catch (_error) {
+            return null;
+        }
+    },
+
+    _getGuiWidgetsForLogicSuggestions() {
+        const editor = this._getProjectGUIEditorForLogicSuggestions();
+        const interfaces = Array.isArray(editor?.asset?.interfaces) ? editor.asset.interfaces : [];
+        const widgets = [];
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const interfaceName = String(guiInterface?.name || `Interface ${interfaceIndex + 1}`).trim() || 'Interface';
+            (Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : []).forEach((widget) => {
+                if (!widget) return;
+                widgets.push({ widget, guiInterface, interfaceName });
+            });
+        });
+        return widgets;
+    },
+
+    _findGuiWidgetsByRef(ref) {
+        const query = String(ref == null ? '' : ref).trim();
+        if (!query) return [];
+        const lower = query.toLowerCase();
+        return this._getGuiWidgetsForLogicSuggestions().filter((entry) => {
+            const widget = entry?.widget || {};
+            return [
+                widget.id,
+                widget.logicName,
+                widget.name
+            ].some((candidate) => String(candidate == null ? '' : candidate).trim().toLowerCase() === lower);
+        });
+    },
+
+    _dedupeGuiWidgetEntries(entries) {
+        const result = [];
+        const seen = new Set();
+        (Array.isArray(entries) ? entries : []).forEach((entry) => {
+            const widget = entry?.widget;
+            if (!widget) return;
+            const key = String(widget.id || widget.logicName || widget.name || '');
+            const scopedKey = `${entry.interfaceName || ''}:${key}`;
+            if (!key || seen.has(scopedKey)) return;
+            seen.add(scopedKey);
+            result.push(entry);
+        });
+        return result;
+    },
+
+    _buildVariableSuggestionEntriesFromWidgets(entries) {
+        const output = [];
+        this._dedupeGuiWidgetEntries(entries).forEach((entry) => {
+            const widget = entry?.widget;
+            if (!widget || !Array.isArray(widget.vars)) return;
+            const widgetName = String(widget.logicName || widget.name || widget.id || 'Widget').trim() || 'Widget';
+            const originLabel = entry?.interfaceName ? `${entry.interfaceName} / ${widgetName}` : widgetName;
+            widget.vars.forEach((variable) => {
+                const safeName = String(variable?.name || '').trim();
+                if (!safeName) return;
+                output.push({
+                    value: safeName,
+                    objectName: widgetName,
+                    originLabel
+                });
+            });
+        });
+        return output;
+    },
+
+    _resolveStaticWidgetSourcesFromNode(logicSystem, sourceNode, sourcePortId, visited = null) {
+        if (!logicSystem || !sourceNode) return [];
+        const nextVisited = visited instanceof Set ? visited : new Set();
+        const sourceNodeId = String(sourceNode.id || '');
+        const sourcePortKey = `${sourceNodeId}:${String(sourcePortId || '')}`;
+        if (sourceNodeId && nextVisited.has(sourcePortKey)) return [];
+        if (sourceNodeId) nextVisited.add(sourcePortKey);
+
+        const sourceType = String(sourceNode.type || '');
+        if (sourceType === 'EDGE-get-gui-widget') {
+            return this._findGuiWidgetsByRef(sourceNode.data && sourceNode.data.logicName);
+        }
+        if (sourceType === 'EDGE-get-current-widget') {
+            return this._getLogicOwnerWidgetSuggestions();
+        }
+        if (sourceType === 'EDGE-reroute') {
+            const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+            const rerouteIncoming = links.filter((link) => {
+                if (!link) return false;
+                if (String(link.tNode || '') !== sourceNodeId) return false;
+                const tPort = String(link.tPort || '').trim().toLowerCase();
+                return tPort === 'in' || tPort === '';
+            });
+            const resolved = [];
+            rerouteIncoming.forEach((link) => {
+                const previousNode = Array.isArray(logicSystem.nodes)
+                    ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                    : null;
+                const branch = this._resolveStaticWidgetSourcesFromNode(logicSystem, previousNode, link.sPort, nextVisited);
+                if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+            });
+            return resolved;
+        }
+        return [];
+    },
+
+    _getStaticTargetWidgetsForVariableNode(node, targetPortId = 'widget') {
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance) ? window.logicSystemInstance : null;
+        const resolved = [];
+        if (logicSystem && node?.id) {
+            const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+            const incoming = links.filter((link) => (
+                link &&
+                String(link.tNode || '') === String(node.id) &&
+                String(link.tPort || '') === String(targetPortId || 'widget')
+            ));
+
+            incoming.forEach((link) => {
+                const sourceNode = Array.isArray(logicSystem.nodes)
+                    ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                    : null;
+                const branch = this._resolveStaticWidgetSourcesFromNode(logicSystem, sourceNode, link.sPort, new Set());
+                if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+            });
+        }
+
+        const hintedTarget = String(node?.data?.widgetId || node?.data?.logicName || '').trim();
+        if (hintedTarget) resolved.push(...this._findGuiWidgetsByRef(hintedTarget));
+
+        return this._dedupeGuiWidgetEntries(resolved);
+    },
+
+    _getLogicOwnerWidgetSuggestions() {
+        const candidates = this._getCurrentLogicPathCandidates();
+        if (!candidates.size) return [];
+        return this._getGuiWidgetsForLogicSuggestions().filter((entry) => {
+            const scripts = Array.isArray(entry?.widget?.scripts) ? entry.widget.scripts : [];
+            return scripts.some((scriptEntry) => {
+                if (!scriptEntry?.path) return false;
+                const scriptPath = String(scriptEntry.path).trim().toLowerCase();
+                if (!scriptPath.endsWith('.logic')) return false;
+                return this._matchesCurrentLogicPath(scriptEntry.path, candidates);
+            });
+        });
+    },
+
+    _getSelectedWidgetVariableSuggestions() {
+        const editor = this._getProjectGUIEditorForLogicSuggestions();
+        if (!editor) return [];
+        const selectedWidget = typeof editor.getSelectedWidget === 'function'
+            ? editor.getSelectedWidget()
+            : (typeof editor.getWidgetById === 'function'
+                ? editor.getWidgetById(editor.selectedInterfaceId, editor.selectedWidgetId)
+                : null);
+        if (!selectedWidget) return [];
+        const entry = this._getGuiWidgetsForLogicSuggestions().find((candidate) => candidate?.widget === selectedWidget)
+            || { widget: selectedWidget, interfaceName: 'Selected Widget' };
+        return this._buildVariableSuggestionEntriesFromWidgets([entry]);
+    },
+
     _closeLogicGuiWidgetIdPickerMenu() {
         const existingMenu = document.getElementById('logic-gui-widget-id-picker-menu');
         if (existingMenu) existingMenu.remove();
@@ -8998,7 +9159,9 @@ const LogicUI = {
             nodeType === 'EDGE-get-global-var' ||
             nodeType === 'EDGE-set-global-var' ||
             nodeType === 'EDGE-get-object-var' ||
-            nodeType === 'EDGE-set-object-var'
+            nodeType === 'EDGE-set-object-var' ||
+            nodeType === 'EDGE-get-widget-var' ||
+            nodeType === 'EDGE-set-widget-var'
         );
     },
 
@@ -9006,6 +9169,12 @@ const LogicUI = {
         if (!node) return false;
         const nodeType = String(node.type || '');
         return nodeType === 'EDGE-get-global-var' || nodeType === 'EDGE-set-global-var';
+    },
+
+    _isWidgetVariableNode(node) {
+        if (!node) return false;
+        const nodeType = String(node.type || '');
+        return nodeType === 'EDGE-get-widget-var' || nodeType === 'EDGE-set-widget-var';
     },
 
     _getAvailableGlobalVariableSuggestions() {
@@ -9315,6 +9484,40 @@ const LogicUI = {
     _getAvailableVariableSuggestions(node = null, targetPortId = 'target') {
         if (this._isGlobalVariableNode(node)) {
             return this._getAvailableGlobalVariableSuggestions();
+        }
+
+        if (this._isWidgetVariableNode(node)) {
+            const explicitWidgetVars = node
+                ? this._buildVariableSuggestionEntriesFromWidgets(this._getStaticTargetWidgetsForVariableNode(node, 'widget'))
+                : [];
+            const ownerWidgetVars = explicitWidgetVars.length > 0
+                ? []
+                : this._buildVariableSuggestionEntriesFromWidgets(this._getLogicOwnerWidgetSuggestions());
+            const selectedWidgetVars = (explicitWidgetVars.length > 0 || ownerWidgetVars.length > 0)
+                ? []
+                : this._getSelectedWidgetVariableSuggestions();
+            const combinedWidgetVars = [...explicitWidgetVars, ...ownerWidgetVars, ...selectedWidgetVars];
+            const dedupedWidgetVars = [];
+            const seenWidgetVars = new Set();
+            combinedWidgetVars.forEach((entry) => {
+                const safeValue = String(entry && entry.value ? entry.value : '').trim();
+                if (!safeValue) return;
+                const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+                const key = `${safeValue.toLowerCase()}::${originLabel.toLowerCase()}`;
+                if (seenWidgetVars.has(key)) return;
+                seenWidgetVars.add(key);
+                dedupedWidgetVars.push({
+                    value: safeValue,
+                    originLabel,
+                    objectName: String(entry && entry.objectName ? entry.objectName : '').trim()
+                });
+            });
+            dedupedWidgetVars.sort((a, b) => {
+                const compareValue = a.value.localeCompare(b.value, undefined, { sensitivity: 'base' });
+                if (compareValue !== 0) return compareValue;
+                return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+            });
+            return dedupedWidgetVars;
         }
 
         const ownerUuidSet = this._getLogicOwnerUuidSet();

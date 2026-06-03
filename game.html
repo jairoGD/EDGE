@@ -114,7 +114,7 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine } = await import(`./engine/core/Engine.js?v=174&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine } = await import(`./engine/core/Engine.js?v=175&cv=${encodeURIComponent(cacheVersion)}`);
 
         console.log("URL Params:", Array.from(params.entries()));
         const scenePath = params.get('scene');

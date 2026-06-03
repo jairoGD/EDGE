@@ -2759,6 +2759,66 @@ export class NodeRegistry {
                     { id: 'type', label: 'Type', type: 'string' }
                 ]
             },
+            'EDGE-get-widget-var': {
+                type: 'EDGE-get-widget-var',
+                title: 'GET WIDGET VAR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a variable stored on a GUI widget. Uses the current widget automatically when no Widget or ID is provided.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object', description: 'Widget reference. Leave empty inside widget logic to use the current widget.' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true, description: 'Optional widget ID/logic name when no Widget reference is connected.' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, widgetVariablePicker: true, description: 'Widget variable name. Picker lists variables from the connected or selected widget.' },
+                    { id: 'defaultValue', label: 'Default', type: 'any', inline: true, description: 'Value returned when the widget or variable is not found.' }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'any' },
+                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
+            'EDGE-set-widget-var': {
+                type: 'EDGE-set-widget-var',
+                title: 'SET WIDGET VAR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a variable stored on a GUI widget. Supports assign, numeric operations, string append, and boolean toggle.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object', description: 'Widget reference. Leave empty inside widget logic to use the current widget.' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true, description: 'Optional widget ID/logic name when no Widget reference is connected.' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, widgetVariablePicker: true, description: 'Widget variable name. Picker lists variables from the connected or selected widget.' },
+                    {
+                        id: 'operation',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Assign', 'Add', 'Subtract', 'Multiply', 'Toggle'],
+                        defaultValue: 'Assign',
+                        description: 'How the input value should change the existing variable.'
+                    },
+                    { id: 'value', label: 'Value', type: 'any', inline: true, description: 'New value, amount, appended text, or toggle input depending on Mode and variable type.' },
+                    { id: 'createMissing', label: 'Create Missing', type: 'toggle', inline: true, defaultValue: false, description: 'Create the variable if it does not exist on the widget.' },
+                    {
+                        id: 'varType',
+                        label: 'Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        defaultValue: 'Float',
+                        visibleFor: { field: 'createMissing', values: [true, 'true'] },
+                        description: 'Type used only when Create Missing is enabled.'
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'created', label: 'Created', type: 'boolean' },
+                    { id: 'value', label: 'Value', type: 'any' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
             'EDGE-get-widget-parent': {
                 type: 'EDGE-get-widget-parent',
                 title: 'GET WIDGET PARENT',

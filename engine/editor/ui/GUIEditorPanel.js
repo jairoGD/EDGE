@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=32';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -8,12 +8,13 @@ import {
     getWidgetColorTextureLayerStyle,
     getWidgetLocalRect as computeWidgetLocalRect,
     getWidgetOffsetXY,
+    normalizeWidgetVariables,
     normalizeProgressBarDirection,
     normalizeProgressBarFillMode,
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=34';
+} from '../../shared/GUIAsset.js?v=35';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
 const GUI_EDITOR_VERSION = 'v56';
@@ -102,6 +103,18 @@ const WIDGET_INSPECTOR_TABS = Object.freeze([
     { key: 'type', label: 'Type' },
     { key: 'logic', label: 'Logic' }
 ]);
+const WIDGET_VARIABLE_TYPES = Object.freeze(['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab']);
+const WIDGET_VARIABLE_TYPE_COLORS = Object.freeze({
+    Float: '#4fc1ff',
+    Int: '#9cdcfe',
+    String: '#ce9178',
+    Boolean: 'var(--editor-success)',
+    Array: '#dcdcaa',
+    Object: '#c586c0',
+    Vector2: '#56b6c2',
+    Vector3: '#61afef',
+    Prefab: '#d19a66'
+});
 const LEGACY_PANEL_SCROLLBAR_ARROW_COLOR = 'rgba(40, 56, 84, 0.92)';
 const LEGACY_PANEL_SCROLLBAR_ARROW_HOVER_COLOR = 'rgba(74, 101, 145, 0.97)';
 const DEFAULT_PANEL_SCROLLBAR_STYLE = Object.freeze({
@@ -9723,10 +9736,409 @@ export function update(ctx) {
         });
     }
 
+    getWidgetVariablesForInspector(widget) {
+        return normalizeWidgetVariables(widget?.vars || []);
+    }
+
+    getDefaultWidgetVariableValue(type) {
+        if (type === 'Boolean') return false;
+        if (type === 'String' || type === 'Prefab') return '';
+        if (type === 'Array') return [];
+        if (type === 'Object') return {};
+        if (type === 'Vector2') return { x: 0, y: 0 };
+        if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
+        return 0;
+    }
+
+    createUniqueWidgetVariableName(variables, baseName = 'newVar') {
+        const used = new Set((variables || []).map((entry) => String(entry?.name || '').trim().toLowerCase()).filter(Boolean));
+        const base = String(baseName || 'newVar')
+            .trim()
+            .replace(/\s+/g, '_')
+            .replace(/[^a-zA-Z0-9_]/g, '')
+            .replace(/^[0-9_]+/, '') || 'newVar';
+        let candidate = base;
+        let counter = 1;
+        while (used.has(candidate.toLowerCase())) {
+            candidate = `${base}_${counter}`;
+            counter += 1;
+        }
+        return candidate;
+    }
+
+    commitWidgetVariables(widget, variables, historyLabel = 'GUI: Update Widget Variables', options = {}) {
+        const interfaceId = this.editor.selectedInterfaceId;
+        if (!interfaceId || !widget?.id) return false;
+        const currentWidget = this.editor.getWidgetById(interfaceId, widget.id);
+        if (!currentWidget) return false;
+
+        const nextVars = normalizeWidgetVariables(variables);
+        this.recordEditorMutation(historyLabel, () => {
+            this.editor.updateWidget(interfaceId, widget.id, { vars: nextVars });
+        });
+        if (options.renderInspector !== false) this.renderInspector();
+        return true;
+    }
+
+    openWidgetVariablePrefabPicker(widget, variableIndex) {
+        const variables = this.getWidgetVariablesForInspector(widget);
+        const variable = variables[variableIndex];
+        if (!variable) return;
+
+        const applyPickedPath = (pickedPath) => {
+            const normalized = String(pickedPath || '').replace(/\\/g, '/').trim();
+            if (!normalized) return;
+            variables[variableIndex] = {
+                ...variable,
+                value: this.relativizeProjectPath(normalized).replace(/^\/+/, '')
+            };
+            this.commitWidgetVariables(widget, variables, 'GUI: Set Widget Prefab Variable');
+        };
+
+        const projectRoot = normalizeProjectRoot(window.projectRoot || this.editor.projectRoot || '');
+        const prefabsRoot = projectRoot ? `${projectRoot.replace(/\/$/, '')}/prefabs` : '';
+        if (typeof window.showPicker === 'function') {
+            window.showPicker('Select Prefab', prefabsRoot || projectRoot || 'C:/', applyPickedPath, ['.prefab'], {
+                rootPath: prefabsRoot || projectRoot || null,
+                rootLabel: 'Prefabs',
+                confirmLabel: 'Select Prefab'
+            });
+            return;
+        }
+
+        const typedPath = window.prompt?.('Prefab path', String(variable.value || ''));
+        if (typedPath != null) applyPickedPath(typedPath);
+    }
+
+    createWidgetVariableValueControl(widget, variables, variableIndex, variable) {
+        const updateVariable = (patch, historyLabel = 'GUI: Update Widget Variable') => {
+            const nextVars = variables.map((entry, index) => (
+                index === variableIndex ? { ...entry, ...patch } : entry
+            ));
+            this.commitWidgetVariables(widget, nextVars, historyLabel);
+        };
+
+        const createInput = (type = 'text') => {
+            const input = createElement('input');
+            this.applyInspectorInputChrome(input);
+            input.type = type;
+            return input;
+        };
+
+        if (variable.type === 'Boolean') {
+            const wrapper = createElement('label', {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                minHeight: '24px',
+                color: 'var(--editor-text-soft)',
+                fontSize: '11px',
+                cursor: 'pointer'
+            });
+            const input = createElement('input');
+            input.type = 'checkbox';
+            input.checked = !!variable.value;
+            input.addEventListener('change', () => {
+                updateVariable({ value: input.checked }, 'GUI: Update Widget Boolean Variable');
+            });
+            wrapper.appendChild(input);
+            wrapper.appendChild(document.createTextNode('True'));
+            return wrapper;
+        }
+
+        if (variable.type === 'Vector2' || variable.type === 'Vector3') {
+            const axes = variable.type === 'Vector2' ? ['x', 'y'] : ['x', 'y', 'z'];
+            const vector = variable.value && typeof variable.value === 'object' ? variable.value : {};
+            const wrapper = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: `repeat(${axes.length}, minmax(0, 1fr))`,
+                gap: '5px'
+            });
+            axes.forEach((axis) => {
+                const input = createInput('number');
+                input.step = '0.01';
+                input.placeholder = axis.toUpperCase();
+                input.value = String(Number(vector[axis]) || 0);
+                input.addEventListener('change', () => {
+                    const nextValue = { ...(variable.value && typeof variable.value === 'object' ? variable.value : {}) };
+                    nextValue[axis] = Number(input.value) || 0;
+                    updateVariable({ value: nextValue }, 'GUI: Update Widget Vector Variable');
+                });
+                wrapper.appendChild(input);
+            });
+            return wrapper;
+        }
+
+        if (variable.type === 'Array' || variable.type === 'Object') {
+            const textarea = createElement('textarea');
+            this.applyInspectorInputChrome(textarea);
+            textarea.style.minHeight = '52px';
+            textarea.style.resize = 'vertical';
+            textarea.style.fontFamily = 'Consolas, Monaco, monospace';
+            textarea.value = JSON.stringify(
+                variable.type === 'Array'
+                    ? (Array.isArray(variable.value) ? variable.value : [])
+                    : (variable.value && typeof variable.value === 'object' && !Array.isArray(variable.value) ? variable.value : {}),
+                null,
+                2
+            );
+            textarea.addEventListener('change', () => {
+                try {
+                    const parsed = JSON.parse(textarea.value || (variable.type === 'Array' ? '[]' : '{}'));
+                    if (variable.type === 'Array' && !Array.isArray(parsed)) {
+                        throw new Error('Array variable must be a JSON array.');
+                    }
+                    if (variable.type === 'Object' && (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed))) {
+                        throw new Error('Object variable must be a JSON object.');
+                    }
+                    updateVariable({ value: parsed }, `GUI: Update Widget ${variable.type} Variable`);
+                } catch (error) {
+                    if (window.showToast) window.showToast(error.message || 'Invalid JSON.', 'warning');
+                    this.renderInspector();
+                }
+            });
+            return textarea;
+        }
+
+        if (variable.type === 'Prefab') {
+            const wrapper = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) auto',
+                gap: '5px',
+                alignItems: 'center'
+            });
+            const input = createInput('text');
+            input.placeholder = 'prefabs/MyPrefab.prefab';
+            input.value = String(variable.value || '');
+            input.addEventListener('change', () => {
+                updateVariable({ value: input.value.trim().replace(/\\/g, '/') }, 'GUI: Update Widget Prefab Variable');
+            });
+            const browseButton = createElement('button', {
+                height: '24px',
+                minWidth: '28px',
+                padding: '0 7px',
+                borderRadius: '3px',
+                border: '1px solid var(--editor-border-strong)',
+                background: 'var(--editor-border-strong)',
+                color: 'var(--editor-text)',
+                cursor: 'pointer',
+                fontSize: '10px'
+            }, '...');
+            browseButton.type = 'button';
+            browseButton.title = 'Select prefab';
+            browseButton.addEventListener('click', () => this.openWidgetVariablePrefabPicker(widget, variableIndex));
+            wrapper.appendChild(input);
+            wrapper.appendChild(browseButton);
+            return wrapper;
+        }
+
+        const input = createInput(variable.type === 'String' ? 'text' : 'number');
+        if (variable.type === 'Float') input.step = '0.01';
+        if (variable.type === 'Int') input.step = '1';
+        input.value = String(variable.value ?? '');
+        input.addEventListener('change', () => {
+            if (variable.type === 'String') {
+                updateVariable({ value: input.value }, 'GUI: Update Widget String Variable');
+                return;
+            }
+            const numeric = Number(input.value);
+            updateVariable({ value: Number.isFinite(numeric) ? numeric : 0 }, 'GUI: Update Widget Number Variable');
+        });
+        return input;
+    }
+
+    renderWidgetVariablesInspector(widget, targetContainer) {
+        const block = this.createInspectorSubgroup('Variables', { marginBottom: '12px' });
+        const variables = this.getWidgetVariablesForInspector(widget);
+
+        const header = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '8px'
+        });
+        header.appendChild(createElement('span', {
+            fontSize: '10px',
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            color: 'var(--editor-accent)'
+        }, 'Widget Variables'));
+
+        const addButton = createElement('button', {
+            fontSize: '10px',
+            padding: '2px 8px',
+            background: 'var(--editor-border-strong)',
+            color: 'var(--editor-text)',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '3px',
+            cursor: 'pointer'
+        }, '+ Add');
+        addButton.type = 'button';
+        addButton.addEventListener('click', () => {
+            const nextVars = [
+                ...variables,
+                {
+                    name: this.createUniqueWidgetVariableName(variables, 'newVar'),
+                    type: 'Float',
+                    value: 0,
+                    saveEnabled: false,
+                    debugEnabled: false
+                }
+            ];
+            this.commitWidgetVariables(widget, nextVars, 'GUI: Add Widget Variable');
+        });
+        header.appendChild(addButton);
+        block.body.appendChild(header);
+
+        if (variables.length === 0) {
+            block.body.appendChild(createElement('div', {
+                color: 'var(--editor-border-strong)',
+                fontSize: '11px',
+                fontStyle: 'italic',
+                padding: '4px'
+            }, 'None'));
+            targetContainer.appendChild(block.container);
+            return;
+        }
+
+        variables.forEach((variable, index) => {
+            const color = WIDGET_VARIABLE_TYPE_COLORS[variable.type] || 'var(--editor-text-muted)';
+            const row = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: '10px minmax(0, 1fr) 82px 24px 24px 24px',
+                gap: '5px',
+                alignItems: 'start',
+                background: 'var(--editor-bg-elevated)',
+                padding: '6px',
+                border: '1px solid var(--editor-border)',
+                borderRadius: '4px',
+                marginBottom: '5px'
+            });
+
+            row.appendChild(createElement('span', {
+                width: '8px',
+                height: '8px',
+                borderRadius: '999px',
+                background: color,
+                marginTop: '8px'
+            }));
+
+            const nameInput = createElement('input');
+            this.applyInspectorInputChrome(nameInput);
+            nameInput.type = 'text';
+            nameInput.value = variable.name;
+            nameInput.placeholder = 'name';
+            nameInput.addEventListener('change', () => {
+                const nextVars = variables.map((entry, entryIndex) => (
+                    entryIndex === index ? { ...entry, name: nameInput.value } : entry
+                ));
+                this.commitWidgetVariables(widget, nextVars, 'GUI: Rename Widget Variable');
+            });
+            row.appendChild(nameInput);
+
+            const typeSelect = createElement('select');
+            this.applyInspectorInputChrome(typeSelect);
+            typeSelect.style.color = color;
+            WIDGET_VARIABLE_TYPES.forEach((type) => {
+                const option = document.createElement('option');
+                option.value = type;
+                option.textContent = type;
+                typeSelect.appendChild(option);
+            });
+            typeSelect.value = variable.type;
+            typeSelect.addEventListener('change', () => {
+                const nextType = WIDGET_VARIABLE_TYPES.includes(typeSelect.value) ? typeSelect.value : 'Float';
+                const nextVars = variables.map((entry, entryIndex) => (
+                    entryIndex === index
+                        ? { ...entry, type: nextType, value: this.getDefaultWidgetVariableValue(nextType) }
+                        : entry
+                ));
+                this.commitWidgetVariables(widget, nextVars, 'GUI: Change Widget Variable Type');
+            });
+            row.appendChild(typeSelect);
+
+            const createFlagButton = (label, iconPath, active, field, title) => {
+                const button = createElement('button', {
+                    width: '24px',
+                    height: '24px',
+                    padding: '0',
+                    borderRadius: '4px',
+                    border: `1px solid ${active ? 'var(--editor-accent)' : 'var(--editor-border)'}`,
+                    background: active ? 'rgba(59,130,246,0.18)' : 'var(--editor-bg-elevated)',
+                    cursor: 'pointer'
+                });
+                button.type = 'button';
+                button.title = title;
+                button.setAttribute('aria-label', label);
+                const icon = createElement('span', {
+                    display: 'block',
+                    width: '14px',
+                    height: '14px',
+                    margin: '4px auto',
+                    background: active ? 'var(--editor-success)' : 'var(--editor-accent-strong)',
+                    WebkitMaskImage: `url('${iconPath}')`,
+                    WebkitMaskRepeat: 'no-repeat',
+                    WebkitMaskPosition: 'center',
+                    WebkitMaskSize: 'contain',
+                    maskImage: `url('${iconPath}')`,
+                    maskRepeat: 'no-repeat',
+                    maskPosition: 'center',
+                    maskSize: 'contain'
+                });
+                button.appendChild(icon);
+                button.addEventListener('click', () => {
+                    const nextVars = variables.map((entry, entryIndex) => (
+                        entryIndex === index ? { ...entry, [field]: !active } : entry
+                    ));
+                    this.commitWidgetVariables(widget, nextVars, `GUI: Toggle Widget Variable ${label}`);
+                });
+                return button;
+            };
+
+            row.appendChild(createFlagButton('Save', 'engine/editor/ui/icons/save.svg', !!variable.saveEnabled, 'saveEnabled', 'Include in save data'));
+            row.appendChild(createFlagButton('Debug', 'engine/editor/ui/icons/info.svg', !!variable.debugEnabled, 'debugEnabled', 'Show in debug info'));
+
+            const deleteButton = createElement('button', {
+                width: '24px',
+                height: '24px',
+                padding: '0',
+                borderRadius: '4px',
+                border: '1px solid var(--editor-danger-strong)',
+                background: 'var(--editor-danger)',
+                color: 'var(--editor-text)',
+                cursor: 'pointer',
+                fontSize: '14px',
+                lineHeight: '1'
+            }, '\u00d7');
+            deleteButton.type = 'button';
+            deleteButton.title = 'Delete variable';
+            deleteButton.addEventListener('click', () => {
+                this.commitWidgetVariables(
+                    widget,
+                    variables.filter((_entry, entryIndex) => entryIndex !== index),
+                    'GUI: Delete Widget Variable'
+                );
+            });
+            row.appendChild(deleteButton);
+
+            const valueControl = this.createWidgetVariableValueControl(widget, variables, index, variable);
+            if (valueControl?.style) {
+                valueControl.style.gridColumn = '2 / -1';
+            }
+            row.appendChild(valueControl);
+
+            block.body.appendChild(row);
+        });
+
+        targetContainer.appendChild(block.container);
+    }
+
     renderWidgetLogicInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Logic', `widget-${widget.type}-logic`);
         const body = section.body;
         targetContainer.appendChild(section.section);
+        this.renderWidgetVariablesInspector(widget, body);
 
         const createAttachmentBlock = (title, extension, onAdd) => {
             const block = this.createInspectorSubgroup(title, { marginBottom: '10px' });

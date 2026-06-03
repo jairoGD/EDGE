@@ -149,7 +149,15 @@
       "tags": [
         "Player"
       ],
-      "vars": [],
+      "vars": [
+        {
+          "name": "seila",
+          "type": "Float",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 20
+        }
+      ],
       "children": []
     },
     {

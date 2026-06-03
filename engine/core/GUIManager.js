@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=34';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=35';
 
 import {
     createWidget,
@@ -18,8 +18,9 @@ import {
     normalizeWidgetPivot,
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
-    normalizeSwitchAppearance
-} from '../shared/GUIAsset.js?v=34';
+    normalizeSwitchAppearance,
+    normalizeWidgetVariables
+} from '../shared/GUIAsset.js?v=35';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -5786,6 +5787,10 @@ export class GUIManager {
             text: widget.text == null ? '' : String(widget.text),
             placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
             textValue: widget.text == null ? '' : String(widget.text),
+            vars: normalizeWidgetVariables(widget.vars).map((variable) => ({
+                ...variable,
+                value: this.cloneWidgetRuntimeValue(variable.value)
+            })),
             value: Number.isFinite(Number(widget.value)) ? Number(widget.value) : 0,
             checked: !!widget.checked,
             activeTabIndex: Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0,

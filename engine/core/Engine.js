@@ -25,9 +25,9 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=204';
+import { LogicRunner } from './LogicRunner.js?v=205';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
-import { GUIManager } from './GUIManager.js?v=72';
+import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
@@ -15124,9 +15124,7 @@ export class Engine {
             } else if (type === 'Boolean') {
                 value = this._coerceLogicVariableBooleanValue(value);
             } else if (type === 'Object') {
-                value = value && typeof value === 'object'
-                    ? { uuid: value.uuid || '', name: value.name || '' }
-                    : null;
+                value = this._cloneLogicVariableValue('Object', value);
             } else if (type === 'Prefab') {
                 value = String(value || '').replace(/\\/g, '/');
             } else if (type === 'Float' || type === 'Int') {
@@ -15180,9 +15178,20 @@ export class Engine {
         }
         if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);
         if (type === 'Object') {
-            return value && typeof value === 'object'
-                ? { uuid: String(value.uuid || ''), name: String(value.name || '') }
-                : null;
+            if (value == null) return null;
+            if (typeof value !== 'object') return value;
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(value);
+                } catch (_error) {
+                    // Fall back to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(value));
+            } catch (_error) {
+                return Array.isArray(value) ? [...value] : { ...value };
+            }
         }
         if (type === 'Prefab') return String(value || '').replace(/\\/g, '/');
         if (type === 'Float' || type === 'Int') return Number(value) || 0;
@@ -15314,6 +15323,26 @@ export class Engine {
         (this.gameObjects || []).forEach((gameObject) => {
             if (!gameObject) return;
             pushRows(gameObject.name || 'Object', gameObject.vars);
+        });
+
+        const interfaces = Array.isArray(this.guiManager?.asset?.interfaces)
+            ? this.guiManager.asset.interfaces
+            : [];
+        const seenWidgetIds = new Set();
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const interfaceName = String(guiInterface?.name || `Interface ${interfaceIndex + 1}`).trim() || 'Interface';
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widget, widgetIndex) => {
+                if (!widget || !Array.isArray(widget.vars)) return;
+                const widgetId = String(widget.id || '').trim();
+                if (widgetId) {
+                    const dedupeKey = `${interfaceName}:${widgetId}`;
+                    if (seenWidgetIds.has(dedupeKey)) return;
+                    seenWidgetIds.add(dedupeKey);
+                }
+                const widgetName = String(widget.logicName || widget.name || widget.id || `Widget ${widgetIndex + 1}`).trim() || 'Widget';
+                pushRows(`GUI/${interfaceName}/${widgetName}`, widget.vars);
+            });
         });
 
         return rows;

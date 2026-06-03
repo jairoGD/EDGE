@@ -32,6 +32,70 @@ function createRuntime() {
     };
 }
 
+function createWidgetVariableRuntime(overrides = {}) {
+    return {
+        followed: [],
+        context: overrides.context || null,
+        resolveData(node, fieldId) {
+            return node && node.data ? node.data[fieldId] : undefined;
+        },
+        resolveWidgetRef(widgetRef, widgetIdRaw) {
+            const widgetId = widgetIdRaw == null ? '' : String(widgetIdRaw).trim();
+            if (widgetId) return widgetId;
+            if (widgetRef) return widgetRef;
+            const contextWidget = this.context && (this.context.widgetRef || this.context.widget);
+            if (!contextWidget) return '';
+            if (typeof contextWidget === 'object') {
+                return contextWidget.id || contextWidget.logicName || contextWidget.name || '';
+            }
+            return contextWidget;
+        },
+        normalizeLogicVariableTypeName(typeName) {
+            const lower = String(typeName == null ? '' : typeName).trim().toLowerCase();
+            if (lower === 'int' || lower === 'integer') return 'Int';
+            if (lower === 'string' || lower === 'text') return 'String';
+            if (lower === 'boolean' || lower === 'bool') return 'Boolean';
+            if (lower === 'array' || lower === 'list') return 'Array';
+            if (lower === 'object' || lower === 'dict' || lower === 'dictionary') return 'Object';
+            if (lower === 'vector2' || lower === 'vec2') return 'Vector2';
+            if (lower === 'vector3' || lower === 'vec3') return 'Vector3';
+            if (lower === 'prefab') return 'Prefab';
+            return 'Float';
+        },
+        coerceLogicVariableValue(typeName, value) {
+            const type = this.normalizeLogicVariableTypeName(typeName);
+            if (type === 'Boolean') return value === true || value === 1 || String(value).trim().toLowerCase() === 'true';
+            if (type === 'String' || type === 'Prefab') return value == null ? '' : String(value).replace(/\\/g, '/');
+            if (type === 'Array') return Array.isArray(value) ? value.slice() : [];
+            if (type === 'Object') return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+            const numberValue = Number(value);
+            if (type === 'Int') return Number.isFinite(numberValue) ? Math.trunc(numberValue) : 0;
+            return Number.isFinite(numberValue) ? numberValue : 0;
+        },
+        applyLogicVariableOperation(variable, value, operation = 'Assign') {
+            const mode = String(operation || 'Assign').trim().toLowerCase();
+            if (mode === 'add') {
+                const currentValue = this.coerceLogicVariableValue(variable.type, variable.value);
+                if (this.normalizeLogicVariableTypeName(variable.type) === 'String') {
+                    variable.value = String(currentValue) + String(value == null ? '' : value);
+                } else {
+                    variable.value = this.coerceLogicVariableValue(variable.type, Number(currentValue) + Number(value));
+                }
+                return true;
+            }
+            if (mode === 'toggle') {
+                variable.value = !this.coerceLogicVariableValue('Boolean', variable.value);
+                return true;
+            }
+            variable.value = this.coerceLogicVariableValue(variable.type, value);
+            return true;
+        },
+        followExec(portId) {
+            this.followed.push(portId);
+        }
+    };
+}
+
 test('Data collection nodes find, safely read, upsert, and increment dictionaries', async () => {
     const { DataNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/DataNodeExecutionService.js');
     const { FlowNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/FlowNodeExecutionService.js');
@@ -133,4 +197,83 @@ test('Get current widget reads widget identity from GUI context', async () => {
     assert.equal(node.data.name, 'Slot Icon 1');
     assert.equal(node.data.logicName, 'inventorySlotIcon');
     assert.equal(node.data.type, 'sprite');
+});
+
+test('Widget variable nodes read, update, and create widget vars', async () => {
+    const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
+    const widget = {
+        id: 'slot_1',
+        name: 'Slot 1',
+        logicName: 'inventorySlot',
+        type: 'panel',
+        vars: [
+            { name: 'count', type: 'Int', value: 2, saveEnabled: false, debugEnabled: true },
+            { name: 'label', type: 'String', value: 'Potion', saveEnabled: false, debugEnabled: false }
+        ]
+    };
+    const engine = {
+        guiManager: {
+            resolveWidgetHierarchyTarget(ref) {
+                const key = typeof ref === 'object' ? (ref.id || ref.logicName || ref.name) : ref;
+                return ['slot_1', 'inventorySlot', 'Slot 1'].includes(String(key)) ? { widget } : null;
+            }
+        },
+        EDGE: {
+            getWidget(ref) {
+                const key = typeof ref === 'object' ? (ref.id || ref.logicName || ref.name) : ref;
+                return ['slot_1', 'inventorySlot', 'Slot 1'].includes(String(key)) ? widget : null;
+            }
+        }
+    };
+    const service = new GuiNodeExecutionService(engine);
+
+    const getByContextNode = {
+        type: 'EDGE-get-widget-var',
+        data: { varName: 'count', defaultValue: -1 }
+    };
+    service.handleNode(getByContextNode, createWidgetVariableRuntime({ context: { widgetRef: { id: 'slot_1' } } }));
+    assert.equal(getByContextNode.data.value, 2);
+    assert.equal(getByContextNode.data.found, true);
+    assert.equal(getByContextNode.data.type, 'Int');
+
+    const setNode = {
+        type: 'EDGE-set-widget-var',
+        data: { widgetId: 'inventorySlot', varName: 'count', operation: 'Add', value: 3 }
+    };
+    const setRuntime = createWidgetVariableRuntime();
+    service.handleNode(setNode, setRuntime);
+    assert.equal(widget.vars[0].value, 5);
+    assert.equal(setNode.data.success, true);
+    assert.equal(setNode.data.found, true);
+    assert.equal(setNode.data.created, false);
+    assert.equal(setNode.data.value, 5);
+    assert.deepEqual(setRuntime.followed, ['execOut']);
+
+    const createNode = {
+        type: 'EDGE-set-widget-var',
+        data: {
+            widget: { id: 'slot_1' },
+            varName: 'equipped',
+            operation: 'Assign',
+            value: true,
+            createMissing: 'true',
+            varType: 'Boolean'
+        }
+    };
+    service.handleNode(createNode, createWidgetVariableRuntime());
+    const createdVar = widget.vars.find((entry) => entry.name === 'equipped');
+    assert.equal(createNode.data.success, true);
+    assert.equal(createNode.data.found, false);
+    assert.equal(createNode.data.created, true);
+    assert.equal(createNode.data.type, 'Boolean');
+    assert.equal(createdVar.value, true);
+
+    const missingNode = {
+        type: 'EDGE-get-widget-var',
+        data: { widgetId: 'slot_1', varName: 'missing', defaultValue: 'empty' }
+    };
+    service.handleNode(missingNode, createWidgetVariableRuntime());
+    assert.equal(missingNode.data.value, 'empty');
+    assert.equal(missingNode.data.found, false);
+    assert.equal(missingNode.data.type, '');
 });

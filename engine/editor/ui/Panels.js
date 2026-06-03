@@ -1,6 +1,6 @@
 // Panels.js
-import { LogicSystem } from '../logic/LogicSystem.js?v=116';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=94';
+import { LogicSystem } from '../logic/LogicSystem.js?v=117';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=95';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=2';
 
 const DISCLOSURE_RIGHT = '\u25B8';
