@@ -1646,6 +1646,50 @@ export class NodeRegistry {
                     { id: 'messageName', label: 'Message', type: 'string' }
                 ]
             },
+            'EDGE-on-variable-changed': {
+                type: 'EDGE-on-variable-changed',
+                title: 'ON VARIABLE CHANGED',
+                category: 'Events',
+                color: '#e74c3c',
+                description: 'Runs when the selected object or global variable changes. Also detects array and dictionary edits made through logic nodes.',
+                inputs: [
+                    {
+                        id: 'scope',
+                        label: 'Scope',
+                        type: 'select',
+                        inline: true,
+                        options: ['Object', 'Global'],
+                        defaultValue: 'Object',
+                        rerenderOnChange: true,
+                        description: 'Choose Object for a variable on this object or a connected target, or Global for project variables.'
+                    },
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        visibleFor: { field: 'scope', values: ['Object'] },
+                        description: 'Object that owns the watched variable. Leave empty to watch Self.'
+                    },
+                    {
+                        id: 'varName',
+                        label: 'Name',
+                        type: 'string',
+                        inline: true,
+                        description: 'Variable to watch. The picker follows the selected scope.'
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'value', label: 'Value', type: 'object' },
+                    { id: 'previousValue', label: 'Previous', type: 'object' },
+                    { id: 'variableName', label: 'Name', type: 'string' },
+                    { id: 'target', label: 'Target', type: 'object' },
+                    { id: 'changeType', label: 'Type', type: 'string' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'key', label: 'Key', type: 'string' },
+                    { id: 'path', label: 'Path', type: 'object' }
+                ]
+            },
             'EDGE-on-screen': {
                 type: 'EDGE-on-screen',
                 title: 'ON SCREEN',

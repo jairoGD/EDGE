@@ -381,6 +381,14 @@ export class ObjectQueryNodeExecutionService {
             if (target && Array.isArray(target.vars)) {
                 const entry = target.vars.find((variable) => variable && variable.name === varName);
                 value = entry ? entry.value : 0;
+                if (entry && typeof runtime.registerVariableValueOwner === 'function') {
+                    runtime.registerVariableValueOwner(value, {
+                        scope: 'object',
+                        varName,
+                        variable: entry,
+                        target
+                    });
+                }
             }
             const data = this._ensureNodeData(node);
             data.value = value;

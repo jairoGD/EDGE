@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=94';
+import { NodeRegistry } from './NodeRegistry.js?v=95';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
@@ -9161,13 +9161,17 @@ const LogicUI = {
             nodeType === 'EDGE-get-object-var' ||
             nodeType === 'EDGE-set-object-var' ||
             nodeType === 'EDGE-get-widget-var' ||
-            nodeType === 'EDGE-set-widget-var'
+            nodeType === 'EDGE-set-widget-var' ||
+            nodeType === 'EDGE-on-variable-changed'
         );
     },
 
     _isGlobalVariableNode(node) {
         if (!node) return false;
         const nodeType = String(node.type || '');
+        if (nodeType === 'EDGE-on-variable-changed') {
+            return String(node.data?.scope || 'Object').trim().toLowerCase() === 'global';
+        }
         return nodeType === 'EDGE-get-global-var' || nodeType === 'EDGE-set-global-var';
     },
 

@@ -61,7 +61,11 @@ export class ObjectStateNodeExecutionService {
                     if (typeof runtime.applyLogicVariableOperation === 'function') {
                         runtime.applyLogicVariableOperation(variable, value, operation, {
                             nodeLabel: runtime.describeNode(node),
-                            objectName: target && target.name ? String(target.name) : ''
+                            objectName: target && target.name ? String(target.name) : '',
+                            scope: 'object',
+                            varName,
+                            variable,
+                            target
                         });
                     } else {
                         variable.value = runtime.coerceLogicVariableValue(variable.type, value);

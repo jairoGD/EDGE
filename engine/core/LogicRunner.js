@@ -6,11 +6,11 @@ import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=12';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=2';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=4';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=5';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=3';
-import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=6';
+import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=2';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=7';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -110,6 +110,7 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-send-message',
     'EDGE-send-widget-message',
     'EDGE-receive-message',
+    'EDGE-on-variable-changed',
     'EDGE-on-screen',
     // Interpreter-only nodes for now (new utility/runtime-heavy behavior).
     'EDGE-on-collision',
@@ -193,6 +194,9 @@ export class LogicRunner {
         this.transform2DNodeExecution = new Transform2DNodeExecutionService(engine);
         this.spawnStateNodeExecution = new SpawnStateNodeExecutionService(engine);
         this.raycastNodeExecution = new RaycastNodeExecutionService(engine);
+        this._logicVariableValueOwners = new WeakMap();
+        this._logicVariableRecordOwners = new WeakMap();
+        this._variableChangeDispatchDepth = 0;
         this.logicDiagnostics = new LogicDiagnosticsService(engine, {
             getCurrentScriptPath: () => (
                 this.context && this.context.script && this.context.script.path
@@ -738,7 +742,154 @@ export class LogicRunner {
 
     _getGlobalVariableValue(varName) {
         const variable = this._findGlobalVariable(varName);
-        return variable ? variable.value : 0;
+        if (!variable) return 0;
+        this._registerVariableValueOwner(variable.value, {
+            scope: 'global',
+            varName,
+            variable,
+            target: this.engine && this.engine.globalLogicHost ? this.engine.globalLogicHost : null
+        });
+        return variable.value;
+    }
+
+    _cloneLogicChangeValue(value, depth = 0) {
+        if (value == null || typeof value !== 'object') return value;
+        if (depth > 8) return Array.isArray(value) ? '[Array]' : '[Object]';
+        if (Array.isArray(value)) return value.map((entry) => this._cloneLogicChangeValue(entry, depth + 1));
+        const output = {};
+        Object.keys(value).forEach((key) => {
+            output[key] = this._cloneLogicChangeValue(value[key], depth + 1);
+        });
+        return output;
+    }
+
+    _getLogicChangeSignature(value) {
+        try {
+            return JSON.stringify(this._cloneLogicChangeValue(value));
+        } catch (_error) {
+            return String(value);
+        }
+    }
+
+    _getVariableOwnerKey(owner) {
+        const scope = String(owner?.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object';
+        const varName = String(owner?.varName || '').trim();
+        const target = owner?.target || null;
+        const targetKey = scope === 'global'
+            ? '__global__'
+            : String(target?.uuid || target?.id || target?.name || '');
+        return `${scope}:${targetKey}:${varName}`;
+    }
+
+    _registerVariableValueOwner(value, owner = {}, depth = 0, visited = null) {
+        if (!value || typeof value !== 'object') return;
+        const varName = String(owner.varName || owner.variable?.name || '').trim();
+        if (!varName) return;
+
+        const normalizedOwner = {
+            scope: String(owner.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object',
+            varName,
+            variable: owner.variable || null,
+            target: owner.target || null
+        };
+
+        if (normalizedOwner.variable && typeof normalizedOwner.variable === 'object') {
+            this._logicVariableRecordOwners.set(normalizedOwner.variable, normalizedOwner);
+        }
+
+        let owners = this._logicVariableValueOwners.get(value);
+        if (!owners) {
+            owners = [];
+            this._logicVariableValueOwners.set(value, owners);
+        }
+        const ownerKey = this._getVariableOwnerKey(normalizedOwner);
+        if (!owners.some((entry) => this._getVariableOwnerKey(entry) === ownerKey)) {
+            owners.push(normalizedOwner);
+        }
+
+        if (depth >= 8) return;
+        const seen = visited || new WeakSet();
+        if (seen.has(value)) return;
+        seen.add(value);
+
+        const children = Array.isArray(value) ? value : Object.values(value);
+        children.forEach((child) => {
+            if (child && typeof child === 'object') {
+                this._registerVariableValueOwner(child, normalizedOwner, depth + 1, seen);
+            }
+        });
+    }
+
+    _emitVariableChanged(owner = {}, details = {}) {
+        const varName = String(owner.varName || owner.variable?.name || '').trim();
+        if (!varName) return false;
+        if (this._variableChangeDispatchDepth > 32) return false;
+
+        const variable = owner.variable || null;
+        const value = details.value !== undefined
+            ? details.value
+            : (variable ? variable.value : undefined);
+        this._registerVariableValueOwner(value, {
+            ...owner,
+            varName,
+            variable,
+            target: owner.target || null
+        });
+
+        const change = {
+            scope: String(owner.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object',
+            varName,
+            variable,
+            target: owner.target || null,
+            value,
+            previousValue: details.previousValue,
+            changeType: details.changeType || 'update',
+            path: Array.isArray(details.path) ? details.path.slice() : [],
+            index: Number.isFinite(Number(details.index)) ? Number(details.index) : -1,
+            key: details.key == null ? '' : String(details.key)
+        };
+
+        const recipients = [];
+        const addRecipient = (host, script) => {
+            if (!host || !script || !script.enabled || !script.instance) return;
+            const json = script.instance._json || script.instance;
+            if (!json || !Array.isArray(json.states)) return;
+            recipients.push({ host, script, json });
+        };
+
+        if (this.engine?.globalLogicRuntime && this.engine.globalLogicHost) {
+            addRecipient(this.engine.globalLogicHost, this.engine.globalLogicRuntime);
+        }
+        (this.engine?.gameObjects || []).forEach((gameObject) => {
+            if (!gameObject || !Array.isArray(gameObject.scripts)) return;
+            gameObject.scripts.forEach((script) => addRecipient(gameObject, script));
+        });
+        if (this.engine?.widgetLogicRuntimeByKey && this.engine.widgetLogicRuntimeByKey.size > 0) {
+            this.engine.widgetLogicRuntimeByKey.forEach((entry) => {
+                if (entry?.host && entry?.script) addRecipient(entry.host, entry.script);
+            });
+        }
+
+        this._variableChangeDispatchDepth += 1;
+        try {
+            recipients.forEach(({ host, script, json }) => {
+                this.execute(host, json, 'on-variable-changed', { script, variableChange: change });
+            });
+        } finally {
+            this._variableChangeDispatchDepth = Math.max(0, this._variableChangeDispatchDepth - 1);
+        }
+        return true;
+    }
+
+    _notifyVariableMutationForValue(value, details = {}) {
+        if (!value || typeof value !== 'object') return false;
+        const owners = this._logicVariableValueOwners.get(value);
+        if (!owners || owners.length === 0) return false;
+        owners.forEach((owner) => this._emitVariableChanged(owner, {
+            ...details,
+            value: owner.variable ? owner.variable.value : value
+        }));
+        return true;
     }
 
     _normalizeLogicVariableMutationOperation(operation) {
@@ -773,9 +924,36 @@ export class LogicRunner {
             });
         };
 
+        const owner = options?.owner || this._logicVariableRecordOwners.get(variable) || null;
+        const previousValue = this._cloneLogicChangeValue(variable.value);
+        const previousSignature = this._getLogicChangeSignature(variable.value);
+        const finishMutation = (success, changeType = 'update') => {
+            if (!success) return false;
+            this._registerVariableValueOwner(variable.value, owner || {
+                scope: options?.scope || (options?.isGlobal ? 'global' : 'object'),
+                varName: options?.varName || variable.name,
+                variable,
+                target: options?.target || null
+            });
+            const nextSignature = this._getLogicChangeSignature(variable.value);
+            if (previousSignature !== nextSignature) {
+                this._emitVariableChanged(owner || {
+                    scope: options?.scope || (options?.isGlobal ? 'global' : 'object'),
+                    varName: options?.varName || variable.name,
+                    variable,
+                    target: options?.target || null
+                }, {
+                    previousValue,
+                    value: variable.value,
+                    changeType
+                });
+            }
+            return true;
+        };
+
         if (normalizedOperation === 'assign') {
             variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
-            return true;
+            return finishMutation(true, 'assign');
         }
 
         if (normalizedOperation === 'toggle') {
@@ -785,7 +963,7 @@ export class LogicRunner {
             }
             const currentBool = this._coerceLogicVariableValue('Boolean', variable.value);
             variable.value = !currentBool;
-            return true;
+            return finishMutation(true, 'update');
         }
 
         if (normalizedOperation === 'add') {
@@ -796,7 +974,7 @@ export class LogicRunner {
                 }
                 const currentString = this._coerceLogicVariableValue('String', variable.value);
                 variable.value = this._coerceLogicVariableValue(variable.type, currentString + inputValue);
-                return true;
+                return finishMutation(true, 'update');
             }
             if (!this._isLogicNumericVariableType(normalizedVarType)) {
                 emitMismatch();
@@ -812,7 +990,7 @@ export class LogicRunner {
                 return false;
             }
             variable.value = this._coerceLogicVariableValue(variable.type, currentNumber + inputValue);
-            return true;
+            return finishMutation(true, 'update');
         }
 
         if (normalizedOperation === 'subtract' || normalizedOperation === 'multiply') {
@@ -833,11 +1011,11 @@ export class LogicRunner {
                 ? (currentNumber - inputValue)
                 : (currentNumber * inputValue);
             variable.value = this._coerceLogicVariableValue(variable.type, nextNumber);
-            return true;
+            return finishMutation(true, 'update');
         }
 
         variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
-        return true;
+        return finishMutation(true, 'assign');
     }
 
     _setGlobalVariableValue(varName, value, operation = 'Assign', options = {}) {
@@ -852,16 +1030,24 @@ export class LogicRunner {
                 : (value && typeof value === 'object'
                     ? 'Object'
                     : this._getLogicValueType(value));
+            const normalizedType = this._normalizeLogicVariableTypeName(inferredType);
             variable = {
                 name: normalizedName,
-                type: this._normalizeLogicVariableTypeName(inferredType),
-                value: this._coerceLogicVariableValue(inferredType, value),
+                type: normalizedType,
+                value: this._coerceLogicVariableValue(normalizedType, undefined),
                 saveEnabled: false,
                 debugEnabled: false
             };
             variables.push(variable);
         }
-        return this._applyLogicVariableOperation(variable, value, operation, options);
+        return this._applyLogicVariableOperation(variable, value, operation, {
+            ...options,
+            scope: 'global',
+            isGlobal: true,
+            varName: String(variable.name || varName || '').trim(),
+            variable,
+            target: this.engine && this.engine.globalLogicHost ? this.engine.globalLogicHost : null
+        });
     }
 
     _normalizeLogicVariableTypeName(typeName) {
@@ -1772,6 +1958,10 @@ export class LogicRunner {
             'EDGE-get-time-scale',
             'EDGE-set-active',
             'EDGE-destroy-object',
+            'EDGE-new-var',
+            'EDGE-set-var',
+            'EDGE-set-object-var',
+            'EDGE-set-global-var',
             'EDGE-get-child-at',
             'EDGE-get-child-count',
             'EDGE-on-input',
@@ -4293,6 +4483,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             getRuntimeFlowState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             getCurrentFrame: () => this.frameCounter,
+            notifyVariableMutationForValue: (value, details = {}) => this._notifyVariableMutationForValue(value, details),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -4328,7 +4519,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             isGameObjectReferenceValid: (target) => this._isGameObjectReferenceValid(target),
             getWorldPositionVector: (target) => this._getWorldPositionVector(target),
             getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
-            getGlobalVariableValue: (varName) => this._getGlobalVariableValue(varName)
+            getGlobalVariableValue: (varName) => this._getGlobalVariableValue(varName),
+            registerVariableValueOwner: (value, owner = {}) => this._registerVariableValueOwner(value, owner)
         });
     }
 
