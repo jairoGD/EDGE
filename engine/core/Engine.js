@@ -1415,29 +1415,29 @@ export class Engine {
 
             const fpsEl = document.getElementById('fps-counter');
             if (fpsEl) {
+                fpsEl.style.maxHeight = 'calc(100vh - 20px)';
+                fpsEl.style.maxWidth = 'calc(100vw - 20px)';
+                fpsEl.style.overflowY = 'auto';
+                fpsEl.style.overflowX = 'hidden';
+                fpsEl.style.pointerEvents = 'auto';
+                fpsEl.style.boxSizing = 'border-box';
                 const debugRows = this._collectDebugStatsVariableRows();
-                const maxDebugRows = 18;
                 const debugRowsHtml = debugRows
-                    .slice(0, maxDebugRows)
                     .map((entry) => (
-                        `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+                        `<div style="grid-column: span 2; min-width:0; white-space:normal; overflow-wrap:anywhere; word-break:break-word;">` +
                         `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
-                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
+                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(this._wrapDebugStatsText(entry.value))}</span>` +
                         `</div>`
                     ))
                     .join('');
-                const debugOverflowHtml = debugRows.length > maxDebugRows
-                    ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
-                    : '';
                 const debugSectionHtml = debugRowsHtml
                     ? `
                         <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
                         ${debugRowsHtml}
-                        ${debugOverflowHtml}
                     `
                     : '';
                 fpsEl.innerHTML = `
-                    <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
+                    <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 4px; min-width: 0;">
                         ${this._cachedStatsPanelMainHtml}
                         ${debugSectionHtml}
                     </div>
@@ -15238,6 +15238,22 @@ export class Engine {
             .replace(/'/g, '&#39;');
     }
 
+    _wrapDebugStatsText(value, maxLineLength = 120) {
+        const text = String(value == null ? '' : value);
+        const limit = Math.max(20, Math.trunc(Number(maxLineLength)) || 120);
+        return text
+            .split(/\r?\n/)
+            .map((line) => {
+                if (line.length <= limit) return line;
+                const chunks = [];
+                for (let offset = 0; offset < line.length; offset += limit) {
+                    chunks.push(line.slice(offset, offset + limit));
+                }
+                return chunks.join('\n');
+            })
+            .join('\n');
+    }
+
     _formatLogicVariableValueForDebugStats(type, value) {
         const formatNumber = (raw) => {
             const n = Number(raw);
@@ -15245,11 +15261,9 @@ export class Engine {
             const rounded = Math.round(n * 1000) / 1000;
             return String(rounded);
         };
-        const stringifyWithLimit = (raw, maxLength = 160) => {
+        const stringifyForDebug = (raw) => {
             try {
-                const serialized = JSON.stringify(raw);
-                if (serialized.length <= maxLength) return serialized;
-                return `${serialized.slice(0, Math.max(0, maxLength - 3))}...`;
+                return JSON.stringify(raw);
             } catch (_error) {
                 return null;
             }
@@ -15270,7 +15284,7 @@ export class Engine {
 
         if (type === 'Array') {
             const list = Array.isArray(value) ? value : [];
-            const serialized = stringifyWithLimit(list);
+            const serialized = stringifyForDebug(list);
             if (serialized !== null) return serialized;
             return `[${list.length}]`;
         }
@@ -15278,10 +15292,10 @@ export class Engine {
         if (type === 'Object') {
             if (!value || typeof value !== 'object') return 'null';
             const objectName = String(value.name || '').trim();
-            if (objectName) return objectName;
+            if (objectName && this._isDebugStatsGameObjectLike(value)) return objectName;
             const objectUUID = String(value.uuid || '').trim();
-            if (objectUUID) return `#${objectUUID.slice(0, 8)}`;
-            const serialized = stringifyWithLimit(value);
+            if (objectUUID && this._isDebugStatsGameObjectLike(value)) return `#${objectUUID.slice(0, 8)}`;
+            const serialized = stringifyForDebug(value);
             if (serialized !== null) return serialized;
             return 'Object';
         }
@@ -15299,8 +15313,21 @@ export class Engine {
         if (typeof value === 'number') return formatNumber(value);
         if (typeof value === 'boolean') return value ? 'true' : 'false';
 
-        const serialized = stringifyWithLimit(value, 60);
+        const serialized = stringifyForDebug(value);
         return serialized === null ? '[Object]' : serialized;
+    }
+
+    _isDebugStatsGameObjectLike(value) {
+        return !!(
+            value &&
+            typeof value === 'object' &&
+            (
+                value.mesh ||
+                value.body ||
+                (Array.isArray(value.vars) && (value.uuid || value.name)) ||
+                (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
+            )
+        );
     }
 
     _collectDebugStatsVariableRows() {

@@ -19,17 +19,15 @@
                 {
                     "id": "n_trigger",
                     "type": "EDGE-on-trigger-enter",
-                    "x": -6.268625549256555,
-                    "y": 49.82707556405532,
-                    "data": {
-                        "_frameParentId": "frame_pickup"
-                    }
+                    "x": -210.62625139448437,
+                    "y": 21.77798966372994,
+                    "data": {}
                 },
                 {
                     "id": "n_check_player",
                     "type": "EDGE-check-tag",
-                    "x": 274.5008309997041,
-                    "y": 103.55508503517527,
+                    "x": 238.23765731140105,
+                    "y": 96.02876596779161,
                     "data": {
                         "tag": "Player",
                         "_frameParentId": "frame_pickup"
@@ -47,8 +45,8 @@
                 {
                     "id": "n_get_item_id",
                     "type": "EDGE-get-var",
-                    "x": 547.3199613330708,
-                    "y": 277.13170837233315,
+                    "x": 403.4570156448246,
+                    "y": 324.99991550672434,
                     "data": {
                         "varName": "itemId",
                         "_frameParentId": "frame_pickup"
@@ -57,8 +55,8 @@
                 {
                     "id": "n_owner",
                     "type": "EDGE-get-owner",
-                    "x": 268.8738492986366,
-                    "y": 244.44532455737544,
+                    "x": 78.33125652546059,
+                    "y": 259.0465069219523,
                     "data": {
                         "_frameParentId": "frame_pickup"
                     }
@@ -94,8 +92,8 @@
                 {
                     "id": "node_hztb6ncey",
                     "type": "EDGE-array-push",
-                    "x": 1083.7359819707392,
-                    "y": 14.264329242714933,
+                    "x": 1090.7624692325383,
+                    "y": 10.478021385783492,
                     "data": {
                         "_frameParentId": "frame_pickup",
                         "_customTitle": "add item to inventory"
@@ -104,8 +102,8 @@
                 {
                     "id": "node_79hnigik1",
                     "type": "EDGE-get-database",
-                    "x": 510.0572712927893,
-                    "y": 180.74999750769376,
+                    "x": 456.0047703898041,
+                    "y": 165.1432051515864,
                     "data": {
                         "_frameParentId": "frame_pickup",
                         "path": "/others/itemDB.db"
@@ -114,8 +112,8 @@
                 {
                     "id": "node_qxeiwez2k",
                     "type": "EDGE-array-get",
-                    "x": 808.3799880811647,
-                    "y": 185.96633521482224,
+                    "x": 798.6183008912612,
+                    "y": 177.64454743569382,
                     "data": {
                         "index": 0,
                         "_frameParentId": "frame_pickup"
@@ -124,22 +122,35 @@
                 {
                     "id": "node_hjxx6vvwa",
                     "type": "EDGE-get-global-var",
-                    "x": 817.2848952652715,
-                    "y": 65.4409434013989,
+                    "x": 791.8459368175147,
+                    "y": 64.53778511331286,
                     "data": {
                         "varName": "inventoryItems",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "node_7xsv57yon",
+                    "type": "EDGE-print",
+                    "x": 809.2410303610129,
+                    "y": 364.9458148337377,
+                    "data": {
+                        "value": "",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "node_y2gwxgasw",
+                    "type": "EDGE-sequence",
+                    "x": 51.376722533062576,
+                    "y": -12.141048830565069,
+                    "data": {
+                        "_dynamicPortCount": 3,
                         "_frameParentId": "frame_pickup"
                     }
                 }
             ],
             "links": [
-                {
-                    "id": "l_trigger_to_branch",
-                    "sNode": "n_trigger",
-                    "sPort": "execOut",
-                    "tNode": "n_player_branch",
-                    "tPort": "execIn"
-                },
                 {
                     "id": "l_trigger_other_to_check",
                     "sNode": "n_trigger",
@@ -209,6 +220,34 @@
                     "sPort": "execOut",
                     "tNode": "n_destroy",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_z2lc9esop",
+                    "sNode": "n_get_item_id",
+                    "sPort": "value",
+                    "tNode": "node_7xsv57yon",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_oi99ph2jm",
+                    "sNode": "n_trigger",
+                    "sPort": "execOut",
+                    "tNode": "node_y2gwxgasw",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_4mkvzx8z4",
+                    "sNode": "node_y2gwxgasw",
+                    "sPort": "dyn_0",
+                    "tNode": "n_player_branch",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_g9xv32n26",
+                    "sNode": "node_y2gwxgasw",
+                    "sPort": "dyn_1",
+                    "tNode": "node_7xsv57yon",
+                    "tPort": "execIn"
                 }
             ],
             "comment": "Stable pickup graph: item data is copied from prefab vars into a fresh dictionary. itemDB.db remains a catalogue/reference, but runtime no longer depends on DB file loading."
@@ -217,8 +256,8 @@
     "activeStateId": "state_pickup_main",
     "startupStateId": "state_pickup_main",
     "transform": {
-        "x": -410.3355093221144,
-        "y": 145.73410249728113,
-        "zoom": 1.4615378250000093
+        "x": -275.9228785045841,
+        "y": -169.10814535083182,
+        "zoom": 1.0980750000000072
     }
 }

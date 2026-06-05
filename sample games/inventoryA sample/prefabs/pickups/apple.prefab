@@ -91,21 +91,10 @@
       "vars": [
         {
           "name": "itemId",
-          "type": "String",
-          "value": "apple",
-          "saveEnabled": false
-        },
-        {
-          "name": "itemName",
-          "type": "String",
-          "value": "Apple",
-          "saveEnabled": false
-        },
-        {
-          "name": "iconPath",
-          "type": "String",
-          "value": "textures/itemIcons/apple.png",
-          "saveEnabled": false
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 0
         }
       ],
       "children": []

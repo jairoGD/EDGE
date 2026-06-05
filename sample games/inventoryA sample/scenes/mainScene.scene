@@ -285,8 +285,8 @@
       }
     },
     {
-      "name": "Pickup Apple",
-      "uuid": "026a2d58-bb34-4072-beb7-5b6d809ac530",
+      "name": "apple",
+      "uuid": "7597d9c0-1c18-40de-a2fc-aa4faac7191b",
       "type": "PrefabActor",
       "invisible": false,
       "runtimeInvisible": false,
@@ -303,9 +303,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -3.2,
-          "y": 0.55,
-          "z": 2.5
+          "x": -2.996387414690207,
+          "y": 0.6715185253306153,
+          "z": 2.442911611146772
         },
         "rotation": {
           "x": 0,
@@ -353,16 +353,14 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
+      "tags": [],
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/apple.prefab"
     },
     {
-      "name": "Pickup Potion",
-      "uuid": "2b69045c-0378-4b5e-9d8f-561339e20911",
+      "name": "potion",
+      "uuid": "bce1c185-3874-4646-a59e-d74782e38a9e",
       "type": "PrefabActor",
       "invisible": false,
       "runtimeInvisible": false,
@@ -379,9 +377,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.9,
-          "y": 0.55,
-          "z": 2.7
+          "x": -2.617563424682037,
+          "y": 0.6496375385185855,
+          "z": 0.5788204366943484
         },
         "rotation": {
           "x": 0,
@@ -429,16 +427,14 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
+      "tags": [],
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/potion.prefab"
     },
     {
-      "name": "Pickup Sword",
-      "uuid": "a274a97b-9b59-42f0-a0ff-a628c63479b6",
+      "name": "potion.001",
+      "uuid": "a9bb082a-3c1f-45a7-8733-2d2a5dc82f91",
       "type": "PrefabActor",
       "invisible": false,
       "runtimeInvisible": false,
@@ -455,9 +451,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -0.6,
-          "y": 0.55,
-          "z": 2.9
+          "x": -0.39091741284105375,
+          "y": 0.6496375385185855,
+          "z": 1.7925469361345052
         },
         "rotation": {
           "x": 0,
@@ -505,468 +501,10 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
+      "tags": [],
       "vars": [],
       "children": [],
-      "prefabPath": "/prefabs/pickups/sword.prefab"
-    },
-    {
-      "name": "Pickup Shield",
-      "uuid": "dd420b40-c242-47ca-804c-3be05cc91af9",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 0.7,
-          "y": 0.55,
-          "z": 2.7
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/shield.prefab"
-    },
-    {
-      "name": "Pickup Helmet",
-      "uuid": "ffefda3c-17a8-4ab6-a6c6-a23e604d3f23",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 2,
-          "y": 0.55,
-          "z": 2.5
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/helmet.prefab"
-    },
-    {
-      "name": "Pickup Meat",
-      "uuid": "01ce94be-ec60-41ca-877d-9570905dd9b0",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -1.2,
-          "y": 0.55,
-          "z": 4
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/meat.prefab"
-    },
-    {
-      "name": "Pickup Grimoire",
-      "uuid": "154a4c14-aab9-42bd-a863-2113da023f5b",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 1.2,
-          "y": 0.55,
-          "z": 4
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/grimoire.prefab"
-    },
-    {
-      "name": "Pickup Apple.001",
-      "uuid": "5377077a-5545-4d77-826f-a65a7283cd69",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -4.510868554233118,
-          "y": 0.55,
-          "z": 2.478504975010628
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/apple.prefab"
-    },
-    {
-      "name": "Pickup Apple.002",
-      "uuid": "a7d87a70-4b3f-4d2d-85e8-e3fda1ab8cff",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -4.598951611948612,
-          "y": 0.55,
-          "z": 3.915676264027133
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [
-        "Pickup"
-      ],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/apple.prefab"
+      "prefabPath": "/prefabs/pickups/potion.prefab"
     }
   ],
   "initialCamera": "main Camera"

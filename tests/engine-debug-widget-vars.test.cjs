@@ -52,3 +52,25 @@ test('Engine debug stats include GUI widget variables marked for debug', async (
         'GUI/HUD/slotOne:meta={"rarity":"rare"}'
     ]);
 });
+
+test('Engine debug stats keep long collection values and wrap them', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const longDescription = 'A'.repeat(220);
+    const value = engine._formatLogicVariableValueForDebugStats('Array', [
+        { id: 1, itemId: 'apple', name: 'Apple', description: longDescription }
+    ]);
+    const wrapped = engine._wrapDebugStatsText(value, 80);
+
+    assert.equal(value.includes('...'), false);
+    assert.equal(value.includes(longDescription), true);
+    assert.ok(wrapped.includes('\n'));
+});
+
+test('Engine debug stats serialize plain object variables with name fields', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const item = { id: 1, name: 'Apple', icon: 'textures/itemIcons/apple.png' };
+
+    assert.equal(engine._formatLogicVariableValueForDebugStats('Object', item), JSON.stringify(item));
+});

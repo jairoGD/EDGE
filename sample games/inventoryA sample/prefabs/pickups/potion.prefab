@@ -91,21 +91,10 @@
       "vars": [
         {
           "name": "itemId",
-          "type": "String",
-          "value": "potion",
-          "saveEnabled": false
-        },
-        {
-          "name": "itemName",
-          "type": "String",
-          "value": "Potion",
-          "saveEnabled": false
-        },
-        {
-          "name": "iconPath",
-          "type": "String",
-          "value": "textures/itemIcons/potion.png",
-          "saveEnabled": false
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 1
         }
       ],
       "children": []

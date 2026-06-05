@@ -14,8 +14,8 @@
                 {
                     "id": "n_inventory_changed",
                     "type": "EDGE-on-variable-changed",
-                    "x": -302.6907830048706,
-                    "y": 632.598370417459,
+                    "x": -222.8833226941023,
+                    "y": 748.9842500373295,
                     "data": {
                         "scope": "Global",
                         "varName": "inventoryItems"
@@ -27,62 +27,6 @@
                     "x": 50,
                     "y": 150,
                     "data": {}
-                },
-                {
-                    "id": "node_95rtgfhvy",
-                    "type": "EDGE-gui-sprite",
-                    "x": 1274.6616082630226,
-                    "y": 609.4069589133532,
-                    "data": {
-                        "action": "SET SPRITE",
-                        "startFrame": 1,
-                        "endFrame": 1,
-                        "fps": 8,
-                        "loop": true,
-                        "flipX": false,
-                        "flipY": false,
-                        "frame": 1,
-                        "mode": "Pause"
-                    }
-                },
-                {
-                    "id": "node_l8jlmoij9",
-                    "type": "EDGE-get-current-widget",
-                    "x": 689.8266365310117,
-                    "y": 370.6395048593125,
-                    "data": {}
-                },
-                {
-                    "id": "node_s1wy7if8x",
-                    "type": "EDGE-for-each",
-                    "x": 694.7332822792874,
-                    "y": 573.0366223980708,
-                    "data": {
-                        "useRange": false,
-                        "start": 0,
-                        "end": 0,
-                        "step": 1,
-                        "_customTitle": "search in data base"
-                    }
-                },
-                {
-                    "id": "node_gw844muf9",
-                    "type": "EDGE-dict-get",
-                    "x": 966.2223421916456,
-                    "y": 724.4171887483492,
-                    "data": {
-                        "key": "icon",
-                        "_customTitle": "get Icon path"
-                    }
-                },
-                {
-                    "id": "node_whvnf7ekn",
-                    "type": "EDGE-print",
-                    "x": 1528.1073335794067,
-                    "y": 485.45832969199023,
-                    "data": {
-                        "value": ""
-                    }
                 },
                 {
                     "id": "node_1n9gvytzh",
@@ -128,8 +72,8 @@
                 {
                     "id": "node_5b8sjrfmw",
                     "type": "EDGE-dict-get",
-                    "x": 144.07067000836977,
-                    "y": 1140.2113257312042,
+                    "x": 223.87813031913805,
+                    "y": 1256.5972053510745,
                     "data": {
                         "key": "icon"
                     }
@@ -137,8 +81,8 @@
                 {
                     "id": "node_4dyri6usp",
                     "type": "EDGE-gui-sprite",
-                    "x": 941.6802370171928,
-                    "y": 924.7139384352051,
+                    "x": 1021.4876973279611,
+                    "y": 1041.0998180550755,
                     "data": {
                         "action": "SET SPRITE",
                         "startFrame": 1,
@@ -154,43 +98,25 @@
                 {
                     "id": "node_tqbzqd7ft",
                     "type": "EDGE-get-current-widget",
-                    "x": 72.9390168504244,
-                    "y": 916.5212469464201,
+                    "x": 152.74647716119267,
+                    "y": 1032.9071265662906,
                     "data": {}
-                },
-                {
-                    "id": "node_hnyea65q5",
-                    "type": "EDGE-array-get",
-                    "x": 312.39395649735184,
-                    "y": 1358.7096496020358,
-                    "data": {
-                        "index": 0
-                    }
                 },
                 {
                     "id": "node_p08eqjzl4",
                     "type": "EDGE-array-get",
-                    "x": -282.99503423691954,
-                    "y": 1134.6201924618038,
+                    "x": -203.18757392615126,
+                    "y": 1251.0060720816741,
                     "data": {
                         "index": 0,
                         "_customTitle": "informacao dentro desse slot"
                     }
                 },
                 {
-                    "id": "node_6xtoc8s5g",
-                    "type": "EDGE-print",
-                    "x": 1292.6506868304123,
-                    "y": 1135.7795598896498,
-                    "data": {
-                        "value": ""
-                    }
-                },
-                {
                     "id": "node_b32zvck6x",
                     "type": "EDGE-get-widget-children",
-                    "x": 392.3446403965821,
-                    "y": 917.8484241896982,
+                    "x": 472.1521007073504,
+                    "y": 1034.2343038095687,
                     "data": {
                         "mode": "By Index",
                         "index": 0
@@ -198,48 +124,6 @@
                 }
             ],
             "links": [
-                {
-                    "id": "link_juxe0brt1",
-                    "sNode": "node_s1wy7if8x",
-                    "sPort": "item",
-                    "tNode": "node_gw844muf9",
-                    "tPort": "dict"
-                },
-                {
-                    "id": "link_1wze9y8el",
-                    "sNode": "node_s1wy7if8x",
-                    "sPort": "loop",
-                    "tNode": "node_95rtgfhvy",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_11l69d25w",
-                    "sNode": "node_l8jlmoij9",
-                    "sPort": "widget",
-                    "tNode": "node_95rtgfhvy",
-                    "tPort": "widget"
-                },
-                {
-                    "id": "link_zdbd1g3lv",
-                    "sNode": "node_gw844muf9",
-                    "sPort": "output",
-                    "tNode": "node_95rtgfhvy",
-                    "tPort": "spritePath"
-                },
-                {
-                    "id": "link_q5okxdqh4",
-                    "sNode": "node_95rtgfhvy",
-                    "sPort": "execOut",
-                    "tNode": "node_whvnf7ekn",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_563j3nn5w",
-                    "sNode": "node_l8jlmoij9",
-                    "sPort": "widget",
-                    "tNode": "node_whvnf7ekn",
-                    "tPort": "value"
-                },
                 {
                     "id": "link_ps86k7963",
                     "sNode": "node_r4egzpypm",
@@ -283,13 +167,6 @@
                     "tPort": "index"
                 },
                 {
-                    "id": "link_czbl3pbd1",
-                    "sNode": "node_4dyri6usp",
-                    "sPort": "execOut",
-                    "tNode": "node_6xtoc8s5g",
-                    "tPort": "execIn"
-                },
-                {
                     "id": "link_aczjgknkd",
                     "sNode": "node_tqbzqd7ft",
                     "sPort": "widget",
@@ -310,8 +187,8 @@
     "activeStateId": "state_slot_main",
     "startupStateId": "state_slot_main",
     "transform": {
-        "x": 404.7073479200002,
-        "y": -224.46967198858198,
-        "zoom": 0.40026333221995586
+        "x": 147.3639655060374,
+        "y": -359.93459331824585,
+        "zoom": 0.586025544703239
     }
 }
