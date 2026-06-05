@@ -60,6 +60,7 @@ const DEFAULT_BITMAP_FONT = Object.freeze({
 });
 
 const TEXT_3D_FONT_CACHE = new Map();
+const TEXT_3D_FONT_DATA_CACHE = new Map();
 let TEXT_3D_FONT_LOADER_PROMISE = null;
 let TEXT_3D_TTF_LOADER_PROMISE = null;
 
@@ -289,15 +290,28 @@ export class Text3D extends GameObject {
 
     rebuildTextMesh() {
         const serial = ++this._textBuildSerial;
-        this._activeFontSource = 'fallback';
         this._lastFontError = '';
-        this._applyShapes(this._generateFallbackShapes());
 
-        if (!this.fontPath) return;
+        if (!this.fontPath) {
+            this._activeFontSource = 'fallback';
+            this._applyShapes(this._generateFallbackShapes());
+            return;
+        }
+
+        const hadRenderedText = !!this.textRoot;
+        if (!hadRenderedText) {
+            this._activeFontSource = 'fallback';
+            this._applyShapes(this._generateFallbackShapes());
+        }
+
         this._loadFontData(this.fontPath).then((fontData) => {
             if (serial !== this._textBuildSerial) return;
             if (!fontData) {
                 this._lastFontError = 'Font did not load or is not a typeface JSON.';
+                if (!hadRenderedText && !this.textRoot) {
+                    this._activeFontSource = 'fallback';
+                    this._applyShapes(this._generateFallbackShapes());
+                }
                 return;
             }
             return this._generateFontShapes(fontData).then((shapes) => {
@@ -308,11 +322,19 @@ export class Text3D extends GameObject {
                 } else {
                     this._lastFontError = 'Font loaded but produced no shapes for this text.';
                     console.warn('[Text3D] Font loaded but produced no shapes:', this.fontPath);
+                    if (!hadRenderedText && !this.textRoot) {
+                        this._activeFontSource = 'fallback';
+                        this._applyShapes(this._generateFallbackShapes());
+                    }
                 }
             });
         }).catch((error) => {
             this._lastFontError = error && error.message ? error.message : String(error || 'Unknown font error');
             console.warn('[Text3D] Font rebuild failed:', this.fontPath, error);
+            if (!hadRenderedText && !this.textRoot) {
+                this._activeFontSource = 'fallback';
+                this._applyShapes(this._generateFallbackShapes());
+            }
         });
     }
 
@@ -401,6 +423,7 @@ export class Text3D extends GameObject {
     async _loadFontData(path) {
         const normalized = this._resolveFontPath(path);
         if (!normalized) return null;
+        if (TEXT_3D_FONT_DATA_CACHE.has(normalized)) return TEXT_3D_FONT_DATA_CACHE.get(normalized);
         if (TEXT_3D_FONT_CACHE.has(normalized)) return TEXT_3D_FONT_CACHE.get(normalized);
         const extension = normalized.split('?')[0].split('.').pop().toLowerCase();
         const request = fetch(`/fs/read?path=${encodeURIComponent(normalized)}&t=${Date.now()}`)
@@ -425,6 +448,10 @@ export class Text3D extends GameObject {
             .catch((error) => {
                 console.warn('[Text3D] Font failed to load:', normalized, error);
                 return null;
+            })
+            .then((fontData) => {
+                if (fontData) TEXT_3D_FONT_DATA_CACHE.set(normalized, fontData);
+                return fontData;
             });
         TEXT_3D_FONT_CACHE.set(normalized, request);
         return request;

@@ -165,6 +165,21 @@
                         "frame": 1,
                         "mode": "Pause"
                     }
+                },
+                {
+                    "id": "node_lkdfrk2ow",
+                    "type": "EDGE-3d-text",
+                    "x": -656.0419171030902,
+                    "y": 651.143037979559,
+                    "data": {
+                        "text": "",
+                        "setColor": false,
+                        "color": {
+                            "x": 1,
+                            "y": 1,
+                            "z": 1
+                        }
+                    }
                 }
             ],
             "links": [
@@ -273,8 +288,8 @@
     "activeStateId": "state_pickup_main",
     "startupStateId": "state_pickup_main",
     "transform": {
-        "x": 916.9267992050405,
-        "y": -887.9790934871507,
-        "zoom": 1.6076916075000118
+        "x": 1361.0928319967775,
+        "y": -1182.4030089045768,
+        "zoom": 1.9453068450750153
     }
 }

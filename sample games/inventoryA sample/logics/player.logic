@@ -8,8 +8,8 @@
                 {
                     "id": "node_ufssje1y6",
                     "type": "EDGE-start",
-                    "x": 50,
-                    "y": 50,
+                    "x": -189.99999999999744,
+                    "y": 33.63636363636381,
                     "data": {}
                 },
                 {
@@ -223,6 +223,18 @@
                     "data": {
                         "tag": "playerCam"
                     }
+                },
+                {
+                    "id": "node_vu54ru7lu",
+                    "type": "EDGE-wait",
+                    "x": 75.60380581169116,
+                    "y": 103.64534070281849,
+                    "data": {
+                        "time": 500,
+                        "repeat": false,
+                        "holdTrigger": false,
+                        "once": true
+                    }
                 }
             ],
             "links": [
@@ -332,13 +344,6 @@
                     "tPort": "target"
                 },
                 {
-                    "id": "link_nruun3f91",
-                    "sNode": "node_ufssje1y6",
-                    "sPort": "execOut",
-                    "tNode": "node_7jqusrxwu",
-                    "tPort": "execIn"
-                },
-                {
                     "id": "link_saikl9hkd",
                     "sNode": "node_7jqusrxwu",
                     "sPort": "execOut",
@@ -351,6 +356,20 @@
                     "sPort": "output",
                     "tNode": "node_p0wy97hmr",
                     "tPort": "target"
+                },
+                {
+                    "id": "link_252bmc8nx",
+                    "sNode": "node_vu54ru7lu",
+                    "sPort": "execOut",
+                    "tNode": "node_7jqusrxwu",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_qhjaxbckc",
+                    "sNode": "node_ufssje1y6",
+                    "sPort": "execOut",
+                    "tNode": "node_vu54ru7lu",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
@@ -359,8 +378,8 @@
     "activeStateId": "state_1780402452895",
     "startupStateId": null,
     "transform": {
-        "x": -291.3381800321474,
-        "y": 71.83032774958826,
-        "zoom": 1.2100000000000126
+        "x": 173.01018860713882,
+        "y": 97.71012522689847,
+        "zoom": 1.1000000000000119
     }
 }

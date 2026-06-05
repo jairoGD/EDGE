@@ -954,7 +954,7 @@ export class NodeRegistry {
                 title: '3D TEXT',
                 category: 'Object',
                 color: '#e67e22',
-                description: 'Changes the text of a 3D Text object. Optionally updates its text color and returns the final text.',
+                description: 'Set the color and text of the 3D object.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Target', type: 'object', description: '3D Text object to update. Uses Self when empty.' },

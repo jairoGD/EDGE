@@ -26,46 +26,6 @@
   "scenePostProcessStack": [],
   "objects": [
     {
-      "uuid": "631ef887-5140-4ea7-aa88-4f850c23a559",
-      "name": "main Camera",
-      "type": "Camera",
-      "invisible": false,
-      "editorUnpickable": false,
-      "meshPath": null,
-      "parentUUID": null,
-      "projectionType": "perspective",
-      "orthographicSize": 10,
-      "focalLength": 17.049875137006136,
-      "fov": 60,
-      "aspect": 1.7777777777777777,
-      "fixedAspect": false,
-      "resolutionWidth": 1280,
-      "resolutionHeight": 720,
-      "near": 0.1,
-      "far": 1000,
-      "showFOV": false,
-      "tags": [],
-      "scripts": [],
-      "vars": [],
-      "transform": {
-        "position": {
-          "x": -2.366558610857342,
-          "y": 2.426291285334573,
-          "z": -2.041209663049312
-        },
-        "rotation": {
-          "x": 0.5769620343314245,
-          "y": 0.3143018078946755,
-          "z": -0.19855617783995513
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      }
-    },
-    {
       "name": "player",
       "uuid": "efbf53d2-0949-4b9a-b750-cca38c6ddf2b",
       "type": "GameObject",
@@ -90,9 +50,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.8136149392834024,
+          "x": 2.672190408176614,
           "y": 0.3717054475739986,
-          "z": 4.516449451782915
+          "z": 4.403055869748773
         },
         "rotation": {
           "x": 2.5203548323412315e-16,
@@ -580,7 +540,7 @@
       "children": [],
       "text3D": {
         "textValue": "3D Text",
-        "fontPath": "/others/Roboto-Italic-VariableFont_wdth,wght.ttf",
+        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
         "fontSize": 1,
         "depth": 0.12,
         "curveSegments": 8,
