@@ -25,8 +25,8 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=210';
-import { AssetPreloader } from './AssetPreloader.js?v=3';
+import { LogicRunner } from './LogicRunner.js?v=211';
+import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
@@ -16464,6 +16464,9 @@ export class Engine {
     transformBGESource(source) {
         // Transform top-level declarations to bind to 'this' (shared scope)
         let transformed = source;
+
+        transformed = transformed.replace(/^\s*export\s+(?=function|let|const|var)/gm, '');
+        transformed = transformed.replace(/^\s*export\s+default\s+/gm, '');
 
         // 1. Transform: function Name() { ... }  =>  this.Name = function Name() { ... }
         transformed = transformed.replace(/^(function)\s+([a-zA-Z0-9_]+)/gm, 'this.$2 = $1 $2');

@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=96';
+import { NodeRegistry } from './NodeRegistry.js?v=98';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
@@ -6539,9 +6539,38 @@ const LogicUI = {
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
             else if (this._isDictKeyPickerPort(node, port)) container = this.createDictKeyField(system, node, port);
+            else if (this._isScriptFunctionPickerPort(node, port)) container = this.createScriptFunctionField(node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
                 container = this.createSceneObjectField(node, { ...port, type: 'object', placeholder: port.placeholder || 'Select object...' });
             } else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
+            else if (effectivePortType === 'logic') container = this.createProjectAssetPathField(node, port, {
+                folder: 'logics',
+                extensions: ['.logic'],
+                title: 'Select Logic File',
+                missingPickerMessage: 'File picker is not available.',
+                invalidRootMessage: 'Only logic files inside the project logics folder can be selected.',
+                invalidExtensionMessage: 'Select a .logic file.',
+                placeholder: port.placeholder || 'logics/action.logic'
+            });
+            else if (effectivePortType === 'script') container = this.createProjectAssetPathField(node, port, {
+                folder: 'scripts',
+                extensions: ['.js'],
+                title: 'Select Script File',
+                missingPickerMessage: 'File picker is not available.',
+                invalidRootMessage: 'Only script files inside the project scripts folder can be selected.',
+                invalidExtensionMessage: 'Select a .js file.',
+                placeholder: port.placeholder || 'scripts/action.js',
+                onPick: () => {
+                    if (window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                        window.logicSystemInstance.reRenderNode(node);
+                    }
+                },
+                onCommit: () => {
+                    if (window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                        window.logicSystemInstance.reRenderNode(node);
+                    }
+                }
+            });
             else if (effectivePortType === 'scene') container = this.createSceneField(node, port);
             else if (effectivePortType === 'material') container = this.createMaterialField(node, port);
             else if (effectivePortType === 'model') container = this.createModelField(node, port);
@@ -10086,6 +10115,257 @@ const LogicUI = {
         const lowerPath = normalizedPath.toLowerCase();
         const lowerRoot = normalizedRoot.toLowerCase();
         return lowerPath === lowerRoot || lowerPath.startsWith(lowerRoot + '/');
+    },
+
+    _getProjectFolderRootPath(folderName) {
+        const safeFolder = String(folderName || '').trim().replace(/^\/+|\/+$/g, '') || 'assets';
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return `${projectRoot}/${safeFolder}`;
+    },
+
+    _isScriptFunctionPickerPort(node, port) {
+        return !!(
+            node &&
+            node.type === 'EDGE-run-script' &&
+            port &&
+            port.id === 'methodName' &&
+            port.scriptFunctionPicker === true
+        );
+    },
+
+    _normalizeProjectRelativeAssetPath(rawPath, extension, defaultFolder) {
+        const ext = String(extension || '').trim().toLowerCase();
+        const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+        let normalized = this._normalizeProjectPath(String(rawPath == null ? '' : rawPath)).trim();
+        if (!normalized) return '';
+        if (ext && !normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
+            normalized = `${folder}/${normalized}`;
+        }
+        return normalized.replace(/^\.?\//, '');
+    },
+
+    _resolveProjectFileReadPath(rawPath, extension, defaultFolder) {
+        const normalized = this._normalizeProjectRelativeAssetPath(rawPath, extension, defaultFolder);
+        if (!normalized) return '';
+        if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith('/')) return normalized;
+        if (typeof window.absolutizePath === 'function') return this._normalizeProjectPath(window.absolutizePath(normalized));
+        const projectRoot = this._normalizeProjectPath(window.projectRoot || '').replace(/\/$/, '');
+        return projectRoot ? `${projectRoot}/${normalized}` : normalized;
+    },
+
+    _stripJavaScriptComments(source) {
+        return String(source || '')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    },
+
+    _extractScriptFunctionNames(source) {
+        const code = this._stripJavaScriptComments(source);
+        const names = [];
+        const seen = new Set();
+        const reserved = new Set([
+            'if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'class',
+            'constructor', 'get', 'set', 'do', 'else', 'try', 'finally'
+        ]);
+        const push = (name) => {
+            const safe = String(name || '').trim();
+            if (!safe || reserved.has(safe)) return;
+            if (!/^[A-Za-z_$][\w$]*$/.test(safe)) return;
+            const key = safe.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            names.push(safe);
+        };
+
+        const patterns = [
+            /\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+            /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
+            /(?:^|[,{;]\s*)([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/gm,
+            /(?:^|[,{;]\s*)([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
+        ];
+
+        patterns.forEach((pattern) => {
+            let match;
+            while ((match = pattern.exec(code)) !== null) {
+                push(match[1]);
+            }
+        });
+
+        return names.sort((a, b) => a.localeCompare(b));
+    },
+
+    async _loadScriptFunctionNames(scriptPath) {
+        const readPath = this._resolveProjectFileReadPath(scriptPath, '.js', 'scripts');
+        if (!readPath) return [];
+
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
+            if (!response.ok) return [];
+            const source = await response.text();
+            return this._extractScriptFunctionNames(source);
+        } catch (_error) {
+            return [];
+        }
+    },
+
+    createScriptFunctionField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const select = document.createElement("select");
+        Object.assign(select.style, {
+            background: "#181818",
+            color: "#eee",
+            border: "1px solid #333",
+            fontSize: "11px",
+            padding: "4px 6px",
+            borderRadius: "3px",
+            outline: "none",
+            width: "100%",
+            cursor: "pointer"
+        });
+
+        const currentValue = String(node.data[port.id] !== undefined ? node.data[port.id] : (port.defaultValue || 'start')).trim() || 'start';
+        node.data[port.id] = currentValue;
+
+        const setOptions = (functionNames) => {
+            const previousValue = String(node.data[port.id] || currentValue || 'start').trim() || 'start';
+            select.innerHTML = '';
+            const names = [];
+            const seen = new Set();
+            const add = (name) => {
+                const safe = String(name || '').trim();
+                if (!safe) return;
+                const key = safe.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                names.push(safe);
+            };
+            add(previousValue);
+            add('start');
+            add('update');
+            (Array.isArray(functionNames) ? functionNames : []).forEach(add);
+
+            names.forEach((name) => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.text = name;
+                select.appendChild(option);
+            });
+            select.value = previousValue;
+            select.title = names.length > 2 ? 'Functions found in the selected script.' : 'Select a script to load function names.';
+        };
+
+        setOptions([]);
+        select.addEventListener('change', (event) => {
+            node.data[port.id] = event.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        select.addEventListener('mousedown', (event) => event.stopPropagation());
+        container.appendChild(select);
+
+        const scriptPath = node && node.data ? node.data.scriptPath : '';
+        this._loadScriptFunctionNames(scriptPath).then((functionNames) => {
+            if (!root.isConnected) return;
+            setOptions(functionNames);
+        });
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createProjectAssetPathField(node, port, options = {}) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = options.placeholder || port.placeholder || '';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim().replace(/\\/g, '/');
+            const changed = normalized !== e.target.value;
+            if (changed) {
+                node.data[port.id] = normalized;
+                e.target.value = normalized;
+                this.notifyNodeDataChanged(node);
+            }
+            if (typeof options.onCommit === 'function') options.onCommit(normalized);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) {
+                if (window.showToast) window.showToast(options.missingPickerMessage || 'File picker is not available.', 'warning');
+                return;
+            }
+
+            const assetRoot = this._getProjectFolderRootPath(options.folder || '');
+            const allowedExtensions = Array.isArray(options.extensions) ? options.extensions : null;
+            window.showPicker(options.title || 'Select File', assetRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, assetRoot)) {
+                    if (window.showToast) window.showToast(options.invalidRootMessage || 'Selected file is outside the expected project folder.', 'warning');
+                    return;
+                }
+
+                const lower = String(normalizedPickedPath).toLowerCase();
+                const isAllowed = !allowedExtensions || allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast(options.invalidExtensionMessage || 'Selected file type is not supported.', 'warning');
+                    return;
+                }
+
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+                if (typeof options.onPick === 'function') options.onPick(finalPath);
+            }, allowedExtensions, { rootPath: assetRoot });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
     },
 
     _getProjectScenesFolderName() {

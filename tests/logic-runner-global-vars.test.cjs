@@ -75,6 +75,79 @@ test('LogicRunner print formatting keeps GameObject names readable', async () =>
     assert.equal(runner._formatLogicPrintValue(gameObject), 'Player');
 });
 
+test('LogicRunner run logic node executes cached logic assets and reuses script state', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const asset = {
+        kind: 'logic',
+        data: {
+            states: [{ id: 'state_1', name: 'Main', nodes: [], links: [] }]
+        }
+    };
+    const engine = {
+        getCachedProjectScriptAsset(pathValue) {
+            return pathValue === 'logics/ping.logic' ? asset : null;
+        },
+        loadProjectScriptAsset() {
+            throw new Error('asset should already be cached');
+        }
+    };
+    const runner = new LogicRunner(engine);
+    engine.logicRunner = runner;
+    const target = { name: 'Runner', uuid: 'runner-1' };
+    const nodeData = {};
+    const calls = [];
+    runner.execute = (host, logicData, eventType, context) => {
+        calls.push({ host, logicData, eventType, context });
+    };
+
+    const first = runner._runLogicAssetFromNode({ nodeId: 'node_1', nodeData, logicPath: 'ping', target });
+    const second = runner._runLogicAssetFromNode({ nodeId: 'node_1', nodeData, logicPath: 'ping', target });
+
+    assert.equal(first, true);
+    assert.equal(second, true);
+    assert.equal(nodeData.success, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].host, target);
+    assert.equal(calls[0].eventType, 'start');
+    assert.equal(calls[0].context.script, calls[1].context.script);
+    assert.notEqual(calls[0].logicData, asset.data);
+});
+
+test('LogicRunner run script node executes cached project scripts once per call', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const engine = {
+        time: { deltaTime: 0 },
+        EDGE: {},
+        input: {},
+        getCachedProjectScriptAsset(pathValue) {
+            return pathValue === 'scripts/ping.js'
+                ? { kind: 'script', data: 'function start(self, ctx) { this.runCount = (this.runCount || 0) + 1; ctx.hit = true; }' }
+                : null;
+        },
+        loadProjectScriptAsset() {
+            throw new Error('asset should already be cached');
+        },
+        runScriptSource(gameObject, script, source) {
+            return Function('script', 'gameObject', `${source}; script._scope = { start }; return { start };`)(script, gameObject);
+        },
+        executeScript(gameObject, script, methodName, extraContext) {
+            script.instance[methodName].call(gameObject, gameObject, extraContext);
+        }
+    };
+    const runner = new LogicRunner(engine);
+    engine.logicRunner = runner;
+    const target = { name: 'Runner', uuid: 'runner-2' };
+    const nodeData = {};
+
+    const first = runner._runScriptAssetFromNode({ nodeId: 'node_2', nodeData, scriptPath: 'ping', methodName: 'start', target });
+    const second = runner._runScriptAssetFromNode({ nodeId: 'node_2', nodeData, scriptPath: 'ping', methodName: 'start', target });
+
+    assert.equal(first, true);
+    assert.equal(second, true);
+    assert.equal(nodeData.success, true);
+    assert.equal(target.runCount, 2);
+});
+
 test('LogicRunner emits on-variable-changed when a global variable changes', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const globalVars = [

@@ -179,6 +179,80 @@ test('Concat text joins dynamic inputs in order', async () => {
     assert.equal(concatNode.data.output, 'slot_3_count!');
 });
 
+test('Run logic flow node delegates to runtime and follows execution', async () => {
+    const { FlowNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/FlowNodeExecutionService.js');
+    const flowService = new FlowNodeExecutionService(null);
+    const target = { name: 'Target' };
+    const node = {
+        type: 'EDGE-run-logic',
+        data: {
+            logicPath: 'logics/pickup.logic',
+            target
+        }
+    };
+    const runtime = {
+        ...createRuntime(),
+        gameObject: { name: 'Fallback' },
+        resolveTargetFromInput(sourceNode, fieldId, value) {
+            assert.equal(sourceNode, node);
+            assert.equal(fieldId, 'target');
+            assert.equal(value, target);
+            return value;
+        },
+        runLogicAsset(sourceNode, logicPath, resolvedTarget) {
+            assert.equal(sourceNode, node);
+            assert.equal(logicPath, 'logics/pickup.logic');
+            assert.equal(resolvedTarget, target);
+            return true;
+        }
+    };
+
+    const result = flowService.handleNode(node, runtime);
+
+    assert.equal(result.handled, true);
+    assert.equal(result.stop, true);
+    assert.equal(node.data.success, true);
+    assert.equal(node.data.output, true);
+    assert.deepEqual(runtime.followed, ['execOut']);
+});
+
+test('Run script flow node delegates method to runtime and follows execution', async () => {
+    const { FlowNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/FlowNodeExecutionService.js');
+    const flowService = new FlowNodeExecutionService(null);
+    const node = {
+        type: 'EDGE-run-script',
+        data: {
+            scriptPath: 'scripts/pickup.js',
+            methodName: 'collect'
+        }
+    };
+    const runtime = {
+        ...createRuntime(),
+        gameObject: { name: 'Runner' },
+        resolveTargetFromInput(sourceNode, fieldId, value) {
+            assert.equal(sourceNode, node);
+            assert.equal(fieldId, 'target');
+            assert.equal(value, undefined);
+            return runtime.gameObject;
+        },
+        runScriptAsset(sourceNode, scriptPath, methodName, resolvedTarget) {
+            assert.equal(sourceNode, node);
+            assert.equal(scriptPath, 'scripts/pickup.js');
+            assert.equal(methodName, 'collect');
+            assert.equal(resolvedTarget, runtime.gameObject);
+            return true;
+        }
+    };
+
+    const result = flowService.handleNode(node, runtime);
+
+    assert.equal(result.handled, true);
+    assert.equal(result.stop, true);
+    assert.equal(node.data.success, true);
+    assert.equal(node.data.output, true);
+    assert.deepEqual(runtime.followed, ['execOut']);
+});
+
 test('Get current widget reads widget identity from GUI context', async () => {
     const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
     const widgetRef = {

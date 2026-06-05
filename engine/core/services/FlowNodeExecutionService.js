@@ -274,6 +274,41 @@ export class FlowNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _resolveOptionalTarget(node, runtime) {
+        const targetValue = runtime.resolveData(node, 'target');
+        if (typeof runtime.resolveTargetFromInput === 'function') {
+            return runtime.resolveTargetFromInput(node, 'target', targetValue, true);
+        }
+        return targetValue || runtime.gameObject || null;
+    }
+
+    _handleRunLogic(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const logicPath = runtime.resolveData(node, 'logicPath');
+        const target = this._resolveOptionalTarget(node, runtime);
+        const success = typeof runtime.runLogicAsset === 'function'
+            ? runtime.runLogicAsset(node, logicPath, target)
+            : false;
+        data.success = !!success;
+        data.output = data.success;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleRunScript(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const scriptPath = runtime.resolveData(node, 'scriptPath');
+        const methodName = runtime.resolveData(node, 'methodName') || 'start';
+        const target = this._resolveOptionalTarget(node, runtime);
+        const success = typeof runtime.runScriptAsset === 'function'
+            ? runtime.runScriptAsset(node, scriptPath, methodName, target)
+            : false;
+        data.success = !!success;
+        data.output = data.success;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _toArrayReference(value) {
         return Array.isArray(value) ? value : null;
     }
@@ -632,6 +667,8 @@ export class FlowNodeExecutionService {
         if (node.type === 'EDGE-not-flow') return this._handleNotFlow(runtime);
         if (node.type === 'EDGE-sequence') return this._handleSequence(node, runtime);
         if (node.type === 'EDGE-for-each') return this._handleForEach(node, runtime);
+        if (node.type === 'EDGE-run-logic') return this._handleRunLogic(node, runtime);
+        if (node.type === 'EDGE-run-script') return this._handleRunScript(node, runtime);
         if (node.type === 'EDGE-array-set') return this._handleArraySet(node, runtime);
         if (node.type === 'EDGE-array-push') return this._handleArrayPush(node, runtime);
         if (node.type === 'EDGE-array-pop') return this._handleArrayPop(node, runtime);

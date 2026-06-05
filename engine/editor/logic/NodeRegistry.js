@@ -4665,6 +4665,39 @@ export class NodeRegistry {
                     { id: 'output', label: 'Result', type: 'boolean' }
                 ]
             },
+            'EDGE-run-logic': {
+                type: 'EDGE-run-logic',
+                title: 'RUN LOGIC',
+                category: 'Logic',
+                color: '#2c7be5',
+                description: 'Runs another .logic asset once on this object or an optional target object. The logic asset is cached per node and target.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: 'Optional object that should run the logic. Empty uses this object.' },
+                    { id: 'logicPath', label: 'Logic', type: 'logic', inline: true, placeholder: 'logics/action.logic', description: 'Project .logic file to execute.' }
+                ],
+                outputs: [
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-run-script': {
+                type: 'EDGE-run-script',
+                title: 'RUN SCRIPT',
+                category: 'Logic',
+                color: '#2c7be5',
+                description: 'Runs a function from a project .js script once on this object or an optional target object. The script is cached per node and target.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: 'Optional object used as the script host. Empty uses this object.' },
+                    { id: 'scriptPath', label: 'Script', type: 'script', inline: true, placeholder: 'scripts/action.js', description: 'Project .js file to execute.' },
+                    { id: 'methodName', label: 'Function', type: 'string', inline: true, defaultValue: 'start', placeholder: 'start', scriptFunctionPicker: true, description: 'Function to call from the selected script. The picker lists functions found in the .js file.' }
+                ],
+                outputs: [
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
             'EDGE-and-flow': {
                 type: 'EDGE-and-flow',
                 title: 'AND',

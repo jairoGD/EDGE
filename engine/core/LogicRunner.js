@@ -7,7 +7,7 @@ import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=5';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=2';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=7';
@@ -173,6 +173,8 @@ export class LogicRunner {
         this._spawnPrefabProfileByPath = new Map();
         this._spawnPrefabPoolByPath = new Map();
         this._spawnPrefabPoolEntriesByRootUUID = new Map();
+        this._runtimeCallableAssetPendingLoads = new Map();
+        this._runtimeCallableStack = [];
         this.spriteLayers = new SpriteLayerService(engine);
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
@@ -1255,6 +1257,213 @@ export class LogicRunner {
         }
 
         return String(value);
+    }
+
+    _cloneRuntimeCallableLogicData(logicJson) {
+        if (!logicJson || typeof logicJson !== 'object') return null;
+        try {
+            if (typeof globalThis.structuredClone === 'function') return globalThis.structuredClone(logicJson);
+        } catch (_error) {
+        }
+        try {
+            return JSON.parse(JSON.stringify(logicJson));
+        } catch (_error) {
+            return null;
+        }
+    }
+
+    _normalizeRuntimeCallableAssetPath(rawPath, extension, defaultFolder) {
+        const ext = String(extension || '').trim().toLowerCase();
+        const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+        let normalized = String(rawPath == null ? '' : rawPath).trim().replace(/\\/g, '/');
+        if (!normalized) return '';
+        if (!normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
+            normalized = `${folder}/${normalized}`;
+        }
+        return normalized.replace(/^\.?\//, '');
+    }
+
+    _requestRuntimeCallableAsset(normalizedPath) {
+        if (!this.engine || typeof this.engine.loadProjectScriptAsset !== 'function') return;
+        const key = String(normalizedPath || '').trim().replace(/\\/g, '/');
+        if (!key || this._runtimeCallableAssetPendingLoads.has(key)) return;
+        const pending = Promise.resolve(this.engine.loadProjectScriptAsset(key))
+            .catch((error) => {
+                this._emitLogicDiagnostic('warn', 'logic.runAsset.loadFailed', { path: key }, {
+                    details: this._stringifyDiagnosticValue(error)
+                });
+                return null;
+            })
+            .finally(() => {
+                this._runtimeCallableAssetPendingLoads.delete(key);
+            });
+        this._runtimeCallableAssetPendingLoads.set(key, pending);
+    }
+
+    _getRuntimeCallableCacheHost(target) {
+        const host = target || this.gameObject || null;
+        if (!host) return null;
+        if (!host._EDGE_runtime_callable_cache || !(host._EDGE_runtime_callable_cache instanceof Map)) {
+            host._EDGE_runtime_callable_cache = new Map();
+        }
+        return host;
+    }
+
+    _getRuntimeCallableCacheEntry(target, key) {
+        const host = this._getRuntimeCallableCacheHost(target);
+        if (!host) return null;
+        return host._EDGE_runtime_callable_cache.get(key) || null;
+    }
+
+    _setRuntimeCallableCacheEntry(target, key, entry) {
+        const host = this._getRuntimeCallableCacheHost(target);
+        if (!host) return null;
+        host._EDGE_runtime_callable_cache.set(key, entry);
+        return entry;
+    }
+
+    _buildRuntimeCallableKey(kind, nodeId, path, target) {
+        const safeKind = String(kind || 'asset').trim() || 'asset';
+        const safeNodeId = String(nodeId || 'node').trim() || 'node';
+        const safePath = String(path || '').trim().replace(/\\/g, '/').toLowerCase();
+        const targetId = target && (target.uuid || target.id || target.name)
+            ? String(target.uuid || target.id || target.name)
+            : 'self';
+        return `${safeKind}:${safeNodeId}:${targetId}:${safePath}`;
+    }
+
+    _runLogicAssetFromNode(options = {}) {
+        const nodeData = options.nodeData && typeof options.nodeData === 'object' ? options.nodeData : {};
+        const nodeId = String(options.nodeId || 'run-logic').trim() || 'run-logic';
+        const target = options.target || this.gameObject || null;
+        const normalizedPath = this._normalizeRuntimeCallableAssetPath(options.logicPath, '.logic', 'logics');
+        nodeData.success = false;
+        nodeData.output = false;
+        if (!target || !normalizedPath || !this.engine) return false;
+
+        const asset = typeof this.engine.getCachedProjectScriptAsset === 'function'
+            ? this.engine.getCachedProjectScriptAsset(normalizedPath)
+            : null;
+        if (!asset) {
+            this._requestRuntimeCallableAsset(normalizedPath);
+            return false;
+        }
+        if (asset.kind !== 'logic' || !asset.data) return false;
+
+        const cacheKey = this._buildRuntimeCallableKey('logic', nodeId, normalizedPath, target);
+        if (this._runtimeCallableStack.includes(cacheKey) || this._runtimeCallableStack.length >= 32) {
+            this._emitLogicDiagnostic('warn', 'logic.runLogic.recursionBlocked', { path: normalizedPath }, {
+                nodeLabel: nodeData && nodeData.title ? String(nodeData.title) : nodeId
+            });
+            return false;
+        }
+
+        let entry = this._getRuntimeCallableCacheEntry(target, cacheKey);
+        if (!entry || entry.asset !== asset) {
+            const logicData = this._cloneRuntimeCallableLogicData(asset.data);
+            if (!logicData) return false;
+            const script = {
+                path: normalizedPath,
+                enabled: true,
+                instance: { _json: logicData },
+                state: {},
+                _started: true,
+                _runtimeCallable: true
+            };
+            entry = this._setRuntimeCallableCacheEntry(target, cacheKey, { asset, script, logicData });
+        }
+
+        this._runtimeCallableStack.push(cacheKey);
+        try {
+            this.execute(target, entry.logicData, 'start', {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script: entry.script,
+                invokedByScript: options.context && options.context.script ? options.context.script : null,
+                invokedByNodeId: nodeId
+            });
+            nodeData.success = true;
+            nodeData.output = true;
+            return true;
+        } finally {
+            this._runtimeCallableStack.pop();
+        }
+    }
+
+    _runScriptAssetFromNode(options = {}) {
+        const nodeData = options.nodeData && typeof options.nodeData === 'object' ? options.nodeData : {};
+        const nodeId = String(options.nodeId || 'run-script').trim() || 'run-script';
+        const target = options.target || this.gameObject || null;
+        const normalizedPath = this._normalizeRuntimeCallableAssetPath(options.scriptPath, '.js', 'scripts');
+        const methodName = String(options.methodName == null ? 'start' : options.methodName).trim() || 'start';
+        nodeData.success = false;
+        nodeData.output = false;
+        if (!target || !normalizedPath || !this.engine) return false;
+
+        const asset = typeof this.engine.getCachedProjectScriptAsset === 'function'
+            ? this.engine.getCachedProjectScriptAsset(normalizedPath)
+            : null;
+        if (!asset) {
+            this._requestRuntimeCallableAsset(normalizedPath);
+            return false;
+        }
+        if (asset.kind !== 'script' || typeof asset.data !== 'string') return false;
+
+        const cacheKey = this._buildRuntimeCallableKey('script', nodeId, normalizedPath, target);
+        if (this._runtimeCallableStack.includes(cacheKey) || this._runtimeCallableStack.length >= 32) {
+            this._emitLogicDiagnostic('warn', 'logic.runScript.recursionBlocked', { path: normalizedPath }, {
+                nodeLabel: nodeId
+            });
+            return false;
+        }
+
+        let entry = this._getRuntimeCallableCacheEntry(target, cacheKey);
+        if (!entry || entry.asset !== asset) {
+            const script = {
+                path: normalizedPath,
+                enabled: true,
+                instance: null,
+                state: {},
+                _started: true,
+                _runtimeCallable: true
+            };
+            if (typeof this.engine._createProjectScriptCall === 'function') {
+                script._callBridge = this.engine._createProjectScriptCall(target, script);
+            }
+            const module = typeof this.engine.runScriptSource === 'function'
+                ? this.engine.runScriptSource(target, script, asset.data, { call: script._callBridge || (() => {}) })
+                : null;
+            if (!module) return false;
+            script.instance = module;
+            entry = this._setRuntimeCallableCacheEntry(target, cacheKey, { asset, script });
+        }
+
+        const callable = entry.script && entry.script.instance && typeof entry.script.instance[methodName] === 'function'
+            ? entry.script.instance[methodName]
+            : (entry.script && entry.script._scope && typeof entry.script._scope[methodName] === 'function'
+                ? entry.script._scope[methodName]
+                : null);
+        if (!callable) return false;
+
+        this._runtimeCallableStack.push(cacheKey);
+        try {
+            const runContext = {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script: entry.script,
+                invokedByScript: options.context && options.context.script ? options.context.script : null,
+                invokedByNodeId: nodeId
+            };
+            if (typeof this.engine.executeScript === 'function' && entry.script.instance && typeof entry.script.instance[methodName] === 'function') {
+                this.engine.executeScript(target, entry.script, methodName, runContext);
+            } else {
+                callable.call(target, target, runContext);
+            }
+            nodeData.success = true;
+            nodeData.output = true;
+            return true;
+        } finally {
+            this._runtimeCallableStack.pop();
+        }
     }
 
     _stringifyDiagnosticValue(value) {
@@ -3219,6 +3428,46 @@ export class LogicRunner {
                 str += `node_${nid}_data["output"] = [${parts.join(', ')}].map((getConcatPart) => getConcatPart()).join("");\n`;
             }
 
+            if (node.type === 'EDGE-run-logic') {
+                const logicPath = getVal('logicPath');
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                str += `{
+    const __runLogicTarget_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    const __runLogicSuccess_${nid} = !!(engine.logicRunner && typeof engine.logicRunner._runLogicAssetFromNode === "function" && engine.logicRunner._runLogicAssetFromNode({
+        nodeId: ${JSON.stringify(node.id)},
+        nodeData: node_${nid}_data,
+        logicPath: ${logicPath},
+        target: __runLogicTarget_${nid},
+        context
+    }));
+    node_${nid}_data["success"] = __runLogicSuccess_${nid};
+    node_${nid}_data["output"] = __runLogicSuccess_${nid};
+}\n`;
+            }
+
+            if (node.type === 'EDGE-run-script') {
+                const scriptPath = getVal('scriptPath');
+                const methodName = getVal('methodName');
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                str += `{
+    const __runScriptTarget_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    const __runScriptSuccess_${nid} = !!(engine.logicRunner && typeof engine.logicRunner._runScriptAssetFromNode === "function" && engine.logicRunner._runScriptAssetFromNode({
+        nodeId: ${JSON.stringify(node.id)},
+        nodeData: node_${nid}_data,
+        scriptPath: ${scriptPath},
+        methodName: ${methodName},
+        target: __runScriptTarget_${nid},
+        context
+    }));
+    node_${nid}_data["success"] = __runScriptSuccess_${nid};
+    node_${nid}_data["output"] = __runScriptSuccess_${nid};
+}\n`;
+            }
+
             if (node.type === 'EDGE-const-float') {
                 const value = getVal('value');
                 const nid = node.id.replace(/-/g, '_');
@@ -4496,6 +4745,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             gameObject: this.gameObject || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
+            resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
+                this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
+            ),
             getActiveStateId: () => (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
@@ -4504,6 +4756,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             getRuntimeFlowState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             getCurrentFrame: () => this.frameCounter,
             notifyVariableMutationForValue: (value, details = {}) => this._notifyVariableMutationForValue(value, details),
+            runLogicAsset: (sourceNode, logicPath, target) => this._runLogicAssetFromNode({
+                nodeId: sourceNode && sourceNode.id,
+                nodeData: sourceNode && sourceNode.data,
+                logicPath,
+                target,
+                context: this.context
+            }),
+            runScriptAsset: (sourceNode, scriptPath, methodName, target) => this._runScriptAssetFromNode({
+                nodeId: sourceNode && sourceNode.id,
+                nodeData: sourceNode && sourceNode.data,
+                scriptPath,
+                methodName,
+                target,
+                context: this.context
+            }),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
