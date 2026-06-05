@@ -759,18 +759,61 @@ export class LogicSystem {
         return best;
     }
 
+    _findTargetFrameForNodeSet(nodes = []) {
+        const candidates = Array.isArray(nodes)
+            ? nodes.filter((node) => node && !this._isFrameNode(node))
+            : [];
+        if (candidates.length === 0) return null;
+
+        let best = null;
+        let bestScore = 0;
+        let bestArea = Infinity;
+        this.nodes.forEach((frameNode) => {
+            if (!this._isFrameNode(frameNode)) return;
+            const frameBounds = this._getNodeBounds(frameNode);
+            let totalIntersection = 0;
+            let totalNodeArea = 0;
+            candidates.forEach((node) => {
+                const nodeBounds = this._getNodeBounds(node);
+                totalIntersection += this._getBoundsIntersectionArea(nodeBounds, frameBounds);
+                totalNodeArea += Math.max(1, nodeBounds.width * nodeBounds.height);
+            });
+            if (totalIntersection <= 0) return;
+
+            const score = totalIntersection / Math.max(1, totalNodeArea);
+            const frameArea = frameBounds.width * frameBounds.height;
+            if (score > bestScore || (Math.abs(score - bestScore) < 0.0001 && frameArea < bestArea)) {
+                best = frameNode;
+                bestScore = score;
+                bestArea = frameArea;
+            }
+        });
+
+        return best;
+    }
+
     _updateDraggedNodeFrameMembership() {
         if (!this.isDragging || !Array.isArray(this.draggedNodes)) return false;
         if (!this._manualDraggedNodeIds || this._manualDraggedNodeIds.size === 0) return false;
 
         let changed = false;
         const affectedFrameIds = new Set();
+        const manuallyDraggedNodes = this.draggedNodes.filter((node) => (
+            node &&
+            !this._isFrameNode(node) &&
+            this._manualDraggedNodeIds.has(String(node.id))
+        ));
+        const groupTargetFrame = manuallyDraggedNodes.length > 1
+            ? this._findTargetFrameForNodeSet(manuallyDraggedNodes)
+            : null;
+        const groupTargetParentId = groupTargetFrame ? String(groupTargetFrame.id) : null;
+
         this.draggedNodes.forEach((node) => {
             if (!node || this._isFrameNode(node)) return;
             if (!this._manualDraggedNodeIds.has(String(node.id))) return;
 
             const currentParentId = this._getFrameParentId(node);
-            const targetFrame = this._findTargetFrameForNode(node);
+            const targetFrame = groupTargetFrame || this._findTargetFrameForNode(node);
             const targetParentId = targetFrame ? String(targetFrame.id) : null;
 
             if (currentParentId !== targetParentId) {
@@ -780,6 +823,8 @@ export class LogicSystem {
                 changed = true;
             }
         });
+
+        if (groupTargetParentId) affectedFrameIds.add(groupTargetParentId);
 
         affectedFrameIds.forEach((frameId) => {
             const frameNode = this.nodes.find((entry) => String(entry.id) === frameId && this._isFrameNode(entry));
