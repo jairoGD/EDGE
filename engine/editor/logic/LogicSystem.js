@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=95';
+import { NodeRegistry } from './NodeRegistry.js?v=96';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
@@ -3103,6 +3103,12 @@ export class LogicSystem {
         header.setAttribute('rx', '6');
         const headerColor = this._resolveNodeHeaderColor(node, config);
         header.setAttribute('fill', headerColor);
+        const headerTooltipText = this._getNodeMenuItemTooltip(config, this._getNodeDisplayTitle(node, config));
+        if (headerTooltipText) {
+            const headerTooltip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+            headerTooltip.textContent = headerTooltipText;
+            header.appendChild(headerTooltip);
+        }
         g.appendChild(header);
 
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');

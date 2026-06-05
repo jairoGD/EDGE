@@ -1856,7 +1856,7 @@ export class NodeRegistry {
             },
             'EDGE-array-get': {
                 type: 'EDGE-array-get',
-                title: 'ARRAY GET',
+                title: 'GET ARRAY ITEM',
                 category: 'Array',
                 description: 'Reads an item from the array by index.',
                 color: '#16a085',
@@ -2879,7 +2879,7 @@ export class NodeRegistry {
             },
             'EDGE-get-widget-children': {
                 type: 'EDGE-get-widget-children',
-                title: 'GET WIDGET CHILDREN',
+                title: 'GET WIDGET CHILD',
                 category: 'GUI',
                 color: '#d97706',
                 description: 'Returns one direct child widget by index or name.',
