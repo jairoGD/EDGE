@@ -4,11 +4,11 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=1';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=12';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=5';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=3';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=2';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=7';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
@@ -850,11 +850,11 @@ export class LogicRunner {
         };
 
         const recipients = [];
-        const addRecipient = (host, script) => {
+        const addRecipient = (host, script, extraContext = null) => {
             if (!host || !script || !script.enabled || !script.instance) return;
             const json = script.instance._json || script.instance;
             if (!json || !Array.isArray(json.states)) return;
-            recipients.push({ host, script, json });
+            recipients.push({ host, script, json, extraContext });
         };
 
         if (this.engine?.globalLogicRuntime && this.engine.globalLogicHost) {
@@ -866,14 +866,29 @@ export class LogicRunner {
         });
         if (this.engine?.widgetLogicRuntimeByKey && this.engine.widgetLogicRuntimeByKey.size > 0) {
             this.engine.widgetLogicRuntimeByKey.forEach((entry) => {
-                if (entry?.host && entry?.script) addRecipient(entry.host, entry.script);
+                if (!entry?.host || !entry?.script) return;
+                const widgetContext = (this.engine && typeof this.engine._buildWidgetLogicExecutionContext === 'function')
+                    ? this.engine._buildWidgetLogicExecutionContext(entry)
+                    : {
+                        widgetRef: entry.widget || entry.widgetId || '',
+                        widget: entry.widget || entry.widgetId || '',
+                        interfaceId: String(entry.interfaceId || '').trim(),
+                        widgetId: String(entry.widgetId || '').trim(),
+                        widgetLogicName: String(entry.widget && entry.widget.logicName || '').trim(),
+                        widgetName: String(entry.widget && entry.widget.name || '').trim()
+                    };
+                addRecipient(entry.host, entry.script, widgetContext);
             });
         }
 
         this._variableChangeDispatchDepth += 1;
         try {
-            recipients.forEach(({ host, script, json }) => {
-                this.execute(host, json, 'on-variable-changed', { script, variableChange: change });
+            recipients.forEach(({ host, script, json, extraContext }) => {
+                this.execute(host, json, 'on-variable-changed', {
+                    ...(extraContext && typeof extraContext === 'object' ? extraContext : {}),
+                    script,
+                    variableChange: change
+                });
             });
         } finally {
             this._variableChangeDispatchDepth = Math.max(0, this._variableChangeDispatchDepth - 1);
@@ -1171,16 +1186,7 @@ export class LogicRunner {
             if (hasXYZ) return 'vec3';
             if (hasXY) return 'vec2';
 
-            const isGameObjectLike = !!(
-                value &&
-                (
-                    value.mesh ||
-                    value.body ||
-                    (Array.isArray(value.vars) && (value.uuid || value.name)) ||
-                    (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
-                )
-            );
-            if (isGameObjectLike) return 'gameObject';
+            if (this._isLogicGameObjectLike(value)) return 'gameObject';
 
             const ctorName = value && value.constructor && value.constructor.name ? String(value.constructor.name) : '';
             if (ctorName && ctorName !== 'Object') return ctorName;
@@ -1188,6 +1194,19 @@ export class LogicRunner {
         }
 
         return valueType;
+    }
+
+    _isLogicGameObjectLike(value) {
+        return !!(
+            value &&
+            typeof value === 'object' &&
+            (
+                value.mesh ||
+                value.body ||
+                (Array.isArray(value.vars) && (value.uuid || value.name)) ||
+                (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
+            )
+        );
     }
 
     _formatLogicPrintValue(value) {
@@ -1217,7 +1236,7 @@ export class LogicRunner {
             }
 
             const objectName = String(value.name || '').trim();
-            if (objectName) return objectName;
+            if (objectName && this._isLogicGameObjectLike(value)) return objectName;
 
             const ctorName = value.constructor && value.constructor.name ? String(value.constructor.name) : '';
             if (ctorName && ctorName !== 'Object' && ctorName !== 'Vector3' && ctorName !== 'Vector2') {
@@ -4421,6 +4440,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             skipFollow: !!skipFollow,
             context: this.context || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
+            hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
             resolveWidgetRef: (widgetRef, widgetIdRaw, _sourceNode = null) => this._resolveGuiWidgetRef(widgetRef, widgetIdRaw),
             resolveWidgetRefWithLegacy: (sourceNode, widgetRef, widgetIdRaw, legacyIdRaw) => (
                 this._resolveGuiWidgetRefWithLegacy(sourceNode, logicData, index, widgetRef, widgetIdRaw, legacyIdRaw)

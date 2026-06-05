@@ -1,0 +1,70 @@
+{
+  "metadata": {
+    "type": "EDGEScene",
+    "version": 1
+  },
+  "gravity": -50,
+  "ambientIntensity": 2,
+  "ambientColor": "#ffffff",
+  "isLit": true,
+  "sceneBackground": {
+    "mode": "solid",
+    "solidColor": 3552837,
+    "gradientTopColor": 8227760,
+    "gradientBottomColor": 2829120,
+    "gradientMode": "dynamic",
+    "gradientSharpness": 0,
+    "panoramicTexturePath": ""
+  },
+  "sceneMist": {
+    "enabled": false,
+    "falloff": "quadratic",
+    "start": 5,
+    "depth": 25,
+    "minimumIntensity": 0
+  },
+  "scenePostProcessStack": [],
+  "objects": [
+    {
+      "uuid": "631ef887-5140-4ea7-aa88-4f850c23a559",
+      "name": "main Camera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "parentUUID": null,
+      "projectionType": "perspective",
+      "orthographicSize": 10,
+      "focalLength": 12.82862476390562,
+      "fov": 75,
+      "aspect": 1.7777777777777777,
+      "fixedAspect": true,
+      "resolutionWidth": 1280,
+      "resolutionHeight": 720,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": 1.713983214306703e-15,
+          "y": 10,
+          "z": -10
+        },
+        "rotation": {
+          "x": 0.7853981633974484,
+          "y": -1.1511157607485497e-15,
+          "z": 1.0286510808338144e-15
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
+    }
+  ],
+  "initialCamera": "main Camera"
+}

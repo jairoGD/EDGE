@@ -25,7 +25,7 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=208';
+import { LogicRunner } from './LogicRunner.js?v=210';
 import { AssetPreloader } from './AssetPreloader.js?v=3';
 import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';

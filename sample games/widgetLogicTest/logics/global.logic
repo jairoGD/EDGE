@@ -1,0 +1,105 @@
+{
+  "states": [
+    {
+      "id": "state_global_probe",
+      "name": "Main",
+      "color": "#3498db",
+      "nodes": [
+        {
+          "id": "frame_global",
+          "type": "EDGE-frame",
+          "x": 0,
+          "y": -40,
+          "data": {
+            "frameWidth": 1120,
+            "frameHeight": 340,
+            "frameTitle": "Global: after first update, message widget and change global var"
+          }
+        },
+        {
+          "id": "n_update",
+          "type": "EDGE-update",
+          "x": 60,
+          "y": 60,
+          "data": {
+            "_frameParentId": "frame_global"
+          }
+        },
+        {
+          "id": "n_once",
+          "type": "EDGE-do-once",
+          "x": 280,
+          "y": 60,
+          "data": {
+            "startClosed": false,
+            "_frameParentId": "frame_global"
+          }
+        },
+        {
+          "id": "n_send_widget_message",
+          "type": "EDGE-send-widget-message",
+          "x": 520,
+          "y": 20,
+          "data": {
+            "widgetId": "probe_panel",
+            "messageName": "widget.test",
+            "content": "MESSAGE OK",
+            "_frameParentId": "frame_global"
+          }
+        },
+        {
+          "id": "n_set_global_var",
+          "type": "EDGE-set-global-var",
+          "x": 780,
+          "y": 20,
+          "data": {
+            "varName": "watchedValue",
+            "operation": "Assign",
+            "value": "VARIABLE OK",
+            "_frameParentId": "frame_global"
+          }
+        },
+        {
+          "id": "n_start_required",
+          "type": "EDGE-start",
+          "x": 60,
+          "y": 180,
+          "data": {
+            "_frameParentId": "frame_global"
+          }
+        }
+      ],
+      "links": [
+        {
+          "id": "l_update_once",
+          "sNode": "n_update",
+          "sPort": "execOut",
+          "tNode": "n_once",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_once_send",
+          "sNode": "n_once",
+          "sPort": "execOut",
+          "tNode": "n_send_widget_message",
+          "tPort": "execIn"
+        },
+        {
+          "id": "l_send_set_var",
+          "sNode": "n_send_widget_message",
+          "sPort": "execOut",
+          "tNode": "n_set_global_var",
+          "tPort": "execIn"
+        }
+      ],
+      "comment": ""
+    }
+  ],
+  "activeStateId": "state_global_probe",
+  "startupStateId": "state_global_probe",
+  "transform": {
+    "x": 80,
+    "y": 140,
+    "zoom": 0.9
+  }
+}

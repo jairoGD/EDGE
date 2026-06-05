@@ -7011,8 +7011,8 @@ const LogicUI = {
                 if (outputPortId !== 'item' && outputPortId !== 'output') break;
                 const array = inferInput('array');
                 const index = Number(inferInput('index'));
-                if (Array.isArray(array) && Number.isInteger(index) && index >= 0) return array[index];
-                return Array.isArray(array) ? array.find((entry) => entry && typeof entry === 'object' && !Array.isArray(entry)) : undefined;
+                if (Array.isArray(array) && Number.isInteger(index)) return array[index];
+                return undefined;
             }
             default:
                 break;

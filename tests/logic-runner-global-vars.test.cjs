@@ -59,6 +59,22 @@ test('LogicRunner creates missing global variables on assignment', async () => {
     });
 });
 
+test('LogicRunner print formatting serializes plain dictionaries with name fields', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+    const item = { name: 'Potion', icon: '/textures/potion.png', count: 3 };
+
+    assert.equal(runner._formatLogicPrintValue(item), JSON.stringify(item));
+});
+
+test('LogicRunner print formatting keeps GameObject names readable', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+    const gameObject = { name: 'Player', uuid: 'abc', tags: [], vars: [] };
+
+    assert.equal(runner._formatLogicPrintValue(gameObject), 'Player');
+});
+
 test('LogicRunner emits on-variable-changed when a global variable changes', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const globalVars = [
@@ -163,4 +179,55 @@ test('LogicRunner emits on-variable-changed for nested array dictionary mutation
     assert.deepEqual(calls[0].context.variableChange.path, ['qty']);
     assert.equal(calls[0].context.variableChange.previousValue, 1);
     assert.deepEqual(calls[0].context.variableChange.value, [{ id: 'potion', qty: 2 }]);
+});
+
+test('LogicRunner keeps widget context when variable change events reach widget logic', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const globalVars = [
+        { name: 'inventoryItems', type: 'Array', value: [], saveEnabled: false, debugEnabled: false }
+    ];
+    const widget = { id: 'slot_0', name: 'Slot 1', logicName: 'slot_apple' };
+    const widgetScript = {
+        enabled: true,
+        instance: { _json: { states: [] } },
+        state: {}
+    };
+    const widgetLogicRuntimeByKey = new Map([
+        ['main:slot_0:/logics/slot.logic', {
+            host: { name: '[GUI Widget] Slot 1', scripts: [widgetScript] },
+            script: widgetScript,
+            widget,
+            widgetId: 'slot_0',
+            interfaceId: 'main'
+        }]
+    ]);
+    const runner = new LogicRunner({
+        widgetLogicRuntimeByKey,
+        _buildWidgetLogicExecutionContext(entry) {
+            return {
+                widgetRef: entry.widget,
+                widget: entry.widget,
+                widgetId: entry.widgetId,
+                interfaceId: entry.interfaceId,
+                widgetLogicName: entry.widget.logicName,
+                widgetName: entry.widget.name
+            };
+        },
+        gameObjects: [],
+        _getCurrentGlobalLogicVariables() {
+            return globalVars;
+        }
+    });
+    const calls = [];
+    runner.execute = (host, json, eventType, context) => {
+        calls.push({ host, json, eventType, context });
+    };
+
+    runner._setGlobalVariableValue('inventoryItems', [{ id: 'apple', qty: 1 }], 'Assign');
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].eventType, 'on-variable-changed');
+    assert.equal(calls[0].context.widgetId, 'slot_0');
+    assert.equal(calls[0].context.widgetRef, widget);
+    assert.equal(calls[0].context.variableChange.varName, 'inventoryItems');
 });

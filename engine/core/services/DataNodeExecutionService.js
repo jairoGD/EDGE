@@ -108,7 +108,7 @@ export class DataNodeExecutionService {
 
     _handleArrayGet(node, runtime) {
         const array = this._toArray(runtime.resolveData(node, 'array'));
-        const index = this._toArrayIndex(runtime.resolveData(node, 'index'), array.length);
+        const index = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
         const data = this._ensureNodeData(node);
         data.output = array[index];
         return { handled: true, stop: false };

@@ -14,13 +14,45 @@ export class GuiNodeExecutionService {
         return node.data;
     }
 
+    _hasInputLink(runtime, node, fieldId) {
+        return !!(runtime && typeof runtime.hasInputLink === 'function' && runtime.hasInputLink(node, fieldId));
+    }
+
+    _isEmptyWidgetRef(value) {
+        if (value == null || value === 0) return true;
+        if (typeof value === 'string' || typeof value === 'number') {
+            const token = String(value).trim().toLowerCase();
+            return !token
+                || token === 'widget'
+                || token === '[widget]'
+                || token === '(widget)'
+                || token === 'select widget'
+                || token === 'widget id'
+                || token === 'none'
+                || token === 'null'
+                || token === 'undefined'
+                || token === '0';
+        }
+        if (typeof value !== 'object') return false;
+        return this._isEmptyWidgetRef(value.id)
+            && this._isEmptyWidgetRef(value.logicName)
+            && this._isEmptyWidgetRef(value.name);
+    }
+
     _resolveWidgetRef(node, runtime) {
         const widgetRef = runtime.resolveData(node, 'widget');
         const widgetIdRaw = runtime.resolveData(node, 'widgetId');
+        const widgetInputLinked = this._hasInputLink(runtime, node, 'widget');
+        const explicitWidget = widgetInputLinked || !this._isEmptyWidgetRef(widgetRef);
+        const explicitWidgetId = this._hasInputLink(runtime, node, 'widgetId') || !this._isEmptyWidgetRef(widgetIdRaw);
+        if (widgetInputLinked && this._isEmptyWidgetRef(widgetRef) && this._isEmptyWidgetRef(widgetIdRaw)) {
+            return widgetRef || '';
+        }
         const resolvedRef = runtime.resolveWidgetRef(widgetRef, widgetIdRaw, node);
         const edge = this._getEdgeApi();
         if (!edge || typeof edge.getWidget !== 'function') return resolvedRef;
         if (edge.getWidget(resolvedRef)) return resolvedRef;
+        if (explicitWidget || explicitWidgetId) return resolvedRef;
 
         const contextWidgetRef = this._resolveContextWidgetRef(runtime, edge);
         return contextWidgetRef || resolvedRef;
@@ -45,15 +77,26 @@ export class GuiNodeExecutionService {
     }
 
     _resolveWidgetRefWithLegacy(node, runtime) {
+        const widgetRefRaw = runtime.resolveData(node, 'widget');
+        const widgetIdRaw = runtime.resolveData(node, 'widgetId');
+        const legacyIdRaw = runtime.resolveData(node, 'logicName');
+        const widgetInputLinked = this._hasInputLink(runtime, node, 'widget');
+        const explicitWidget = widgetInputLinked || !this._isEmptyWidgetRef(widgetRefRaw);
+        const explicitWidgetId = this._hasInputLink(runtime, node, 'widgetId') || !this._isEmptyWidgetRef(widgetIdRaw);
+        const explicitLegacyId = this._hasInputLink(runtime, node, 'logicName') || !this._isEmptyWidgetRef(legacyIdRaw);
+        if (widgetInputLinked && this._isEmptyWidgetRef(widgetRefRaw) && this._isEmptyWidgetRef(widgetIdRaw) && this._isEmptyWidgetRef(legacyIdRaw)) {
+            return widgetRefRaw || '';
+        }
         const resolvedRef = runtime.resolveWidgetRefWithLegacy(
             node,
-            runtime.resolveData(node, 'widget'),
-            runtime.resolveData(node, 'widgetId'),
-            runtime.resolveData(node, 'logicName')
+            widgetRefRaw,
+            widgetIdRaw,
+            legacyIdRaw
         );
         const edge = this._getEdgeApi();
         if (!edge || typeof edge.getWidget !== 'function') return resolvedRef;
         if (edge.getWidget(resolvedRef)) return resolvedRef;
+        if (explicitWidget || explicitWidgetId || explicitLegacyId) return resolvedRef;
         const contextWidgetRef = this._resolveContextWidgetRef(runtime, edge);
         return contextWidgetRef || resolvedRef;
     }

@@ -38,7 +38,7 @@
       "focalLength": 17.049875137006136,
       "fov": 60,
       "aspect": 1.7777777777777777,
-      "fixedAspect": true,
+      "fixedAspect": false,
       "resolutionWidth": 1280,
       "resolutionHeight": 720,
       "near": 0.1,

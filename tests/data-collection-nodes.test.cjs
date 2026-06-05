@@ -119,6 +119,18 @@ test('Data collection nodes find, safely read, upsert, and increment dictionarie
     assert.equal(safeMissNode.data.index, -1);
     assert.equal(safeMissNode.data.item, undefined);
 
+    const getNode = { type: 'EDGE-array-get', data: { array: ['zero', 'one', 'two'], index: 1 } };
+    dataService.handleNode(getNode, createRuntime());
+    assert.equal(getNode.data.output, 'one');
+
+    const outOfRangeNode = { type: 'EDGE-array-get', data: { array: ['zero', 'one', 'two'], index: 99 } };
+    dataService.handleNode(outOfRangeNode, createRuntime());
+    assert.equal(outOfRangeNode.data.output, undefined);
+
+    const negativeIndexNode = { type: 'EDGE-array-get', data: { array: ['zero', 'one', 'two'], index: -1 } };
+    dataService.handleNode(negativeIndexNode, createRuntime());
+    assert.equal(negativeIndexNode.data.output, undefined);
+
     const incrementNode = { type: 'EDGE-dict-increment', data: { dict: list[0], key: 'qty', amount: 3 } };
     const incrementRuntime = createRuntime();
     flowService.handleNode(incrementNode, incrementRuntime);
@@ -197,6 +209,44 @@ test('Get current widget reads widget identity from GUI context', async () => {
     assert.equal(node.data.name, 'Slot Icon 1');
     assert.equal(node.data.logicName, 'inventorySlotIcon');
     assert.equal(node.data.type, 'sprite');
+});
+
+test('GUI widget nodes do not fall back to current widget when a connected widget ref is empty', async () => {
+    const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
+    const calls = [];
+    const service = new GuiNodeExecutionService({
+        EDGE: {
+            getWidget(ref) {
+                return ref === 'slot_0' ? { id: 'slot_0', type: 'panel' } : null;
+            },
+            setWidgetVisible(ref, visible) {
+                calls.push({ ref, visible });
+                return !!ref;
+            }
+        }
+    });
+    const node = { type: 'EDGE-set-widget-visible', data: { visible: false } };
+    const runtime = {
+        context: { widgetRef: { id: 'slot_0' } },
+        resolveData(sourceNode, fieldId) {
+            if (fieldId === 'widget') return null;
+            return sourceNode && sourceNode.data ? sourceNode.data[fieldId] : undefined;
+        },
+        hasInputLink(sourceNode, fieldId) {
+            return fieldId === 'widget';
+        },
+        resolveWidgetRef(widgetRef) {
+            return widgetRef || 'slot_0';
+        },
+        resolveWidgetRefWithLegacy(sourceNode, widgetRef) {
+            return widgetRef || 'slot_0';
+        },
+        followExec() {}
+    };
+
+    service.handleNode(node, runtime);
+
+    assert.deepEqual(calls, [{ ref: '', visible: false }]);
 });
 
 test('Widget variable nodes read, update, and create widget vars', async () => {

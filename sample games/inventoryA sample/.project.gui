@@ -149,7 +149,7 @@
           "name": "Inventory Hint",
           "x": 35,
           "y": 604,
-          "width": 430,
+          "width": 470,
           "height": 50,
           "anchor": [
             0,
@@ -164,10 +164,10 @@
           "margin": [
             35,
             604,
-            -465,
+            -505,
             -654
           ],
-          "text": "Global logic stacks items; each slot widget redraws itself from widget vars.",
+          "text": "Global stacks inventoryItems[]; each slot widget redraws itself on variable change.",
           "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
@@ -226,29 +226,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_apple",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
               "value": 0,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -317,7 +309,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_apple_icon",
@@ -439,29 +431,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_potion",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 1,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -530,7 +514,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_potion_icon",
@@ -652,29 +636,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_sword",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 2,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -743,7 +719,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_sword_icon",
@@ -865,29 +841,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_shield",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 3,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -956,7 +924,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_shield_icon",
@@ -1078,29 +1046,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_helmet",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 4,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -1169,7 +1129,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_helmet_icon",
@@ -1291,29 +1251,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_meat",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 5,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -1382,7 +1334,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_meat_icon",
@@ -1504,29 +1456,21 @@
           "text": "",
           "visible": true,
           "enabled": true,
-          "lockChildrenSelection": true,
+          "lockChildrenSelection": false,
           "logicName": "slot_grimoire",
           "scripts": [
             {
-              "path": "/logics/slot.logic",
-              "enabled": true,
-              "state": {}
+              "path": "logics/slot.logic",
+              "enabled": true
             }
           ],
           "vars": [
             {
-              "name": "iconPath",
-              "type": "String",
-              "value": "",
-              "saveEnabled": false,
-              "debugEnabled": false
-            },
-            {
-              "name": "quantity",
+              "name": "slotIndex",
               "type": "Int",
-              "value": 0,
+              "value": 6,
               "saveEnabled": false,
-              "debugEnabled": false
+              "debugEnabled": true
             }
           ],
           "action": "",
@@ -1595,7 +1539,7 @@
             -48
           ],
           "text": "",
-          "visible": false,
+          "visible": true,
           "enabled": true,
           "lockChildrenSelection": false,
           "logicName": "slot_grimoire_icon",
@@ -1720,15 +1664,7 @@
           "lockChildrenSelection": false,
           "logicName": "spriteTest",
           "scripts": [],
-          "vars": [
-            {
-              "name": "testeVar",
-              "type": "Float",
-              "value": 20,
-              "saveEnabled": false,
-              "debugEnabled": true
-            }
-          ],
+          "vars": [],
           "action": "",
           "color": "#ffffff",
           "backgroundColor": "transparent",
