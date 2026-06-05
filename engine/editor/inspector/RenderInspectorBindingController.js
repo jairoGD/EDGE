@@ -677,11 +677,101 @@ export function createRenderInspectorBindingController(options = {}) {
         }
     }
 
+    function bindText3DControls(obj) {
+        if (!obj || obj.type !== 'Text3D') return;
+
+        const bindText = (id, property) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => {
+                executePropertyChange(obj, property, input.value);
+                refreshInspector();
+            });
+        };
+
+        const bindNumber = (id, property) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => {
+                const value = parseFloat(input.value);
+                if (!Number.isFinite(value)) return;
+                executePropertyChange(obj, property, value);
+                refreshInspector();
+            });
+        };
+
+        const bindInteger = (id, property) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => {
+                const value = Math.round(parseFloat(input.value));
+                if (!Number.isFinite(value)) return;
+                executePropertyChange(obj, property, value);
+                refreshInspector();
+            });
+        };
+
+        const bindCheckbox = (id, property) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.addEventListener('change', () => {
+                executePropertyChange(obj, property, input.checked);
+                refreshInspector();
+            });
+        };
+
+        bindText('inspector-text3d-text', 'textValue');
+        bindText('inspector-text3d-font-path', 'fontPath');
+        bindNumber('inspector-text3d-font-size', 'fontSize');
+        bindNumber('inspector-text3d-depth', 'depth');
+        bindInteger('inspector-text3d-curve-segments', 'curveSegments');
+        bindInteger('inspector-text3d-steps', 'steps');
+        bindText('inspector-text3d-align', 'align');
+        bindNumber('inspector-text3d-line-height', 'lineHeight');
+        bindNumber('inspector-text3d-letter-spacing', 'letterSpacing');
+        bindCheckbox('inspector-text3d-bold', 'bold');
+        bindCheckbox('inspector-text3d-italic', 'italic');
+        bindNumber('inspector-text3d-italic-slant', 'italicSlant');
+        bindText('inspector-text3d-color', 'textColor');
+        bindNumber('inspector-text3d-metalness', 'metalness');
+        bindNumber('inspector-text3d-roughness', 'roughness');
+        bindCheckbox('inspector-text3d-bevel-enabled', 'bevelEnabled');
+        bindNumber('inspector-text3d-bevel-size', 'bevelSize');
+        bindNumber('inspector-text3d-bevel-thickness', 'bevelThickness');
+        bindInteger('inspector-text3d-bevel-segments', 'bevelSegments');
+
+        const fontInput = document.getElementById('inspector-text3d-font-path');
+        const pickButton = document.getElementById('inspector-text3d-font-pick');
+        const clearButton = document.getElementById('inspector-text3d-font-clear');
+        if (pickButton && fontInput) {
+            pickButton.addEventListener('click', () => {
+                const projectRoot = String(getProjectRoot() || '').replace(/\\/g, '/').replace(/\/+$/, '');
+                const startPath = projectRoot ? `${projectRoot}/others` : '';
+                showPicker('Select 3D Text Font', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    const normalized = String(pickedPath || '').replace(/\\/g, '/');
+                    const relative = typeof relativizePath === 'function' ? relativizePath(normalized) : normalized;
+                    fontInput.value = relative;
+                    executePropertyChange(obj, 'fontPath', relative);
+                    refreshInspector();
+                }, ['.json', '.typeface.json', '.ttf', '.otf'], { rootPath: startPath });
+            });
+        }
+        if (clearButton && fontInput) {
+            clearButton.addEventListener('click', () => {
+                fontInput.value = '';
+                executePropertyChange(obj, 'fontPath', '');
+                refreshInspector();
+            });
+        }
+    }
+
     function bindRenderInspectorControls(obj) {
         bindModelControls(obj);
         bindCameraControls(obj);
         bindLightControls(obj);
         bindParticleEmitterControls(obj);
+        bindText3DControls(obj);
     }
 
     const controller = {
@@ -689,6 +779,7 @@ export function createRenderInspectorBindingController(options = {}) {
         bindCameraControls,
         bindLightControls,
         bindParticleEmitterControls,
+        bindText3DControls,
         bindRenderInspectorControls,
         installGlobals() {
             windowRef.bindRenderInspectorControls = bindRenderInspectorControls;

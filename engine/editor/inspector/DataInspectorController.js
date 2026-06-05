@@ -64,7 +64,8 @@ export function createDataInspectorController(options = {}) {
         const ui = getEditorUI();
         const dimensions = computeDisplayDimensions(obj, target);
         const renderModeValue = String(obj.editorRenderMode || 'Shaded');
-        const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Empty' || obj.type === 'PrefabActor';
+        const supportsRenderMode = obj.type === 'GameObject' || obj.type === 'Text3D' || obj.type === 'Empty' || obj.type === 'PrefabActor';
+        const displayType = obj.type === 'Text3D' ? '3D Text' : obj.type;
 
         const tagBadges = (obj.tags || []).map((tag) => `
             <div class="ins-tag-badge">
@@ -75,7 +76,7 @@ export function createDataInspectorController(options = {}) {
 
         const generalContent = `
             <div style="padding: 0;">
-                <div style="font-size: 10px; color: var(--editor-text-soft); margin-bottom: 8px;">Type: <span style="color: var(--editor-text-muted);">${obj.type}</span></div>
+                <div style="font-size: 10px; color: var(--editor-text-soft); margin-bottom: 8px;">Type: <span style="color: var(--editor-text-muted);">${displayType}</span></div>
                 <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px;">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Name</label>
                     <input type="text" id="inspector-name" value="${obj.name}"

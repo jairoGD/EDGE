@@ -41,6 +41,63 @@ export function createInspectorRebuildController(options = {}) {
     const renderSelectedFileInspector = (...args) => (typeof options.renderSelectedFileInspector === 'function' ? options.renderSelectedFileInspector(...args) : false);
     const RENDER_SUB_TABS = ['model', 'material', 'texture'];
 
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function buildText3DRenderInspectorContent(obj) {
+        if (!obj || obj.type !== 'Text3D') return '';
+        const ui = windowRef.editorUI;
+        if (!ui || typeof createInspectorSection !== 'function') return '';
+        const alignOptions = [
+            { value: 'left', label: 'Left' },
+            { value: 'center', label: 'Center' },
+            { value: 'right', label: 'Right' }
+        ];
+        const fontPath = escapeHtml(obj.fontPath || '');
+        const fontStatus = obj.fontPath
+            ? (obj._activeFontSource === obj.fontPath
+                ? `Using font: ${obj.fontPath}`
+                : `Using fallback font${obj._lastFontError ? `: ${obj._lastFontError}` : ''}`)
+            : 'Using built-in fallback font.';
+        const content = `
+            <div style="padding:0;">
+                ${ui.row('Text', `<textarea id="inspector-text3d-text" rows="4" style="width:100%; box-sizing:border-box; resize:vertical; background:var(--editor-surface-1); color:var(--editor-text); border:1px solid var(--editor-border-strong); border-radius:3px; padding:6px; font-size:11px;">${escapeHtml(obj.textValue || '')}</textarea>`)}
+                ${ui.row('Font', `
+                    <div style="display:flex; gap:4px; width:100%;">
+                        <input id="inspector-text3d-font-path" type="text" value="${fontPath}" placeholder="others/fonts/MyFont.ttf" style="flex:1; min-width:0; box-sizing:border-box; background:var(--editor-surface-1); color:var(--editor-text); border:1px solid var(--editor-border-strong); padding:2px 4px; font-size:11px; border-radius:2px;">
+                        <button type="button" id="inspector-text3d-font-pick" class="inspector-small-btn" title="Pick a JSON, TTF, or OTF font from others">...</button>
+                        <button type="button" id="inspector-text3d-font-clear" class="inspector-small-btn" title="Use built-in fallback font">×</button>
+                    </div>
+                `)}
+                <div style="margin: -4px 0 8px 74px; color:${obj.fontPath && obj._activeFontSource !== obj.fontPath ? 'var(--editor-warn, #e6b450)' : 'var(--editor-text-soft)'}; font-size:10px; line-height:1.35;">${escapeHtml(fontStatus)}</div>
+                ${ui.row('Size', ui.input('inspector-text3d-font-size', Number(obj.fontSize || 1).toFixed(3), 'number', 'step="0.01" min="0.01"'))}
+                ${ui.row('Thickness', ui.input('inspector-text3d-depth', Number(obj.depth || 0).toFixed(3), 'number', 'step="0.01" min="0"'))}
+                ${ui.row('Density', ui.input('inspector-text3d-curve-segments', String(obj.curveSegments || 8), 'number', 'step="1" min="1" max="64"'))}
+                ${ui.row('Extrude Steps', ui.input('inspector-text3d-steps', String(obj.steps || 1), 'number', 'step="1" min="1" max="64"'))}
+                ${ui.row('Align', ui.select('inspector-text3d-align', alignOptions, obj.align || 'left'))}
+                ${ui.row('Line Height', ui.input('inspector-text3d-line-height', Number(obj.lineHeight || 1.2).toFixed(2), 'number', 'step="0.05" min="0.1"'))}
+                ${ui.row('Letter Space', ui.input('inspector-text3d-letter-spacing', Number(obj.letterSpacing || 0).toFixed(3), 'number', 'step="0.01"'))}
+                ${ui.row('Bold', ui.checkbox('inspector-text3d-bold', !!obj.bold))}
+                ${ui.row('Italic', ui.checkbox('inspector-text3d-italic', !!obj.italic))}
+                ${ui.row('Italic Slant', ui.input('inspector-text3d-italic-slant', Number(obj.italicSlant || 0.18).toFixed(2), 'number', 'step="0.01" min="-2" max="2"'))}
+                ${ui.row('Color', `<input type="color" id="inspector-text3d-color" value="${escapeHtml(obj.textColor || '#ffffff')}" style="width:100%; min-height:24px;">`)}
+                ${ui.row('Metalness', ui.input('inspector-text3d-metalness', Number(obj.metalness || 0).toFixed(2), 'number', 'step="0.01" min="0" max="1"'))}
+                ${ui.row('Roughness', ui.input('inspector-text3d-roughness', Number(obj.roughness ?? 0.55).toFixed(2), 'number', 'step="0.01" min="0" max="1"'))}
+                ${ui.row('Bevel', ui.checkbox('inspector-text3d-bevel-enabled', !!obj.bevelEnabled))}
+                ${ui.row('Bevel Size', ui.input('inspector-text3d-bevel-size', Number(obj.bevelSize || 0).toFixed(3), 'number', 'step="0.001" min="0"'))}
+                ${ui.row('Bevel Depth', ui.input('inspector-text3d-bevel-thickness', Number(obj.bevelThickness || 0).toFixed(3), 'number', 'step="0.001" min="0"'))}
+                ${ui.row('Bevel Detail', ui.input('inspector-text3d-bevel-segments', String(obj.bevelSegments || 0), 'number', 'step="1" min="0" max="32"'))}
+            </div>
+        `;
+        return createInspectorSection('3D Text', content, 'text3d');
+    }
+
     function normalizeRenderSubTab(value) {
         const normalized = String(value || '').trim().toLowerCase();
         return RENDER_SUB_TABS.includes(normalized) ? normalized : 'model';
@@ -257,6 +314,10 @@ export function createInspectorRebuildController(options = {}) {
                                 html += materialTextureLayersSectionHtml;
                                 html += materialExtrasHtml;
                             }
+                        }
+
+                        if (obj.type === 'Text3D') {
+                            html += buildText3DRenderInspectorContent(obj);
                         }
 
                         // 5. CAMERA SECTION

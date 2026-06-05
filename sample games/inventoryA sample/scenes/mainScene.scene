@@ -505,6 +505,100 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/potion.prefab"
+    },
+    {
+      "name": "New 3D Text",
+      "uuid": "711fba4b-7af0-4d5c-903f-de2654d4b8ee",
+      "type": "Text3D",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.856996985804614,
+          "y": 0.6295290824765479,
+          "z": -5.685447457529074
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "text3D": {
+        "textValue": "3D Text",
+        "fontPath": "/others/Roboto-Italic-VariableFont_wdth,wght.ttf",
+        "fontSize": 1,
+        "depth": 0.12,
+        "curveSegments": 8,
+        "steps": 1,
+        "bevelEnabled": false,
+        "bevelThickness": 0.02,
+        "bevelSize": 0.015,
+        "bevelSegments": 2,
+        "align": "left",
+        "lineHeight": 1.2,
+        "letterSpacing": 0,
+        "bold": false,
+        "italic": false,
+        "italicSlant": 0.18,
+        "textColor": "#ffffff",
+        "metalness": 0,
+        "roughness": 0.55
+      }
     }
   ],
   "initialCamera": "main Camera"

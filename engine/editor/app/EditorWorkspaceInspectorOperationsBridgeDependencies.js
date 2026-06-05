@@ -17,15 +17,15 @@ import { createAssetContextMenuController } from '../assets/AssetContextMenuCont
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=23';
-import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=8';
+import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=9';
 import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=10';
-import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=2';
+import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=3';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=1';
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=2';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=6';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=8';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
 import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=1';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
@@ -35,7 +35,7 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=3';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=5';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=7';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=2';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';

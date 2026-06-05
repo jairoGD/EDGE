@@ -25,6 +25,7 @@ import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
+import { Text3D } from './Text3D.js?v=5';
 import { LogicRunner } from './LogicRunner.js?v=211';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=73';
@@ -6053,6 +6054,12 @@ export class Engine {
         return this._initGameObject(obj, parent);
     }
 
+    createText3D(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        const obj = new Text3D(uniqueName, uuid);
+        return this._initGameObject(obj, parent);
+    }
+
     normalizePrefabData(data) {
         const prefabData = typeof data === 'string' ? JSON.parse(data) : data;
 
@@ -6362,6 +6369,8 @@ export class Engine {
             go = new Empty(name);
         } else if (prefabData.type === 'Speaker') {
             go = new Speaker(name);
+        } else if (prefabData.type === 'Text3D') {
+            go = new Text3D(name);
         } else if (prefabData.type === 'ParticleEmitter') {
             go = new ParticleEmitter(name);
         } else {
@@ -8822,6 +8831,8 @@ export class Engine {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
                     go = new Speaker(data.name, data.uuid);
+                } else if (data.type === 'Text3D') {
+                    go = new Text3D(data.name, data.uuid);
                 } else if (data.type === 'ParticleEmitter') {
                     go = new ParticleEmitter(data.name, data.uuid);
                 } else if (data.type === 'Empty') {
