@@ -74,3 +74,58 @@ test('Engine debug stats serialize plain object variables with name fields', asy
 
     assert.equal(engine._formatLogicVariableValueForDebugStats('Object', item), JSON.stringify(item));
 });
+
+test('Engine play reset clears stale logic wait timers and script instances', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const script = {
+        path: 'logics/player.logic',
+        enabled: true,
+        instance: { _json: { states: [] } },
+        _started: true,
+        _loading: true,
+        state: { activeStateId: 'runtime-state' },
+        _pendingLogicMessages: [{ name: 'stale' }],
+        _loadedModules: new Set(['moduleA']),
+        _callBridge: () => {}
+    };
+    const childScript = {
+        path: 'logics/child.logic',
+        enabled: true,
+        instance: { _json: { states: [] } },
+        _started: true,
+        state: { activeStateId: 'child-state' }
+    };
+    const child = {
+        name: 'Child',
+        scripts: [childScript],
+        _logicStates: new Map([[{}, 'state']]),
+        _EDGE_timers: new Map([['wait-node', { acc: 500, hasTriggered: true }]]),
+        _EDGE_node_data: new Map([['wait-node', { output: true }]])
+    };
+    const root = {
+        name: 'Player',
+        scripts: [script],
+        children: [child],
+        _logicStates: new Map([[{}, 'state']]),
+        _EDGE_timers: new Map([['wait-node', { acc: 500, hasTriggered: true }]]),
+        _EDGE_node_data: new Map([['wait-node', { output: true }]])
+    };
+    engine.getAllGameObjects = () => [root, child];
+
+    engine._resetSceneLogicRuntimeStateForPlay();
+
+    assert.equal(root._EDGE_timers.size, 0);
+    assert.equal(root._logicStates.size, 0);
+    assert.equal(root._EDGE_node_data.size, 0);
+    assert.equal(child._EDGE_timers.size, 0);
+    assert.equal(script.instance, null);
+    assert.equal(script._started, false);
+    assert.equal(script._loading, false);
+    assert.deepEqual(script.state, {});
+    assert.equal(script._pendingLogicMessages.length, 0);
+    assert.equal(script._loadedModules.size, 0);
+    assert.equal(script._callBridge, null);
+    assert.equal(childScript.instance, null);
+    assert.equal(childScript._started, false);
+});

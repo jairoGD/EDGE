@@ -631,6 +631,7 @@ export class Engine {
             }
             this._clearWidgetLogicRuntime();
             await this.expandPrefabs();
+            this._resetSceneLogicRuntimeStateForPlay();
             this.activateSceneCamera(this.currentSceneInitialCamera || '', {
                 fallbackToFirst: true,
                 keepExistingSceneCamera: true
@@ -974,6 +975,7 @@ export class Engine {
         if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
             this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
         }
+        this._resetSceneLogicRuntimeStateForPlay();
         this.gameObjects.forEach((go) => {
             if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                 go.resetParticleEmitterRuntime(true);
@@ -1056,6 +1058,41 @@ export class Engine {
         });
 
         return payload;
+    }
+
+    _resetScriptRuntimeStateForPlay(script) {
+        if (!script || typeof script !== 'object') return;
+        script.instance = null;
+        script._started = false;
+        script._loading = false;
+        script.state = {};
+        if (Array.isArray(script._pendingLogicMessages)) script._pendingLogicMessages.length = 0;
+        else script._pendingLogicMessages = [];
+        if (script._loadedModules instanceof Set) script._loadedModules.clear();
+        else script._loadedModules = new Set();
+        script._callBridge = null;
+    }
+
+    _resetLogicHostRuntimeStateForPlay(host) {
+        if (!host || typeof host !== 'object') return;
+        host._logicStates = new Map();
+        host._EDGE_timers = new Map();
+        host._EDGE_node_data = new Map();
+        if (!Array.isArray(host.scripts)) return;
+        host.scripts.forEach((script) => this._resetScriptRuntimeStateForPlay(script));
+    }
+
+    _resetSceneLogicRuntimeStateForPlay() {
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects({ includeRemoved: false })
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        const visited = new Set();
+
+        objects.forEach((gameObject) => {
+            if (!gameObject || visited.has(gameObject)) return;
+            visited.add(gameObject);
+            this._resetLogicHostRuntimeStateForPlay(gameObject);
+        });
     }
 
     sendWidgetLogicMessage(widgetReference, messageName, content, options = {}) {

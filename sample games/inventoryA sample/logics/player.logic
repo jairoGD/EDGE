@@ -228,7 +228,7 @@
                     "x": 82.62614503568761,
                     "y": 76.28615979593924,
                     "data": {
-                        "_dynamicPortCount": 3
+                        "_dynamicPortCount": 2
                     }
                 },
                 {
@@ -238,7 +238,7 @@
                     "y": -230.10714378974168,
                     "data": {
                         "time": 3000,
-                        "repeat": false,
+                        "repeat": true,
                         "holdTrigger": true,
                         "once": false
                     }
@@ -383,13 +383,6 @@
                     "tPort": "target"
                 },
                 {
-                    "id": "link_x6pz0l703",
-                    "sNode": "node_hh6fj4w4d",
-                    "sPort": "dyn_1",
-                    "tNode": "node_fspsx51eh",
-                    "tPort": "execIn"
-                },
-                {
                     "id": "link_dcdglax0t",
                     "sNode": "node_fspsx51eh",
                     "sPort": "output",
@@ -405,67 +398,13 @@
                 }
             ],
             "comment": ""
-        },
-        {
-            "id": "state_ukixqj6vv",
-            "name": "New State",
-            "color": "#3498db",
-            "nodes": [
-                {
-                    "id": "node_c70pdz7we",
-                    "type": "EDGE-start",
-                    "x": 50,
-                    "y": 50,
-                    "data": {}
-                },
-                {
-                    "id": "node_8ws3qujxa",
-                    "type": "EDGE-update",
-                    "x": 50,
-                    "y": 150,
-                    "data": {}
-                },
-                {
-                    "id": "node_mfwwwp6xl",
-                    "type": "EDGE-set-camera",
-                    "x": 487.17707608287367,
-                    "y": 120.1162417423846,
-                    "data": {}
-                },
-                {
-                    "id": "node_t9ppk1id7",
-                    "type": "EDGE-get-object",
-                    "x": 237.42614585057788,
-                    "y": 355.723941715881,
-                    "data": {
-                        "objName": "New Camera"
-                    }
-                }
-            ],
-            "links": [
-                {
-                    "id": "link_fonu177hj",
-                    "sNode": "node_t9ppk1id7",
-                    "sPort": "output",
-                    "tNode": "node_mfwwwp6xl",
-                    "tPort": "target"
-                },
-                {
-                    "id": "link_g3y9jklg9",
-                    "sNode": "node_c70pdz7we",
-                    "sPort": "execOut",
-                    "tNode": "node_mfwwwp6xl",
-                    "tPort": "execIn"
-                }
-            ],
-            "comment": ""
         }
     ],
-    "activeStateId": "state_ukixqj6vv",
+    "activeStateId": "state_1780402452895",
     "startupStateId": null,
     "transform": {
-        "x": -531.4463238507354,
-        "y": 257.7217542464066,
-        "zoom": 1.0000000000000258
+        "x": -311.83902464807534,
+        "y": 255.71862389832023,
+        "zoom": 1.1000000000000287
     }
 }
