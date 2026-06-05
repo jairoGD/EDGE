@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=99';
+import { NodeRegistry } from './NodeRegistry.js?v=101';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
@@ -6714,6 +6714,7 @@ const LogicUI = {
         let container;
         if (port.inline) {
             if (isSeparateVectorInput) container = this.createSeparateVectorField(node, port);
+            else if (port.fieldType === 'color' || effectivePortType === 'color') container = this.createColorField(node, port);
             else if (effectivePortType === 'vec3') container = this.createVector3Field(node, { ...port, type: 'vec3' });
             else if (effectivePortType === 'vec2') container = this.createVector2Field(node, { ...port, type: 'vec2' });
             else if (effectivePortType === 'toggle' || effectivePortType === 'boolean') container = this.createToggleField(node, { ...port, type: 'boolean' });
@@ -6858,6 +6859,107 @@ const LogicUI = {
         span.style.userSelect = "none";
         span.style.whiteSpace = "nowrap";
         return span;
+    },
+
+    _clampColor01(value) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return 0;
+        return Math.max(0, Math.min(1, numeric));
+    },
+
+    _colorChannelToHex(value) {
+        return Math.round(this._clampColor01(value) * 255).toString(16).padStart(2, '0');
+    },
+
+    _colorValueToHex(value, fallback = '#ffffff') {
+        if (typeof value === 'string') {
+            const normalized = value.trim();
+            const shortMatch = normalized.match(/^#?([0-9a-fA-F]{3})$/);
+            if (shortMatch) {
+                const [r, g, b] = shortMatch[1].split('');
+                return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+            }
+            const fullMatch = normalized.match(/^#?([0-9a-fA-F]{6})$/);
+            if (fullMatch) return `#${fullMatch[1]}`.toLowerCase();
+        }
+        if (value && typeof value === 'object') {
+            return `#${this._colorChannelToHex(value.x)}${this._colorChannelToHex(value.y)}${this._colorChannelToHex(value.z)}`;
+        }
+        return fallback;
+    },
+
+    _hexToColorValue(hex) {
+        const value = this._colorValueToHex(hex);
+        const numeric = parseInt(value.slice(1), 16);
+        return {
+            x: ((numeric >> 16) & 255) / 255,
+            y: ((numeric >> 8) & 255) / 255,
+            z: (numeric & 255) / 255
+        };
+    },
+
+    createColorField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        container.style.gap = "6px";
+
+        const fallbackHex = this._colorValueToHex(port.defaultValue, '#ffffff');
+        const currentHex = this._colorValueToHex(node.data[port.id], fallbackHex);
+        if (node.data[port.id] === undefined) node.data[port.id] = this._hexToColorValue(currentHex);
+
+        const colorInput = this.createInput();
+        colorInput.type = "color";
+        colorInput.value = currentHex;
+        colorInput.title = port.description || port.label || port.id;
+        colorInput.style.width = "34px";
+        colorInput.style.minWidth = "34px";
+        colorInput.style.height = "24px";
+        colorInput.style.padding = "1px";
+        colorInput.style.cursor = "pointer";
+
+        const hexInput = this.createInput();
+        hexInput.type = "text";
+        hexInput.value = currentHex;
+        hexInput.placeholder = "#ffffff";
+        hexInput.spellcheck = false;
+        hexInput.style.width = "100%";
+        hexInput.style.textTransform = "lowercase";
+
+        const commitHex = (rawHex, updateColorInput = true) => {
+            const nextHex = this._colorValueToHex(rawHex, colorInput.value || fallbackHex);
+            node.data[port.id] = this._hexToColorValue(nextHex);
+            hexInput.value = nextHex;
+            if (updateColorInput) colorInput.value = nextHex;
+            this.notifyNodeDataChanged(node);
+        };
+
+        colorInput.addEventListener('input', (e) => {
+            commitHex(e.target.value, false);
+        });
+        colorInput.addEventListener('change', (e) => {
+            commitHex(e.target.value, false);
+        });
+        hexInput.addEventListener('input', (e) => {
+            const value = String(e.target.value || '').trim();
+            if (/^#?[0-9a-fA-F]{6}$/.test(value) || /^#?[0-9a-fA-F]{3}$/.test(value)) {
+                commitHex(value, true);
+            }
+        });
+        hexInput.addEventListener('blur', (e) => {
+            commitHex(e.target.value, true);
+        });
+
+        container.appendChild(colorInput);
+        container.appendChild(hexInput);
+        root.appendChild(container);
+        return root;
     },
 
     createVector3Field(node, port) {

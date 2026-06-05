@@ -929,7 +929,7 @@ export class NodeRegistry {
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'Object whose material slot base color will be updated.' },
                     { id: 'slotIndex', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 },
-                    { id: 'color', label: 'Color', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 } },
+                    { id: 'color', label: 'Color', type: 'vec3', fieldType: 'color', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, description: 'Pick the material color to apply.' },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 }
                 ],
                 outputs: [
@@ -960,7 +960,7 @@ export class NodeRegistry {
                     { id: 'target', label: 'Target', type: 'object', description: '3D Text object to update. Uses Self when empty.' },
                     { id: 'text', label: 'Text', type: 'string', inline: true, defaultValue: '', description: 'New text displayed by the 3D Text object.' },
                     { id: 'setColor', label: 'Set Color', type: 'toggle', inline: true, defaultValue: false, rerenderOnChange: true, description: 'Enable to also change the 3D text color.' },
-                    { id: 'color', label: 'Color', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, visibleFor: { field: 'setColor', values: [true, 'true'] }, description: 'New text color when Set Color is enabled.' }
+                    { id: 'color', label: 'Color', type: 'vec3', fieldType: 'color', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, visibleFor: { field: 'setColor', values: [true, 'true'] }, description: 'Pick the new text color when Set Color is enabled.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: 'Out', type: 'exec' },
