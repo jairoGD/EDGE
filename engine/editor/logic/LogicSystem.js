@@ -521,6 +521,74 @@ export class LogicSystem {
         );
     }
 
+    _getBoundsIntersectionArea(a, b) {
+        if (!a || !b) return 0;
+        const left = Math.max(a.x, b.x);
+        const top = Math.max(a.y, b.y);
+        const right = Math.min(a.x + a.width, b.x + b.width);
+        const bottom = Math.min(a.y + a.height, b.y + b.height);
+        const width = right - left;
+        const height = bottom - top;
+        if (width <= 0 || height <= 0) return 0;
+        return width * height;
+    }
+
+    _fitFrameToChildren(frameNode, options = {}) {
+        if (!this._isFrameNode(frameNode)) return false;
+        if (!frameNode.data || typeof frameNode.data !== 'object') frameNode.data = {};
+
+        const paddingX = Number.isFinite(Number(options.paddingX)) ? Number(options.paddingX) : 28;
+        const paddingTop = Number.isFinite(Number(options.paddingTop)) ? Number(options.paddingTop) : 42;
+        const paddingBottom = Number.isFinite(Number(options.paddingBottom)) ? Number(options.paddingBottom) : 28;
+        const emptyWidth = Number.isFinite(Number(options.emptyWidth)) ? Number(options.emptyWidth) : 320;
+        const emptyHeight = Number.isFinite(Number(options.emptyHeight)) ? Number(options.emptyHeight) : 220;
+        const children = this._getFrameChildren(frameNode.id).filter((child) => child && child !== frameNode);
+
+        let nextX = Number(frameNode.x) || 0;
+        let nextY = Number(frameNode.y) || 0;
+        let nextWidth = emptyWidth;
+        let nextHeight = emptyHeight;
+
+        if (children.length > 0) {
+            let minX = Infinity;
+            let minY = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            children.forEach((child) => {
+                const bounds = this._getNodeBounds(child);
+                minX = Math.min(minX, bounds.x);
+                minY = Math.min(minY, bounds.y);
+                maxX = Math.max(maxX, bounds.x + bounds.width);
+                maxY = Math.max(maxY, bounds.y + bounds.height);
+            });
+
+            if (Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(maxX) && Number.isFinite(maxY)) {
+                nextX = Math.round(minX - paddingX);
+                nextY = Math.round(minY - paddingTop);
+                nextWidth = Math.max(emptyWidth, Math.round((maxX - minX) + paddingX * 2));
+                nextHeight = Math.max(emptyHeight, Math.round((maxY - minY) + paddingTop + paddingBottom));
+            }
+        }
+
+        const changed = (
+            Math.abs((Number(frameNode.x) || 0) - nextX) > 0.0001 ||
+            Math.abs((Number(frameNode.y) || 0) - nextY) > 0.0001 ||
+            Math.abs(this._getFrameWidth(frameNode) - nextWidth) > 0.0001 ||
+            Math.abs(this._getFrameHeight(frameNode) - nextHeight) > 0.0001
+        );
+        if (!changed) return false;
+
+        frameNode.x = nextX;
+        frameNode.y = nextY;
+        frameNode.data.frameWidth = nextWidth;
+        frameNode.data.frameHeight = nextHeight;
+        if (frameNode.elements && frameNode.elements.group) {
+            frameNode.elements.group.setAttribute("transform", `translate(${frameNode.x}, ${frameNode.y})`);
+            this._updateFrameNodeGeometry(frameNode);
+        }
+        return true;
+    }
+
     _getFrameParentId(node) {
         const raw = node && node.data ? node.data._frameParentId : null;
         const normalized = String(raw || '').trim();
@@ -544,7 +612,7 @@ export class LogicSystem {
     _getFrameTitle(node) {
         const raw = node && node.data ? node.data.frameTitle : null;
         const safe = String(raw == null ? '' : raw).trim();
-        return safe || 'FRAME';
+        return safe || 'CONTAINER';
     }
 
     _getNodeDefaultTitle(node, config = null) {
@@ -618,7 +686,7 @@ export class LogicSystem {
         const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
 
         const currentTitle = this._getFrameTitle(node);
-        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim() || 'FRAME';
+        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim() || 'CONTAINER';
         if (currentTitle === safeTitle) return false;
 
         if (!node.data || typeof node.data !== 'object') node.data = {};
@@ -628,15 +696,15 @@ export class LogicSystem {
         }
 
         if (beforeSnapshot) {
-            this._pushHistorySnapshot('Logic: Rename Frame', beforeSnapshot);
+            this._pushHistorySnapshot('Logic: Rename Container', beforeSnapshot);
         }
         return true;
     }
 
-    async _promptFrameTitle(initialTitle = 'FRAME') {
+    async _promptFrameTitle(initialTitle = 'CONTAINER') {
         const currentTitle = String(initialTitle == null ? '' : initialTitle);
         if (typeof window !== 'undefined' && window.EditorModal && typeof window.EditorModal.prompt === 'function') {
-            return await window.EditorModal.prompt('Frame name', currentTitle);
+            return await window.EditorModal.prompt('Container name', currentTitle);
         }
         return null;
     }
@@ -668,18 +736,22 @@ export class LogicSystem {
 
     _findTargetFrameForNode(node) {
         if (!node || this._isFrameNode(node)) return null;
-        const center = this._getNodeCenter(node);
+        const nodeBounds = this._getNodeBounds(node);
         let best = null;
+        let bestScore = 0;
         let bestArea = Infinity;
 
         this.nodes.forEach((candidate) => {
             if (!this._isFrameNode(candidate)) return;
             if (candidate.id === node.id) return;
             const bounds = this._getNodeBounds(candidate);
-            if (!this._containsPoint(bounds, center.x, center.y, 6)) return;
+            const intersectionArea = this._getBoundsIntersectionArea(nodeBounds, bounds);
+            if (intersectionArea <= 0) return;
             const area = bounds.width * bounds.height;
-            if (area < bestArea) {
+            const score = intersectionArea / Math.max(1, nodeBounds.width * nodeBounds.height);
+            if (score > bestScore || (Math.abs(score - bestScore) < 0.0001 && area < bestArea)) {
                 best = candidate;
+                bestScore = score;
                 bestArea = area;
             }
         });
@@ -692,6 +764,7 @@ export class LogicSystem {
         if (!this._manualDraggedNodeIds || this._manualDraggedNodeIds.size === 0) return false;
 
         let changed = false;
+        const affectedFrameIds = new Set();
         this.draggedNodes.forEach((node) => {
             if (!node || this._isFrameNode(node)) return;
             if (!this._manualDraggedNodeIds.has(String(node.id))) return;
@@ -700,12 +773,76 @@ export class LogicSystem {
             const targetFrame = this._findTargetFrameForNode(node);
             const targetParentId = targetFrame ? String(targetFrame.id) : null;
 
-            if (currentParentId === targetParentId) return;
-            this._setFrameParentId(node, targetParentId);
-            changed = true;
+            if (currentParentId !== targetParentId) {
+                this._setFrameParentId(node, targetParentId);
+                if (currentParentId) affectedFrameIds.add(String(currentParentId));
+                if (targetParentId) affectedFrameIds.add(String(targetParentId));
+                changed = true;
+            }
+        });
+
+        affectedFrameIds.forEach((frameId) => {
+            const frameNode = this.nodes.find((entry) => String(entry.id) === frameId && this._isFrameNode(entry));
+            if (frameNode && this._fitFrameToChildren(frameNode)) changed = true;
         });
 
         return changed;
+    }
+
+    createContainerForSelectedNodes(options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const selected = this.selectedNodes.filter((node) => !!node);
+        if (selected.length === 0) {
+            if (window.showToast) window.showToast('Select nodes to create a container', 'warning');
+            return null;
+        }
+
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        selected.forEach((node) => {
+            const bounds = this._getNodeBounds(node);
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+        });
+
+        if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
+
+        const paddingX = 28;
+        const paddingTop = 42;
+        const paddingBottom = 28;
+        const containerX = Math.round(minX - paddingX);
+        const containerY = Math.round(minY - paddingTop);
+        const frameWidth = Math.max(180, Math.round((maxX - minX) + paddingX * 2));
+        const frameHeight = Math.max(90, Math.round((maxY - minY) + paddingTop + paddingBottom));
+
+        const containerNode = this._runWithoutHistory(() => {
+            const created = this.addNode('EDGE-frame', containerX, containerY, {
+                frameTitle: 'Container',
+                frameWidth,
+                frameHeight
+            }, { recordHistory: false });
+            if (!created) return null;
+
+            selected.forEach((node) => {
+                if (node === created) return;
+                this._setFrameParentId(node, created.id);
+            });
+
+            this.clearSelection();
+            this.selectNode(created, true);
+            this._reapplyNodeLayerOrder();
+            return created;
+        });
+
+        if (containerNode && beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Create Container', beforeSnapshot);
+        }
+        return containerNode;
     }
 
     _cleanupMissingFrameParents() {
@@ -1850,7 +1987,7 @@ export class LogicSystem {
 
             const target = e.target;
 
-            // 2.5. Frame resize handle
+            // 2.5. Container resize handle
             const frameResizeHandle = target.closest('.logic-frame-resize-handle');
             if (frameResizeHandle) {
                 const nodeId = frameResizeHandle.getAttribute('data-node-id');
@@ -2035,7 +2172,7 @@ export class LogicSystem {
                     )
                     : false;
                 if (resizeChanged && this.frameResizeHistorySnapshot) {
-                    this._pushHistorySnapshot('Logic: Resize Frame', this.frameResizeHistorySnapshot);
+                    this._pushHistorySnapshot('Logic: Resize Container', this.frameResizeHistorySnapshot);
                 }
             }
 
@@ -2177,6 +2314,13 @@ export class LogicSystem {
             if (key === 'v' && (e.ctrlKey || e.metaKey)) {
                 const centerPos = this.getVisibleCenterPos();
                 this.pasteNodes(this.clipboard, { x: 0, y: 0 }, centerPos);
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
+            if (key === 'g' && (e.ctrlKey || e.metaKey)) {
+                this.createContainerForSelectedNodes();
                 e.preventDefault();
                 e.stopPropagation();
                 return;
@@ -3779,7 +3923,7 @@ export class LogicSystem {
         }
 
         if (selectedFrameNode) {
-            const renameFrameItem = this.createMenuItem('Rename Frame');
+            const renameFrameItem = this.createMenuItem('Rename Container');
             renameFrameItem.onclick = async () => {
                 const currentTitle = this._getFrameTitle(selectedFrameNode);
                 const nextTitle = await this._promptFrameTitle(currentTitle);

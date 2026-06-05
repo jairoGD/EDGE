@@ -1334,9 +1334,10 @@ export class NodeRegistry {
             },
             'EDGE-frame': {
                 type: 'EDGE-frame',
-                title: 'FRAME',
+                title: 'CONTAINER',
                 category: 'Utils',
                 color: '#95a5a6',
+                description: 'Visual container used to organize logic nodes. Drag nodes into it or press Ctrl+G with nodes selected.',
                 inputs: [],
                 outputs: []
             },
