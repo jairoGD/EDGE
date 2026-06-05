@@ -207,6 +207,22 @@
                     "data": {
                         "visible": false
                     }
+                },
+                {
+                    "id": "node_p0wy97hmr",
+                    "type": "EDGE-set-camera",
+                    "x": 697.3680000265607,
+                    "y": 60.61915062017431,
+                    "data": {}
+                },
+                {
+                    "id": "node_1e12bxzkc",
+                    "type": "EDGE-get-objects-by-tag",
+                    "x": 432.5108925885471,
+                    "y": 159.23113409124772,
+                    "data": {
+                        "tag": "playerCam"
+                    }
                 }
             ],
             "links": [
@@ -321,6 +337,20 @@
                     "sPort": "execOut",
                     "tNode": "node_7jqusrxwu",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_saikl9hkd",
+                    "sNode": "node_7jqusrxwu",
+                    "sPort": "execOut",
+                    "tNode": "node_p0wy97hmr",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_t5vxcy7t2",
+                    "sNode": "node_1e12bxzkc",
+                    "sPort": "output",
+                    "tNode": "node_p0wy97hmr",
+                    "tPort": "target"
                 }
             ],
             "comment": ""
@@ -329,8 +359,8 @@
     "activeStateId": "state_1780402452895",
     "startupStateId": null,
     "transform": {
-        "x": -1438.8676984413014,
-        "y": -113.19025834056134,
-        "zoom": 1.0000000000000098
+        "x": -291.3381800321474,
+        "y": 71.83032774958826,
+        "zoom": 1.2100000000000126
     }
 }

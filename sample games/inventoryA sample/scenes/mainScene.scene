@@ -90,14 +90,14 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -0.08886643216394191,
+          "x": 2.8136149392834024,
           "y": 0.3717054475739986,
-          "z": -0.04352704511671027
+          "z": 4.516449451782915
         },
         "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
+          "x": 2.5203548323412315e-16,
+          "y": 1.5139674527180909,
+          "z": -2.524681613413646e-16
         },
         "scale": {
           "x": 2.197635377730988,
@@ -525,9 +525,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.856996985804614,
+          "x": -1.489649936289032,
           "y": 0.6295290824765479,
-          "z": -5.685447457529074
+          "z": -5.819510135454097
         },
         "rotation": {
           "x": 0,
@@ -599,6 +599,176 @@
         "metalness": 0,
         "roughness": 0.55
       }
+    },
+    {
+      "name": "New Cube",
+      "uuid": "90ef8c41-e2b4-48ee-bf43-826cef6e1acb",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/blue.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "d187ad71-0443-4076-8d26-c78d5b236ac1"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.9517276258700362,
+          "y": 0.0574005822788235,
+          "z": -4.352322949606917
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 0.40346219390203697,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/3D Text/blueCube.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "New Cube.001",
+      "uuid": "028eff6c-e3f0-48b2-944d-c21f9a05ff1f",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/red.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "0d02d6fc-c94a-458c-99ce-66fabb450f8c"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 2.7320786166992805,
+          "y": 0.0574005822788235,
+          "z": -4.352322949606917
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 0.40346219390203697,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/3D Text/redCube.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [],
+      "vars": [],
+      "children": []
     }
   ],
   "initialCamera": "main Camera"

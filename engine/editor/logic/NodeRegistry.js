@@ -949,6 +949,25 @@ export class NodeRegistry {
                     { id: 'color', label: 'Color', type: 'vec3' }
                 ]
             },
+            'EDGE-3d-text': {
+                type: 'EDGE-3d-text',
+                title: '3D TEXT',
+                category: 'Object',
+                color: '#e67e22',
+                description: 'Changes the text of a 3D Text object. Optionally updates its text color and returns the final text.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: '3D Text object to update. Uses Self when empty.' },
+                    { id: 'text', label: 'Text', type: 'string', inline: true, defaultValue: '', description: 'New text displayed by the 3D Text object.' },
+                    { id: 'setColor', label: 'Set Color', type: 'toggle', inline: true, defaultValue: false, rerenderOnChange: true, description: 'Enable to also change the 3D text color.' },
+                    { id: 'color', label: 'Color', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, visibleFor: { field: 'setColor', values: [true, 'true'] }, description: 'New text color when Set Color is enabled.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'text', label: 'Text', type: 'string' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
             'EDGE-get-owner': {
                 type: 'EDGE-get-owner',
                 title: 'GET OWNER',

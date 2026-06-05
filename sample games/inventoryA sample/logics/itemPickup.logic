@@ -148,6 +148,23 @@
                         "_dynamicPortCount": 3,
                         "_frameParentId": "frame_pickup"
                     }
+                },
+                {
+                    "id": "node_walodyyzd",
+                    "type": "EDGE-gui-sprite",
+                    "x": -420.89332683478347,
+                    "y": 622.8260251008018,
+                    "data": {
+                        "action": "SET SPRITE",
+                        "startFrame": 1,
+                        "endFrame": 1,
+                        "fps": 8,
+                        "loop": true,
+                        "flipX": false,
+                        "flipY": false,
+                        "frame": 1,
+                        "mode": "Pause"
+                    }
                 }
             ],
             "links": [
@@ -256,8 +273,8 @@
     "activeStateId": "state_pickup_main",
     "startupStateId": "state_pickup_main",
     "transform": {
-        "x": 177.1705061683507,
-        "y": 226.3198539078661,
-        "zoom": 0.8250000000000054
+        "x": 916.9267992050405,
+        "y": -887.9790934871507,
+        "zoom": 1.6076916075000118
     }
 }

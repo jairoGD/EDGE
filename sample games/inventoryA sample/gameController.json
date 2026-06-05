@@ -8,7 +8,8 @@
     "Enemy",
     "Projectile",
     "Obstacle",
-    "Pickup"
+    "Pickup",
+    "playerCam"
   ],
   "globalVars": [
     {
