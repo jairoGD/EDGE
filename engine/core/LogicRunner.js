@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
-import { TargetResolverService } from './services/TargetResolverService.js?v=1';
+import { TargetResolverService } from './services/TargetResolverService.js?v=3';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
@@ -9,15 +9,15 @@ import { InputNodeExecutionService } from './services/InputNodeExecutionService.
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
-import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=2';
+import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
 import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=8';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
-import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
+import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=5';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -2261,6 +2261,13 @@ export class LogicRunner {
         code += `const __resolveTarget = (targetValue, allowSelfFallback = true) => {\n`;
         code += `    const fallbackTarget = allowSelfFallback ? self : null;\n`;
         code += `    if (targetValue === undefined || targetValue === null) return fallbackTarget;\n`;
+        code += `    if (Array.isArray(targetValue)) {\n`;
+        code += `        for (let i = 0; i < targetValue.length; i++) {\n`;
+        code += `            const resolved = __resolveTarget(targetValue[i], false);\n`;
+        code += `            if (resolved) return resolved;\n`;
+        code += `        }\n`;
+        code += `        return fallbackTarget;\n`;
+        code += `    }\n`;
         code += `    if (typeof targetValue === "string") {\n`;
         code += `        const trimmed = targetValue.trim();\n`;
         code += `        if (!trimmed) return fallbackTarget;\n`;
@@ -2289,9 +2296,16 @@ export class LogicRunner {
         code += `    }\n`;
         code += `    return fallbackTarget;\n`;
         code += `};\n`;
+        code += `const __resolveTargetWithCapability = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
+        code += `    const rawTarget = __resolveTarget(targetValue, allowSelfFallback);\n`;
+        code += `    const requiredCapability = capability == null ? "" : String(capability).trim();\n`;
+        code += `    if (!requiredCapability || !engine || typeof engine.resolveGameObjectTarget !== "function") return rawTarget;\n`;
+        code += `    return engine.resolveGameObjectTarget(rawTarget || targetValue, { capability: requiredCapability }) || rawTarget;\n`;
+        code += `};\n`;
         code += `const __hasExplicitTargetValue = (targetValue) => {\n`;
         code += `    if (targetValue === undefined || targetValue === null) return false;\n`;
         code += `    if (typeof targetValue === "string") return targetValue.trim() !== "";\n`;
+        code += `    if (Array.isArray(targetValue)) return targetValue.length > 0;\n`;
         code += `    if (typeof targetValue === "object") {\n`;
         code += `        if (!targetValue) return false;\n`;
         code += `        if (targetValue.uuid) return true;\n`;
@@ -2450,7 +2464,7 @@ export class LogicRunner {
                             return `__resolveNamedObject(${objectName}, node_${snid}_data, ${nodeLabel})`;
                         }
                         if (sNode.type === 'EDGE-get-objects') {
-                            return `engine.gameObjects.slice()`;
+                            return `((typeof engine.getAllGameObjects === "function") ? engine.getAllGameObjects() : (Array.isArray(engine.gameObjects) ? engine.gameObjects.slice() : []))`;
                         }
 
                         // Pure Data Node Handling (e.g. GET INPUT)
@@ -2539,6 +2553,7 @@ export class LogicRunner {
             const hasExplicitTargetValue = (targetValue) => {
                 if (targetValue === undefined || targetValue === null) return false;
                 if (typeof targetValue === 'string') return targetValue.trim() !== '';
+                if (Array.isArray(targetValue)) return targetValue.length > 0;
                 if (typeof targetValue === 'object') {
                     if (!targetValue) return false;
                     if (targetValue.uuid) return true;
@@ -2566,7 +2581,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "mesh");
     if (target) {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
         EDGE.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -2584,7 +2599,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) EDGE.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
 }
 `;
@@ -2598,7 +2613,7 @@ export class LogicRunner {
 
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) engine.EDGE.jump(target, ${forceCode}, ${maxJumpsCode});
 }
 `;
@@ -2613,7 +2628,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) EDGE.setAngularVelocity(target, ${ax}, ${ay}, ${az}, !${isLocal});
 }
 `;
@@ -2629,7 +2644,7 @@ export class LogicRunner {
                 str += `
 // Apply Impulse JIT
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) {
         let impX = parseFloat(${ix}) || 0;
         let impY = parseFloat(${iy}) || 0;
@@ -2654,7 +2669,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) {
         let forceX = parseFloat(${fx}) || 0;
         let forceY = parseFloat(${fy}) || 0;
@@ -2679,7 +2694,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "mesh");
     if (target) {
         target._rotationLockYRequested = true;
         EDGE.rotate(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -2886,7 +2901,7 @@ export class LogicRunner {
 
             if (node.type === 'EDGE-get-objects') {
                 const nid = node.id.replace(/-/g, '_');
-                str += `node_${nid}_data["output"] = engine.gameObjects.slice();\n`;
+                str += `node_${nid}_data["output"] = (typeof engine.getAllGameObjects === "function") ? engine.getAllGameObjects() : (Array.isArray(engine.gameObjects) ? engine.gameObjects.slice() : []);\n`;
             }
 
             if (node.type === 'EDGE-check-tag') {
@@ -4116,6 +4131,7 @@ export class LogicRunner {
                 str += `node_${node.id.replace(/-/g, '_')}_data["vector"] = { x: Number(${getVal('x')}) || 0, y: Number(${getVal('y')}) || 0, z: Number(${getVal('z')}) || 0 };\n`;
             }
             if (node.type === 'EDGE-3rd-person-camera') {
+                const nid = node.id.replace(/-/g, '_');
                 const target = getVal('target');
                 const player = getVal('player');
                 const ax = getVal('axisX');
@@ -4135,10 +4151,30 @@ export class LogicRunner {
                 const allowPlayerFallback = resolveTargetPolicy(node, 'player', true);
 
                 str += `
+{
 // 3rd Person Camera Logic JIT
-let camGo = __resolveTarget(${target}, ${allowCamFallback});
+const __thirdPersonCameraInput_${nid} = ${target};
+let rawCamGo_${nid} = __resolveTarget(__thirdPersonCameraInput_${nid}, ${allowCamFallback});
+let camGo = (typeof engine.resolveCameraGameObject === "function")
+    ? (engine.resolveCameraGameObject(rawCamGo_${nid} || __thirdPersonCameraInput_${nid}) || rawCamGo_${nid})
+    : rawCamGo_${nid};
 let playerGo = __resolveTarget(${player}, ${allowPlayerFallback});
 if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
+    if (typeof engine.setActiveCamera === "function") {
+        const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
+        const controlId = "logic-node:${nid}";
+        const canAutoActivate = (typeof engine.canCameraControllerAutoActivate === "function")
+            ? engine.canCameraControllerAutoActivate(controlId, camGo)
+            : true;
+        if (cameraObject && engine.camera !== cameraObject && canAutoActivate) {
+            engine.setActiveCamera(camGo, {
+                source: "camera-controller",
+                controlId,
+                explicit: false
+            });
+        }
+    }
+
     const rawPos = playerGo.mesh.position;
     const pPos = new THREE.Vector3(rawPos.x, rawPos.y + parseFloat(${yOffset}), rawPos.z);
     
@@ -4208,10 +4244,13 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
             baseDir.divideScalar(baseDistance);
 
             const collidableMeshes = [];
-            for (let i = 0; i < engine.gameObjects.length; i++) {
-                const go = engine.gameObjects[i];
+            const allCameraCollisionObjects = (typeof engine.getAllGameObjects === "function")
+                ? engine.getAllGameObjects()
+                : (Array.isArray(engine.gameObjects) ? engine.gameObjects : []);
+            for (let i = 0; i < allCameraCollisionObjects.length; i++) {
+                const go = allCameraCollisionObjects[i];
                 // Don't collide with the camera itself or the target player
-                if (go !== camGo && go !== playerGo && go.mesh && go.tags.some(t => t.trim() === collisionTag)) {
+                if (go !== camGo && go !== playerGo && go && go.mesh && Array.isArray(go.tags) && go.tags.some(t => String(t || '').trim() === collisionTag)) {
                     collidableMeshes.push(go.mesh);
                 }
             }
@@ -4287,6 +4326,7 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
 
     camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
 }
+}
 `;
             }
 
@@ -4303,7 +4343,7 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
 
                 str += `
 // Character Controller JIT
-let ctrlGo = __resolveTarget(${target}, ${allowTargetFallback});
+let ctrlGo = __resolveTargetWithCapability(${target}, ${allowTargetFallback}, "character");
 
 if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     if (!ctrlGo._ctrlState) {
@@ -4321,7 +4361,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     const moveVector = new THREE.Vector3();
 
     // 2D Movement Calculation (Proj)
-    let relTo = __resolveTarget(${relObj}, ${allowRelativeFallback});
+    let relTo = __resolveTargetWithCapability(${relObj}, ${allowRelativeFallback}, "mesh");
     
     if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
         const camDir = new THREE.Vector3();
@@ -5215,7 +5255,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     }
 
                     if (sNode.type === 'EDGE-get-objects') {
-                        return Array.isArray(this.engine.gameObjects) ? this.engine.gameObjects.slice() : [];
+                        return (this.engine && typeof this.engine.getAllGameObjects === 'function')
+                            ? this.engine.getAllGameObjects()
+                            : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects.slice() : []);
                     }
 
                     if (sNode.type === 'EDGE-get-var' || sNode.type === 'EDGE-get-object-var') {

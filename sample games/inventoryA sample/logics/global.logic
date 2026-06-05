@@ -7,10 +7,10 @@
                 {
                     "id": "frame_start",
                     "type": "EDGE-frame",
-                    "x": 29.49494949494948,
-                    "y": -101.11111111111111,
+                    "x": 61,
+                    "y": -33,
                     "data": {
-                        "frameWidth": 620,
+                        "frameWidth": 320,
                         "frameHeight": 220,
                         "frameTitle": "1) Start: reset inventory array"
                     }
@@ -124,12 +124,31 @@
                     }
                 },
                 {
-                    "id": "node_35boz6b8g",
-                    "type": "EDGE-run-logic",
-                    "x": 730.1754761397182,
-                    "y": 24.58080693555327,
+                    "id": "node_ht2yotgny",
+                    "type": "EDGE-set-camera",
+                    "x": 974.4664929190811,
+                    "y": 2.8332094733276634,
+                    "data": {}
+                },
+                {
+                    "id": "node_8cmivni5z",
+                    "type": "EDGE-get-objects-by-tag",
+                    "x": 755.3564746294992,
+                    "y": 94.1261818544335,
                     "data": {
-                        "logicPath": "/logics/printTest.logic"
+                        "tag": "playerCam"
+                    }
+                },
+                {
+                    "id": "node_z4sfjp363",
+                    "type": "EDGE-wait",
+                    "x": 688.7695524493179,
+                    "y": -102.94304441299673,
+                    "data": {
+                        "time": 1000,
+                        "repeat": false,
+                        "holdTrigger": false,
+                        "once": false
                     }
                 }
             ],
@@ -210,6 +229,20 @@
                     "sPort": "content",
                     "tNode": "n_push_new_item",
                     "tPort": "value"
+                },
+                {
+                    "id": "link_gy66mun64",
+                    "sNode": "node_8cmivni5z",
+                    "sPort": "output",
+                    "tNode": "node_ht2yotgny",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_nnuze0v45",
+                    "sNode": "node_z4sfjp363",
+                    "sPort": "execOut",
+                    "tNode": "node_ht2yotgny",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
@@ -218,8 +251,8 @@
     "activeStateId": "state_inventory_main",
     "startupStateId": "state_inventory_main",
     "transform": {
-        "x": -279.677202867769,
-        "y": 146.05465137190072,
-        "zoom": 1.1979000000000009
+        "x": -239.18646203902586,
+        "y": 197.2012134850201,
+        "zoom": 0.9900000000000018
     }
 }

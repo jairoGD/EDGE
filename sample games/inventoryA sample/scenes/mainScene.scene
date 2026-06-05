@@ -26,101 +26,6 @@
   "scenePostProcessStack": [],
   "objects": [
     {
-      "name": "player",
-      "uuid": "efbf53d2-0949-4b9a-b750-cca38c6ddf2b",
-      "type": "GameObject",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "/models/player/player.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "materials/player_Material_002.mat"
-      ],
-      "materialSlotNames": [
-        "Material_002"
-      ],
-      "materialUUIDs": [
-        "f3f6859d-34da-46da-a9c1-d43146c99d7a"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 2.672190408176614,
-          "y": 0.3717054475739986,
-          "z": 4.403055869748773
-        },
-        "rotation": {
-          "x": 2.5203548323412315e-16,
-          "y": 1.5139674527180909,
-          "z": -2.524681613413646e-16
-        },
-        "scale": {
-          "x": 2.197635377730988,
-          "y": 2.197635377730988,
-          "z": 2.197635377730988
-        }
-      },
-      "physics": {
-        "type": "CHARACTER",
-        "triggerDetectionEnabled": true,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "CAPSULE",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0.25,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 0.3,
-          "y": 2,
-          "z": 3
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [
-        {
-          "path": "/logics/player.logic",
-          "enabled": true,
-          "state": {}
-        }
-      ],
-      "tags": [
-        "Player"
-      ],
-      "vars": [
-        {
-          "name": "seila",
-          "type": "Float",
-          "saveEnabled": false,
-          "debugEnabled": true,
-          "value": 20
-        }
-      ],
-      "children": []
-    },
-    {
       "name": "ground",
       "uuid": "a227d415-ecbd-4246-81f3-48fad475249d",
       "type": "GameObject",
@@ -729,6 +634,120 @@
       "tags": [],
       "vars": [],
       "children": []
+    },
+    {
+      "name": "player",
+      "uuid": "6f1b18ec-2a77-496f-88b3-cbde8921e5a8",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -1.0554116544760335,
+          "y": 0,
+          "z": 1.8103730888692904
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/player.prefab"
+    },
+    {
+      "uuid": "432cda06-97df-4981-a482-594d5b10eb35",
+      "name": "New Camera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "parentUUID": null,
+      "projectionType": "perspective",
+      "orthographicSize": 10,
+      "focalLength": 12.82862476390562,
+      "fov": 75,
+      "aspect": 1.7777777777777777,
+      "fixedAspect": true,
+      "resolutionWidth": 1280,
+      "resolutionHeight": 720,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": -3.3212902358458383,
+          "y": 0.9036972678917672,
+          "z": -6.5799426730819235
+        },
+        "rotation": {
+          "x": 0.2564724199334322,
+          "y": 0.4959555671604469,
+          "z": -0.12415460865564941
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      }
     }
   ],
   "initialCamera": "main Camera"

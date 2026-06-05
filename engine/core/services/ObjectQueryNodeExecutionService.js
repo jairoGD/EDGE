@@ -9,6 +9,9 @@ export class ObjectQueryNodeExecutionService {
     }
 
     _getGameObjects() {
+        if (this.engine && typeof this.engine.getAllGameObjects === 'function') {
+            return this.engine.getAllGameObjects();
+        }
         return Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
     }
 

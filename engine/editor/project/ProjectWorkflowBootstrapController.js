@@ -2038,12 +2038,11 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 const sceneData = JSON.parse(sceneText);
                 await engine.fromJSON(sceneData);
 
-                if (sceneData.initialCamera) {
-                    const initialCam = engine.gameObjects.find((go) => go.type === 'Camera' && go.name === sceneData.initialCamera);
-                    if (initialCam && initialCam.cameraComponent) {
-                        if (typeof engine.setActiveCamera === 'function') engine.setActiveCamera(initialCam);
-                        else engine.camera = initialCam.cameraComponent;
-                    }
+                if (typeof engine.activateSceneCamera === 'function') {
+                    engine.activateSceneCamera(sceneData.initialCamera || '', {
+                        fallbackToFirst: true,
+                        keepExistingSceneCamera: false
+                    });
                 }
 
                 await engine.start();

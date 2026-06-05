@@ -8,7 +8,7 @@
                 {
                     "id": "node_ufssje1y6",
                     "type": "EDGE-start",
-                    "x": -189.99999999999744,
+                    "x": -242.6153616999965,
                     "y": 33.63636363636381,
                     "data": {}
                 },
@@ -22,8 +22,8 @@
                 {
                     "id": "node_e4kjyuas1",
                     "type": "EDGE-character-controller",
-                    "x": 1606.6771447783615,
-                    "y": 116.10415379413973,
+                    "x": 1680.9956407963919,
+                    "y": 239.72948500785276,
                     "data": {
                         "moveSpeed": 8,
                         "forwardAxis": "+Z",
@@ -80,8 +80,8 @@
                 {
                     "id": "node_u5bwt2olp",
                     "type": "EDGE-sub",
-                    "x": 1202.9938481891659,
-                    "y": 241.93657334039847,
+                    "x": 1223.5638481891656,
+                    "y": 252.82657334039834,
                     "data": {
                         "a": 0,
                         "b": 0
@@ -195,31 +195,70 @@
                 {
                     "id": "node_7jqusrxwu",
                     "type": "EDGE-set-cursor-visible",
-                    "x": 372.05673594713414,
-                    "y": 51.887682421561465,
+                    "x": 375.941133168952,
+                    "y": -57.17706996298203,
                     "data": {
                         "visible": false
                     }
                 },
                 {
-                    "id": "node_1e12bxzkc",
-                    "type": "EDGE-get-objects-by-tag",
-                    "x": 1201.410892588538,
-                    "y": 469.431134091244,
-                    "data": {
-                        "tag": "playerCam"
-                    }
-                },
-                {
                     "id": "node_vu54ru7lu",
                     "type": "EDGE-wait",
-                    "x": 75.60380581169116,
-                    "y": 103.64534070281849,
+                    "x": 384.95495891168554,
+                    "y": 162.75545000281735,
                     "data": {
                         "time": 500,
                         "repeat": false,
                         "holdTrigger": false,
                         "once": true
+                    }
+                },
+                {
+                    "id": "node_evzgz87wi",
+                    "type": "EDGE-get-objects-by-tag",
+                    "x": 1109.686531912835,
+                    "y": 110.3234757718679,
+                    "data": {
+                        "tag": "playerCam"
+                    }
+                },
+                {
+                    "id": "node_hh6fj4w4d",
+                    "type": "EDGE-sequence",
+                    "x": 82.62614503568761,
+                    "y": 76.28615979593924,
+                    "data": {
+                        "_dynamicPortCount": 3
+                    }
+                },
+                {
+                    "id": "node_fspsx51eh",
+                    "type": "EDGE-wait",
+                    "x": 583.6115431564026,
+                    "y": -230.10714378974168,
+                    "data": {
+                        "time": 3000,
+                        "repeat": false,
+                        "holdTrigger": true,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_n4uxyd0ek",
+                    "type": "EDGE-print",
+                    "x": 1262.220390098536,
+                    "y": -160.41690412032196,
+                    "data": {
+                        "value": ""
+                    }
+                },
+                {
+                    "id": "node_e6x27zs8g",
+                    "type": "EDGE-set-state",
+                    "x": 1000.7008530485283,
+                    "y": -214.57359598903776,
+                    "data": {
+                        "state": "New State"
                     }
                 }
             ],
@@ -316,35 +355,117 @@
                     "tPort": "condition"
                 },
                 {
-                    "id": "link_qhjaxbckc",
+                    "id": "link_9l4c844ke",
                     "sNode": "node_ufssje1y6",
                     "sPort": "execOut",
-                    "tNode": "node_vu54ru7lu",
+                    "tNode": "node_hh6fj4w4d",
                     "tPort": "execIn"
                 },
                 {
-                    "id": "link_vqsg318b8",
-                    "sNode": "node_1e12bxzkc",
+                    "id": "link_sp7rmmi2n",
+                    "sNode": "node_hh6fj4w4d",
+                    "sPort": "dyn_0",
+                    "tNode": "node_7jqusrxwu",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_0o6rowkhx",
+                    "sNode": "node_evzgz87wi",
+                    "sPort": "output",
+                    "tNode": "node_e4kjyuas1",
+                    "tPort": "relativeBy"
+                },
+                {
+                    "id": "link_519ho79r9",
+                    "sNode": "node_evzgz87wi",
                     "sPort": "output",
                     "tNode": "node_nn04cu575",
                     "tPort": "target"
                 },
                 {
-                    "id": "link_bfsi1s6g7",
-                    "sNode": "node_1e12bxzkc",
+                    "id": "link_x6pz0l703",
+                    "sNode": "node_hh6fj4w4d",
+                    "sPort": "dyn_1",
+                    "tNode": "node_fspsx51eh",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_dcdglax0t",
+                    "sNode": "node_fspsx51eh",
                     "sPort": "output",
-                    "tNode": "node_e4kjyuas1",
-                    "tPort": "relativeBy"
+                    "tNode": "node_n4uxyd0ek",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_twx87952s",
+                    "sNode": "node_fspsx51eh",
+                    "sPort": "execOut",
+                    "tNode": "node_e6x27zs8g",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        },
+        {
+            "id": "state_ukixqj6vv",
+            "name": "New State",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_c70pdz7we",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_8ws3qujxa",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_mfwwwp6xl",
+                    "type": "EDGE-set-camera",
+                    "x": 487.17707608287367,
+                    "y": 120.1162417423846,
+                    "data": {}
+                },
+                {
+                    "id": "node_t9ppk1id7",
+                    "type": "EDGE-get-object",
+                    "x": 237.42614585057788,
+                    "y": 355.723941715881,
+                    "data": {
+                        "objName": "New Camera"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_fonu177hj",
+                    "sNode": "node_t9ppk1id7",
+                    "sPort": "output",
+                    "tNode": "node_mfwwwp6xl",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_g3y9jklg9",
+                    "sNode": "node_c70pdz7we",
+                    "sPort": "execOut",
+                    "tNode": "node_mfwwwp6xl",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
         }
     ],
-    "activeStateId": "state_1780402452895",
+    "activeStateId": "state_ukixqj6vv",
     "startupStateId": null,
     "transform": {
-        "x": -881.9613606827613,
-        "y": -25.96921045345084,
-        "zoom": 1.1000000000000132
+        "x": -531.4463238507354,
+        "y": 257.7217542464066,
+        "zoom": 1.0000000000000258
     }
 }

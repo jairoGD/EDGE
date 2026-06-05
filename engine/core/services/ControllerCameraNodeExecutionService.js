@@ -109,10 +109,28 @@ export class ControllerCameraNodeExecutionService {
 
         const camTargetStr = runtime.resolveData(node, 'target');
         const playerTargetStr = runtime.resolveData(node, 'player');
-        const camGo = runtime.resolveTargetFromInput(node, 'target', camTargetStr, true);
+        const rawCamGo = runtime.resolveTargetFromInput(node, 'target', camTargetStr, true);
+        const camGo = this.engine && typeof this.engine.resolveCameraGameObject === 'function'
+            ? (this.engine.resolveCameraGameObject(rawCamGo || camTargetStr) || rawCamGo)
+            : rawCamGo;
         const playerGo = runtime.resolveTargetFromInput(node, 'player', playerTargetStr, true);
 
         if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
+            if (this.engine && typeof this.engine.setActiveCamera === 'function') {
+                const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
+                const controlId = `logic-node:${node && node.id ? node.id : '3rd-person-camera'}`;
+                const canAutoActivate = typeof this.engine.canCameraControllerAutoActivate === 'function'
+                    ? this.engine.canCameraControllerAutoActivate(controlId, camGo)
+                    : true;
+                if (cameraObject && this.engine.camera !== cameraObject && canAutoActivate) {
+                    this.engine.setActiveCamera(camGo, {
+                        source: 'camera-controller',
+                        controlId,
+                        explicit: false
+                    });
+                }
+            }
+
             const yOffset = parseFloat(runtime.resolveData(node, 'yOffset'));
             const camOffsetH = parseFloat(runtime.resolveData(node, 'camOffset', 'x')) || 0;
             const camOffsetV = parseFloat(runtime.resolveData(node, 'camOffset', 'y')) || 0;
@@ -182,9 +200,12 @@ export class ControllerCameraNodeExecutionService {
                     baseDir.divideScalar(baseDistance);
 
                     const collidableMeshes = [];
-                    for (let i = 0; i < this.engine.gameObjects.length; i++) {
-                        const go = this.engine.gameObjects[i];
-                        if (go !== camGo && go !== playerGo && go.mesh && go.tags.some((t) => t.trim() === collisionTag)) {
+                    const allObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
+                        ? this.engine.getAllGameObjects()
+                        : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : []);
+                    for (let i = 0; i < allObjects.length; i++) {
+                        const go = allObjects[i];
+                        if (go !== camGo && go !== playerGo && go && go.mesh && Array.isArray(go.tags) && go.tags.some((t) => String(t || '').trim() === collisionTag)) {
                             collidableMeshes.push(go.mesh);
                         }
                     }

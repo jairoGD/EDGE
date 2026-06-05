@@ -21,12 +21,12 @@ import { SpotLight } from './SpotLight.js?v=105';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=10'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=14'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=212';
+import { LogicRunner } from './LogicRunner.js?v=218';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -124,6 +124,14 @@ export class Engine {
         this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
+        this._activeCameraSwitchSerial = 0;
+        this._activeCameraSwitchInfo = {
+            serial: 0,
+            source: 'engine-default',
+            controlId: '',
+            explicit: false,
+            time: 0
+        };
         this.prefabRuntimeReady = new Set(); // Prefab path -> runtime assets warmed (scripts + models + nested refs)
         this.pendingPrefabRuntimeReady = new Map(); // Prefab path -> Promise
         this.prefabRenderReady = new Set(); // Prefab path -> render-ready for hitch/flick-safe spawn reveal
@@ -623,6 +631,10 @@ export class Engine {
             }
             this._clearWidgetLogicRuntime();
             await this.expandPrefabs();
+            this.activateSceneCamera(this.currentSceneInitialCamera || '', {
+                fallbackToFirst: true,
+                keepExistingSceneCamera: true
+            });
             this.syncInputConfigs(); // Sync once before playing
             await this._ensureRuntimeGUIReadyForPlay();
             await this._prepareGlobalLogicForPlay(true);
@@ -1104,6 +1116,11 @@ export class Engine {
     }
 
     _resolveActiveCameraReference(cameraRef) {
+        const cameraGameObject = this.resolveCameraGameObject(cameraRef);
+        if (cameraGameObject && cameraGameObject.cameraComponent) {
+            return { gameObject: cameraGameObject, camera: cameraGameObject.cameraComponent };
+        }
+
         if (!cameraRef) return null;
 
         if (cameraRef.userData && cameraRef.userData.gameObject) {
@@ -1119,15 +1136,223 @@ export class Engine {
         }
 
         if (cameraRef.isCamera) {
-            const gameObject = Array.isArray(this.gameObjects)
-                ? this.gameObjects.find((go) => go && go.cameraComponent === cameraRef) || null
-                : null;
+            const objects = typeof this.getAllGameObjects === 'function'
+                ? this.getAllGameObjects()
+                : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+            const gameObject = objects.find((go) => go && go.cameraComponent === cameraRef) || null;
             return { gameObject, camera: cameraRef };
         }
 
         if (cameraRef.mesh && cameraRef.mesh.userData && cameraRef.mesh.userData.gameObject && cameraRef.mesh.userData.gameObject.cameraComponent) {
             const gameObject = cameraRef.mesh.userData.gameObject;
             return { gameObject, camera: gameObject.cameraComponent };
+        }
+
+        return null;
+    }
+
+    _isCameraGameObject(gameObject) {
+        return !!(
+            gameObject
+            && gameObject.type === 'Camera'
+            && gameObject.cameraComponent
+            && gameObject.cameraComponent.isCamera
+        );
+    }
+
+    _findCameraInGameObjectHierarchy(root) {
+        if (!root) return null;
+        const hierarchy = typeof this._collectGameObjectHierarchy === 'function'
+            ? this._collectGameObjectHierarchy(root, [])
+            : [root];
+        return hierarchy.find((gameObject) => this._isCameraGameObject(gameObject)) || null;
+    }
+
+    _findCameraByTag(tag) {
+        const normalizedTag = String(tag || '').trim();
+        if (!normalizedTag) return null;
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+
+        const directCamera = objects.find((gameObject) => (
+            this._isCameraGameObject(gameObject)
+            && Array.isArray(gameObject.tags)
+            && gameObject.tags.some((entry) => String(entry || '').trim() === normalizedTag)
+        ));
+        if (directCamera) return directCamera;
+
+        const taggedRoot = objects.find((gameObject) => (
+            gameObject
+            && Array.isArray(gameObject.tags)
+            && gameObject.tags.some((entry) => String(entry || '').trim() === normalizedTag)
+        ));
+        return taggedRoot ? this._findCameraInGameObjectHierarchy(taggedRoot) : null;
+    }
+
+    _gameObjectMatchesCapability(gameObject, capability = '') {
+        if (!gameObject) return false;
+        const normalizedCapability = String(capability || '').trim().toLowerCase();
+        if (!normalizedCapability || normalizedCapability === 'object' || normalizedCapability === 'gameobject') {
+            return !!(gameObject.mesh || gameObject.body || gameObject.cameraComponent || Array.isArray(gameObject.children));
+        }
+        if (normalizedCapability === 'camera') return this._isCameraGameObject(gameObject);
+        if (normalizedCapability === 'mesh' || normalizedCapability === 'transform') return !!gameObject.mesh;
+        if (normalizedCapability === 'body' || normalizedCapability === 'physics') return !!gameObject.body;
+        if (normalizedCapability === 'character-strict') {
+            return !!(
+                gameObject.mesh
+                && gameObject.body
+                && (gameObject.physicsType === 'CHARACTER' || gameObject.characterController || gameObject._kccDesiredVelocity || gameObject._ctrlState)
+            );
+        }
+        if (normalizedCapability === 'character') return !!(gameObject.mesh && gameObject.body);
+        if (normalizedCapability === 'animation') {
+            return !!(
+                gameObject.mixer
+                || (gameObject.actions && Object.keys(gameObject.actions).length > 0)
+                || (Array.isArray(gameObject.animationClips) && gameObject.animationClips.length > 0)
+            );
+        }
+        return !!gameObject.mesh;
+    }
+
+    _normalizeGameObjectTargetSeeds(reference, options = {}) {
+        const allowTagLookup = !!options.allowTagLookup;
+        const seeds = [];
+        const pushSeed = (value) => {
+            if (value === undefined || value === null) return;
+            if (Array.isArray(value)) {
+                value.forEach(pushSeed);
+                return;
+            }
+            if (typeof value === 'string') {
+                const trimmed = value.trim();
+                if (!trimmed) return;
+                const byReference = this.getGameObjectByUUID(trimmed, { refreshOnMiss: true })
+                    || this.getGameObjectByName(trimmed, { refreshOnMiss: true });
+                if (byReference) {
+                    seeds.push(byReference);
+                    return;
+                }
+                if (allowTagLookup) {
+                    const objects = typeof this.getAllGameObjects === 'function'
+                        ? this.getAllGameObjects()
+                        : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+                    objects.forEach((gameObject) => {
+                        if (!gameObject || !Array.isArray(gameObject.tags)) return;
+                        if (gameObject.tags.some((entry) => String(entry || '').trim() === trimmed)) {
+                            seeds.push(gameObject);
+                        }
+                    });
+                }
+                return;
+            }
+            if (value.userData && value.userData.gameObject) {
+                seeds.push(value.userData.gameObject);
+                return;
+            }
+            if (value.uuid || value.name) {
+                const key = String(value.uuid || value.name || '').trim();
+                const byReference = key
+                    ? (this.getGameObjectByUUID(key, { refreshOnMiss: true })
+                        || this.getGameObjectByName(key, { refreshOnMiss: true }))
+                    : null;
+                if (byReference) {
+                    seeds.push(byReference);
+                    return;
+                }
+            }
+            seeds.push(value);
+        };
+        pushSeed(reference);
+        return seeds;
+    }
+
+    resolveGameObjectTarget(reference, options = {}) {
+        const capability = String(options.capability || options.requiredCapability || '').trim();
+        const includeDescendants = options.includeDescendants !== false;
+        const seeds = this._normalizeGameObjectTargetSeeds(reference, options);
+        const visited = new Set();
+
+        const findMatch = (matchCapability) => {
+            for (let i = 0; i < seeds.length; i++) {
+                const seed = seeds[i];
+                if (!seed || visited.has(seed)) continue;
+                visited.add(seed);
+
+                const candidates = includeDescendants && Array.isArray(seed.children)
+                    ? this._collectGameObjectHierarchy(seed, [])
+                    : [seed];
+                for (let c = 0; c < candidates.length; c++) {
+                    const candidate = candidates[c];
+                    if (!candidate || candidate.__removedFromEngine === true) continue;
+                    if (this._gameObjectMatchesCapability(candidate, matchCapability)) {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
+        };
+
+        if (capability.toLowerCase() === 'character') {
+            const strictCharacter = findMatch('character-strict');
+            if (strictCharacter) return strictCharacter;
+            visited.clear();
+        }
+
+        const matched = findMatch(capability);
+        if (matched) return matched;
+
+        return null;
+    }
+
+    resolveCameraGameObject(cameraRef, options = {}) {
+        const allowTagLookup = options.allowTagLookup !== false;
+        if (!cameraRef) return null;
+
+        const gameObjectTarget = this.resolveGameObjectTarget(cameraRef, {
+            ...options,
+            capability: 'camera',
+            allowTagLookup
+        });
+        if (gameObjectTarget) return gameObjectTarget;
+
+        if (typeof cameraRef === 'string') {
+            const trimmed = cameraRef.trim();
+            if (!trimmed) return null;
+            const namedTarget = this.getGameObjectByUUID(trimmed, { refreshOnMiss: true })
+                || this.getGameObjectByName(trimmed, { refreshOnMiss: true });
+            const namedCamera = this._isCameraGameObject(namedTarget)
+                ? namedTarget
+                : this._findCameraInGameObjectHierarchy(namedTarget);
+            if (namedCamera) return namedCamera;
+            return allowTagLookup ? this._findCameraByTag(trimmed) : null;
+        }
+
+        if (cameraRef.userData && cameraRef.userData.gameObject) {
+            return this.resolveCameraGameObject(cameraRef.userData.gameObject, options);
+        }
+
+        if (cameraRef.cameraComponent || cameraRef.mesh || cameraRef.body || cameraRef.children) {
+            if (this._isCameraGameObject(cameraRef)) return cameraRef;
+            const childCamera = this._findCameraInGameObjectHierarchy(cameraRef);
+            if (childCamera) return childCamera;
+        }
+
+        if (cameraRef.isCamera) {
+            const objects = typeof this.getAllGameObjects === 'function'
+                ? this.getAllGameObjects()
+                : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+            return objects.find((gameObject) => (
+                this._isCameraGameObject(gameObject)
+                && gameObject.cameraComponent === cameraRef
+            )) || null;
+        }
+
+        if (cameraRef.uuid || cameraRef.name) {
+            const key = String(cameraRef.uuid || cameraRef.name || '').trim();
+            if (key) return this.resolveCameraGameObject(key, options);
         }
 
         return null;
@@ -1162,11 +1387,55 @@ export class Engine {
         }
     }
 
-    setActiveCamera(cameraRef) {
+    _normalizeCameraSwitchOptions(options = {}) {
+        const normalized = options && typeof options === 'object' ? options : {};
+        const source = String(normalized.source || normalized.reason || 'unknown').trim() || 'unknown';
+        const controlId = String(normalized.controlId || normalized.controllerId || normalized.nodeId || '').trim();
+        const explicit = normalized.explicit === true
+            || source === 'logic-set-camera'
+            || source === 'api-set-camera'
+            || source === 'script-set-camera'
+            || source === 'manual-set-camera';
+        return { source, controlId, explicit };
+    }
+
+    getActiveCameraSwitchInfo() {
+        return this._activeCameraSwitchInfo ? { ...this._activeCameraSwitchInfo } : null;
+    }
+
+    canCameraControllerAutoActivate(controlId, cameraRef) {
+        const normalizedControlId = String(controlId || '').trim();
+        const targetReference = this._resolveActiveCameraReference(cameraRef);
+        if (!targetReference || !targetReference.camera) return false;
+        if (this.camera === targetReference.camera) return true;
+
+        const info = this._activeCameraSwitchInfo || {};
+        if (info.explicit === true) return false;
+        if (info.source === 'camera-controller' && info.controlId && info.controlId !== normalizedControlId) return false;
+        return true;
+    }
+
+    setActiveCamera(cameraRef, options = {}) {
         const resolved = this._resolveActiveCameraReference(cameraRef);
         if (!resolved || !resolved.camera) return false;
 
         this.camera = resolved.camera;
+        const switchOptions = this._normalizeCameraSwitchOptions(options);
+        this._activeCameraSwitchSerial = (Number(this._activeCameraSwitchSerial) || 0) + 1;
+        this._activeCameraSwitchInfo = {
+            serial: this._activeCameraSwitchSerial,
+            source: switchOptions.source,
+            controlId: switchOptions.controlId,
+            explicit: switchOptions.explicit,
+            time: (this.time && Number.isFinite(this.time.elapsedTime)) ? this.time.elapsedTime : 0
+        };
+
+        if (resolved.gameObject && resolved.gameObject.mesh && typeof resolved.gameObject.mesh.updateMatrixWorld === 'function') {
+            resolved.gameObject.mesh.updateMatrixWorld(true);
+        }
+        if (this.camera && typeof this.camera.updateMatrixWorld === 'function') {
+            this.camera.updateMatrixWorld(true);
+        }
 
         if (this.isEditorMode && this.camera.layers && typeof this.camera.layers.enable === 'function') {
             this.camera.layers.enable(GIZMO_LAYER);
@@ -1174,6 +1443,29 @@ export class Engine {
 
         this._syncActiveCameraDependencies();
         return true;
+    }
+
+    activateSceneCamera(preferredCameraName = '', options = {}) {
+        const preferredName = String(preferredCameraName || '').trim();
+        if (preferredName && this.setActiveCamera(preferredName, {
+            source: 'scene-initial-camera',
+            explicit: false
+        })) return true;
+
+        if (options.keepExistingSceneCamera !== false) {
+            const currentCameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
+            if (currentCameraObject) return true;
+        }
+
+        if (options.fallbackToFirst === false) return false;
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        const firstCamera = objects.find((gameObject) => this._isCameraGameObject(gameObject)) || null;
+        return firstCamera ? this.setActiveCamera(firstCamera, {
+            source: 'scene-first-camera',
+            explicit: false
+        }) : false;
     }
 
     _normalizeDisplayMode(mode) {
@@ -5578,18 +5870,12 @@ export class Engine {
         let activeCameraObject = null;
         if (shouldActivateInitialCamera) {
             const requestedCameraName = String(sceneData && sceneData.initialCamera || '').trim();
-            if (requestedCameraName) {
-                activeCameraObject = (this.gameObjects || []).find((go) => (
-                    go && go.type === 'Camera' && go.cameraComponent && go.name === requestedCameraName
-                )) || null;
-            }
-            if (!activeCameraObject) {
-                activeCameraObject = (this.gameObjects || []).find((go) => (
-                    go && go.type === 'Camera' && go.cameraComponent
-                )) || null;
-            }
-            if (activeCameraObject) this.setActiveCamera(activeCameraObject);
-            else this._syncActiveCameraDependencies();
+            this.activateSceneCamera(requestedCameraName, {
+                fallbackToFirst: true,
+                keepExistingSceneCamera: false
+            });
+            activeCameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
+            if (!activeCameraObject) this._syncActiveCameraDependencies();
         }
 
         return {
@@ -6218,6 +6504,26 @@ export class Engine {
         return result;
     }
 
+    getAllGameObjects(options = {}) {
+        const includeRemoved = !!(options && options.includeRemoved);
+        const result = [];
+        const visited = new Set();
+        const visit = (gameObject) => {
+            if (!gameObject || visited.has(gameObject)) return;
+            visited.add(gameObject);
+            if (includeRemoved || gameObject.__removedFromEngine !== true) {
+                result.push(gameObject);
+            }
+            if (Array.isArray(gameObject.children)) {
+                gameObject.children.forEach(visit);
+            }
+        };
+        if (Array.isArray(this.gameObjects)) {
+            this.gameObjects.forEach(visit);
+        }
+        return result;
+    }
+
     _collectRenderableMeshCandidatesFromRoots(roots = []) {
         const candidates = [];
         const rootList = Array.isArray(roots) ? roots.filter(Boolean) : [];
@@ -6797,7 +7103,9 @@ export class Engine {
     _rebuildGameObjectLookupMaps() {
         const nextByUUID = new Map();
         const nextByName = new Map();
-        const objects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
         objects.forEach((gameObject) => {
             if (!gameObject) return;
             const uuid = typeof gameObject.uuid === 'string' ? gameObject.uuid.trim() : '';
@@ -6843,7 +7151,10 @@ export class Engine {
 
     getGameObjectByReference(gameObjectRef, options = {}) {
         if (!gameObjectRef) return null;
-        if (!Array.isArray(this.gameObjects) || this.gameObjects.length === 0) return null;
+        const allObjects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        if (!Array.isArray(allObjects) || allObjects.length === 0) return null;
 
         if (typeof gameObjectRef === 'object' && gameObjectRef) {
             if (gameObjectRef.userData && gameObjectRef.userData.gameObject) {
@@ -6851,7 +7162,7 @@ export class Engine {
             }
             if (gameObjectRef.isBone) return gameObjectRef;
             if (gameObjectRef.mesh || gameObjectRef.body) {
-                const directInstance = this.gameObjects.find((gameObject) => gameObject === gameObjectRef);
+                const directInstance = allObjects.find((gameObject) => gameObject === gameObjectRef);
                 if (directInstance) return directInstance;
             }
         }
@@ -6870,7 +7181,7 @@ export class Engine {
                 if (foundByUuid) return foundByUuid;
             }
             if (gameObjectRef.mesh || gameObjectRef.body) {
-                const foundByInstance = this.gameObjects.find((gameObject) => gameObject && (
+                const foundByInstance = allObjects.find((gameObject) => gameObject && (
                     (gameObjectRef.mesh && gameObject.mesh === gameObjectRef.mesh) ||
                     (gameObjectRef.body && gameObject.body === gameObjectRef.body)
                 ));
@@ -8798,6 +9109,7 @@ export class Engine {
             panoramicTexturePath: ''
         });
         this.setScenePostProcessStack([]);
+        this.currentSceneInitialCamera = String(json && json.initialCamera || '').trim();
 
         // Global Scene Settings
         if (json.gravity !== undefined) {

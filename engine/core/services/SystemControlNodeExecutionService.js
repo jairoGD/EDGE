@@ -20,8 +20,12 @@ export class SystemControlNodeExecutionService {
         const targetInput = runtime.resolveData(node, 'target');
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, false);
         const cameraApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Camera : null;
-        if (target && cameraApi && typeof cameraApi.setActive === 'function') {
-            const changed = cameraApi.setActive(target);
+        if (cameraApi && typeof cameraApi.setActive === 'function') {
+            const changed = cameraApi.setActive(target || targetInput, {
+                source: 'logic-set-camera',
+                nodeId: node && node.id ? node.id : '',
+                explicit: true
+            });
             if (!changed) {
                 runtime.emitLogicDiagnostic('warn', 'logic.setCamera.invalidTarget', {}, {
                     nodeLabel: runtime.describeNode(node)

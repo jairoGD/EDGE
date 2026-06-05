@@ -6,7 +6,7 @@
   },
   "roots": [
     {
-      "name": "main Camera",
+      "name": "playerCamera",
       "type": "Camera",
       "invisible": false,
       "editorUnpickable": false,
@@ -35,15 +35,93 @@
         },
         "rotation": {
           "x": 0.5364747129484195,
-          "y": 0.06019177395064753,
-          "z": -0.035756046622393095
+          "y": 0.06019177395064757,
+          "z": -0.035756046622393116
         },
         "scale": {
-          "x": 0.9999999999999998,
+          "x": 0.9999999999999996,
           "y": 1,
-          "z": 0.9999999999999998
+          "z": 0.9999999999999996
         }
       },
+      "children": [
+        {
+          "name": "New Cube",
+          "type": "GameObject",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "f0b0e697-b481-4cb7-af3a-b498d355f1c6",
+          "meshPath": "engine/editor/basicGeometry/Cube.model",
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [
+            null
+          ],
+          "materialSlotNames": [
+            "DefaultMaterial"
+          ],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0.3496635136473256,
+              "y": 0.41355950411273423,
+              "z": -0.7142240012207299
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.40286367998775835,
+              "y": 0.40286367998775835,
+              "z": 0.40286367998775835
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": []
+        }
+      ],
       "parentUUID": null
     },
     {

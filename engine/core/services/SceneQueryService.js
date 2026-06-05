@@ -6,6 +6,13 @@ export class SceneQueryService {
         this.adapters = adapters;
     }
 
+    _getGameObjects() {
+        if (this.engine && typeof this.engine.getAllGameObjects === 'function') {
+            return this.engine.getAllGameObjects();
+        }
+        return Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+    }
+
     _resolveGameObject(reference) {
         const fn = this.adapters.resolveGameObject;
         return typeof fn === 'function' ? fn(reference) : null;
@@ -180,7 +187,7 @@ export class SceneQueryService {
     }
 
     _findGameObjectByRigidBody(body) {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects.find((go) => go && go.body === body) || null;
     }
 
@@ -331,7 +338,7 @@ export class SceneQueryService {
     }
 
     _collectPivotCandidates(startPos, worldDir, distance, shape, angleDegrees, originObj, tagFilter) {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects
             .filter((go) => {
                 if (!go || go === originObj || !go.mesh) return false;
@@ -461,7 +468,7 @@ export class SceneQueryService {
     }
 
     getObjects() {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects.slice();
     }
 

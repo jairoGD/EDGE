@@ -112,31 +112,12 @@ export function createDebugDisplayController(options = {}) {
     }
 
     function applySceneInitialCameraForSimulation(engine, preferredCameraName = '') {
-        if (!engine || !Array.isArray(engine.gameObjects)) return;
-        if (typeof engine.setActiveCamera !== 'function') return;
-
-        const desiredName = String(preferredCameraName || '').trim();
-        let targetCamera = null;
-
-        if (desiredName) {
-            targetCamera = engine.gameObjects.find((go) => (
-                go
-                && go.type === 'Camera'
-                && go.cameraComponent
-                && String(go.name || '').trim() === desiredName
-            )) || null;
-        }
-
-        if (!targetCamera) {
-            targetCamera = engine.gameObjects.find((go) => (
-                go
-                && go.type === 'Camera'
-                && go.cameraComponent
-            )) || null;
-        }
-
-        if (targetCamera) {
-            engine.setActiveCamera(targetCamera);
+        if (!engine) return;
+        if (typeof engine.activateSceneCamera === 'function') {
+            engine.activateSceneCamera(preferredCameraName, {
+                fallbackToFirst: true,
+                keepExistingSceneCamera: false
+            });
         }
     }
 

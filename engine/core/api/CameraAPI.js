@@ -21,17 +21,18 @@ export class CameraAPI {
         return null;
     }
 
-    setActive(targetReference) {
+    setActive(targetReference, options = {}) {
         const engine = this.engine;
         if (!engine || typeof engine.setActiveCamera !== 'function') return false;
 
-        const target = this._resolveTarget(targetReference);
-        if (!target) return false;
-
-        const cameraRef = target.cameraComponent || target.mesh || target;
-        if (!cameraRef || !cameraRef.isCamera) return false;
-
-        return !!engine.setActiveCamera(target);
+        const target = this._resolveTarget(targetReference) || targetReference;
+        const cameraOptions = options && typeof options === 'object' ? options : {};
+        return !!engine.setActiveCamera(target, {
+            source: cameraOptions.source || 'api-set-camera',
+            controlId: cameraOptions.controlId || cameraOptions.controllerId || '',
+            nodeId: cameraOptions.nodeId || '',
+            explicit: cameraOptions.explicit !== false
+        });
     }
 
     getActive() {
@@ -50,10 +51,10 @@ export class CameraAPI {
             return activeCamera.userData.gameObject;
         }
 
-        if (Array.isArray(engine.gameObjects)) {
-            return engine.gameObjects.find((go) => go && go.mesh === activeCamera) || null;
-        }
+        const objects = typeof engine.getAllGameObjects === 'function'
+            ? engine.getAllGameObjects()
+            : (Array.isArray(engine.gameObjects) ? engine.gameObjects : []);
+        return objects.find((go) => go && (go.mesh === activeCamera || go.cameraComponent === activeCamera)) || null;
 
-        return null;
     }
 }
