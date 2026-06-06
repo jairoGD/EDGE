@@ -1547,14 +1547,35 @@ export class NodeRegistry {
             'EDGE-mouse-look': {
                 type: 'EDGE-mouse-look',
                 title: 'MOUSE LOOK',
-                category: 'Events',
+                category: 'Input',
                 color: '#e67e22',
-                inputs: [],
+                warning: 'Pivot only: yaw + pitch on Pivot. Pivot + Camera: yaw on Pivot, pitch on Camera.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Pivot', type: 'object', description: 'Object that receives yaw. If no Camera is connected, it also receives pitch.' },
+                    { id: 'camera', label: 'Camera', type: 'object', description: 'Optional camera that receives pitch. Leave empty to rotate only the Pivot.' },
+                    { id: 'axisX', label: 'Axis X', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Input axis name or float link for horizontal look.' },
+                    { id: 'axisY', label: 'Axis Y', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Input axis name or float link for vertical look.' },
+                    { id: 'mouseEnabled', label: 'Mouse', type: 'toggle', inline: true, defaultValue: true, description: 'Adds raw mouse movement to the look input.' },
+                    { id: 'requireLock', label: 'Require Lock', type: 'toggle', inline: true, defaultValue: true, description: 'Only reads mouse movement while the pointer is locked to the game canvas.' },
+                    { id: 'stickEnabled', label: 'Stick', type: 'toggle', inline: true, defaultValue: true, description: 'Uses Look X/Y as analog/controller input.' },
+                    { id: 'mouseSensitivity', label: 'Mouse Sens', type: 'float', inline: true, defaultValue: 0.002, description: 'Radians added per pixel of mouse movement.' },
+                    { id: 'stickSensitivity', label: 'Stick Sens', type: 'float', inline: true, defaultValue: 3.0, description: 'Radians per second added from Look X/Y.' },
+                    { id: 'deadzone', label: 'Deadzone', type: 'float', inline: true, defaultValue: 0.05, description: 'Analog deadzone for Look X/Y, remapped smoothly after the threshold.' },
+                    { id: 'invertX', label: 'Invert X', type: 'toggle', inline: true, defaultValue: false, description: 'Flips horizontal look direction.' },
+                    { id: 'invertY', label: 'Invert Y', type: 'toggle', inline: true, defaultValue: false, description: 'Flips vertical look direction.' },
+                    { id: 'minPitch', label: 'Min Pitch', type: 'float', inline: true, defaultValue: -1.2, description: 'Minimum vertical angle in radians.' },
+                    { id: 'maxPitch', label: 'Max Pitch', type: 'float', inline: true, defaultValue: 1.2, description: 'Maximum vertical angle in radians.' },
+                    { id: 'reset', label: 'Reset', type: 'boolean', inline: true, defaultValue: false, description: 'Reinitializes yaw and pitch from the current target/camera rotation.' },
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision tag for camera anti-clipping, usually walls or level geometry.' }
+                ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'x', label: 'X', type: 'float' },
-                    { id: 'y', label: 'Y', type: 'float' },
-                    { id: 'any', label: 'Any', type: 'boolean' }
+                    { id: 'yaw', label: 'Yaw', type: 'float' },
+                    { id: 'pitch', label: 'Pitch', type: 'float' },
+                    { id: 'deltaX', label: 'Delta X', type: 'float' },
+                    { id: 'deltaY', label: 'Delta Y', type: 'float' },
+                    { id: 'active', label: 'Active', type: 'boolean' }
                 ]
             },
             'EDGE-mouse-over': {

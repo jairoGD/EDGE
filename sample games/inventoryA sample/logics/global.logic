@@ -150,6 +150,36 @@
                         "holdTrigger": false,
                         "once": false
                     }
+                },
+                {
+                    "id": "node_k70y01hn5",
+                    "type": "EDGE-mouse-look",
+                    "x": 29.9475797994306,
+                    "y": 838.4864450622912,
+                    "data": {
+                        "lookX": 0
+                    }
+                },
+                {
+                    "id": "node_ub5g17vph",
+                    "type": "EDGE-3rd-person-camera",
+                    "x": -203.75291892327743,
+                    "y": 838.6708258935529,
+                    "data": {
+                        "minDist": 2,
+                        "maxDist": 10,
+                        "baseDist": 5,
+                        "sensX": 1,
+                        "sensY": 1,
+                        "yOffset": 1,
+                        "camOffset": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "invX": false,
+                        "invY": false,
+                        "colTag": ""
+                    }
                 }
             ],
             "links": [
@@ -251,8 +281,8 @@
     "activeStateId": "state_inventory_main",
     "startupStateId": "state_inventory_main",
     "transform": {
-        "x": -239.18646203902586,
-        "y": 197.2012134850201,
-        "zoom": 0.9900000000000018
+        "x": 368.27361212252265,
+        "y": -930.0071055295557,
+        "zoom": 1.197900000000008
     }
 }

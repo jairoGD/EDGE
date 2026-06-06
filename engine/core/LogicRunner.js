@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
-import { TargetResolverService } from './services/TargetResolverService.js?v=3';
+import { TargetResolverService } from './services/TargetResolverService.js?v=4';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=4';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
@@ -2194,6 +2194,7 @@ export class LogicRunner {
             'EDGE-get-child-at',
             'EDGE-get-child-count',
             'EDGE-on-input',
+            'EDGE-mouse-look',
             'EDGE-on-timer',
             'EDGE-on-action-finished',
             'EDGE-on-trigger',
@@ -4747,6 +4748,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _executeInputNode(node, logicData, index, skipFollow = false) {
         return this.inputNodeExecution.handleNode(node, {
             skipFollow: !!skipFollow,
+            three: THREE,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
@@ -4755,6 +4757,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             calculateMouseResult: (sourceNode) => this._calculateMouseResult(sourceNode, logicData, index),
             getScreenPositionForTarget: (target) => this._getScreenPositionForTarget(target),
             isTargetOnScreen: (target, checkType, mode) => this._isTargetOnScreen(target, checkType, mode),
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }

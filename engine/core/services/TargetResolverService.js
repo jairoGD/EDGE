@@ -21,6 +21,10 @@ export class TargetResolverService {
             if (field === 'target') return 'character';
             if (field === 'relativeBy') return 'mesh';
         }
+        if (type === 'EDGE-mouse-look') {
+            if (field === 'target') return 'mesh';
+            if (field === 'camera') return 'camera';
+        }
 
         const physicsTargetTypes = new Set([
             'EDGE-is-ground',

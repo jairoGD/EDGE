@@ -1,0 +1,149 @@
+{
+    "states": [
+        {
+            "id": "state_1780725194545",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_4xgrnsbeq",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_851g69q9s",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_szh4lbh7l",
+                    "type": "EDGE-mouse-look",
+                    "x": 404.3939834710743,
+                    "y": 158.97451239669417,
+                    "data": {
+                        "mouseEnabled": true,
+                        "requireLock": true,
+                        "stickEnabled": true,
+                        "mouseSensitivity": 0.01,
+                        "stickSensitivity": 2,
+                        "deadzone": 0.05,
+                        "invertX": true,
+                        "invertY": true,
+                        "minPitch": -1.2,
+                        "maxPitch": 1.2,
+                        "reset": false,
+                        "axisX": "mouseX",
+                        "axisY": "mouseY",
+                        "colTag": "Obstacle"
+                    }
+                },
+                {
+                    "id": "node_dcwhkr2hp",
+                    "type": "EDGE-get-object",
+                    "x": 34.05266115702497,
+                    "y": 241.96955371900816,
+                    "data": {
+                        "objName": "camPivot"
+                    }
+                },
+                {
+                    "id": "node_6wxuu31fg",
+                    "type": "EDGE-get-object",
+                    "x": 47.11051239669436,
+                    "y": 339.57285950413205,
+                    "data": {
+                        "objName": "cam"
+                    }
+                },
+                {
+                    "id": "node_v7hhf5e9c",
+                    "type": "EDGE-set-cursor-visible",
+                    "x": 414.01561427109345,
+                    "y": 28.420539062832766,
+                    "data": {
+                        "visible": false
+                    }
+                },
+                {
+                    "id": "node_viwxkmoon",
+                    "type": "EDGE-get-owner",
+                    "x": 86.00562856875696,
+                    "y": 209.48419945898473,
+                    "data": {}
+                },
+                {
+                    "id": "node_njzkdt92g",
+                    "type": "EDGE-motion-sensor",
+                    "x": 662.9018704075045,
+                    "y": 159.7638538232291,
+                    "data": {
+                        "dirAny": true,
+                        "dirPosX": false,
+                        "dirNegX": false,
+                        "dirPosY": false,
+                        "dirNegY": false,
+                        "dirPosZ": false,
+                        "dirNegZ": false,
+                        "threshold": 0.1
+                    }
+                },
+                {
+                    "id": "node_jvf597q5f",
+                    "type": "EDGE-3rd-person-camera",
+                    "x": 893.6220716413309,
+                    "y": 212.51042377471128,
+                    "data": {
+                        "minDist": 2,
+                        "maxDist": 10,
+                        "baseDist": 5,
+                        "sensX": 1,
+                        "sensY": 1,
+                        "yOffset": 1,
+                        "camOffset": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "invX": false,
+                        "invY": false,
+                        "colTag": ""
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_ah0344cc6",
+                    "sNode": "node_851g69q9s",
+                    "sPort": "execOut",
+                    "tNode": "node_szh4lbh7l",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_d96cos2op",
+                    "sNode": "node_4xgrnsbeq",
+                    "sPort": "execOut",
+                    "tNode": "node_v7hhf5e9c",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_5a7sfqlol",
+                    "sNode": "node_viwxkmoon",
+                    "sPort": "owner",
+                    "tNode": "node_szh4lbh7l",
+                    "tPort": "target"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1780725194545",
+    "startupStateId": null,
+    "transform": {
+        "x": -547.3478009662606,
+        "y": -1210.4027259158688,
+        "zoom": 1.7715610000000093
+    }
+}

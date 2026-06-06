@@ -87,7 +87,7 @@
   "windowWidth": 1280,
   "windowHeight": 720,
   "internalRes": 1,
-  "fpsLimit": 0,
+  "fpsLimit": 60,
   "antialias": false,
   "vsync": true
 }

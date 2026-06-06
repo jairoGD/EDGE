@@ -116,13 +116,13 @@
       "intensity": 2,
       "color": 16777215,
       "enabled": true,
-      "castShadow": false,
+      "castShadow": true,
       "shadowBias": -0.0001,
-      "shadowRadius": 4,
-      "shadowResolution": 2048,
-      "shadowSize": 50,
-      "shadowNear": 0.5,
-      "shadowFar": 500,
+      "shadowRadius": 1,
+      "shadowResolution": 1024,
+      "shadowSize": 34.01466721418636,
+      "shadowNear": 160.68555129430035,
+      "shadowFar": 291.72862136451823,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -133,9 +133,9 @@
       "vars": [],
       "transform": {
         "position": {
-          "x": 0,
-          "y": 1.3696481305953965,
-          "z": 0
+          "x": 0.4473853630416862,
+          "y": 5.4475300757010015,
+          "z": 2.695955697102697
         },
         "rotation": {
           "x": -0.04764973368077657,
@@ -636,9 +636,9 @@
       "children": []
     },
     {
-      "name": "player",
-      "uuid": "6f1b18ec-2a77-496f-88b3-cbde8921e5a8",
-      "type": "PrefabActor",
+      "name": "camPivot",
+      "uuid": "28c7bbb1-49bf-450c-8c66-f2fb846482b4",
+      "type": "GameObject",
       "invisible": false,
       "runtimeInvisible": false,
       "editorRenderMode": "Shaded",
@@ -654,12 +654,12 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -1.0554116544760335,
-          "y": 0,
-          "z": 1.8103730888692904
+          "x": 2.3347010839460745,
+          "y": 0.2129789084740774,
+          "z": -4.5021773669256495
         },
         "rotation": {
-          "x": 0,
+          "x": 0.6785307359458446,
           "y": 0,
           "z": 0
         },
@@ -703,20 +703,66 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/logics/mouseLook.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [],
       "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/player.prefab"
+      "children": [
+        {
+          "uuid": "c8864b66-f5a2-4ab9-9a9e-4b6107e273ac",
+          "name": "cam",
+          "type": "Camera",
+          "invisible": false,
+          "editorUnpickable": false,
+          "meshPath": null,
+          "parentUUID": "28c7bbb1-49bf-450c-8c66-f2fb846482b4",
+          "projectionType": "perspective",
+          "orthographicSize": 10,
+          "focalLength": 12.82862476390562,
+          "fov": 75,
+          "aspect": 1.7777777777777777,
+          "fixedAspect": true,
+          "resolutionWidth": 1280,
+          "resolutionHeight": 720,
+          "near": 0.1,
+          "far": 1000,
+          "showFOV": false,
+          "tags": [],
+          "scripts": [],
+          "vars": [],
+          "transform": {
+            "position": {
+              "x": 0.149279469354342,
+              "y": -0.1011093920378574,
+              "z": -5.904177610579511
+            },
+            "rotation": {
+              "x": 4.4408920985006264e-17,
+              "y": -2.5569144286975415e-16,
+              "z": 5.9164567891575904e-33
+            },
+            "scale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            }
+          }
+        }
+      ]
     },
     {
-      "uuid": "432cda06-97df-4981-a482-594d5b10eb35",
-      "name": "New Camera",
+      "uuid": "c8864b66-f5a2-4ab9-9a9e-4b6107e273ac",
+      "name": "cam",
       "type": "Camera",
       "invisible": false,
       "editorUnpickable": false,
       "meshPath": null,
-      "parentUUID": null,
+      "parentUUID": "28c7bbb1-49bf-450c-8c66-f2fb846482b4",
       "projectionType": "perspective",
       "orthographicSize": 10,
       "focalLength": 12.82862476390562,
@@ -733,14 +779,14 @@
       "vars": [],
       "transform": {
         "position": {
-          "x": -3.3212902358458383,
-          "y": 0.9036972678917672,
-          "z": -6.5799426730819235
+          "x": 0.149279469354342,
+          "y": -0.1011093920378574,
+          "z": -5.904177610579511
         },
         "rotation": {
-          "x": 0.2564724199334322,
-          "y": 0.4959555671604469,
-          "z": -0.12415460865564941
+          "x": 4.4408920985006264e-17,
+          "y": -2.5569144286975415e-16,
+          "z": 5.9164567891575904e-33
         },
         "scale": {
           "x": 1,
