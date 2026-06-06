@@ -129,3 +129,22 @@ test('Engine play reset clears stale logic wait timers and script instances', as
     assert.equal(childScript.instance, null);
     assert.equal(childScript._started, false);
 });
+
+test('Engine target seed normalization preserves explicit bone references', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.getGameObjectByUUID = () => null;
+    engine.getGameObjectByName = () => null;
+    const owner = { name: 'Character', mesh: {} };
+    const bone = {
+        name: 'spine',
+        isBone: true,
+        isObject3D: true,
+        userData: { gameObject: owner },
+        children: []
+    };
+
+    const seeds = engine._normalizeGameObjectTargetSeeds(bone);
+
+    assert.deepEqual(seeds, [bone]);
+});

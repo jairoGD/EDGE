@@ -8,15 +8,15 @@
                 {
                     "id": "node_ufssje1y6",
                     "type": "EDGE-start",
-                    "x": -242.6153616999965,
-                    "y": 33.63636363636381,
+                    "x": -1456.3978002230804,
+                    "y": 277.4024479561258,
                     "data": {}
                 },
                 {
                     "id": "node_43jpee4zx",
                     "type": "EDGE-update",
-                    "x": -789.5002404359963,
-                    "y": 472.0148714089986,
+                    "x": -1407.8083123108424,
+                    "y": 677.2021810437933,
                     "data": {}
                 },
                 {
@@ -27,30 +27,17 @@
                     "data": {
                         "moveSpeed": 8,
                         "forwardAxis": "+Z",
-                        "turnSpeed": 13
+                        "turnSpeed": 13,
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
-                },
-                {
-                    "id": "node_kcqy1psoy",
-                    "type": "EDGE-is-moving",
-                    "x": -800.1915404359963,
-                    "y": 675.1025714089986,
-                    "data": {}
                 },
                 {
                     "id": "node_6cuoqzhuf",
                     "type": "EDGE-branch",
-                    "x": -328.5969040723594,
-                    "y": 691.19755322718,
-                    "data": {}
-                },
-                {
-                    "id": "node_t1q2qe8lw",
-                    "type": "EDGE-sequence",
-                    "x": -547.1915404359963,
-                    "y": 478.10257140899864,
+                    "x": 788.1814187609497,
+                    "y": 1318.0816881759433,
                     "data": {
-                        "_dynamicPortCount": 3
+                        "_frameParentId": "node_lw76rdf6d"
                     }
                 },
                 {
@@ -62,7 +49,8 @@
                         "state": "hold",
                         "any": false,
                         "level": false,
-                        "keyName": "right"
+                        "keyName": "right",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -74,7 +62,8 @@
                         "state": "hold",
                         "any": false,
                         "level": false,
-                        "keyName": "left"
+                        "keyName": "left",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -84,7 +73,8 @@
                     "y": 252.82657334039834,
                     "data": {
                         "a": 0,
-                        "b": 0
+                        "b": 0,
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -94,7 +84,8 @@
                     "y": 661.6799933403984,
                     "data": {
                         "a": 0,
-                        "b": 0
+                        "b": 0,
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -106,7 +97,8 @@
                         "state": "hold",
                         "any": false,
                         "level": false,
-                        "keyName": "up"
+                        "keyName": "up",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -118,7 +110,8 @@
                         "state": "hold",
                         "any": false,
                         "level": false,
-                        "keyName": "down"
+                        "keyName": "down",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
@@ -141,14 +134,15 @@
                         "invY": false,
                         "colTag": "Obstacle",
                         "axisX": "mouseX",
-                        "axisY": "mouseY"
+                        "axisY": "mouseY",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
                     "id": "node_p5too0alf",
                     "type": "EDGE-play-action",
-                    "x": 543.024568827238,
-                    "y": 508.3146411932697,
+                    "x": 1722.5714591949654,
+                    "y": 1314.0891936151256,
                     "data": {
                         "speed": 1,
                         "loop": true,
@@ -157,14 +151,15 @@
                         "mode": "Replace",
                         "interruptMode": false,
                         "influence": 1,
-                        "actionName": "player_player_idle"
+                        "actionName": "player_player_idle",
+                        "_frameParentId": "node_lw76rdf6d"
                     }
                 },
                 {
                     "id": "node_csyznjge8",
                     "type": "EDGE-play-action",
-                    "x": 267.36846882723927,
-                    "y": 759.1835411932688,
+                    "x": 1446.9153591949669,
+                    "y": 1564.9580936151247,
                     "data": {
                         "speed": 1.3,
                         "loop": true,
@@ -173,14 +168,15 @@
                         "mode": "Replace",
                         "interruptMode": false,
                         "influence": 1,
-                        "actionName": "player_player_run"
+                        "actionName": "player_player_run",
+                        "_frameParentId": "node_lw76rdf6d"
                     }
                 },
                 {
                     "id": "node_nensh1c3c",
                     "type": "EDGE-motion-sensor",
-                    "x": -666.1682297656426,
-                    "y": 845.7371604875458,
+                    "x": 757.3576563905738,
+                    "y": 1646.6914575189128,
                     "data": {
                         "dirAny": false,
                         "dirPosX": true,
@@ -189,28 +185,17 @@
                         "dirNegY": false,
                         "dirPosZ": true,
                         "dirNegZ": true,
-                        "threshold": 0.1
+                        "threshold": 0.1,
+                        "_frameParentId": "node_lw76rdf6d"
                     }
                 },
                 {
                     "id": "node_7jqusrxwu",
                     "type": "EDGE-set-cursor-visible",
-                    "x": 375.941133168952,
-                    "y": -57.17706996298203,
+                    "x": 116.95174666518813,
+                    "y": -399.7114198550568,
                     "data": {
                         "visible": false
-                    }
-                },
-                {
-                    "id": "node_vu54ru7lu",
-                    "type": "EDGE-wait",
-                    "x": 384.95495891168554,
-                    "y": 162.75545000281735,
-                    "data": {
-                        "time": 500,
-                        "repeat": false,
-                        "holdTrigger": false,
-                        "once": true
                     }
                 },
                 {
@@ -219,14 +204,15 @@
                     "x": 1109.686531912835,
                     "y": 110.3234757718679,
                     "data": {
-                        "tag": "playerCam"
+                        "tag": "playerCam",
+                        "_frameParentId": "node_hyt5gpc6v"
                     }
                 },
                 {
                     "id": "node_hh6fj4w4d",
                     "type": "EDGE-sequence",
-                    "x": 82.62614503568761,
-                    "y": 76.28615979593924,
+                    "x": -176.36324146807624,
+                    "y": -266.24819009613554,
                     "data": {
                         "_dynamicPortCount": 2
                     }
@@ -234,8 +220,8 @@
                 {
                     "id": "node_fspsx51eh",
                     "type": "EDGE-wait",
-                    "x": 583.6115431564026,
-                    "y": -230.10714378974168,
+                    "x": 324.62215665263875,
+                    "y": -572.6414936818164,
                     "data": {
                         "time": 3000,
                         "repeat": true,
@@ -246,8 +232,8 @@
                 {
                     "id": "node_n4uxyd0ek",
                     "type": "EDGE-print",
-                    "x": 1262.220390098536,
-                    "y": -160.41690412032196,
+                    "x": 1003.2310035947721,
+                    "y": -502.9512540123967,
                     "data": {
                         "value": ""
                     }
@@ -255,35 +241,120 @@
                 {
                     "id": "node_e6x27zs8g",
                     "type": "EDGE-set-state",
-                    "x": 1000.7008530485283,
-                    "y": -214.57359598903776,
+                    "x": 741.7114665447644,
+                    "y": -557.1079458811125,
                     "data": {
                         "state": "New State"
+                    }
+                },
+                {
+                    "id": "node_u8lxz8jsb",
+                    "type": "EDGE-get-bone",
+                    "x": -1217.3215293170736,
+                    "y": 857.345304244871,
+                    "data": {
+                        "boneName": "spine"
+                    }
+                },
+                {
+                    "id": "node_lw76rdf6d",
+                    "type": "EDGE-frame",
+                    "x": 729.5468903677275,
+                    "y": 1271.774552421856,
+                    "data": {
+                        "frameTitle": "Container",
+                        "frameWidth": 1201,
+                        "frameHeight": 808
+                    }
+                },
+                {
+                    "id": "node_hyt5gpc6v",
+                    "type": "EDGE-frame",
+                    "x": 888,
+                    "y": 68,
+                    "data": {
+                        "frameTitle": "Container",
+                        "frameWidth": 1300,
+                        "frameHeight": 997
+                    }
+                },
+                {
+                    "id": "node_b6rlhf5n2",
+                    "type": "EDGE-get-owner",
+                    "x": -1439.448404967177,
+                    "y": 824.5383090692301,
+                    "data": {}
+                },
+                {
+                    "id": "node_uzaftz36a",
+                    "type": "EDGE-sequence",
+                    "x": -1169.730305981641,
+                    "y": 298.3593009116039,
+                    "data": {
+                        "_dynamicPortCount": 2
+                    }
+                },
+                {
+                    "id": "node_3ndr4k4b8",
+                    "type": "EDGE-mouse-look",
+                    "x": -738.9494748417862,
+                    "y": 705.799302363553,
+                    "data": {
+                        "mouseEnabled": true,
+                        "requireLock": true,
+                        "stickEnabled": true,
+                        "mouseSensitivity": 0.002,
+                        "stickSensitivity": 3,
+                        "deadzone": 0.05,
+                        "invertX": false,
+                        "invertY": false,
+                        "minPitch": -1.2,
+                        "maxPitch": 1.2,
+                        "reset": false,
+                        "colTag": "",
+                        "axisX": "mouseX",
+                        "axisY": "mouseY"
+                    }
+                },
+                {
+                    "id": "node_cjb19jubq",
+                    "type": "EDGE-reroute",
+                    "x": 912.8848710192237,
+                    "y": 109.26538258128716,
+                    "data": {
+                        "_rerouteMode": "exec",
+                        "_frameParentId": "node_hyt5gpc6v"
+                    }
+                },
+                {
+                    "id": "node_pyd262xk8",
+                    "type": "EDGE-const-string",
+                    "x": -1626.4828617300177,
+                    "y": 923.4106496952272,
+                    "data": {
+                        "value": "spine"
+                    }
+                },
+                {
+                    "id": "node_4hfpcvdil",
+                    "type": "EDGE-const-string",
+                    "x": -1597.3093080110093,
+                    "y": 1136.8817240753879,
+                    "data": {
+                        "value": "neck"
+                    }
+                },
+                {
+                    "id": "node_mm6f7cefd",
+                    "type": "EDGE-const-string",
+                    "x": -1598.7142666886946,
+                    "y": 1035.476765397705,
+                    "data": {
+                        "value": "chest"
                     }
                 }
             ],
             "links": [
-                {
-                    "id": "link_b0x6awulk",
-                    "sNode": "node_43jpee4zx",
-                    "sPort": "execOut",
-                    "tNode": "node_t1q2qe8lw",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_fe34zoybq",
-                    "sNode": "node_t1q2qe8lw",
-                    "sPort": "dyn_0",
-                    "tNode": "node_e4kjyuas1",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_eldnxykob",
-                    "sNode": "node_t1q2qe8lw",
-                    "sPort": "dyn_1",
-                    "tNode": "node_6cuoqzhuf",
-                    "tPort": "execIn"
-                },
                 {
                     "id": "link_24xoq06nq",
                     "sNode": "node_u5bwt2olp",
@@ -355,13 +426,6 @@
                     "tPort": "condition"
                 },
                 {
-                    "id": "link_9l4c844ke",
-                    "sNode": "node_ufssje1y6",
-                    "sPort": "execOut",
-                    "tNode": "node_hh6fj4w4d",
-                    "tPort": "execIn"
-                },
-                {
                     "id": "link_sp7rmmi2n",
                     "sNode": "node_hh6fj4w4d",
                     "sPort": "dyn_0",
@@ -395,6 +459,55 @@
                     "sPort": "execOut",
                     "tNode": "node_e6x27zs8g",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_3km7a2n23",
+                    "sNode": "node_b6rlhf5n2",
+                    "sPort": "owner",
+                    "tNode": "node_u8lxz8jsb",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_mzt9t5wie",
+                    "sNode": "node_ufssje1y6",
+                    "sPort": "execOut",
+                    "tNode": "node_uzaftz36a",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_skomnrcj8",
+                    "sNode": "node_uzaftz36a",
+                    "sPort": "dyn_0",
+                    "tNode": "node_hh6fj4w4d",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_3o9zplwub",
+                    "sNode": "node_cjb19jubq",
+                    "sPort": "out",
+                    "tNode": "node_e4kjyuas1",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_o5m9agnez",
+                    "sNode": "node_43jpee4zx",
+                    "sPort": "execOut",
+                    "tNode": "node_3ndr4k4b8",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_i89ioz6jg",
+                    "sNode": "node_u8lxz8jsb",
+                    "sPort": "output",
+                    "tNode": "node_3ndr4k4b8",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_ierx2ad7e",
+                    "sNode": "node_mm6f7cefd",
+                    "sPort": "output",
+                    "tNode": "node_u8lxz8jsb",
+                    "tPort": "boneName"
                 }
             ],
             "comment": ""
@@ -403,8 +516,8 @@
     "activeStateId": "state_1780402452895",
     "startupStateId": null,
     "transform": {
-        "x": -311.83902464807534,
-        "y": 255.71862389832023,
-        "zoom": 1.1000000000000287
+        "x": 1408.0404595886948,
+        "y": -630.9036708460111,
+        "zoom": 0.826446280991757
     }
 }

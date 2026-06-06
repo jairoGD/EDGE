@@ -375,3 +375,42 @@ test('Mouse Look applies camera collision by tag for a child camera', async () =
     assert.ok(cameraWorld.z > -2, `expected camera before wall, got z=${cameraWorld.z}`);
     assert.ok(cameraWorld.z < -0.1, `expected camera still behind pivot, got z=${cameraWorld.z}`);
 });
+
+test('Mouse Look applies rotation to a bone target instead of its owner object', async () => {
+    const { InputNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/InputNodeExecutionService.js');
+    const owner = { name: 'Character', mesh: makeMesh() };
+    const bone = {
+        name: 'spine',
+        isBone: true,
+        isObject3D: true,
+        userData: { gameObject: owner },
+        rotation: { x: 0, y: 0, z: 0, order: 'XYZ' },
+        position: new FakeVector3(),
+        updateMatrixWorld() {}
+    };
+    const engine = {
+        input: { mouse: { dx: 20, dy: 10, locked: true } },
+        time: { deltaTime: 1 / 60 }
+    };
+    const node = {
+        type: 'EDGE-mouse-look',
+        data: {
+            mouseEnabled: true,
+            requireLock: true,
+            stickEnabled: false,
+            mouseSensitivity: 0.01,
+            minPitch: -2,
+            maxPitch: 2
+        }
+    };
+    const runtime = makeRuntime(node, { target: bone });
+
+    const service = new InputNodeExecutionService(engine);
+    service.handleNode(node, runtime);
+
+    assert.equal(bone.rotation.order, 'YXZ');
+    assert.equal(bone.rotation.y, 0.2);
+    assert.equal(bone.rotation.x, -0.1);
+    assert.equal(owner.mesh.rotation.y, 0);
+    assert.equal(owner.mesh.rotation.x, 0);
+});

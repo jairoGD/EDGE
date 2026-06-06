@@ -26,7 +26,7 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=221';
+import { LogicRunner } from './LogicRunner.js?v=222';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -1283,6 +1283,10 @@ export class Engine {
                         }
                     });
                 }
+                return;
+            }
+            if (value.isBone === true || value.isObject3D === true) {
+                seeds.push(value);
                 return;
             }
             if (value.userData && value.userData.gameObject) {

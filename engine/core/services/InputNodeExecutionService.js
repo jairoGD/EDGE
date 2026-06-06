@@ -57,6 +57,7 @@ export class InputNodeExecutionService {
         if (!target) return null;
         if (target.mesh) return target.mesh;
         if (target.cameraComponent) return target.cameraComponent;
+        if (target.isBone) return target;
         if (target.isObject3D || target.isCamera) return target;
         return null;
     }
