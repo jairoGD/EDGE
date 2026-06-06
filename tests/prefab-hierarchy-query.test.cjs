@@ -158,6 +158,46 @@ test('target resolver finds character bodies inside prefab target hierarchies', 
     assert.equal(result.resolved, playerBody);
 });
 
+test('transform-capable node targets preserve explicit bones instead of owner objects', async () => {
+    const { TargetResolverService } = await loadEsmModuleFromRepo('engine/core/services/TargetResolverService.js');
+
+    const owner = { name: 'Character', type: 'GameObject', mesh: {}, children: [] };
+    const bone = {
+        name: 'spine',
+        uuid: 'bone-spine',
+        isBone: true,
+        isObject3D: true,
+        userData: { gameObject: owner },
+        updateMatrixWorld() {},
+        getWorldPosition() {}
+    };
+    const engine = {
+        getGameObjectByUUID() {
+            return null;
+        },
+        getGameObjectByName() {
+            return null;
+        },
+        resolveGameObjectTarget(reference, options = {}) {
+            const capability = String(options.capability || '').trim().toLowerCase();
+            if (capability === 'transform' && reference === bone) return bone;
+            if (reference && reference.userData && reference.userData.gameObject) return reference.userData.gameObject;
+            return reference || null;
+        }
+    };
+
+    const resolver = new TargetResolverService(engine);
+    const result = resolver.resolveTargetFromInput(
+        { type: 'EDGE-set-rotation', id: 'set-rotation' },
+        'target',
+        bone,
+        null,
+        { fallbackToSelfWhenUnset: false }
+    );
+
+    assert.equal(result.resolved, bone);
+});
+
 test('3rd person camera node activates cameras resolved from prefab hierarchies', async () => {
     const { ControllerCameraNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/ControllerCameraNodeExecutionService.js');
 

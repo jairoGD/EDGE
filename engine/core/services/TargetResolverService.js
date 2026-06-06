@@ -15,14 +15,14 @@ export class TargetResolverService {
         if (type === 'EDGE-3rd-person-camera') {
             if (field === 'target') return 'camera';
             if (field === 'player') return 'mesh';
-            if (field === 'relativeBy') return 'mesh';
+            if (field === 'relativeBy') return 'transform';
         }
         if (type === 'EDGE-character-controller') {
             if (field === 'target') return 'character';
-            if (field === 'relativeBy') return 'mesh';
+            if (field === 'relativeBy') return 'transform';
         }
         if (type === 'EDGE-mouse-look') {
-            if (field === 'target') return 'mesh';
+            if (field === 'target') return 'transform';
             if (field === 'camera') return 'camera';
         }
 
@@ -47,6 +47,14 @@ export class TargetResolverService {
             'EDGE-set-position',
             'EDGE-set-rotation',
             'EDGE-set-scale',
+            'EDGE-is-moving',
+            'EDGE-motion-sensor'
+        ]);
+        if (transformTargetTypes.has(type) && (field === 'target' || field === 'targetName' || field === 'origin')) {
+            return 'transform';
+        }
+
+        const meshTargetTypes = new Set([
             'EDGE-set-visibility',
             'EDGE-set-active',
             'EDGE-set-dynamics',
@@ -54,11 +62,9 @@ export class TargetResolverService {
             'EDGE-set-color',
             'EDGE-3d-text',
             'EDGE-replace-mesh',
-            'EDGE-is-moving',
-            'EDGE-motion-sensor',
             'EDGE-raycast'
         ]);
-        if (transformTargetTypes.has(type) && (field === 'target' || field === 'targetName' || field === 'origin')) {
+        if (meshTargetTypes.has(type) && (field === 'target' || field === 'targetName' || field === 'origin')) {
             return 'mesh';
         }
 
@@ -91,6 +97,7 @@ export class TargetResolverService {
         if (Array.isArray(targetValue)) return targetValue.length > 0;
         if (typeof targetValue === 'object') {
             if (!targetValue) return false;
+            if (targetValue.isBone || targetValue.isObject3D || typeof targetValue.getWorldPosition === 'function') return true;
             if (targetValue.uuid) return true;
             if (targetValue.name && typeof targetValue.name === 'string') return targetValue.name.trim() !== '';
             if (targetValue.mesh || targetValue.body) return true;
@@ -139,7 +146,12 @@ export class TargetResolverService {
 
         if (typeof targetName === 'object') {
             if (!targetName) return fallbackTarget;
+            const capability = String(options.capability || options.requiredCapability || '').trim().toLowerCase();
+            const wantsDirectTransform = capability === 'transform' || capability === 'object3d';
             if (targetName.isBone) return targetName;
+            if (wantsDirectTransform && (targetName.isObject3D || typeof targetName.getWorldPosition === 'function')) {
+                return targetName;
+            }
             if (targetName.userData && targetName.userData.gameObject) {
                 return targetName.userData.gameObject;
             }
@@ -169,6 +181,7 @@ export class TargetResolverService {
 
     resolveTargetFromInput(node, fieldId, targetValue, index, options = {}) {
         const fallbackToSelfWhenUnset = options.fallbackToSelfWhenUnset !== false;
+        const capability = this.inferTargetCapability(node, fieldId, options);
         const fallbackTarget = Object.prototype.hasOwnProperty.call(options, 'fallbackTarget')
             ? options.fallbackTarget
             : null;
@@ -180,9 +193,10 @@ export class TargetResolverService {
             selfTarget: options.selfTarget,
             selfToken: options.selfToken || '[Self]',
             cameraToken: options.cameraToken || '@camera',
-            cameraTargetFactory: options.cameraTargetFactory
+            cameraTargetFactory: options.cameraTargetFactory,
+            capability
         });
-        const resolved = this.applyTargetCapability(rawResolved || targetValue, node, fieldId, options) || rawResolved;
+        const resolved = this.applyTargetCapability(rawResolved || targetValue, node, fieldId, { ...options, capability }) || rawResolved;
 
         const hint = typeof targetValue === 'string' && targetValue.trim()
             ? targetValue.trim()

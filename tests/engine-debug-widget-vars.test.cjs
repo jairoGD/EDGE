@@ -148,3 +148,19 @@ test('Engine target seed normalization preserves explicit bone references', asyn
 
     assert.deepEqual(seeds, [bone]);
 });
+
+test('Engine target capabilities treat bones as transform targets, not mesh targets', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const bone = {
+        name: 'spine',
+        isBone: true,
+        isObject3D: true,
+        updateMatrixWorld() {},
+        getWorldPosition() {}
+    };
+
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'transform'), true);
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'object3d'), true);
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'mesh'), false);
+});

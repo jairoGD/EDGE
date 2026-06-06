@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
-import { TargetResolverService } from './services/TargetResolverService.js?v=4';
+import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
@@ -17,7 +17,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=5';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=6';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -2259,12 +2259,12 @@ export class LogicRunner {
         code += `const EDGE = engine.EDGE;\n`;
         code += `const input = engine.input;\n`;
         code += `const self = gameObject;\n`;
-        code += `const __resolveTarget = (targetValue, allowSelfFallback = true) => {\n`;
+        code += `const __resolveTarget = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
         code += `    const fallbackTarget = allowSelfFallback ? self : null;\n`;
         code += `    if (targetValue === undefined || targetValue === null) return fallbackTarget;\n`;
         code += `    if (Array.isArray(targetValue)) {\n`;
         code += `        for (let i = 0; i < targetValue.length; i++) {\n`;
-        code += `            const resolved = __resolveTarget(targetValue[i], false);\n`;
+        code += `            const resolved = __resolveTarget(targetValue[i], false, capability);\n`;
         code += `            if (resolved) return resolved;\n`;
         code += `        }\n`;
         code += `        return fallbackTarget;\n`;
@@ -2280,6 +2280,9 @@ export class LogicRunner {
         code += `    }\n`;
         code += `    if (typeof targetValue === "object") {\n`;
         code += `        if (!targetValue) return fallbackTarget;\n`;
+        code += `        const normalizedCapability = capability == null ? "" : String(capability).trim().toLowerCase();\n`;
+        code += `        const wantsDirectTransform = normalizedCapability === "transform" || normalizedCapability === "object3d";\n`;
+        code += `        if (targetValue.isBone || (wantsDirectTransform && (targetValue.isObject3D || typeof targetValue.getWorldPosition === "function"))) return targetValue;\n`;
         code += `        if (targetValue.uuid) {\n`;
         code += `            const found = typeof engine.getGameObjectByUUID === "function" ? engine.getGameObjectByUUID(targetValue.uuid) : null;\n`;
         code += `            return found || fallbackTarget;\n`;
@@ -2292,13 +2295,13 @@ export class LogicRunner {
         code += `                return found || fallbackTarget;\n`;
         code += `            }\n`;
         code += `        }\n`;
-        code += `        if (targetValue.mesh || targetValue.body) return targetValue;\n`;
+        code += `        if (targetValue.mesh || targetValue.body || targetValue.isObject3D || typeof targetValue.getWorldPosition === "function") return targetValue;\n`;
         code += `        return fallbackTarget;\n`;
         code += `    }\n`;
         code += `    return fallbackTarget;\n`;
         code += `};\n`;
         code += `const __resolveTargetWithCapability = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
-        code += `    const rawTarget = __resolveTarget(targetValue, allowSelfFallback);\n`;
+        code += `    const rawTarget = __resolveTarget(targetValue, allowSelfFallback, capability);\n`;
         code += `    const requiredCapability = capability == null ? "" : String(capability).trim();\n`;
         code += `    if (!requiredCapability || !engine || typeof engine.resolveGameObjectTarget !== "function") return rawTarget;\n`;
         code += `    return engine.resolveGameObjectTarget(rawTarget || targetValue, { capability: requiredCapability }) || rawTarget;\n`;
@@ -2311,7 +2314,7 @@ export class LogicRunner {
         code += `        if (!targetValue) return false;\n`;
         code += `        if (targetValue.uuid) return true;\n`;
         code += `        if (targetValue.name && typeof targetValue.name === "string") return targetValue.name.trim() !== "";\n`;
-        code += `        if (targetValue.mesh || targetValue.body) return true;\n`;
+        code += `        if (targetValue.mesh || targetValue.body || targetValue.isObject3D || typeof targetValue.getWorldPosition === "function") return true;\n`;
         code += `        return false;\n`;
         code += `    }\n`;
         code += `    return false;\n`;
@@ -2557,6 +2560,7 @@ export class LogicRunner {
                 if (Array.isArray(targetValue)) return targetValue.length > 0;
                 if (typeof targetValue === 'object') {
                     if (!targetValue) return false;
+                    if (targetValue.isBone || targetValue.isObject3D || typeof targetValue.getWorldPosition === 'function') return true;
                     if (targetValue.uuid) return true;
                     if (targetValue.name && typeof targetValue.name === 'string') return targetValue.name.trim() !== '';
                     if (targetValue.mesh || targetValue.body) return true;
@@ -2582,7 +2586,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "mesh");
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
         EDGE.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -2695,7 +2699,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "mesh");
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         target._rotationLockYRequested = true;
         EDGE.rotate(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -4362,16 +4366,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     const moveVector = new THREE.Vector3();
 
     // 2D Movement Calculation (Proj)
-    let relTo = __resolveTargetWithCapability(${relObj}, ${allowRelativeFallback}, "mesh");
+    let relTo = __resolveTargetWithCapability(${relObj}, ${allowRelativeFallback}, "transform");
+    const relObject3D = relTo ? (relTo.mesh || ((relTo.isObject3D || typeof relTo.getWorldPosition === "function") ? relTo : null)) : null;
     
-    if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
+    if (relObject3D && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
         const camDir = new THREE.Vector3();
-        relTo.mesh.getWorldDirection(camDir);
+        relObject3D.getWorldDirection(camDir);
         camDir.negate();
         // NO NEGATE: Camera already points in the look direction (local -Z)
         const fwd2d = camDir.clone(); fwd2d.y = 0;
         if (fwd2d.lengthSq() < 0.001) {
-            const upProj = new THREE.Vector3(0,1,0).applyQuaternion(relTo.mesh.quaternion);
+            const upProj = new THREE.Vector3(0,1,0).applyQuaternion(relObject3D.quaternion);
             fwd2d.copy(upProj); fwd2d.y = 0;
         }
         fwd2d.normalize();
@@ -5002,6 +5007,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
+            getTargetObject3D: (target) => this._getTargetObject3D(target),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }

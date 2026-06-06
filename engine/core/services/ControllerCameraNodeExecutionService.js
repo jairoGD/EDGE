@@ -29,17 +29,20 @@ export class ControllerCameraNodeExecutionService {
 
             const relObjStr = runtime.resolveData(node, 'relativeBy');
             const relTo = runtime.resolveTargetFromInput(node, 'relativeBy', relObjStr, false);
+            const relObject3D = runtime && typeof runtime.getTargetObject3D === 'function'
+                ? runtime.getTargetObject3D(relTo)
+                : (relTo && relTo.mesh ? relTo.mesh : (relTo && relTo.isObject3D ? relTo : null));
 
-            if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
+            if (relObject3D && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
                 const camFwd = new THREERef.Vector3();
-                relTo.mesh.getWorldDirection(camFwd);
+                relObject3D.getWorldDirection(camFwd);
                 camFwd.negate();
 
                 const fwd2d = camFwd.clone();
                 fwd2d.y = 0;
 
                 if (fwd2d.lengthSq() < 0.001) {
-                    const camUp = new THREERef.Vector3(0, 1, 0).applyQuaternion(relTo.mesh.quaternion);
+                    const camUp = new THREERef.Vector3(0, 1, 0).applyQuaternion(relObject3D.quaternion);
                     fwd2d.copy(camUp);
                     fwd2d.y = 0;
                 }

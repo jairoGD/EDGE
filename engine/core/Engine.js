@@ -26,7 +26,7 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=222';
+import { LogicRunner } from './LogicRunner.js?v=223';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
@@ -1230,11 +1230,19 @@ export class Engine {
     _gameObjectMatchesCapability(gameObject, capability = '') {
         if (!gameObject) return false;
         const normalizedCapability = String(capability || '').trim().toLowerCase();
+        const isObject3DLike = !!(
+            gameObject.isBone === true
+            || gameObject.isObject3D === true
+            || typeof gameObject.updateMatrixWorld === 'function'
+            || typeof gameObject.getWorldPosition === 'function'
+        );
+        const hasTransform = !!(gameObject.mesh || isObject3DLike);
         if (!normalizedCapability || normalizedCapability === 'object' || normalizedCapability === 'gameobject') {
-            return !!(gameObject.mesh || gameObject.body || gameObject.cameraComponent || Array.isArray(gameObject.children));
+            return !!(hasTransform || gameObject.body || gameObject.cameraComponent || Array.isArray(gameObject.children));
         }
         if (normalizedCapability === 'camera') return this._isCameraGameObject(gameObject);
-        if (normalizedCapability === 'mesh' || normalizedCapability === 'transform') return !!gameObject.mesh;
+        if (normalizedCapability === 'mesh') return !!gameObject.mesh;
+        if (normalizedCapability === 'transform' || normalizedCapability === 'object3d') return hasTransform;
         if (normalizedCapability === 'body' || normalizedCapability === 'physics') return !!gameObject.body;
         if (normalizedCapability === 'character-strict') {
             return !!(
@@ -1285,7 +1293,7 @@ export class Engine {
                 }
                 return;
             }
-            if (value.isBone === true || value.isObject3D === true) {
+            if (value.isBone === true || value.isObject3D === true || typeof value.getWorldPosition === 'function') {
                 seeds.push(value);
                 return;
             }
