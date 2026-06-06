@@ -106,8 +106,8 @@ export function createInspectorRebuildController(options = {}) {
     function buildRenderSubTabsHtml(activeTab) {
         const normalizedActiveTab = normalizeRenderSubTab(activeTab);
         const tabs = [
-            { key: 'model', label: 'Model' },
-            { key: 'material', label: 'Material' },
+            { key: 'model', label: 'Geometry' },
+            { key: 'material', label: 'Shader' },
             { key: 'texture', label: 'Texture' }
         ];
         return `

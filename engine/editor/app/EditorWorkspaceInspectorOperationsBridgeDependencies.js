@@ -35,7 +35,7 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=3';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=7';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=8';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=2';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
