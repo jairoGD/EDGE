@@ -127,6 +127,17 @@ const DATABASE_ASSET_FIELD_CONFIGS = Object.freeze({
     })
 });
 
+const DATABASE_INTERNAL_FIELD_NAMES = Object.freeze(['id']);
+const DATABASE_REQUIRED_FIELD_DEFINITIONS = Object.freeze([
+    Object.freeze({ name: 'name', type: 'String' })
+]);
+const DATABASE_RESERVED_FIELD_NAMES = Object.freeze([
+    ...DATABASE_INTERNAL_FIELD_NAMES,
+    ...DATABASE_REQUIRED_FIELD_DEFINITIONS.map((field) => field.name),
+    'itemId',
+    'itemid'
+]);
+
 function getWindowRef() {
     return typeof window !== 'undefined' ? window : globalThis.window;
 }
@@ -376,12 +387,28 @@ function ensureSequentialIds(items) {
     });
 }
 
+function isReservedDatabaseFieldName(name) {
+    const normalized = String(name || '').trim().toLowerCase();
+    return DATABASE_RESERVED_FIELD_NAMES.some((reserved) => String(reserved).toLowerCase() === normalized);
+}
+
+function ensureRequiredItemFields(item) {
+    if (!isPlainObject(item)) return;
+    if (Object.prototype.hasOwnProperty.call(item, 'itemId')) delete item.itemId;
+    if (Object.prototype.hasOwnProperty.call(item, 'itemid')) delete item.itemid;
+    if (item.name === undefined || item.name === null) {
+        item.name = '';
+    } else {
+        item.name = String(item.name);
+    }
+}
+
 function inferSchema(items) {
     const fieldMap = new Map();
     (Array.isArray(items) ? items : []).forEach((item) => {
         if (!isPlainObject(item)) return;
         Object.keys(item).forEach((key) => {
-            if (key === 'id') return;
+            if (isReservedDatabaseFieldName(key)) return;
             const inferredType = inferFieldType(item[key]);
             if (!fieldMap.has(key)) {
                 fieldMap.set(key, { name: key, type: inferredType });
@@ -402,7 +429,7 @@ function normalizeSchema(schema) {
 
     schema.forEach((field) => {
         const rawName = String(field && field.name ? field.name : '').trim();
-        if (!rawName || rawName === 'id' || usedNames.has(rawName)) return;
+        if (!rawName || isReservedDatabaseFieldName(rawName) || usedNames.has(rawName)) return;
         usedNames.add(rawName);
         normalized.push({
             name: rawName,
@@ -419,6 +446,7 @@ function normalizeItemsToSchema(state) {
 
     state.items.forEach((item) => {
         if (!isPlainObject(item)) return;
+        ensureRequiredItemFields(item);
 
         state.schema.forEach((field) => {
             if (!Object.prototype.hasOwnProperty.call(item, field.name)) {
@@ -429,10 +457,23 @@ function normalizeItemsToSchema(state) {
         });
 
         Object.keys(item).forEach((key) => {
-            if (key === 'id') return;
+            if (isReservedDatabaseFieldName(key)) return;
             const exists = state.schema.some((field) => field.name === key);
             if (!exists) delete item[key];
         });
+
+        const orderedItem = {};
+        DATABASE_INTERNAL_FIELD_NAMES.forEach((key) => {
+            if (Object.prototype.hasOwnProperty.call(item, key)) orderedItem[key] = item[key];
+        });
+        DATABASE_REQUIRED_FIELD_DEFINITIONS.forEach((field) => {
+            orderedItem[field.name] = item[field.name];
+        });
+        state.schema.forEach((field) => {
+            orderedItem[field.name] = item[field.name];
+        });
+        Object.keys(item).forEach((key) => delete item[key]);
+        Object.assign(item, orderedItem);
     });
 }
 
@@ -639,7 +680,7 @@ function createMainEditorState(panel) {
 function validateFieldRename(state, fieldIndex, nextName) {
     const trimmed = String(nextName || '').trim();
     if (!trimmed) return { valid: false, message: 'Field name cannot be empty.' };
-    if (trimmed === 'id') return { valid: false, message: 'Field name "id" is reserved.' };
+    if (isReservedDatabaseFieldName(trimmed)) return { valid: false, message: `Field "${trimmed}" is required and cannot be edited here.` };
     const duplicateIndex = state.schema.findIndex((field, index) => index !== fieldIndex && field.name === trimmed);
     if (duplicateIndex !== -1) return { valid: false, message: `Field "${trimmed}" already exists.` };
     return { valid: true, name: trimmed };
@@ -773,6 +814,63 @@ function renderDatabaseEditorPanel(panel) {
         if (typeof runtime.refreshFields === 'function') runtime.refreshFields();
     };
 
+    const moveItem = (fromIndex, delta) => {
+        if (fromIndex < 0 || fromIndex >= state.items.length) return;
+        const toIndex = fromIndex + delta;
+        if (toIndex < 0 || toIndex >= state.items.length) return;
+        const [item] = state.items.splice(fromIndex, 1);
+        state.items.splice(toIndex, 0, item);
+        state.selectedIndex = toIndex;
+        markDirty();
+        renderAll();
+    };
+
+    const deleteItem = async (itemIndex) => {
+        if (itemIndex < 0 || itemIndex >= state.items.length) return;
+        const item = state.items[itemIndex];
+        const itemName = getItemDisplayName(item, state.schema);
+        const modal = getEditorModal();
+        const shouldDelete = modal && typeof modal.confirm === 'function'
+            ? await modal.confirm('Delete Item', `Delete item "${itemName}"?`, true)
+            : true;
+        if (!shouldDelete) return;
+
+        state.items.splice(itemIndex, 1);
+        if (state.selectedIndex >= state.items.length) state.selectedIndex = state.items.length - 1;
+        if (state.selectedIndex < 0) state.selectedIndex = 0;
+        markDirty();
+        renderAll();
+    };
+
+    const showItemContextMenu = (event, itemIndex) => {
+        if (!windowRef || typeof windowRef.showContextMenu !== 'function') return;
+        state.selectedIndex = itemIndex;
+        renderAll();
+        windowRef.showContextMenu(event, [
+            {
+                label: 'Delete',
+                action: () => {
+                    deleteItem(itemIndex);
+                }
+            },
+            { separator: true },
+            {
+                label: 'Move Up',
+                disabled: itemIndex <= 0,
+                action: () => {
+                    moveItem(itemIndex, -1);
+                }
+            },
+            {
+                label: 'Move Down',
+                disabled: itemIndex >= state.items.length - 1,
+                action: () => {
+                    moveItem(itemIndex, 1);
+                }
+            }
+        ]);
+    };
+
     const renderItemList = () => {
         listContainer.innerHTML = '';
         const filteredItems = state.items.filter((item) => matchesSearch(item, state.schema, state.searchTerm));
@@ -809,6 +907,9 @@ function renderDatabaseEditorPanel(panel) {
             row.onclick = () => {
                 state.selectedIndex = actualIndex;
                 renderAll();
+            };
+            row.oncontextmenu = (event) => {
+                showItemContextMenu(event, actualIndex);
             };
             listContainer.appendChild(row);
         });
@@ -1220,9 +1321,13 @@ function renderDatabaseEditorPanel(panel) {
         `;
         detailContainer.appendChild(idRow);
 
+        DATABASE_REQUIRED_FIELD_DEFINITIONS.forEach((field) => {
+            detailContainer.appendChild(renderFieldEditor(field, item));
+        });
+
         if (!state.schema.length) {
             const noFields = document.createElement('div');
-            noFields.textContent = 'No editable fields yet. Use "Edit Fields" to add one.';
+            noFields.textContent = 'No custom fields yet. Use "Edit Fields" to add one.';
             Object.assign(noFields.style, {
                 padding: '12px',
                 border: '1px dashed var(--editor-border)',
@@ -1251,7 +1356,10 @@ function renderDatabaseEditorPanel(panel) {
         if (!state.openFilePath) return;
         normalizeItemsToSchema(state);
         const nextId = state.items.reduce((maxValue, item) => Math.max(maxValue, Number(item && item.id) || 0), -1) + 1;
-        const nextItem = { id: nextId };
+        const nextItem = {
+            id: nextId,
+            name: `Item ${nextId}`
+        };
         state.schema.forEach((field) => {
             nextItem[field.name] = cloneValue(defaultValueForType(field.type));
         });
@@ -1420,6 +1528,16 @@ function renderDatabaseFieldsPanel(panel) {
         refreshViews();
     };
 
+    const moveFieldAt = (fieldIndex, delta) => {
+        const state = getActiveState();
+        if (!state || !state.schema[fieldIndex]) return;
+        const toIndex = fieldIndex + delta;
+        if (toIndex < 0 || toIndex >= state.schema.length) return;
+        const [field] = state.schema.splice(fieldIndex, 1);
+        state.schema.splice(toIndex, 0, field);
+        refreshViews();
+    };
+
     const renderFields = () => {
         const state = getActiveState();
         content.innerHTML = '';
@@ -1537,9 +1655,24 @@ function renderDatabaseFieldsPanel(panel) {
                 if (!windowRef || typeof windowRef.showContextMenu !== 'function') return;
                 windowRef.showContextMenu(event, [
                     {
-                        label: 'Remove Field',
+                        label: 'Delete',
                         action: () => {
                             removeFieldAt(fieldIndex);
+                        }
+                    },
+                    { separator: true },
+                    {
+                        label: 'Move Up',
+                        disabled: fieldIndex <= 0,
+                        action: () => {
+                            moveFieldAt(fieldIndex, -1);
+                        }
+                    },
+                    {
+                        label: 'Move Down',
+                        disabled: fieldIndex >= state.schema.length - 1,
+                        action: () => {
+                            moveFieldAt(fieldIndex, 1);
                         }
                     }
                 ]);

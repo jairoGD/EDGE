@@ -1532,9 +1532,7 @@ export function createAssetDirectoryController(options = {}) {
 
     function getCategoryCreateMenuItems(categoryName, targetPath) {
         const normalizedCategory = String(categoryName || '').trim().toLowerCase();
-        const menuItems = [
-            { label: 'New Folder', action: () => windowRef.uiCreateFolder && windowRef.uiCreateFolder(targetPath) }
-        ];
+        const menuItems = [];
 
         if (normalizedCategory === 'materials') {
             menuItems.push({ label: 'New Material', action: () => windowRef.uiAddMaterial && windowRef.uiAddMaterial(targetPath) });
@@ -1548,6 +1546,7 @@ export function createAssetDirectoryController(options = {}) {
             menuItems.push({ label: 'New Database', action: () => windowRef.uiAddDatabase && windowRef.uiAddDatabase(targetPath) });
         }
 
+        menuItems.push({ label: 'New Folder', action: () => windowRef.uiCreateFolder && windowRef.uiCreateFolder(targetPath) });
         return menuItems;
     }
 
