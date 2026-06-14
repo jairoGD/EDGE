@@ -159,32 +159,31 @@ const myItem = EDGE.createWidgetFromTemplate('InventoryItemTemplate', {
 
 ## 6. Functional Example: Interactive Inventory System
 
-This example generates a functional inventory. It uses the `State` object to store persistent data (the items), dynamically populates a `grid-layout` with `button` widgets, and handles clicks properly to equip or use items.
+This example generates a functional inventory grid that is 100% plug-and-play. It uses a "Loot Item" button to dynamically add items to the inventory state and visually updates the specific grid slot in real-time.
 
 ```js
 function start() {
     // 1. Initialize persistent state
     if (!State.inventory) {
         State.inventory = [
-            "Health Potion", "Mana Potion", "Iron Sword", "Empty", "Empty", "Empty"
+            "Health Potion", "Empty", "Empty", "Empty", "Empty", "Empty"
         ];
     }
 
     // 2. Create the base window (Panel)
     const mainWindow = EDGE.createWidget({
         type: 'panel', logicName: 'InventoryWindow',
-        x: 300, y: 150, width: 400, height: 350,
+        x: 300, y: 150, width: 400, height: 420,
         backgroundColor: '#1e1e24'
     });
-    EDGE.setWidgetColor(mainWindow, 'backgroundColor', '#1e1e24');
-
+    
     // 3. Create a Title (Label)
     const title = EDGE.createWidget({
         type: 'label', text: "PLAYER INVENTORY",
         x: 0, y: 10, width: 400, height: 40,
         parent: mainWindow
     });
-    EDGE.setWidgetColor(title, 'color', '#f2b53a'); // Golden text
+    EDGE.setWidgetColor(title, 'color', '#f2b53a');
     
     // 4. Create a Grid Layout
     const grid = EDGE.createWidget({
@@ -200,40 +199,62 @@ function start() {
     for(let i = 0; i < State.inventory.length; i++) {
         const itemName = State.inventory[i];
         const itemBtn = EDGE.createWidget({
-            type: 'button', // Buttons are interactive!
-            logicName: `inv_slot_${i}`,
-            width: 100, height: 80,
-            text: itemName,
+            type: 'button', logicName: `inv_slot_${i}`,
+            width: 100, height: 80, text: itemName,
             parent: grid
         });
         
         // Color items based on content
         if (itemName === "Empty") {
             EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#222222');
-            EDGE.setWidgetColor(itemBtn, 'color', '#555555');
         } else {
             EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#3b475d');
-            EDGE.setWidgetColor(itemBtn, 'color', '#ffffff');
         }
     }
+    
+    // 6. Create a Loot Button to dynamically add items
+    const lootBtn = EDGE.createWidget({
+        type: 'button', logicName: 'btn_loot_item',
+        x: 100, y: 340, width: 200, height: 40,
+        text: "Loot Random Item",
+        parent: mainWindow
+    });
+    EDGE.setWidgetColor(lootBtn, 'backgroundColor', '#2ecc71');
 }
 
-// 6. Handle clicks on the generated buttons
+// 7. Handle clicks on the generated buttons
 function onGUIClick(guiEvent) {
     if (!guiEvent) return;
     
+    // Handle Looting
+    if (guiEvent.logicName === 'btn_loot_item') {
+        // Find first empty slot
+        const emptyIndex = State.inventory.indexOf("Empty");
+        if (emptyIndex !== -1) {
+            State.inventory[emptyIndex] = "Magic Sword"; // Add item
+            
+            // Update the UI slot directly
+            const slotWidget = `inv_slot_${emptyIndex}`;
+            EDGE.setWidgetText(slotWidget, "Magic Sword");
+            EDGE.setWidgetColor(slotWidget, 'backgroundColor', '#3b475d');
+            EDGE.log("Looted a Magic Sword!");
+        } else {
+            EDGE.log("Inventory is full!");
+        }
+    }
+    
+    // Handle Consuming/Equipping from slots
     if (guiEvent.logicName.startsWith('inv_slot_')) {
-        // Extract the index from the logic name
-        const indexStr = guiEvent.logicName.replace('inv_slot_', '');
-        const index = parseInt(indexStr, 10);
-        
+        const index = parseInt(guiEvent.logicName.replace('inv_slot_', ''), 10);
         const clickedItem = State.inventory[index];
         
         if (clickedItem !== "Empty") {
             EDGE.log(`Player used: ${clickedItem}`);
-            // Logic to consume item can go here
-        } else {
-            EDGE.log("Clicked on an empty slot.");
+            
+            // Clear the slot
+            State.inventory[index] = "Empty";
+            EDGE.setWidgetText(guiEvent.logicName, "Empty");
+            EDGE.setWidgetColor(guiEvent.logicName, 'backgroundColor', '#222222');
         }
     }
 }
@@ -241,9 +262,9 @@ function onGUIClick(guiEvent) {
 
 ---
 
-## 7. Functional Example: Charge Bar & Keyboard Input
+## 7. Functional Example: Pure GUI Charge Bar
 
-This example demonstrates how to bridge the `update()` loop with UI manipulation. It creates a `progress-bar` and listens for keyboard input to fill or deplete it in real-time.
+This example creates a fully plug-and-play charge bar without any external dependencies or Input configuration. It places clickable buttons on the screen to physically charge and discharge the progress bar.
 
 ```js
 function start() {
@@ -259,26 +280,36 @@ function start() {
         progressFillMode: 'linear', progressDirection: 'left-to-right'
     });
 
-    // 3. Create an instructional label
-    EDGE.createWidget({
-        type: 'label', logicName: 'InstructionLabel',
-        x: 50, y: 15, width: 300, height: 30,
-        text: "Press [Charge] to fill, [Discharge] to deplete."
+    // 3. Create interactive Charge Button
+    const chargeBtn = EDGE.createWidget({
+        type: 'button', logicName: 'btn_charge',
+        x: 50, y: 100, width: 140, height: 40,
+        text: "Charge (+10)"
     });
+    EDGE.setWidgetColor(chargeBtn, 'backgroundColor', '#2ecc71');
+
+    // 4. Create interactive Discharge Button
+    const dischargeBtn = EDGE.createWidget({
+        type: 'button', logicName: 'btn_discharge',
+        x: 210, y: 100, width: 140, height: 40,
+        text: "Discharge (-10)"
+    });
+    EDGE.setWidgetColor(dischargeBtn, 'backgroundColor', '#e74c3c');
 }
 
-function update() {
+// 5. Handle GUI Clicks to mutate state and update the bar visually
+function onGUIClick(guiEvent) {
+    if (!guiEvent) return;
+    
     let changed = false;
 
-    // Presumes 'Charge' and 'Discharge' are mapped actions in the Input Settings
-    // For standard tests, you could use Input.pressed('Jump')
-    if (Input.pressed('Charge') || Input.down('Charge')) {
-        State.chargeValue += 1;
+    if (guiEvent.logicName === 'btn_charge') {
+        State.chargeValue += 10;
         changed = true;
     }
     
-    if (Input.pressed('Discharge') || Input.down('Discharge')) {
-        State.chargeValue -= 1;
+    if (guiEvent.logicName === 'btn_discharge') {
+        State.chargeValue -= 10;
         changed = true;
     }
 
@@ -286,7 +317,7 @@ function update() {
         // Clamp value between 0 and 100
         State.chargeValue = Math.max(0, Math.min(100, State.chargeValue));
         
-        // Push the new value to the GUI Widget dynamically
+        // Push the new value to the GUI Widget dynamically (value requires normalized 0.0 to 1.0)
         EDGE.setProgressBarWidgetPercent('MagicChargeBar', State.chargeValue / 100);
     }
 }
