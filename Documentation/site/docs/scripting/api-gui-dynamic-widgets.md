@@ -157,71 +157,137 @@ const myItem = EDGE.createWidgetFromTemplate('InventoryItemTemplate', {
 
 ---
 
-## 6. Comprehensive Example: Procedural Inventory UI
+## 6. Functional Example: Interactive Inventory System
 
-If you need to write a script that generates a complex UI interface dynamically and handles its events, follow this pattern:
+This example generates a functional inventory. It uses the `State` object to store persistent data (the items), dynamically populates a `grid-layout` with `button` widgets, and handles clicks properly to equip or use items.
 
 ```js
 function start() {
-    // 1. Create the base window (Panel)
+    // 1. Initialize persistent state
+    if (!State.inventory) {
+        State.inventory = [
+            "Health Potion", "Mana Potion", "Iron Sword", "Empty", "Empty", "Empty"
+        ];
+    }
+
+    // 2. Create the base window (Panel)
     const mainWindow = EDGE.createWidget({
-        type: 'panel',
-        logicName: 'InventoryWindow',
-        x: 300, y: 150, width: 400, height: 400,
+        type: 'panel', logicName: 'InventoryWindow',
+        x: 300, y: 150, width: 400, height: 350,
         backgroundColor: '#1e1e24'
     });
     EDGE.setWidgetColor(mainWindow, 'backgroundColor', '#1e1e24');
 
-    // 2. Create a Title (Label)
+    // 3. Create a Title (Label)
     const title = EDGE.createWidget({
-        type: 'label',
+        type: 'label', text: "PLAYER INVENTORY",
         x: 0, y: 10, width: 400, height: 40,
-        text: "PLAYER INVENTORY",
         parent: mainWindow
     });
     EDGE.setWidgetColor(title, 'color', '#f2b53a'); // Golden text
     
-    // 3. Create a Grid Layout strictly configured for 4 items per row
+    // 4. Create a Grid Layout
     const grid = EDGE.createWidget({
-        type: 'grid-layout',
-        logicName: 'InventoryGrid',
+        type: 'grid-layout', logicName: 'InventoryGrid',
         x: 20, y: 60, width: 360, height: 260,
-        gridConstraint: 'fixed-columns',
-        gridConstraintCount: 4,
-        gridPadding: [10, 10, 10, 10],
-        gridSpacing: [8, 8],
+        gridConstraint: 'fixed-columns', gridConstraintCount: 3,
+        gridPadding: [10, 10, 10, 10], gridSpacing: [8, 8],
         parent: mainWindow
     });
-    EDGE.setWidgetColor(grid, 'backgroundColor', '#111115'); // Darker inner background
+    EDGE.setWidgetColor(grid, 'backgroundColor', '#111115');
     
-    // 4. Populate the Grid procedurally
-    for(let i = 0; i < 16; i++) {
-        const itemBox = EDGE.createWidget({
+    // 5. Populate the Grid with items from State
+    for(let i = 0; i < State.inventory.length; i++) {
+        const itemName = State.inventory[i];
+        const itemBtn = EDGE.createWidget({
             type: 'button', // Buttons are interactive!
             logicName: `inv_slot_${i}`,
-            width: 70, height: 70,
-            text: `Slot ${i}`,
-            parent: grid // Attaching to grid handles positioning automatically!
+            width: 100, height: 80,
+            text: itemName,
+            parent: grid
         });
-        EDGE.setWidgetColor(itemBox, 'backgroundColor', '#333333');
+        
+        // Color items based on content
+        if (itemName === "Empty") {
+            EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#222222');
+            EDGE.setWidgetColor(itemBtn, 'color', '#555555');
+        } else {
+            EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#3b475d');
+            EDGE.setWidgetColor(itemBtn, 'color', '#ffffff');
+        }
     }
-    
-    // 5. Create a slider to control window opacity
-    const opacitySlider = EDGE.createWidget({
-        type: 'slider',
-        logicName: 'WindowOpacitySlider',
-        x: 100, y: 340, width: 200, height: 20,
-        minValue: 0.1, maxValue: 1.0, value: 1.0,
-        parent: mainWindow
-    });
 }
 
+// 6. Handle clicks on the generated buttons
 function onGUIClick(guiEvent) {
     if (!guiEvent) return;
     
-    // Intercept clicks dynamically generated buttons
     if (guiEvent.logicName.startsWith('inv_slot_')) {
-        EDGE.log(`Player clicked on ${guiEvent.logicName}!`);
+        // Extract the index from the logic name
+        const indexStr = guiEvent.logicName.replace('inv_slot_', '');
+        const index = parseInt(indexStr, 10);
+        
+        const clickedItem = State.inventory[index];
+        
+        if (clickedItem !== "Empty") {
+            EDGE.log(`Player used: ${clickedItem}`);
+            // Logic to consume item can go here
+        } else {
+            EDGE.log("Clicked on an empty slot.");
+        }
+    }
+}
+```
+
+---
+
+## 7. Functional Example: Charge Bar & Keyboard Input
+
+This example demonstrates how to bridge the `update()` loop with UI manipulation. It creates a `progress-bar` and listens for keyboard input to fill or deplete it in real-time.
+
+```js
+function start() {
+    // 1. Initialize logic state
+    if (State.chargeValue == null) State.chargeValue = 0;
+
+    // 2. Create the Progress Bar widget
+    EDGE.createWidget({
+        type: 'progress-bar', logicName: 'MagicChargeBar',
+        x: 50, y: 50, width: 300, height: 30,
+        minValue: 0, maxValue: 100, value: State.chargeValue,
+        fillColor: '#8a2be2', backgroundColor: '#2c3e50',
+        progressFillMode: 'linear', progressDirection: 'left-to-right'
+    });
+
+    // 3. Create an instructional label
+    EDGE.createWidget({
+        type: 'label', logicName: 'InstructionLabel',
+        x: 50, y: 15, width: 300, height: 30,
+        text: "Press [Charge] to fill, [Discharge] to deplete."
+    });
+}
+
+function update() {
+    let changed = false;
+
+    // Presumes 'Charge' and 'Discharge' are mapped actions in the Input Settings
+    // For standard tests, you could use Input.pressed('Jump')
+    if (Input.pressed('Charge') || Input.down('Charge')) {
+        State.chargeValue += 1;
+        changed = true;
+    }
+    
+    if (Input.pressed('Discharge') || Input.down('Discharge')) {
+        State.chargeValue -= 1;
+        changed = true;
+    }
+
+    if (changed) {
+        // Clamp value between 0 and 100
+        State.chargeValue = Math.max(0, Math.min(100, State.chargeValue));
+        
+        // Push the new value to the GUI Widget dynamically
+        EDGE.setProgressBarWidgetPercent('MagicChargeBar', State.chargeValue / 100);
     }
 }
 ```
