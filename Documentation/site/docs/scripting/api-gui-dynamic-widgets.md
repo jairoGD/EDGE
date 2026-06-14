@@ -226,7 +226,4 @@ function onGUIClick(guiEvent) {
 }
 ```
 
-> [!WARNING]
-> **Avoid Common Hallucinations:** You **CANNOT** use `onClick: function() {}` inside the `options` object, nor can you use generic DOM methods like `addEventListener('click')`. The `EDGE` API is not HTML DOM. You MUST capture all clicks exclusively through the global `onGUIClick(guiEvent)` script hook.
-
 > **Note on Updates:** In EDGE `.js` scripts, the `onGUIClick(guiEvent)` hook automatically catches clicks on any button or interactive widget, allowing you to route logic based on the `guiEvent.logicName` you defined during widget creation.
