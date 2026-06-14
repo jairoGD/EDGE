@@ -13,13 +13,13 @@ function start() {
         x: 20,
         y: 20,
         width: 300,
-        height: 30,
-        minValue: 0,
-        maxValue: 100,
-        value: 100,
-        fillColor: '#2ecc71',
-        backgroundColor: '#2c3e50'
+        height: 30
     });
+    
+    // Style and initialize the progress bar immediately after creation
+    EDGE.setProgressBarWidgetPercent(hpBar, 1.0);
+    EDGE.setWidgetColor(hpBar, 'fillColor', '#2ecc71');
+    EDGE.setWidgetColor(hpBar, 'backgroundColor', '#2c3e50');
 }
 
 function onGUIClick(guiEvent) {
@@ -54,57 +54,24 @@ Returns a normalized widget reference object (or `null`), which can be used in o
 
 ---
 
-## 2. Type-Specific Options
+## 2. Type-Specific Styling & Content (Post-Creation)
 
-When specifying the `type` property in `EDGE.createWidget`, you can pass specific fields to the `options` object depending on the chosen type.
+IMPORTANT: Specific content properties (like `text`, `value`, or `fillColor`) **CANNOT** be passed inside the `EDGE.createWidget(options)` object. The creation options only handle layout (`x`, `y`, `width`, `height`, etc.). 
+
+To style or set the content of a widget, you MUST use the global setter functions immediately after creation:
 
 ### `'panel'` / `'label'` / `'button'`
-- `text` *(string)*: The initial text.
-
-### `'slider'`
-A draggable slider for controlling numeric values.
-- `minValue` *(number)*: Minimum allowed value. Default `0`.
-- `maxValue` *(number)*: Maximum allowed value. Default `1`.
-- `value` *(number)*: Initial value.
-- `step` *(number)*: The step increment size. `0` for continuous.
-- `fillColor` *(string)*: Color of the filled track.
-- `handleColor` *(string)*: Color of the draggable thumb handle.
+- **Text:** Use `EDGE.setWidgetText(ref, "Your Text")` to set the string.
+- **Text Color:** Use `EDGE.setWidgetColor(ref, 'color', '#ffffff')`.
+- **Background:** Use `EDGE.setWidgetColor(ref, 'backgroundColor', '#000000')`.
 
 ### `'progress-bar'`
-A fillable bar (e.g., health bar, loading bar).
-- `minValue` *(number)*: Default `0`.
-- `maxValue` *(number)*: Default `1`.
-- `value` *(number)*: Initial fill value.
-- `fillColor` *(string)*: Color of the filled progress portion.
-- `progressFillMode` *(string)*: Example `'linear'`, `'radial'`.
-- `progressDirection` *(string)*: Example `'left-to-right'`, `'clockwise'`.
+- **Fill Amount:** Use `EDGE.setProgressBarWidgetPercent(ref, 0.5)` (expects a normalized value from `0.0` to `1.0`).
+- **Colors:** Use `EDGE.setWidgetColor(ref, 'fillColor', '#ff0000')`.
 
-### `'grid-layout'`
-A container that automatically arranges its children in a grid (very useful for inventories).
-- `gridConstraint` *(string)*: Layout constraint logic. Example `'fixed-columns'`, `'fixed-rows'`.
-- `gridConstraintCount` *(number)*: Number of columns or rows. Default `4`.
-- `gridStartAxis` *(string)*: `'horizontal'` or `'vertical'`.
-- `gridPadding` *(number[])*: Array for padding `[top, right, bottom, left]`.
-- `gridSpacing` *(number[])*: Array for spacing `[horizontal, vertical]`.
-- `gridChildAlignment` *(number[])*: Inner alignment of child items. Ex: `[0.5, 0.5]`.
-
-### `'switch'` (or `'checkbox'`, `'toggle'`)
-A toggleable on/off switch.
-- `checked` *(boolean)*: Initial state. Default `false`.
-- `switchAppearance` *(string)*: `'toggle'` or `'checkbox'`.
-- `checkedBackgroundColor` *(string)*: Active background color.
-- `onColor` *(string)* / `offColor` *(string)*: Track colors for ON and OFF states.
-
-### `'text-input'`
-An input field for the player to type text.
-- `placeholder` *(string)*: Hint text when empty.
-- `placeholderColor` *(string)*: Color of the hint text.
-- `maxLength` *(number)*: Maximum characters. `0` means infinite.
-
-### `'dropdown'`
-A selectable dropdown list of options.
-- `activeOptionIndex` *(number)*: Which option is currently selected. Default `-1`.
-- `dropdownArrowColor` *(string)*: Color of the drop arrow icon.
+### `'slider'`
+- **Values:** Use `EDGE.setWidgetValue(ref, 'minValue', 0)` and `EDGE.setWidgetValue(ref, 'maxValue', 100)`.
+- **Current Value:** Use `EDGE.setWidgetValue(ref, 'value', 50)`.
 
 ---
 
@@ -173,26 +140,27 @@ function start() {
     // 2. Create the base window (Panel)
     const mainWindow = EDGE.createWidget({
         type: 'panel', logicName: 'InventoryWindow',
-        x: 300, y: 150, width: 400, height: 420,
-        backgroundColor: '#1e1e24'
+        x: 300, y: 150, width: 400, height: 420
     });
+    EDGE.setWidgetColor(mainWindow, 'backgroundColor', '#1e1e24');
     
     // 3. Create a Title (Label)
     const title = EDGE.createWidget({
-        type: 'label', text: "PLAYER INVENTORY",
+        type: 'label',
         x: 0, y: 10, width: 400, height: 40,
         parent: mainWindow
     });
+    EDGE.setWidgetText(title, "PLAYER INVENTORY");
     EDGE.setWidgetColor(title, 'color', '#f2b53a');
     
     // 4. Create a Grid Layout
     const grid = EDGE.createWidget({
         type: 'grid-layout', logicName: 'InventoryGrid',
         x: 20, y: 60, width: 360, height: 260,
-        gridConstraint: 'fixed-columns', gridConstraintCount: 3,
-        gridPadding: [10, 10, 10, 10], gridSpacing: [8, 8],
         parent: mainWindow
     });
+    EDGE.setWidgetValue(grid, 'gridConstraint', 'fixed-columns');
+    EDGE.setWidgetValue(grid, 'gridConstraintCount', 3);
     EDGE.setWidgetColor(grid, 'backgroundColor', '#111115');
     
     // 5. Populate the Grid with items from State
@@ -200,9 +168,10 @@ function start() {
         const itemName = State.inventory[i];
         const itemBtn = EDGE.createWidget({
             type: 'button', logicName: `inv_slot_${i}`,
-            width: 100, height: 80, text: itemName,
+            width: 100, height: 80,
             parent: grid
         });
+        EDGE.setWidgetText(itemBtn, itemName);
         
         // Color items based on content
         if (itemName === "Empty") {
@@ -216,9 +185,9 @@ function start() {
     const lootBtn = EDGE.createWidget({
         type: 'button', logicName: 'btn_loot_item',
         x: 100, y: 340, width: 200, height: 40,
-        text: "Loot Random Item",
         parent: mainWindow
     });
+    EDGE.setWidgetText(lootBtn, "Loot Random Item");
     EDGE.setWidgetColor(lootBtn, 'backgroundColor', '#2ecc71');
 }
 
@@ -234,9 +203,9 @@ function onGUIClick(guiEvent) {
             State.inventory[emptyIndex] = "Magic Sword"; // Add item
             
             // Update the UI slot directly
-            const slotWidget = `inv_slot_${emptyIndex}`;
-            EDGE.setWidgetText(slotWidget, "Magic Sword");
-            EDGE.setWidgetColor(slotWidget, 'backgroundColor', '#3b475d');
+            const slotLogicName = `inv_slot_${emptyIndex}`;
+            EDGE.setWidgetText(slotLogicName, "Magic Sword");
+            EDGE.setWidgetColor(slotLogicName, 'backgroundColor', '#3b475d');
             EDGE.log("Looted a Magic Sword!");
         } else {
             EDGE.log("Inventory is full!");
@@ -272,28 +241,28 @@ function start() {
     if (State.chargeValue == null) State.chargeValue = 0;
 
     // 2. Create the Progress Bar widget
-    EDGE.createWidget({
+    const chargeBar = EDGE.createWidget({
         type: 'progress-bar', logicName: 'MagicChargeBar',
-        x: 50, y: 50, width: 300, height: 30,
-        minValue: 0, maxValue: 100, value: State.chargeValue,
-        fillColor: '#8a2be2', backgroundColor: '#2c3e50',
-        progressFillMode: 'linear', progressDirection: 'left-to-right'
+        x: 50, y: 50, width: 300, height: 30
     });
+    EDGE.setProgressBarWidgetPercent(chargeBar, State.chargeValue / 100);
+    EDGE.setWidgetColor(chargeBar, 'fillColor', '#8a2be2');
+    EDGE.setWidgetColor(chargeBar, 'backgroundColor', '#2c3e50');
 
     // 3. Create interactive Charge Button
     const chargeBtn = EDGE.createWidget({
         type: 'button', logicName: 'btn_charge',
-        x: 50, y: 100, width: 140, height: 40,
-        text: "Charge (+10)"
+        x: 50, y: 100, width: 140, height: 40
     });
+    EDGE.setWidgetText(chargeBtn, "Charge (+10)");
     EDGE.setWidgetColor(chargeBtn, 'backgroundColor', '#2ecc71');
 
     // 4. Create interactive Discharge Button
     const dischargeBtn = EDGE.createWidget({
         type: 'button', logicName: 'btn_discharge',
-        x: 210, y: 100, width: 140, height: 40,
-        text: "Discharge (-10)"
+        x: 210, y: 100, width: 140, height: 40
     });
+    EDGE.setWidgetText(dischargeBtn, "Discharge (-10)");
     EDGE.setWidgetColor(dischargeBtn, 'backgroundColor', '#e74c3c');
 }
 
