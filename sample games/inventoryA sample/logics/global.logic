@@ -5,17 +5,6 @@
             "name": "Main",
             "nodes": [
                 {
-                    "id": "frame_start",
-                    "type": "EDGE-frame",
-                    "x": 61,
-                    "y": -33,
-                    "data": {
-                        "frameWidth": 320,
-                        "frameHeight": 220,
-                        "frameTitle": "1) Start: reset inventory array"
-                    }
-                },
-                {
                     "id": "frame_pickup",
                     "type": "EDGE-frame",
                     "x": -20,
@@ -29,17 +18,15 @@
                 {
                     "id": "n_start",
                     "type": "EDGE-start",
-                    "x": 89.49494949494948,
-                    "y": 8.88888888888889,
-                    "data": {
-                        "_frameParentId": "frame_start"
-                    }
+                    "x": -194.5213354193311,
+                    "y": -231.04143948159486,
+                    "data": {}
                 },
                 {
                     "id": "n_reset_inventory",
                     "type": "EDGE-set-global-var",
-                    "x": 438.99470768058967,
-                    "y": -2.76373460718791,
+                    "x": 59.16334396976242,
+                    "y": -251.58757886990946,
                     "data": {
                         "varName": "inventoryItems",
                         "operation": "Assign",
@@ -142,8 +129,8 @@
                 {
                     "id": "node_z4sfjp363",
                     "type": "EDGE-wait",
-                    "x": 688.7695524493179,
-                    "y": -102.94304441299673,
+                    "x": 744.3009985410127,
+                    "y": -52.87370777294399,
                     "data": {
                         "time": 1000,
                         "repeat": false,
@@ -281,8 +268,8 @@
     "activeStateId": "state_inventory_main",
     "startupStateId": "state_inventory_main",
     "transform": {
-        "x": 368.27361212252265,
-        "y": -930.0071055295557,
-        "zoom": 1.197900000000008
+        "x": -41.004802529316294,
+        "y": 405.288383281497,
+        "zoom": 0.9237010260104233
     }
 }

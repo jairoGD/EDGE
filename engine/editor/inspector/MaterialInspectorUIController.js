@@ -6,6 +6,14 @@ import {
     normalizeTextureLayerTree,
     textureLayerPathToString
 } from '../../shared/TextureLayerTree.js?v=1';
+import {
+    applyShaderGraphMaterialState,
+    getMaterialShaderGraphOutputValues,
+    getMaterialShaderGraphTexturePaths,
+    syncMaterialBaseColorNode,
+    syncMaterialValueNode
+} from '../../shared/MaterialShaderGraph.js?v=28';
+import { Vector2 } from '../../math/Vector2.js';
 
 export function createMaterialInspectorUIController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -48,11 +56,109 @@ export function createMaterialInspectorUIController(options = {}) {
         if (typeof windowRef.refreshInspector === 'function') return windowRef.refreshInspector(...args);
         return undefined;
     };
+    const saveMaterial = (...args) => {
+        if (typeof options.saveMaterial === 'function') return options.saveMaterial(...args);
+        if (typeof windowRef.saveMaterial === 'function') return windowRef.saveMaterial(...args);
+        return undefined;
+    };
+    const toInspectorHexColor = (value, fallback = '#ffffff') => {
+        if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+        const source = value && typeof value === 'object' ? value : null;
+        const read = (key, altKey) => {
+            const numberValue = Number(source && (source[key] ?? source[altKey]));
+            return Number.isFinite(numberValue) ? Math.max(0, Math.min(1, numberValue)) : null;
+        };
+        const r = read('r', 'x');
+        const g = read('g', 'y');
+        const b = read('b', 'z');
+        if (r == null || g == null || b == null) return fallback;
+        const part = (component) => Math.round(component * 255).toString(16).padStart(2, '0');
+        return `#${part(r)}${part(g)}${part(b)}`;
+    };
+    const getMaterialColorHex = (material) => {
+        const outputValues = getMaterialShaderGraphOutputValues(material);
+        if (outputValues && outputValues.baseColor && outputValues.baseColor.kind === 'color') {
+            return toInspectorHexColor(outputValues.baseColor.value);
+        }
+        if (material && material.color && typeof material.color.getHexString === 'function') {
+            return `#${material.color.getHexString()}`;
+        }
+        return '#ffffff';
+    };
+    const applyMaterialShaderGraphFromInspector = (material, materialPath = '') => {
+        if (!material) return false;
+        const engine = windowRef.engineRef;
+        const applyOptions = {
+            THREE: windowRef.THREE || globalThis.THREE,
+            disposeTextures: false,
+            loadTexture: (texturePath, _mapProp = '', textureOptions = {}) => {
+                if (!texturePath || !engine || typeof engine.loadManagedTextureAsset !== 'function') return null;
+                return engine.loadManagedTextureAsset(texturePath, {
+                    flipY: !!(material.userData && material.userData.textureFlipY),
+                    textureRole: _mapProp,
+                    onLoad: textureOptions.onLoad
+                });
+            }
+        };
+        applyShaderGraphMaterialState(material, applyOptions);
+        if (engine && materialPath && typeof engine.syncMaterialAssetInstancesInScene === 'function') {
+            engine.syncMaterialAssetInstancesInScene(materialPath, material, applyOptions);
+        }
+        return true;
+    };
+    const syncMaterialScalarNodeFromInspector = (material, prop, value, materialPath = '') => {
+        if (!material) return false;
+        if (prop === 'roughness') {
+            syncMaterialValueNode(material, 'roughness', value);
+        } else if (prop === 'metalness') {
+            syncMaterialValueNode(material, 'metalness', value);
+        } else if (prop === 'opacity') {
+            syncMaterialValueNode(material, 'alpha', value);
+        } else {
+            return false;
+        }
+        applyMaterialShaderGraphFromInspector(material, materialPath);
+        return true;
+    };
     const colorRampUI = createColorRampUIController({
         windowRef,
         documentRef,
         refreshInspector
     });
+
+        window.uiOpenMaterialShaderEditor = function (matPath) {
+            const materialPath = String(matPath || '').trim();
+            if (!materialPath) {
+                showToast('No material selected.', 'warning');
+                return;
+            }
+            window.__shaderEditorCurrentMaterialPath = materialPath;
+            const layoutMgr = window.layoutMgr;
+            if (!layoutMgr || typeof layoutMgr.openPanel !== 'function') {
+                showToast('Layout manager is not ready.', 'error');
+                return;
+            }
+            const existingPanel = Array.isArray(layoutMgr.panels)
+                ? layoutMgr.panels.find((panel) => panel && panel.type === 'shadereditor')
+                : null;
+            if (!existingPanel) {
+                layoutMgr.openPanel('shadereditor', {
+                    materialPath,
+                    fixedTitle: 'Shader Editor'
+                });
+            } else {
+                existingPanel.options = existingPanel.options || {};
+                existingPanel.options.materialPath = materialPath;
+                if (existingPanel.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
+                    layoutMgr.bringPanelToFront(existingPanel);
+                } else if (existingPanel.parent && existingPanel.parent.isFloating && typeof layoutMgr.bringPanelToFront === 'function') {
+                    layoutMgr.bringPanelToFront(existingPanel.parent);
+                }
+            }
+            if (typeof window.refreshShaderEditorPanel === 'function') {
+                window.refreshShaderEditorPanel(materialPath);
+            }
+        };
 
         window.buildMatInspectorHTML = function (material, absPath, idPrefix = "mat-") {
             const toHex = (color) => '#' + color.getHexString();
@@ -136,7 +242,37 @@ export function createMaterialInspectorUIController(options = {}) {
             const materialCastShadow = material.userData && material.userData.materialCastShadow !== undefined
                 ? !!material.userData.materialCastShadow
                 : true;
-            const standardTexturePaths = (material.userData && material.userData.standardTexturePaths) || {};
+            const standardTexturePaths = getMaterialShaderGraphTexturePaths(material);
+            const absPathJs = absPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const standardTextureSettings = (material.userData && material.userData.standardTextureSettings && typeof material.userData.standardTextureSettings === 'object')
+                ? material.userData.standardTextureSettings
+                : {};
+            const getTextureAlphaValue = (prop) => {
+                const value = Number(standardTextureSettings[prop] && standardTextureSettings[prop].alpha);
+                return Number.isFinite(value) ? Math.min(Math.max(value, 0), 1) : 1;
+            };
+            const getNormalStrengthValue = () => {
+                const value = Number(material.normalScale && material.normalScale.x);
+                return Number.isFinite(value) ? Math.min(Math.max(value, 0), 4) : 1;
+            };
+            const hasStandardTexture = (prop) => {
+                const savedPath = standardTexturePaths[prop];
+                if (typeof savedPath === 'string' && savedPath) return true;
+                const tex = material[prop];
+                return !!(tex && tex.isTexture);
+            };
+            const mapGeneralControls = {
+                roughnessMap: { prop: 'roughness', label: 'Roughness', fallback: 0.5 },
+                metalnessMap: { prop: 'metalness', label: 'Metalness', fallback: 0 },
+                alphaMap: { prop: 'opacity', label: 'Opacity', fallback: 1 },
+                emissiveMap: { prop: 'emissiveIntensity', label: 'Intensity', fallback: 1 },
+                aoMap: { prop: 'aoMapIntensity', label: 'AO Intensity', fallback: 1 },
+                bumpMap: { prop: 'bumpScale', label: 'Bump Scale', fallback: 1 }
+            };
+            const getMaterialNumberValue = (prop, fallback = 1) => {
+                const value = Number(material[prop]);
+                return Number.isFinite(value) ? Math.min(Math.max(value, 0), 1) : fallback;
+            };
             const getMaterialTextureLabel = (prop) => {
                 const savedPath = standardTexturePaths[prop];
                 if (typeof savedPath === 'string' && savedPath) {
@@ -145,6 +281,70 @@ export function createMaterialInspectorUIController(options = {}) {
                 const tex = material[prop];
                 if (tex && tex.isTexture) return tex.name || 'Embedded';
                 return 'None';
+            };
+            const getMaterialTexturePreviewStyle = (prop) => {
+                const savedPath = standardTexturePaths[prop];
+                if (typeof savedPath !== 'string' || !savedPath) return 'background:var(--editor-surface-2);';
+                const previewUrl = typeof window.uiGetTexturePreviewUrl === 'function'
+                    ? window.uiGetTexturePreviewUrl(savedPath)
+                    : '';
+                return previewUrl
+                    ? `background-color:#111; background-image:url('${previewUrl}'); background-size:cover; background-position:center;`
+                    : 'background:var(--editor-surface-2);';
+            };
+            const buildMaterialMapCard = (slot) => {
+                const label = escapeInspectorHtml(slot.label || slot.prop);
+                const prop = String(slot.prop || '').trim();
+                const textureLabel = escapeInspectorHtml(getMaterialTextureLabel(prop));
+                const cardOpacity = slot.enabled === false ? '0.45' : '1';
+                const pointerEvents = slot.enabled === false ? 'none' : 'auto';
+                const title = slot.enabled === false
+                    ? escapeInspectorHtml(slot.disabledTitle || 'Not supported by this shader type.')
+                    : `Pick ${label} texture`;
+                const textureIsSet = hasStandardTexture(prop);
+                const generalControl = mapGeneralControls[prop] || null;
+                const useGeneralControl = prop !== 'normalMap' && generalControl && !textureIsSet;
+                const controlName = prop === 'normalMap' ? 'strength' : (useGeneralControl ? 'general' : 'alpha');
+                const sliderId = `${idPrefix}map-${prop.replace(/[^a-zA-Z0-9_-]/g, '')}-${controlName}`;
+                const sliderValue = prop === 'normalMap'
+                    ? getNormalStrengthValue()
+                    : (useGeneralControl
+                        ? getMaterialNumberValue(generalControl.prop, generalControl.fallback)
+                        : getTextureAlphaValue(prop));
+                const sliderLabel = prop === 'normalMap' ? 'Strength' : (useGeneralControl ? generalControl.label : 'Alpha');
+                const sliderMax = prop === 'normalMap' ? '4' : '1';
+                const sliderStep = prop === 'normalMap' ? '0.01' : '0.01';
+                return `
+                    <div class="material-map-card" title="${title}"
+                         onclick="window.uiPickMaterialTexture('${absPathJs}', '${prop}', this)"
+                         style="opacity:${cardOpacity}; pointer-events:${pointerEvents}; min-width:0; border:1px solid var(--editor-border); border-radius:6px; background:color-mix(in srgb, var(--editor-surface-1) 88%, transparent); padding:7px; cursor:pointer;">
+                        <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+                            <div style="width:30px; height:24px; flex:0 0 30px; border-radius:4px; border:1px solid var(--editor-border-strong); ${getMaterialTexturePreviewStyle(prop)}"></div>
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-size:10px; font-weight:700; color:var(--editor-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label}</div>
+                                <div style="font-size:9px; color:var(--editor-text-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${textureLabel}</div>
+                            </div>
+                            <span style="font-size:8px; color:#666;">v</span>
+                        </div>
+                        <div style="margin-top:7px;" onclick="event.stopPropagation();">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:3px;">
+                                <span style="font-size:9px; color:var(--editor-text-soft);">${sliderLabel}</span>
+                                <span id="val-${sliderId}" style="font-size:9px; color:var(--editor-accent);">${sliderValue.toFixed(2)}</span>
+                            </div>
+                            <input type="range"
+                                   id="${sliderId}"
+                                   class="material-map-slider"
+                                   data-map-prop="${prop}"
+                                   data-map-control="${controlName}"
+                                   data-general-prop="${useGeneralControl ? generalControl.prop : ''}"
+                                   value="${sliderValue}"
+                                   step="${sliderStep}"
+                                   min="0"
+                                   max="${sliderMax}"
+                                   style="width:100%; cursor:pointer;">
+                        </div>
+                    </div>
+                `;
             };
             const shaderOptions = [
                 { value: 'MeshStandardMaterial', label: 'PBR (Standard)' },
@@ -359,60 +559,30 @@ export function createMaterialInspectorUIController(options = {}) {
             let html = '';
 
             // 1. BASE + PBR PROPERTIES (combined)
-            let pbrContent = '';
-            if (supportsPBR) {
-                const roughnessMaskName = getMaterialTextureLabel('roughnessMap');
-                const metalnessMaskName = getMaterialTextureLabel('metalnessMap');
-                pbrContent = `
-                    <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--editor-border);">
-                        <div style="display:grid; grid-template-columns:${isPBR ? 'minmax(0, 1fr) 128px' : '1fr'}; gap:8px; align-items:end;">
-                            <div class="ins-field">
-                                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                                    <label class="ins-label" style="margin:0;">Roughness</label>
-                                    <span id="val-${idPrefix}roughness" style="font-size:10px; color:var(--editor-accent);">${(material.roughness !== undefined ? material.roughness : 0.5).toFixed(2)}</span>
-                                </div>
-                                <input type="range" id="${idPrefix}roughness" value="${material.roughness !== undefined ? material.roughness : 0.5}" step="0.01" min="0" max="1" style="width:100%; cursor:pointer;">
-                            </div>
-                            ${isPBR ? `
-                            <div class="ins-field">
-                                <label class="ins-label" style="font-size:10px;">Mask</label>
-                                <div onclick="window.uiPickMaterialTexture('${absPath.replace(/'/g, "\\'")}', 'roughnessMap', this)"
-                                     class="ins-input"
-                                     style="background:var(--editor-input-bg); color:var(--editor-text-muted); border-color:var(--editor-border-strong); padding:4px 8px; font-size:10px; cursor:pointer; display:flex; align-items:center; justify-content:space-between;">
-                                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${roughnessMaskName}</span>
-                                    <span style="font-size:8px; color:#666;">v</span>
-                                </div>
-                            </div>
-                            ` : ''}
-                        </div>
-                        <div style="display:grid; grid-template-columns:${isPBR ? 'minmax(0, 1fr) 128px' : '1fr'}; gap:8px; align-items:end;">
-                            <div class="ins-field">
-                                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                                    <label class="ins-label" style="margin:0;">Metalness</label>
-                                    <span id="val-${idPrefix}metalness" style="font-size:10px; color:var(--editor-accent);">${(material.metalness !== undefined ? material.metalness : 0.0).toFixed(2)}</span>
-                                </div>
-                                <input type="range" id="${idPrefix}metalness" value="${material.metalness !== undefined ? material.metalness : 0.0}" step="0.01" min="0" max="1" style="width:100%; cursor:pointer;">
-                            </div>
-                            ${isPBR ? `
-                            <div class="ins-field">
-                                <label class="ins-label" style="font-size:10px;">Mask</label>
-                                <div onclick="window.uiPickMaterialTexture('${absPath.replace(/'/g, "\\'")}', 'metalnessMap', this)"
-                                     class="ins-input"
-                                     style="background:var(--editor-input-bg); color:var(--editor-text-muted); border-color:var(--editor-border-strong); padding:4px 8px; font-size:10px; cursor:pointer; display:flex; align-items:center; justify-content:space-between;">
-                                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${metalnessMaskName}</span>
-                                    <span style="font-size:8px; color:#666;">v</span>
-                                </div>
-                            </div>
-                            ` : ''}
-                        </div>
+            const supportsNormalMap = matType === 'MeshStandardMaterial' || matType === 'MeshPhongMaterial';
+            const materialMapSlots = [
+                { prop: 'map', label: 'Albedo' },
+                { prop: 'normalMap', label: 'Normal', enabled: supportsNormalMap },
+                { prop: 'aoMap', label: 'AO' },
+                { prop: 'roughnessMap', label: 'Roughness', enabled: isPBR },
+                { prop: 'metalnessMap', label: 'Metalness', enabled: isPBR },
+                { prop: 'emissiveMap', label: 'Emissive', enabled: matType !== 'MeshBasicMaterial' },
+                { prop: 'alphaMap', label: 'Alpha' },
+                { prop: 'bumpMap', label: 'Bump', enabled: supportsNormalMap }
+            ];
+            const materialMapsContent = `
+                <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--editor-border);">
+                    <div style="font-size:10px; font-weight:700; color:var(--editor-text-soft); text-transform:uppercase; letter-spacing:.04em; margin-bottom:7px;">Texture Maps</div>
+                    <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:7px;">
+                        ${materialMapSlots.map(buildMaterialMapCard).join('')}
                     </div>
-                `;
-            }
+                </div>
+            `;
 
             const baseContent = `
                 <div class="inspector-material-meta-row">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 30px;">Name</label>
-                    <input type="text" value="${material.name}" disabled
+                    <input type="text" value="${escapeInspectorHtml(material.name)}" disabled
                            style="flex: 1; background: var(--editor-surface-1); color: #666; border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px; cursor: not-allowed;">
                 </div>
                 <div class="inspector-material-meta-row">
@@ -421,10 +591,11 @@ export function createMaterialInspectorUIController(options = {}) {
                         ${shaderOptions.map(o => `<option value="${o.value}" ${matType === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
                     </select>
                 </div>
-                ${window.editorUI.row('Color', window.editorUI.color(idPrefix + 'color', '#' + material.color.getHexString()))}
+                <button type="button" class="gc-btn-small" style="width:100%; padding:6px 10px; margin:0 0 8px 0; font-weight:700;" onclick="window.uiOpenMaterialShaderEditor('${absPathJs}')">Edit Shader Nodes</button>
+                ${window.editorUI.row('Color', window.editorUI.color(idPrefix + 'color', getMaterialColorHex(material)))}
                 ${window.editorUI.row('Emissive', window.editorUI.color(idPrefix + 'emissive', '#' + (material.emissive ? material.emissive.getHexString() : '000000')))}
                 ${window.editorUI.row('Opacity', `<span id="val-${idPrefix}opacity" style="font-size:10px; color:var(--editor-text-muted); margin-right:4px;">${material.opacity.toFixed(1)}</span>` + window.editorUI.input(idPrefix + 'opacity', material.opacity, 'range', `step="0.1" min="0" max="1" style="width:50px;" oninput="document.getElementById('val-${idPrefix}opacity').innerText = parseFloat(this.value).toFixed(1)"`))}
-                ${pbrContent}
+                ${materialMapsContent}
                 <div class="ins-field" style="margin-top:6px;">
                     <label class="ins-label" style="font-size:11px; margin-bottom:4px;">Transparency Method</label>
                     <select id="${idPrefix}transparency-mode" class="ins-input" style="padding:2px;">
@@ -495,6 +666,9 @@ export function createMaterialInspectorUIController(options = {}) {
                 `;
                 html += createInspectorSection('Toon Properties', toonContent, idPrefix + 'Toon');
             }
+
+            html += `<div style="font-size:9px; color:var(--editor-border-strong); margin-top:10px; text-align:right; padding: 0 4px;">ID: ${material.uuid}</div>`;
+            return html;
 
             // 3. TEXTURE LAYERS
             material.userData = material.userData || {};
@@ -1233,8 +1407,19 @@ export function createMaterialInspectorUIController(options = {}) {
             const bindColor = (id, prop) => {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('input', (e) => {
-                    material[prop].set(e.target.value);
+                    if (prop === 'color') {
+                        material.userData = material.userData || {};
+                        syncMaterialBaseColorNode(material, e.target.value);
+                        applyMaterialShaderGraphFromInspector(material, absPath);
+                        if (typeof window.refreshShaderEditorPanel === 'function') {
+                            window.refreshShaderEditorPanel(absPath);
+                        }
+                    } else if (material[prop] && typeof material[prop].set === 'function') {
+                        material[prop].set(e.target.value);
+                    }
                     material._unsaved = true;
+                    material.needsUpdate = true;
+                    material.uniformsNeedUpdate = true;
                     markSceneDirty();
                     markMaterialPreviewDirty();
                 });
@@ -1244,7 +1429,8 @@ export function createMaterialInspectorUIController(options = {}) {
                 if (el) el.addEventListener('input', (e) => {
                     const prev = Number(material[prop]);
                     const val = parseFloat(e.target.value);
-                    material[prop] = val;
+                    const graphHandled = syncMaterialScalarNodeFromInspector(material, prop, val, absPath);
+                    if (!graphHandled) material[prop] = val;
                     if (prop === 'opacity' && material.userData.layerUniforms && material.userData.layerUniforms.uBaseOpacity) {
                         material.userData.layerUniforms.uBaseOpacity.value = val;
                     }
@@ -1255,6 +1441,7 @@ export function createMaterialInspectorUIController(options = {}) {
                         }
                     }
                     material.needsUpdate = true;
+                    material.uniformsNeedUpdate = true;
                     material._unsaved = true;
                     markSceneDirty();
                     markMaterialPreviewDirty();
@@ -1286,6 +1473,51 @@ export function createMaterialInspectorUIController(options = {}) {
             bindColor(idPrefix + 'color', 'color');
             bindColor(idPrefix + 'emissive', 'emissive');
             bindNum(idPrefix + 'opacity', 'opacity');
+            document.querySelectorAll('.material-map-slider').forEach((slider) => {
+                if (!slider || !String(slider.id || '').startsWith(`${idPrefix}map-`)) return;
+                const prop = String(slider.dataset.mapProp || '').trim();
+                const control = String(slider.dataset.mapControl || '').trim();
+                if (!prop || !control) return;
+                const applySliderValue = () => {
+                    const value = parseFloat(slider.value);
+                    const safeValue = Number.isFinite(value) ? value : (control === 'strength' ? 1 : 1);
+                    const labelEl = document.getElementById(`val-${slider.id}`);
+                    if (labelEl) labelEl.innerText = safeValue.toFixed(2);
+                    material.userData = material.userData || {};
+                    if (control === 'strength') {
+                        if (!material.normalScale || typeof material.normalScale.set !== 'function') {
+                            material.normalScale = new Vector2(1, 1);
+                        }
+                        material.normalScale.set(safeValue, safeValue);
+                    } else if (control === 'general') {
+                        const generalProp = String(slider.dataset.generalProp || '').trim();
+                        if (generalProp) {
+                            const graphHandled = syncMaterialScalarNodeFromInspector(material, generalProp, safeValue, absPath);
+                            if (!graphHandled) material[generalProp] = Math.min(Math.max(safeValue, 0), 1);
+                            if (generalProp === 'opacity') {
+                                material.transparent = material[generalProp] < 1;
+                            }
+                        }
+                    } else {
+                        material.userData.standardTextureSettings = material.userData.standardTextureSettings || {};
+                        material.userData.standardTextureSettings[prop] = material.userData.standardTextureSettings[prop] || {};
+                        material.userData.standardTextureSettings[prop].alpha = Math.min(Math.max(safeValue, 0), 1);
+                    }
+                    material.needsUpdate = true;
+                    material._unsaved = true;
+                    markSceneDirty();
+                    markMaterialPreviewDirty();
+                };
+                slider.addEventListener('input', applySliderValue);
+                slider.addEventListener('change', async () => {
+                    applySliderValue();
+                    try {
+                        await saveMaterial(absPath, material, true);
+                    } catch (error) {
+                        console.warn('[MaterialInspector] Failed to save material map slider:', error);
+                    }
+                });
+            });
 
             const transparencyModeEl = document.getElementById(idPrefix + 'transparency-mode');
             if (transparencyModeEl) transparencyModeEl.addEventListener('change', (e) => {
@@ -1488,25 +1720,6 @@ export function createMaterialInspectorUIController(options = {}) {
                 if (onRefresh) onRefresh();
             });
 
-            const roughEl = document.getElementById(idPrefix + 'roughness');
-            if (roughEl) roughEl.addEventListener('input', (e) => {
-                const val = parseFloat(e.target.value);
-                material.roughness = val;
-                document.getElementById('val-' + idPrefix + 'roughness').innerText = val.toFixed(2);
-                material._unsaved = true;
-                markSceneDirty();
-                markMaterialPreviewDirty();
-            });
-
-            const metalEl = document.getElementById(idPrefix + 'metalness');
-            if (metalEl) metalEl.addEventListener('input', (e) => {
-                const val = parseFloat(e.target.value);
-                material.metalness = val;
-                document.getElementById('val-' + idPrefix + 'metalness').innerText = val.toFixed(2);
-                material._unsaved = true;
-                markSceneDirty();
-                markMaterialPreviewDirty();
-            });
             const toonThresholdEl = document.getElementById(idPrefix + 'toon-light-threshold');
             if (toonThresholdEl) toonThresholdEl.addEventListener('input', (e) => {
                 const raw = parseFloat(e.target.value);

@@ -2,6 +2,23 @@
 import { LogicSystem } from '../logic/LogicSystem.js?v=131';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=95';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=4';
+import {
+    cloneMaterialShaderGraph,
+    compileMaterialShaderGraph,
+    createDefaultMaterialShaderGraph,
+    evaluateColorRamp,
+    ensureMaterialOutputNode,
+    ensureMaterialShaderGraph,
+    getMaterialGraphRuntime,
+    applyShaderGraphMaterialState
+} from '../../shared/MaterialShaderGraph.js?v=28';
+import {
+    createMaterialShaderNodeFromDefinition,
+    getMaterialShaderNodeDefinition,
+    getMaterialShaderNodeDefinitions,
+    normalizeMaterialShaderNode,
+    normalizeMaterialShaderNodeType
+} from '../../shared/MaterialShaderNodeRegistry.js?v=3';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -2056,6 +2073,3130 @@ function ensureViewportTransformControls() {
     return controls;
 }
 
+function createShaderEditorPanelContent(container, panel) {
+    container.id = 'panel-shadereditor-container';
+    container.classList.add('logic-editor-panel');
+    Object.assign(container.style, {
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: '0',
+        background: 'var(--editor-surface-0)',
+        outline: 'none'
+    });
+    container.tabIndex = -1;
+
+    const normalizePath = (value) => String(value || '').replace(/\\/g, '/').trim();
+    const getMaterialPath = (fallback = '') => normalizePath(window.__shaderEditorCurrentMaterialPath || (panel && panel.options && panel.options.materialPath) || fallback);
+    let currentMaterialPath = getMaterialPath();
+    let currentMaterial = null;
+    let graph = null;
+    let selectedNodeId = null;
+    let selectedNodeIds = new Set();
+    let selectedLinkIndex = -1;
+    let pendingLink = null;
+    let pendingLinkMoveHandler = null;
+    let pendingLinkUpHandler = null;
+    let graphView = { x: 0, y: 0, scale: 1 };
+    let historyStack = [];
+    let redoStack = [];
+    let clipboardGraph = null;
+    let autoSaveTimer = null;
+    let autoSaveIdleHandle = null;
+    let previewApplyHandle = null;
+    let sceneDirtyHandle = null;
+    let inspectorRefreshHandle = null;
+    let inspectorRefreshTimer = null;
+    let viewportRenderHandle = null;
+    let queuedPreviewApplyOptions = null;
+    let queuedPreviewNodePatches = [];
+    let queuedPreviewRequiresFullGraph = false;
+    let shaderGraphAutoSaveInFlight = false;
+    let shaderGraphAutoSaveQueued = false;
+    let shaderGraphDiagnostics = [];
+    let graphDirty = false;
+    let diagnosticsBar = null;
+    let shaderCanvasContextMenu = null;
+    let shaderCanvasContextCloseHandler = null;
+    const toolbarDropdownCleanups = [];
+    const SHADER_NODE_WIDTH = 180;
+    const SHADER_NODE_HEADER_HEIGHT = 26;
+    const SHADER_NODE_BODY_PADDING_Y = 6;
+    const SHADER_NODE_ROW_HEIGHT = 32;
+    const SHADER_NODE_TEXTURE_FIELD_HEIGHT = 48;
+    const SHADER_NODE_TEXTURE_FIELD_GAP = 4;
+    const SHADER_GRAPH_INSPECTOR_REFRESH_DEBOUNCE_MS = 120;
+    const SHADER_GRAPH_AUTOSAVE_IDLE_DELAY_MS = 10000;
+    const SHADER_GRAPH_AUTOSAVE_IDLE_TIMEOUT_MS = 2000;
+
+    const createDefaultGraph = () => createDefaultMaterialShaderGraph();
+    const cloneGraph = (source) => cloneMaterialShaderGraph(source);
+
+    function activateShaderEditorInput() {
+        try {
+            canvas.focus({ preventScroll: true });
+        } catch (_error) {
+            try { container.focus({ preventScroll: true }); } catch (_ignored) { /* ignored */ }
+        }
+    }
+
+    function scheduleShaderEditorFrame(callback) {
+        if (typeof window.requestAnimationFrame === 'function') {
+            return { type: 'raf', id: window.requestAnimationFrame(callback) };
+        }
+        return { type: 'timeout', id: setTimeout(callback, 0) };
+    }
+
+    function cancelShaderEditorFrame(handle) {
+        if (!handle) return;
+        if (handle.type === 'microtask') {
+            handle.cancelled = true;
+            return;
+        }
+        if (handle.type === 'raf' && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(handle.id);
+            return;
+        }
+        clearTimeout(handle.id);
+    }
+
+    function scheduleShaderPreviewApply(callback) {
+        const handle = { type: 'microtask', cancelled: false };
+        const run = () => {
+            if (handle.cancelled) return;
+            callback();
+        };
+        if (typeof queueMicrotask === 'function') queueMicrotask(run);
+        else Promise.resolve().then(run);
+        return handle;
+    }
+
+    function scheduleShaderGraphSceneDirty() {
+        if (typeof window.getIsSceneDirty === 'function' && window.getIsSceneDirty()) return;
+        if (sceneDirtyHandle) return;
+        sceneDirtyHandle = scheduleShaderEditorFrame(() => {
+            sceneDirtyHandle = null;
+            if (typeof window.markSceneDirty === 'function') window.markSceneDirty();
+        });
+    }
+
+    function clearShaderGraphAutoSaveIdleHandle() {
+        if (!autoSaveIdleHandle) return;
+        if (autoSaveIdleHandle.type === 'idle' && typeof window.cancelIdleCallback === 'function') {
+            window.cancelIdleCallback(autoSaveIdleHandle.id);
+        } else {
+            clearTimeout(autoSaveIdleHandle.id);
+        }
+        autoSaveIdleHandle = null;
+    }
+
+    function scheduleShaderGraphIdleTask(callback, timeoutMs = SHADER_GRAPH_AUTOSAVE_IDLE_TIMEOUT_MS) {
+        if (typeof window.requestIdleCallback === 'function') {
+            return { type: 'idle', id: window.requestIdleCallback(callback, { timeout: timeoutMs }) };
+        }
+        return { type: 'timeout', id: setTimeout(callback, 0) };
+    }
+
+    function cancelQueuedShaderGraphSceneDirty() {
+        if (!sceneDirtyHandle) return;
+        cancelShaderEditorFrame(sceneDirtyHandle);
+        sceneDirtyHandle = null;
+    }
+
+    function scheduleShaderGraphInspectorRefresh() {
+        if (inspectorRefreshHandle) {
+            cancelShaderEditorFrame(inspectorRefreshHandle);
+            inspectorRefreshHandle = null;
+        }
+        if (inspectorRefreshTimer) clearTimeout(inspectorRefreshTimer);
+        inspectorRefreshTimer = setTimeout(() => {
+            inspectorRefreshTimer = null;
+            inspectorRefreshHandle = scheduleShaderEditorFrame(() => {
+                inspectorRefreshHandle = null;
+                if (typeof window.refreshInspector === 'function') window.refreshInspector();
+            });
+        }, SHADER_GRAPH_INSPECTOR_REFRESH_DEBOUNCE_MS);
+    }
+
+    function cancelQueuedShaderGraphInspectorRefresh() {
+        if (inspectorRefreshHandle) {
+            cancelShaderEditorFrame(inspectorRefreshHandle);
+            inspectorRefreshHandle = null;
+        }
+        if (inspectorRefreshTimer) {
+            clearTimeout(inspectorRefreshTimer);
+            inspectorRefreshTimer = null;
+        }
+    }
+
+    function cancelQueuedShaderGraphViewportRender() {
+        if (!viewportRenderHandle) return;
+        cancelShaderEditorFrame(viewportRenderHandle);
+        viewportRenderHandle = null;
+    }
+
+    function isShaderGraphDebugTimingEnabled() {
+        if (window.__shaderGraphDebugTiming === true) return true;
+        try {
+            return window.localStorage && window.localStorage.getItem('shaderGraphDebugTiming') === '1';
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    function nowShaderGraphTime() {
+        const perf = window.performance || globalThis.performance;
+        return perf && typeof perf.now === 'function' ? perf.now() : Date.now();
+    }
+
+    function recordShaderGraphApplyTiming(reason, startTime, details = {}) {
+        if (!isShaderGraphDebugTimingEnabled()) return;
+        const durationMs = nowShaderGraphTime() - startTime;
+        window.__shaderGraphLastApplyTiming = {
+            reason,
+            durationMs,
+            ...details,
+            materialPath: currentMaterialPath || '',
+            timestamp: Date.now()
+        };
+        if (window.console && typeof window.console.debug === 'function') {
+            window.console.debug(`[ShaderEditor] preview apply ${durationMs.toFixed(2)}ms`, window.__shaderGraphLastApplyTiming);
+        }
+    }
+
+    function recordShaderGraphTaskTiming(task, startTime) {
+        if (!isShaderGraphDebugTimingEnabled()) return;
+        const durationMs = nowShaderGraphTime() - startTime;
+        window.__shaderGraphLastTaskTiming = {
+            task,
+            durationMs,
+            materialPath: currentMaterialPath || '',
+            timestamp: Date.now()
+        };
+        if (window.console && typeof window.console.debug === 'function') {
+            window.console.debug(`[ShaderEditor] ${task} ${durationMs.toFixed(2)}ms`, window.__shaderGraphLastTaskTiming);
+        }
+    }
+
+    function requestShaderGraphViewportRender() {
+        const engine = window.engineRef;
+        if (!engine || typeof engine.render !== 'function') return;
+        if (engine.loop && engine.loop.isRunning) return;
+        if (viewportRenderHandle) return;
+        const renderNow = () => {
+            viewportRenderHandle = null;
+            try {
+                engine.render();
+            } catch (error) {
+                if (window.console && typeof window.console.warn === 'function') {
+                    window.console.warn('[ShaderEditor] Failed to render shader preview frame:', error);
+                }
+            }
+        };
+        viewportRenderHandle = scheduleShaderEditorFrame(renderNow);
+    }
+
+    function scheduleShaderGraphAutoSave() {
+        if (autoSaveTimer) clearTimeout(autoSaveTimer);
+        clearShaderGraphAutoSaveIdleHandle();
+        autoSaveTimer = setTimeout(async () => {
+            autoSaveTimer = null;
+            if (!currentMaterial || !currentMaterialPath || typeof window.saveMaterial !== 'function') return;
+            const runAutoSave = async () => {
+                autoSaveIdleHandle = null;
+                if (shaderGraphAutoSaveInFlight) {
+                    shaderGraphAutoSaveQueued = true;
+                    return;
+                }
+                shaderGraphAutoSaveInFlight = true;
+                const saveStartTime = isShaderGraphDebugTimingEnabled() ? nowShaderGraphTime() : 0;
+                try {
+                    currentMaterial.userData = currentMaterial.userData || {};
+                    if (graph) currentMaterial.userData.shaderGraph = cloneGraph(graph);
+                    await window.saveMaterial(currentMaterialPath, currentMaterial, true, {
+                        skipShaderGraphApply: true,
+                        skipPreviewRefresh: true,
+                        suppressAssetHotReload: true
+                    });
+                    currentMaterial._unsaved = false;
+                    graphDirty = false;
+                    if (saveStartTime) recordShaderGraphTaskTiming('autosave', saveStartTime);
+                } catch (error) {
+                    console.warn('[ShaderEditor] Failed to auto-save shader graph:', error);
+                } finally {
+                    shaderGraphAutoSaveInFlight = false;
+                    if (shaderGraphAutoSaveQueued) {
+                        shaderGraphAutoSaveQueued = false;
+                        scheduleShaderGraphAutoSave();
+                    }
+                }
+            };
+            autoSaveIdleHandle = scheduleShaderGraphIdleTask(() => {
+                void runAutoSave();
+            });
+        }, SHADER_GRAPH_AUTOSAVE_IDLE_DELAY_MS);
+    }
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'editor-panel-toolbar logic-toolbar';
+    container.appendChild(toolbar);
+
+    diagnosticsBar = document.createElement('div');
+    diagnosticsBar.className = 'shader-graph-diagnostics-bar';
+    Object.assign(diagnosticsBar.style, {
+        display: 'none',
+        alignItems: 'center',
+        gap: '8px',
+        padding: '5px 10px',
+        borderBottom: '1px solid rgba(255, 193, 7, 0.28)',
+        background: 'rgba(255, 193, 7, 0.10)',
+        color: '#ffd166',
+        fontSize: '12px',
+        lineHeight: '1.35',
+        fontFamily: 'monospace',
+        userSelect: 'text'
+    });
+    container.appendChild(diagnosticsBar);
+
+    const materialLabel = document.createElement('div');
+    materialLabel.className = 'logic-toolbar-context';
+    Object.assign(materialLabel.style, {
+        marginLeft: 'auto',
+        maxWidth: '420px',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap'
+    });
+    materialLabel.textContent = 'Material: none';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'gc-btn-small';
+    saveBtn.textContent = 'Save Shader';
+
+    function createToolbarDropdown(label) {
+        const wrap = document.createElement('div');
+        Object.assign(wrap.style, {
+            position: 'relative',
+            display: 'inline-flex',
+            alignItems: 'center'
+        });
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'gc-btn-small';
+        button.textContent = `${label} \u25BE`;
+        wrap.appendChild(button);
+
+        const menu = document.createElement('div');
+        Object.assign(menu.style, {
+            position: 'fixed',
+            zIndex: '10002',
+            minWidth: '180px',
+            display: 'none',
+            flexDirection: 'column',
+            gap: '2px',
+            padding: '6px',
+            background: 'var(--editor-surface-1)',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '6px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+        });
+        document.body.appendChild(menu);
+        const submenus = [];
+
+        const positionMenu = () => {
+            const rect = button.getBoundingClientRect();
+            const width = Math.max(180, menu.offsetWidth || 180);
+            const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+            const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 8));
+            menu.style.left = `${left}px`;
+            menu.style.top = `${top}px`;
+        };
+
+        const close = () => {
+            menu.style.display = 'none';
+            submenus.forEach((submenu) => { submenu.style.display = 'none'; });
+            button.classList.remove('is-open');
+        };
+        const open = () => {
+            toolbarDropdownCleanups.forEach((cleanup) => {
+                if (cleanup && cleanup.close && cleanup.close !== close) cleanup.close();
+            });
+            menu.style.display = 'flex';
+            button.classList.add('is-open');
+            positionMenu();
+        };
+        const toggle = () => {
+            if (menu.style.display === 'flex') close();
+            else open();
+        };
+
+        button.onclick = (event) => {
+            event.stopPropagation();
+            activateShaderEditorInput();
+            closeShaderCanvasContextMenu();
+            toggle();
+        };
+        const onDocumentMouseDown = (event) => {
+            if (!container.isConnected) return;
+            if (wrap.contains(event.target) || menu.contains(event.target) || submenus.some((submenu) => submenu.contains(event.target))) return;
+            close();
+        };
+        document.addEventListener('pointerdown', onDocumentMouseDown, true);
+        toolbarDropdownCleanups.push({
+            close,
+            cleanup: () => {
+                document.removeEventListener('pointerdown', onDocumentMouseDown, true);
+                if (menu.isConnected) menu.remove();
+                submenus.forEach((submenu) => {
+                    if (submenu.isConnected) submenu.remove();
+                });
+            }
+        });
+
+        toolbar.appendChild(wrap);
+        return { button, menu, submenus, close };
+    }
+
+    function createToolbarDropdownItem(text, onClick, title = '') {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.textContent = text;
+        item.title = title;
+        Object.assign(item.style, {
+            width: '100%',
+            padding: '6px 8px',
+            border: 'none',
+            borderRadius: '4px',
+            background: 'transparent',
+            color: 'var(--editor-text)',
+            textAlign: 'left',
+            cursor: 'pointer',
+            fontSize: '12px'
+        });
+        item.onmouseenter = () => {
+            if (!item.disabled) item.style.background = '#37373d';
+        };
+        item.onmouseleave = () => { item.style.background = 'transparent'; };
+        item.onclick = (event) => {
+            event.stopPropagation();
+            if (item.disabled) return;
+            onClick();
+            toolbarDropdownCleanups.forEach((cleanup) => cleanup && cleanup.close && cleanup.close());
+        };
+        return item;
+    }
+
+    function createToolbarSubmenuCategory(dropdown, text, entries = []) {
+        const category = createToolbarDropdownItem(`${text}  \u25B8`, () => {});
+        category.onclick = (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+        };
+
+        const submenu = document.createElement('div');
+        Object.assign(submenu.style, {
+            position: 'fixed',
+            zIndex: '10003',
+            minWidth: '180px',
+            display: 'none',
+            flexDirection: 'column',
+            gap: '2px',
+            padding: '6px',
+            background: 'var(--editor-surface-1)',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '6px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+        });
+        document.body.appendChild(submenu);
+        dropdown.submenus.push(submenu);
+
+        entries.forEach((entry) => {
+            const item = createToolbarDropdownItem(entry.label, entry.action, entry.title || '');
+            submenu.appendChild(item);
+        });
+
+        const openSubmenu = () => {
+            dropdown.submenus.forEach((entry) => {
+                if (entry !== submenu) entry.style.display = 'none';
+            });
+            submenu.style.display = 'flex';
+            const rect = category.getBoundingClientRect();
+            const width = Math.max(180, submenu.offsetWidth || 180);
+            const left = Math.max(8, Math.min(rect.right + 4, window.innerWidth - width - 8));
+            const top = Math.max(8, Math.min(rect.top, window.innerHeight - (submenu.offsetHeight || 120) - 8));
+            submenu.style.left = `${left}px`;
+            submenu.style.top = `${top}px`;
+        };
+
+        category.onmouseenter = () => {
+            if (!category.disabled) category.style.background = '#37373d';
+            openSubmenu();
+        };
+        category.onmouseleave = () => { category.style.background = 'transparent'; };
+        submenu.addEventListener('mouseenter', openSubmenu);
+        return category;
+    }
+
+    function getShaderNodeMenuConfigs() {
+        return getMaterialShaderNodeDefinitions();
+    }
+
+    function closeShaderToolbarDropdowns() {
+        toolbarDropdownCleanups.forEach((cleanup) => cleanup && cleanup.close && cleanup.close());
+    }
+
+    function createShaderContextMenuItem(text, color = '#ccc') {
+        const item = document.createElement('div');
+        item.innerText = text;
+        Object.assign(item.style, {
+            padding: '4px 12px',
+            cursor: 'pointer',
+            color,
+            fontSize: '11px',
+            whiteSpace: 'nowrap',
+            userSelect: 'none'
+        });
+        item.onmouseover = () => { item.style.background = '#094771'; };
+        item.onmouseout = () => { item.style.background = 'transparent'; };
+        return item;
+    }
+
+    function closeShaderCanvasContextMenu() {
+        if (shaderCanvasContextCloseHandler) {
+            window.removeEventListener('pointerdown', shaderCanvasContextCloseHandler, true);
+            shaderCanvasContextCloseHandler = null;
+        }
+        if (shaderCanvasContextMenu && shaderCanvasContextMenu.isConnected) {
+            const ownedSubmenus = shaderCanvasContextMenu._shaderSubmenus || [];
+            ownedSubmenus.forEach((submenu) => {
+                if (submenu && submenu.isConnected) submenu.remove();
+            });
+            shaderCanvasContextMenu.remove();
+        }
+        shaderCanvasContextMenu = null;
+    }
+
+    function positionShaderFloatingMenu(menu, clientX, clientY, { preferredMaxHeight = 340 } = {}) {
+        menu.style.left = `${clientX}px`;
+        menu.style.top = `${clientY}px`;
+        requestAnimationFrame(() => {
+            const rect = menu.getBoundingClientRect();
+            const left = Math.max(8, Math.min(clientX, window.innerWidth - rect.width - 8));
+            const top = Math.max(8, Math.min(clientY, window.innerHeight - Math.min(rect.height, preferredMaxHeight) - 8));
+            menu.style.left = `${left}px`;
+            menu.style.top = `${top}px`;
+        });
+    }
+
+    function createShaderFloatingSubMenuElement() {
+        const submenu = document.createElement('div');
+        submenu.className = 'logic-context-menu';
+        Object.assign(submenu.style, {
+            position: 'fixed',
+            background: '#252526',
+            border: '1px solid #454545',
+            zIndex: '10001',
+            padding: '5px 0',
+            borderRadius: '3px',
+            boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
+            minWidth: '170px',
+            display: 'none'
+        });
+        document.body.appendChild(submenu);
+        return submenu;
+    }
+
+    function wireShaderFloatingSubMenu(categoryItem, submenu, hostMenu) {
+        const open = () => {
+            const submenus = hostMenu._shaderSubmenus || [];
+            submenus.forEach((entry) => {
+                if (entry !== submenu) entry.style.display = 'none';
+            });
+            submenu.style.display = 'block';
+            const rect = categoryItem.getBoundingClientRect();
+            const width = Math.max(170, submenu.offsetWidth || 170);
+            const height = Math.max(32, submenu.offsetHeight || 32);
+            submenu.style.left = `${Math.max(8, Math.min(rect.right + 4, window.innerWidth - width - 8))}px`;
+            submenu.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))}px`;
+        };
+        categoryItem.addEventListener('mouseenter', open);
+        submenu.addEventListener('mouseenter', open);
+    }
+
+    function showShaderCanvasContextMenu(clientX, clientY, x, y) {
+        closeShaderToolbarDropdowns();
+        closeShaderCanvasContextMenu();
+        activateShaderEditorInput();
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu shader-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            left: `${clientX}px`,
+            top: `${clientY}px`,
+            background: '#252526',
+            border: '1px solid #454545',
+            zIndex: '10000',
+            padding: '4px 0',
+            borderRadius: '4px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            minWidth: '180px',
+            maxHeight: '340px',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
+        });
+        menu._shaderSubmenus = [];
+
+        const searchContainer = document.createElement('div');
+        searchContainer.style.padding = '4px 8px';
+        const searchInput = document.createElement('input');
+        Object.assign(searchInput.style, {
+            width: '100%',
+            background: '#3c3c3c',
+            border: 'none',
+            borderRadius: '3px',
+            color: '#fff',
+            fontSize: '10px',
+            outline: 'none',
+            padding: '3px 6px',
+            boxSizing: 'border-box'
+        });
+        searchInput.placeholder = 'Search nodes...';
+        searchInput.addEventListener('mousedown', (event) => event.stopPropagation());
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeShaderCanvasContextMenu();
+        });
+        searchContainer.appendChild(searchInput);
+        menu.appendChild(searchContainer);
+
+        const listContainer = document.createElement('div');
+        Object.assign(listContainer.style, {
+            maxHeight: '300px',
+            overflowY: 'scroll',
+            overflowX: 'hidden',
+            scrollbarWidth: 'thin',
+            scrollbarColor: '#5b5b5b #252526',
+            scrollbarGutter: 'stable',
+            paddingRight: '2px'
+        });
+        menu.appendChild(listContainer);
+
+        const renderList = (filter = '') => {
+            listContainer.innerHTML = '';
+            (menu._shaderSubmenus || []).forEach((submenu) => {
+                if (submenu && submenu.isConnected) submenu.remove();
+            });
+            menu._shaderSubmenus = [];
+
+            if (clipboardGraph && !filter) {
+                const pasteItem = createShaderContextMenuItem(`Paste Nodes (${clipboardGraph.nodes.length})`, '#3498db');
+                pasteItem.style.fontWeight = 'bold';
+                pasteItem.onclick = () => {
+                    pasteShaderNodes({ x, y });
+                    closeShaderCanvasContextMenu();
+                };
+                listContainer.appendChild(pasteItem);
+                const separator = document.createElement('div');
+                separator.style.height = '1px';
+                separator.style.background = '#454545';
+                separator.style.margin = '3px 0';
+                listContainer.appendChild(separator);
+            }
+
+            const configs = getShaderNodeMenuConfigs();
+            const query = String(filter || '').trim().toLowerCase();
+            if (query) {
+                const matches = configs.filter((config) => {
+                    const title = String(config.title || '').toLowerCase();
+                    const category = String(config.category || '').toLowerCase();
+                    const fullLabel = `${category} / ${title}`;
+                    return title.includes(query) || category.includes(query) || fullLabel.includes(query);
+                });
+                if (matches.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.innerText = 'No matches';
+                    empty.style.padding = '8px';
+                    empty.style.color = '#888';
+                    empty.style.fontSize = '11px';
+                    listContainer.appendChild(empty);
+                }
+                matches.forEach((config) => {
+                    const label = `${config.category || 'General'} / ${config.title || config.type}`;
+                    const item = createShaderContextMenuItem(label);
+                    item.title = config.description || label;
+                    item.onclick = () => {
+                        addNode(config.type, { x, y });
+                        closeShaderCanvasContextMenu();
+                    };
+                    listContainer.appendChild(item);
+                });
+                return;
+            }
+
+            const categories = {};
+            configs.forEach((config) => {
+                const category = config.category || 'General';
+                if (!categories[category]) categories[category] = [];
+                categories[category].push(config);
+            });
+            Object.keys(categories).sort((a, b) => a.localeCompare(b)).forEach((categoryName) => {
+                const categoryItem = createShaderContextMenuItem(`${categoryName}  \u25B8`);
+                categoryItem.style.position = 'relative';
+                const submenu = createShaderFloatingSubMenuElement();
+                menu._shaderSubmenus.push(submenu);
+                categories[categoryName]
+                    .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+                    .forEach((config) => {
+                        const item = createShaderContextMenuItem(config.title || config.type);
+                        item.title = config.description || config.title || config.type;
+                        item.onclick = (event) => {
+                            event.stopPropagation();
+                            addNode(config.type, { x, y });
+                            closeShaderCanvasContextMenu();
+                        };
+                        submenu.appendChild(item);
+                    });
+                wireShaderFloatingSubMenu(categoryItem, submenu, menu);
+                listContainer.appendChild(categoryItem);
+            });
+        };
+
+        searchInput.oninput = (event) => renderList(event.target.value);
+        renderList();
+        document.body.appendChild(menu);
+        shaderCanvasContextMenu = menu;
+        positionShaderFloatingMenu(menu, clientX, clientY, { preferredMaxHeight: 340 });
+        setTimeout(() => searchInput.focus(), 10);
+
+        shaderCanvasContextCloseHandler = (event) => {
+            if (!menu.contains(event.target) && !(menu._shaderSubmenus || []).some((submenu) => submenu.contains(event.target))) {
+                closeShaderCanvasContextMenu();
+            }
+        };
+        setTimeout(() => window.addEventListener('pointerdown', shaderCanvasContextCloseHandler, true), 10);
+    }
+
+    function showShaderNodeContextMenu(clientX, clientY) {
+        closeShaderToolbarDropdowns();
+        closeShaderCanvasContextMenu();
+        activateShaderEditorInput();
+        const selectedCount = getSelectedShaderNodes({ includeProtected: true }).length;
+        const editableCount = getSelectedShaderNodes({ includeProtected: false }).length;
+        const menu = document.createElement('div');
+        menu.className = 'logic-context-menu shader-context-menu';
+        Object.assign(menu.style, {
+            position: 'fixed',
+            left: `${clientX}px`,
+            top: `${clientY}px`,
+            background: '#252526',
+            border: '1px solid #454545',
+            zIndex: '10000',
+            padding: '5px 0',
+            borderRadius: '3px',
+            boxShadow: '0 5px 15px rgba(0,0,0,0.5)',
+            minWidth: '170px'
+        });
+
+        const copyItem = createShaderContextMenuItem(`Copy (${editableCount}) Nodes`);
+        copyItem.style.opacity = editableCount > 0 ? '1' : '0.45';
+        copyItem.onclick = () => {
+            if (editableCount > 0) copySelectedShaderNode();
+            closeShaderCanvasContextMenu();
+        };
+        menu.appendChild(copyItem);
+
+        const duplicateItem = createShaderContextMenuItem(`Duplicate (${editableCount}) Nodes`);
+        duplicateItem.style.opacity = editableCount > 0 ? '1' : '0.45';
+        duplicateItem.onclick = () => {
+            if (editableCount > 0) duplicateSelectedShaderNodes();
+            closeShaderCanvasContextMenu();
+        };
+        menu.appendChild(duplicateItem);
+
+        const separator = document.createElement('div');
+        separator.style.height = '1px';
+        separator.style.background = '#454545';
+        separator.style.margin = '5px 0';
+        menu.appendChild(separator);
+
+        const deleteItem = createShaderContextMenuItem(`Delete (${editableCount || selectedCount}) Nodes`, '#ff4444');
+        deleteItem.style.fontWeight = 'bold';
+        deleteItem.style.opacity = editableCount > 0 ? '1' : '0.45';
+        deleteItem.onclick = () => {
+            if (editableCount > 0) deleteSelectedShaderGraphItems();
+            closeShaderCanvasContextMenu();
+        };
+        menu.appendChild(deleteItem);
+
+        document.body.appendChild(menu);
+        shaderCanvasContextMenu = menu;
+        positionShaderFloatingMenu(menu, clientX, clientY, { preferredMaxHeight: 220 });
+        shaderCanvasContextCloseHandler = (event) => {
+            if (!menu.contains(event.target)) closeShaderCanvasContextMenu();
+        };
+        setTimeout(() => window.addEventListener('pointerdown', shaderCanvasContextCloseHandler, true), 10);
+    }
+
+    const editDropdown = createToolbarDropdown('Edit');
+    const undoBtn = createToolbarDropdownItem('Undo (CTRL+Z)', () => undoGraphEdit(), 'Undo graph edit (Ctrl+Z)');
+    const redoBtn = createToolbarDropdownItem('Redo (CTRL+Y)', () => redoGraphEdit(), 'Redo graph edit (Ctrl+Y / Ctrl+Shift+Z)');
+    const copyBtn = createToolbarDropdownItem('Copy (CTRL+C)', () => copySelectedShaderNode(), 'Copy selected node (Ctrl+C)');
+    const pasteBtn = createToolbarDropdownItem('Paste (CTRL+V)', () => pasteShaderNodes(), 'Paste copied node (Ctrl+V)');
+    const deleteBtn = createToolbarDropdownItem('Delete (DEL)', () => deleteSelectedShaderGraphItems(), 'Delete selected node or link');
+    [undoBtn, redoBtn, copyBtn, pasteBtn, deleteBtn].forEach((item) => editDropdown.menu.appendChild(item));
+
+    toolbar.appendChild(saveBtn);
+
+    const addNodeDropdown = createToolbarDropdown('Add Node');
+    const toolbarNodeCategories = {};
+    getShaderNodeMenuConfigs().forEach((config) => {
+        const category = config.category || 'General';
+        if (!toolbarNodeCategories[category]) toolbarNodeCategories[category] = [];
+        toolbarNodeCategories[category].push(config);
+    });
+    Object.keys(toolbarNodeCategories).sort((a, b) => a.localeCompare(b)).forEach((categoryName) => {
+        addNodeDropdown.menu.appendChild(createToolbarSubmenuCategory(addNodeDropdown, categoryName, toolbarNodeCategories[categoryName]
+            .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+            .map((config) => ({
+                label: config.title || config.type,
+                title: config.description || config.title || config.type,
+                action: () => addNode(config.type)
+            }))));
+    });
+
+    toolbar.appendChild(materialLabel);
+
+    const canvas = document.createElement('div');
+    canvas.className = 'logic-sub-container shader-editor-sub-container';
+    Object.assign(canvas.style, {
+        position: 'relative',
+        flex: '1',
+        minHeight: '0',
+        overflow: 'hidden',
+        backgroundColor: '#17191f',
+        backgroundImage: 'linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px)',
+        backgroundSize: '24px 24px',
+        outline: 'none'
+    });
+    canvas.tabIndex = 0;
+    container.appendChild(canvas);
+
+    const linkLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    Object.assign(linkLayer.style, {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'auto',
+        overflow: 'visible',
+        transformOrigin: '0 0'
+    });
+    canvas.appendChild(linkLayer);
+
+    const nodeLayer = document.createElement('div');
+    nodeLayer.style.position = 'absolute';
+    nodeLayer.style.inset = '0';
+    nodeLayer.style.transformOrigin = '0 0';
+    nodeLayer.style.pointerEvents = 'none';
+    canvas.appendChild(nodeLayer);
+
+    function getNodeById(id) {
+        return graph && Array.isArray(graph.nodes) ? graph.nodes.find((node) => node.id === id) : null;
+    }
+
+    function syncPrimarySelectedShaderNode() {
+        selectedNodeId = selectedNodeIds.size > 0 ? selectedNodeIds.values().next().value : null;
+    }
+
+    function getSelectedShaderNodes({ includeProtected = true } = {}) {
+        if (!graph || !Array.isArray(graph.nodes) || selectedNodeIds.size === 0) return [];
+        return graph.nodes.filter((node) => {
+            if (!node || !selectedNodeIds.has(node.id)) return false;
+            return includeProtected || node.id !== 'material-output';
+        });
+    }
+
+    function hasSelectedShaderNodes({ includeProtected = true } = {}) {
+        return getSelectedShaderNodes({ includeProtected }).length > 0;
+    }
+
+    function setSelectedShaderNodes(ids = []) {
+        selectedNodeIds = new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String));
+        syncPrimarySelectedShaderNode();
+    }
+
+    function selectOnlyShaderNode(id) {
+        setSelectedShaderNodes(id ? [id] : []);
+        selectedLinkIndex = -1;
+    }
+
+    function toggleShaderNodeSelection(id) {
+        const nodeId = String(id || '');
+        if (!nodeId) return;
+        if (selectedNodeIds.has(nodeId)) selectedNodeIds.delete(nodeId);
+        else selectedNodeIds.add(nodeId);
+        syncPrimarySelectedShaderNode();
+        selectedLinkIndex = -1;
+    }
+
+    function clearShaderSelection() {
+        selectedNodeIds.clear();
+        selectedNodeId = null;
+        selectedLinkIndex = -1;
+    }
+
+    function isShaderNodeSelected(id) {
+        return selectedNodeIds.has(String(id || ''));
+    }
+
+    function getShaderNodeElementById(id) {
+        const safeId = String(id || '');
+        const escapedId = globalThis.CSS && typeof globalThis.CSS.escape === 'function'
+            ? globalThis.CSS.escape(safeId)
+            : safeId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        return nodeLayer.querySelector(`.shader-graph-node[data-node-id="${escapedId}"]`);
+    }
+
+    function normalizeShaderGraphDiagnosticSeverity(entry) {
+        const severity = String(entry && entry.severity || '').toLowerCase();
+        return severity === 'error' ? 'error' : 'warning';
+    }
+
+    function getShaderGraphDiagnosticNodeIds() {
+        const ids = new Set();
+        shaderGraphDiagnostics.forEach((entry) => {
+            const nodeId = String(entry && entry.nodeId || entry && entry.from || entry && entry.to || '');
+            if (nodeId) ids.add(nodeId);
+        });
+        return ids;
+    }
+
+    function formatShaderGraphDiagnostic(entry, index = 0) {
+        const severity = normalizeShaderGraphDiagnosticSeverity(entry).toUpperCase();
+        const message = String(entry && entry.message || 'Unknown shader graph diagnostic.');
+        const nodeId = String(entry && entry.nodeId || '');
+        const socket = String(entry && entry.socket || entry && entry.toSocket || entry && entry.fromSocket || '');
+        const suffix = [nodeId ? `node: ${nodeId}` : '', socket ? `socket: ${socket}` : ''].filter(Boolean).join(', ');
+        return `${index + 1}. ${severity}: ${message}${suffix ? ` (${suffix})` : ''}`;
+    }
+
+    function renderShaderGraphDiagnostics() {
+        if (!diagnosticsBar) return;
+        const diagnostics = Array.isArray(shaderGraphDiagnostics) ? shaderGraphDiagnostics : [];
+        if (diagnostics.length === 0) {
+            diagnosticsBar.style.display = 'none';
+            diagnosticsBar.textContent = '';
+            diagnosticsBar.title = '';
+            return;
+        }
+        const hasError = diagnostics.some((entry) => normalizeShaderGraphDiagnosticSeverity(entry) === 'error');
+        diagnosticsBar.style.display = 'flex';
+        diagnosticsBar.style.borderBottomColor = hasError ? 'rgba(255, 92, 92, 0.35)' : 'rgba(255, 193, 7, 0.28)';
+        diagnosticsBar.style.background = hasError ? 'rgba(255, 92, 92, 0.12)' : 'rgba(255, 193, 7, 0.10)';
+        diagnosticsBar.style.color = hasError ? '#ff8f8f' : '#ffd166';
+        const icon = hasError ? '\u26A0' : '\u26A0';
+        const firstMessage = formatShaderGraphDiagnostic(diagnostics[0], 0).replace(/^1\. [A-Z]+: /, '');
+        diagnosticsBar.textContent = `${icon} ${diagnostics.length} shader graph ${diagnostics.length === 1 ? 'issue' : 'issues'}: ${firstMessage}`;
+        diagnosticsBar.title = diagnostics.map(formatShaderGraphDiagnostic).join('\n');
+    }
+
+    function refreshShaderGraphDiagnostics() {
+        if (!graph) {
+            shaderGraphDiagnostics = [];
+            renderShaderGraphDiagnostics();
+            return shaderGraphDiagnostics;
+        }
+        try {
+            const compiled = compileMaterialShaderGraph(graph);
+            shaderGraphDiagnostics = Array.isArray(compiled && compiled.diagnostics) ? compiled.diagnostics : [];
+        } catch (error) {
+            shaderGraphDiagnostics = [{
+                type: 'compile-error',
+                severity: 'error',
+                message: error && error.message ? error.message : 'Failed to compile shader graph diagnostics.'
+            }];
+        }
+        renderShaderGraphDiagnostics();
+        return shaderGraphDiagnostics;
+    }
+
+    function syncShaderGraphDiagnosticsFromMaterial() {
+        const diagnostics = currentMaterial && currentMaterial.userData
+            ? currentMaterial.userData.shaderGraphDiagnostics
+            : [];
+        shaderGraphDiagnostics = Array.isArray(diagnostics) ? JSON.parse(JSON.stringify(diagnostics)) : [];
+        renderShaderGraphDiagnostics();
+        refreshShaderNodeSelectionStyles();
+    }
+
+    function getShaderNodeDiagnosticStyle(nodeId, isSelected) {
+        if (isSelected) {
+            return {
+                border: '1px solid var(--editor-accent)',
+                boxShadow: '0 0 0 1px color-mix(in srgb, var(--editor-accent) 55%, transparent)'
+            };
+        }
+        const diagnosticNodeIds = getShaderGraphDiagnosticNodeIds();
+        if (diagnosticNodeIds.has(String(nodeId || ''))) {
+            return {
+                border: '1px solid #ff8f8f',
+                boxShadow: '0 0 0 1px rgba(255, 92, 92, 0.45), 0 8px 22px rgba(0,0,0,.28)'
+            };
+        }
+        return {
+            border: '1px solid #444',
+            boxShadow: '0 8px 22px rgba(0,0,0,.28)'
+        };
+    }
+
+    function refreshShaderNodeSelectionStyles() {
+        if (!nodeLayer) return;
+        nodeLayer.querySelectorAll('.shader-graph-node').forEach((nodeEl) => {
+            const isSelected = isShaderNodeSelected(nodeEl.dataset.nodeId);
+            const style = getShaderNodeDiagnosticStyle(nodeEl.dataset.nodeId, isSelected);
+            nodeEl.style.border = style.border;
+            nodeEl.style.boxShadow = style.boxShadow;
+        });
+        updateDeleteButtonState();
+    }
+
+    function getSocketColor(socketName, side = 'out') {
+        const normalized = String(socketName || '').toLowerCase();
+        if (normalized.includes('normal')) return '#7bdcff';
+        if (normalized.includes('rough') || normalized.includes('metal') || normalized.includes('alpha') || normalized.includes('ao') || normalized.includes('value')) return '#ffd166';
+        if (normalized.includes('emissive')) return '#ff9f6e';
+        if (normalized.includes('base') || normalized.includes('color')) return '#d08cff';
+        return side === 'out' ? '#d08cff' : '#78c7ff';
+    }
+
+    function getShaderNodeType(node) {
+        return normalizeMaterialShaderNodeType(node && node.type ? node.type : '');
+    }
+
+    function getShaderNodeWidth(node) {
+        const definition = getMaterialShaderNodeDefinition(getShaderNodeType(node));
+        const width = Number(definition && definition.width);
+        return Number.isFinite(width) && width > 0 ? width : SHADER_NODE_WIDTH;
+    }
+
+    function getShaderNodeLayoutOptions(node) {
+        const definition = getMaterialShaderNodeDefinition(getShaderNodeType(node));
+        return definition && definition.layout ? definition.layout : null;
+    }
+
+    function normalizeShaderNodeSocketToken(value) {
+        return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function getShaderNodeInputControlMap(node) {
+        const definition = getMaterialShaderNodeDefinition(getShaderNodeType(node));
+        const controls = definition && Array.isArray(definition.controls) ? definition.controls : [];
+        const inputs = Array.isArray(node && node.inputs) ? node.inputs : [];
+        const matchedControlIndexes = new Set();
+        const map = new Map();
+        inputs.forEach((inputSocket) => {
+            const inputToken = normalizeShaderNodeSocketToken(inputSocket);
+            const controlIndex = controls.findIndex((control, index) => {
+                if (!control || matchedControlIndexes.has(index)) return false;
+                const controlToken = normalizeShaderNodeSocketToken(control.label || control.key);
+                return controlToken === inputToken;
+            });
+            if (controlIndex < 0) return;
+            matchedControlIndexes.add(controlIndex);
+            map.set(inputSocket, controls[controlIndex]);
+        });
+        return {
+            map,
+            unmatchedControls: controls.filter((control, index) => !matchedControlIndexes.has(index))
+        };
+    }
+
+    function getShaderNodeBodyRows(node) {
+        const inputs = Array.isArray(node && node.inputs) ? node.inputs : [];
+        const outputs = Array.isArray(node && node.outputs) ? node.outputs : [];
+        const layout = getShaderNodeLayoutOptions(node) || {};
+        const { map: inputControlMap, unmatchedControls } = getShaderNodeInputControlMap(node);
+        const inputRows = inputs.map((inputSocket) => ({
+            kind: 'input',
+            input: inputSocket,
+            control: inputControlMap.get(inputSocket) || null
+        }));
+        const outputRows = outputs.map((outputSocket) => ({
+            kind: 'output',
+            output: outputSocket
+        }));
+        const controlRows = unmatchedControls.map((control) => ({
+            kind: 'control',
+            control
+        }));
+        const rows = [];
+        if (layout.primaryOutputTop) rows.push(...outputRows);
+        if (layout.inputsBeforeStandaloneControls) rows.push(...inputRows, ...controlRows);
+        else rows.push(...controlRows, ...inputRows);
+        if (!layout.primaryOutputTop) rows.push(...outputRows);
+        if (rows.length === 0) {
+            rows.push({ kind: 'spacer' });
+        }
+        return rows;
+    }
+
+    function getNodeControlsHeight(node) {
+        return getShaderNodeBodyRows(node)
+            .reduce((height, row) => height + getShaderNodeBodyRowHeight(row), 0);
+    }
+
+    function getShaderNodeControlHeight(control) {
+        if (!control) return 0;
+        if (Number.isFinite(Number(control.height))) return Number(control.height);
+        if (control.kind === 'texture') return SHADER_NODE_TEXTURE_FIELD_HEIGHT + SHADER_NODE_TEXTURE_FIELD_GAP;
+        return 30;
+    }
+
+    function getShaderNodeBodyRowHeight(row) {
+        if (!row || row.kind === 'spacer') return SHADER_NODE_ROW_HEIGHT;
+        if (row.kind === 'control') return getShaderNodeControlHeight(row.control);
+        if (row.kind === 'input' && row.control) return Math.max(SHADER_NODE_ROW_HEIGHT, getShaderNodeControlHeight(row.control));
+        return SHADER_NODE_ROW_HEIGHT;
+    }
+
+    function getNodeSocketRowIndex(node, socketName, side) {
+        const rows = getShaderNodeBodyRows(node);
+        const socketKey = side === 'out' ? 'output' : 'input';
+        const index = rows.findIndex((row) => row && row[socketKey] === socketName);
+        return index >= 0 ? index : 0;
+    }
+
+    function getNodeSocketY(node, socketName, side) {
+        const index = getNodeSocketRowIndex(node, socketName, side);
+        const rows = getShaderNodeBodyRows(node);
+        let offsetY = 0;
+        for (let rowIndex = 0; rowIndex < index; rowIndex += 1) {
+            offsetY += getShaderNodeBodyRowHeight(rows[rowIndex]);
+        }
+        const rowHeight = getShaderNodeBodyRowHeight(rows[index]);
+        return Number(node.y || 0)
+            + SHADER_NODE_HEADER_HEIGHT
+            + SHADER_NODE_BODY_PADDING_Y
+            + offsetY
+            + (rowHeight / 2);
+    }
+
+    function updateDeleteButtonState() {
+        deleteBtn.disabled = !(selectedLinkIndex >= 0 || hasSelectedShaderNodes({ includeProtected: false }));
+        copyBtn.disabled = !hasSelectedShaderNodes({ includeProtected: false });
+        pasteBtn.disabled = !clipboardGraph;
+        undoBtn.disabled = historyStack.length === 0;
+        redoBtn.disabled = redoStack.length === 0;
+        [undoBtn, redoBtn, copyBtn, pasteBtn, deleteBtn].forEach((button) => {
+            button.style.opacity = button.disabled ? '0.45' : '1';
+            button.style.cursor = button.disabled ? 'default' : 'pointer';
+        });
+    }
+
+    function clearPendingLink({ render = true } = {}) {
+        if (pendingLinkMoveHandler) {
+            document.removeEventListener('mousemove', pendingLinkMoveHandler);
+            pendingLinkMoveHandler = null;
+        }
+        if (pendingLinkUpHandler) {
+            document.removeEventListener('mouseup', pendingLinkUpHandler);
+            pendingLinkUpHandler = null;
+        }
+        pendingLink = null;
+        if (render) renderLinks();
+    }
+
+    function getCanvasPoint(event) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: event.clientX - rect.left,
+            y: event.clientY - rect.top
+        };
+    }
+
+    function getGraphPoint(event) {
+        const point = getCanvasPoint(event);
+        return {
+            x: (point.x - graphView.x) / graphView.scale,
+            y: (point.y - graphView.y) / graphView.scale
+        };
+    }
+
+    function getGraphPointFromClient(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: (clientX - rect.left - graphView.x) / graphView.scale,
+            y: (clientY - rect.top - graphView.y) / graphView.scale
+        };
+    }
+
+    function isShaderGraphBackgroundTarget(target) {
+        return target === canvas || target === nodeLayer || target === linkLayer;
+    }
+
+    function getShaderNodeHeight(node) {
+        return SHADER_NODE_HEADER_HEIGHT
+            + (SHADER_NODE_BODY_PADDING_Y * 2)
+            + getNodeControlsHeight(node);
+    }
+
+    function hasShaderNodeInputLink(node, inputSocket) {
+        if (!graph || !node || !inputSocket || !Array.isArray(graph.links)) return false;
+        return graph.links.some((link) => (
+            link
+            && link.to === node.id
+            && link.toSocket === inputSocket
+        ));
+    }
+
+    function getShaderNodeBounds(node) {
+        return {
+            x: Number(node.x || 0),
+            y: Number(node.y || 0),
+            width: getShaderNodeWidth(node),
+            height: getShaderNodeHeight(node)
+        };
+    }
+
+    function shaderRectsIntersect(a, b) {
+        return a.x <= b.x + b.width
+            && a.x + a.width >= b.x
+            && a.y <= b.y + b.height
+            && a.y + a.height >= b.y;
+    }
+
+    function startShaderGraphSelectionBox(event) {
+        if (event.button !== 0 || !isShaderGraphBackgroundTarget(event.target)) return false;
+        const additiveSelection = !!(event.shiftKey || event.ctrlKey || event.metaKey);
+        event.preventDefault();
+        event.stopPropagation();
+        clearPendingLink({ render: false });
+        selectedLinkIndex = -1;
+
+        const start = getGraphPoint(event);
+        let moved = false;
+        const selectionBox = document.createElement('div');
+        Object.assign(selectionBox.style, {
+            position: 'absolute',
+            left: `${start.x}px`,
+            top: `${start.y}px`,
+            width: '0px',
+            height: '0px',
+            border: '1px solid #3498db',
+            background: 'rgba(52, 152, 219, 0.2)',
+            pointerEvents: 'none',
+            zIndex: '999'
+        });
+        nodeLayer.appendChild(selectionBox);
+
+        const onMove = (moveEvent) => {
+            const current = getGraphPointFromClient(moveEvent.clientX, moveEvent.clientY);
+            const x = Math.min(start.x, current.x);
+            const y = Math.min(start.y, current.y);
+            const width = Math.abs(current.x - start.x);
+            const height = Math.abs(current.y - start.y);
+            if (width > 2 || height > 2) moved = true;
+            selectionBox.style.left = `${x}px`;
+            selectionBox.style.top = `${y}px`;
+            selectionBox.style.width = `${width}px`;
+            selectionBox.style.height = `${height}px`;
+        };
+
+        const onUp = (upEvent) => {
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            if (selectionBox.isConnected) selectionBox.remove();
+
+            if (!moved) {
+                if (!additiveSelection) clearShaderSelection();
+                renderGraph();
+                return;
+            }
+
+            const end = getGraphPointFromClient(upEvent.clientX, upEvent.clientY);
+            const selectionRect = {
+                x: Math.min(start.x, end.x),
+                y: Math.min(start.y, end.y),
+                width: Math.abs(end.x - start.x),
+                height: Math.abs(end.y - start.y)
+            };
+            const nextIds = additiveSelection ? new Set(selectedNodeIds) : new Set();
+            if (graph && Array.isArray(graph.nodes)) {
+                graph.nodes.forEach((node) => {
+                    if (node && shaderRectsIntersect(selectionRect, getShaderNodeBounds(node))) {
+                        nextIds.add(node.id);
+                    }
+                });
+            }
+            setSelectedShaderNodes([...nextIds]);
+            selectedLinkIndex = -1;
+            renderGraph();
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        return true;
+    }
+
+    function applyGraphViewTransform() {
+        const transform = `translate(${graphView.x}px, ${graphView.y}px) scale(${graphView.scale})`;
+        linkLayer.style.transform = transform;
+        nodeLayer.style.transform = transform;
+        const gridSize = Math.max(6, 24 * graphView.scale);
+        canvas.style.backgroundSize = `${gridSize}px ${gridSize}px`;
+        canvas.style.backgroundPosition = `${graphView.x}px ${graphView.y}px`;
+    }
+
+    function snapshotGraph() {
+        return cloneGraph(graph);
+    }
+
+    function pushHistorySnapshot(label, beforeGraph) {
+        if (!beforeGraph) return;
+        const beforeJson = JSON.stringify(beforeGraph);
+        const currentJson = JSON.stringify(graph);
+        if (beforeJson === currentJson) return;
+        historyStack.push({ label, graph: beforeGraph });
+        if (historyStack.length > 80) historyStack.shift();
+        redoStack = [];
+        updateDeleteButtonState();
+    }
+
+    function restoreGraphFromSnapshot(snapshot) {
+        graph = cloneGraph(snapshot);
+        ensureMaterialOutputNode(graph);
+        clearShaderSelection();
+        clearPendingLink({ render: false });
+        graphDirty = true;
+        renderGraph();
+        queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+    }
+
+    function undoGraphEdit() {
+        const entry = historyStack.pop();
+        if (!entry) return false;
+        redoStack.push({ label: entry.label, graph: snapshotGraph() });
+        restoreGraphFromSnapshot(entry.graph);
+        return true;
+    }
+
+    function redoGraphEdit() {
+        const entry = redoStack.pop();
+        if (!entry) return false;
+        historyStack.push({ label: entry.label, graph: snapshotGraph() });
+        restoreGraphFromSnapshot(entry.graph);
+        return true;
+    }
+
+    function consumeShaderEditorKeyEvent(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    }
+
+    function cancelQueuedShaderGraphPreviewApply() {
+        if (previewApplyHandle) {
+            cancelShaderEditorFrame(previewApplyHandle);
+            previewApplyHandle = null;
+        }
+        queuedPreviewApplyOptions = null;
+        queuedPreviewNodePatches = [];
+        queuedPreviewRequiresFullGraph = false;
+    }
+
+    function queueShaderGraphPreviewApply({ refreshInspector = false, autoSave = false, patch = null, fullGraph = false } = {}) {
+        if (patch && patch.nodeId && patch.key) {
+            queuedPreviewNodePatches.push({
+                nodeId: String(patch.nodeId),
+                key: String(patch.key),
+                value: patch.value
+            });
+        } else {
+            queuedPreviewRequiresFullGraph = true;
+        }
+        if (fullGraph) queuedPreviewRequiresFullGraph = true;
+        queuedPreviewApplyOptions = {
+            refreshInspector: !!(queuedPreviewApplyOptions && queuedPreviewApplyOptions.refreshInspector) || !!refreshInspector,
+            autoSave: !!(queuedPreviewApplyOptions && queuedPreviewApplyOptions.autoSave) || !!autoSave,
+            fullGraph: queuedPreviewRequiresFullGraph
+        };
+        if (previewApplyHandle) return true;
+        previewApplyHandle = scheduleShaderPreviewApply(() => {
+            previewApplyHandle = null;
+            const options = queuedPreviewApplyOptions || {};
+            const patches = queuedPreviewNodePatches.slice();
+            const fullGraph = !!queuedPreviewRequiresFullGraph || !!options.fullGraph;
+            queuedPreviewApplyOptions = null;
+            queuedPreviewNodePatches = [];
+            queuedPreviewRequiresFullGraph = false;
+            applyShaderGraphToCurrentMaterial({
+                refreshInspector: !!options.refreshInspector,
+                autoSave: !!options.autoSave,
+                fromPreviewQueue: true,
+                patches,
+                fullGraph
+            });
+        });
+        return true;
+    }
+
+    function applyShaderGraphToCurrentMaterial({ refreshInspector = false, autoSave = false, fromPreviewQueue = false, patches = [], fullGraph = true } = {}) {
+        if (!currentMaterial || !graph) return false;
+        const timingEnabled = isShaderGraphDebugTimingEnabled();
+        const applyStartTime = timingEnabled ? nowShaderGraphTime() : 0;
+        if (!fromPreviewQueue) cancelQueuedShaderGraphPreviewApply();
+        const engine = window.engineRef;
+        const applyOptions = {
+            THREE: window.THREE || globalThis.THREE,
+            disposeTextures: false,
+            onAsyncTextureLoaded: () => {
+                requestShaderGraphViewportRender();
+            },
+            loadTexture: (texturePath, _mapProp, textureOptions = {}) => {
+                if (!texturePath) return null;
+                if (engine && typeof engine.loadManagedTextureAsset === 'function') {
+                    return engine.loadManagedTextureAsset(texturePath, {
+                        flipY: !!currentMaterial.userData.textureFlipY,
+                        textureRole: _mapProp,
+                        onLoad: textureOptions.onLoad
+                    });
+                }
+                const THREERef = window.THREE || globalThis.THREE;
+                if (!THREERef || !THREERef.TextureLoader || !engine || typeof engine.absolutizePath !== 'function') return null;
+                return new THREERef.TextureLoader().load(
+                    `/fs/read?path=${encodeURIComponent(engine.absolutizePath(texturePath))}`,
+                    textureOptions.onLoad
+                );
+            }
+        };
+        const canPatchIncrementally = !fullGraph && Array.isArray(patches) && patches.length > 0;
+        if (canPatchIncrementally) {
+            const runtime = getMaterialGraphRuntime(currentMaterial, applyOptions);
+            patches.forEach((entry) => runtime.patchNodeValue(entry.nodeId, entry.key, entry.value));
+            runtime.apply(applyOptions);
+            currentMaterial.userData = currentMaterial.userData || {};
+            currentMaterial.userData.shaderGraph = cloneGraph(graph);
+        } else {
+            applyShaderGraphMaterialState(currentMaterial, {
+                ...applyOptions,
+                graph
+            });
+        }
+        if (engine && currentMaterialPath && typeof engine.syncMaterialAssetInstancesInScene === 'function') {
+            engine.syncMaterialAssetInstancesInScene(currentMaterialPath, currentMaterial, applyOptions);
+        }
+        currentMaterial._unsaved = true;
+        syncShaderGraphDiagnosticsFromMaterial();
+        requestShaderGraphViewportRender();
+        scheduleShaderGraphSceneDirty();
+        if (refreshInspector) scheduleShaderGraphInspectorRefresh();
+        if (autoSave) scheduleShaderGraphAutoSave();
+        if (timingEnabled) {
+            recordShaderGraphApplyTiming(fromPreviewQueue ? 'preview-frame' : 'immediate', applyStartTime, {
+                mode: canPatchIncrementally ? 'patch' : 'full',
+                patchCount: Array.isArray(patches) ? patches.length : 0
+            });
+        }
+        return true;
+    }
+
+    function removeShaderGraphLink(linkIndex, beforeGraph = snapshotGraph()) {
+        if (!graph || !Array.isArray(graph.links) || linkIndex < 0 || linkIndex >= graph.links.length) return false;
+        graph.links.splice(linkIndex, 1);
+        clearShaderSelection();
+        clearPendingLink({ render: false });
+        graphDirty = true;
+        pushHistorySnapshot('Shader: Remove Link', beforeGraph);
+        renderGraph();
+        queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+        return true;
+    }
+
+    function getCubicBezierPoint(t, p0, p1, p2, p3) {
+        const inv = 1 - t;
+        const inv2 = inv * inv;
+        const t2 = t * t;
+        return {
+            x: (inv2 * inv * p0.x) + (3 * inv2 * t * p1.x) + (3 * inv * t2 * p2.x) + (t2 * t * p3.x),
+            y: (inv2 * inv * p0.y) + (3 * inv2 * t * p1.y) + (3 * inv * t2 * p2.y) + (t2 * t * p3.y)
+        };
+    }
+
+    function renderLinks() {
+        linkLayer.innerHTML = '';
+        if (!graph || !Array.isArray(graph.links)) return;
+        graph.links.forEach((link, linkIndex) => {
+            const fromNode = getNodeById(link.from);
+            const toNode = getNodeById(link.to);
+            if (!fromNode || !toNode) return;
+            const startX = Number(fromNode.x || 0) + getShaderNodeWidth(fromNode);
+            const startY = getNodeSocketY(fromNode, link.fromSocket, 'out');
+            const endX = Number(toNode.x || 0);
+            const endY = getNodeSocketY(toNode, link.toSocket, 'in');
+            const strokeColor = getSocketColor(link.toSocket || link.fromSocket, 'out');
+            const mid = Math.max(60, Math.abs(endX - startX) * 0.45);
+            const pathData = `M ${startX} ${startY} C ${startX + mid} ${startY}, ${endX - mid} ${endY}, ${endX} ${endY}`;
+            const deletePoint = getCubicBezierPoint(
+                0.5,
+                { x: startX, y: startY },
+                { x: startX + mid, y: startY },
+                { x: endX - mid, y: endY },
+                { x: endX, y: endY }
+            );
+            const selectLink = (event) => {
+                event.stopPropagation();
+                activateShaderEditorInput();
+                setSelectedShaderNodes([]);
+                selectedLinkIndex = linkIndex;
+                clearPendingLink({ render: false });
+                renderGraph();
+            };
+            const removeLink = (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                removeShaderGraphLink(linkIndex);
+            };
+            const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            group.style.pointerEvents = 'auto';
+
+            const hitCurve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            hitCurve.setAttribute('d', pathData);
+            hitCurve.setAttribute('fill', 'none');
+            hitCurve.setAttribute('stroke', 'transparent');
+            hitCurve.setAttribute('stroke-width', '12');
+            hitCurve.setAttribute('stroke-linecap', 'round');
+            hitCurve.style.pointerEvents = 'stroke';
+            hitCurve.style.cursor = 'pointer';
+            hitCurve.onmousedown = (event) => {
+                if (!event.altKey || event.button !== 0) return;
+                removeLink(event);
+            };
+            hitCurve.onclick = selectLink;
+            hitCurve.oncontextmenu = removeLink;
+            hitCurve.ondblclick = removeLink;
+            group.appendChild(hitCurve);
+
+            const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            curve.setAttribute('d', pathData);
+            curve.setAttribute('fill', 'none');
+            curve.setAttribute('stroke', selectedLinkIndex === linkIndex ? '#fff1a8' : strokeColor);
+            curve.setAttribute('stroke-width', selectedLinkIndex === linkIndex ? '4' : '2');
+            curve.setAttribute('stroke-linecap', 'round');
+            curve.style.pointerEvents = 'none';
+            group.appendChild(curve);
+
+            const deleteBtn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            deleteBtn.setAttribute('transform', `translate(${deletePoint.x}, ${deletePoint.y})`);
+            deleteBtn.style.opacity = '0';
+            deleteBtn.style.cursor = 'pointer';
+            deleteBtn.style.transition = 'opacity 0.2s, transform 0.1s';
+            deleteBtn.style.pointerEvents = 'none';
+
+            const deleteCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            deleteCircle.setAttribute('r', '8');
+            deleteCircle.setAttribute('fill', '#e74c3c');
+            deleteBtn.appendChild(deleteCircle);
+
+            const deleteText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            deleteText.setAttribute('text-anchor', 'middle');
+            deleteText.setAttribute('dy', '3');
+            deleteText.setAttribute('fill', 'white');
+            deleteText.setAttribute('font-size', '11px');
+            deleteText.setAttribute('font-weight', 'bold');
+            deleteText.textContent = 'x';
+            deleteBtn.appendChild(deleteText);
+
+            group.appendChild(deleteBtn);
+            group.addEventListener('mouseenter', () => {
+                deleteBtn.style.opacity = '1';
+                deleteBtn.style.pointerEvents = 'auto';
+            });
+            group.addEventListener('mouseleave', () => {
+                deleteBtn.style.opacity = '0';
+                deleteBtn.style.pointerEvents = 'none';
+            });
+            group.addEventListener('mousedown', (event) => {
+                if (!event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                removeShaderGraphLink(linkIndex);
+            });
+            deleteBtn.addEventListener('mousedown', (event) => event.stopPropagation());
+            deleteBtn.addEventListener('click', removeLink);
+            linkLayer.appendChild(group);
+        });
+        if (pendingLink) {
+            const startX = Number(pendingLink.startX || 0);
+            const startY = Number(pendingLink.startY || 0);
+            const endX = Number(pendingLink.x || startX);
+            const endY = Number(pendingLink.y || startY);
+            const preview = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const mid = Math.max(60, Math.abs(endX - startX) * 0.45);
+            preview.setAttribute('d', `M ${startX} ${startY} C ${startX + mid} ${startY}, ${endX - mid} ${endY}, ${endX} ${endY}`);
+            preview.setAttribute('fill', 'none');
+            preview.setAttribute('stroke', getSocketColor(pendingLink.fromSocket, 'out'));
+            preview.setAttribute('stroke-width', '2');
+            preview.setAttribute('stroke-dasharray', '6 5');
+            preview.setAttribute('stroke-linecap', 'round');
+            preview.style.pointerEvents = 'none';
+            linkLayer.appendChild(preview);
+        }
+    }
+
+    function getSocketPoint(node, socketName, side) {
+        return {
+            x: Number(node.x || 0) + (side === 'out' ? getShaderNodeWidth(node) : 0),
+            y: getNodeSocketY(node, socketName, side)
+        };
+    }
+
+    function startPendingSocketLink(event, node, socket) {
+        if (event.button !== 0) return;
+        if (!graph || socket.side !== 'out') return;
+        activateShaderEditorInput();
+        event.preventDefault();
+        event.stopPropagation();
+        clearPendingLink({ render: false });
+        const point = getSocketPoint(node, socket.name, socket.side);
+        const canvasPoint = getGraphPoint(event);
+        pendingLink = {
+            from: node.id,
+            fromSocket: socket.name,
+            startX: point.x,
+            startY: point.y,
+            x: canvasPoint.x,
+            y: canvasPoint.y
+        };
+        clearShaderSelection();
+        const beforeGraph = snapshotGraph();
+        pendingLinkMoveHandler = (moveEvent) => {
+            if (!pendingLink) return;
+            const nextPoint = getGraphPoint(moveEvent);
+            pendingLink.x = nextPoint.x;
+            pendingLink.y = nextPoint.y;
+            renderLinks();
+        };
+        pendingLinkUpHandler = (upEvent) => {
+            const target = upEvent.target && upEvent.target.closest ? upEvent.target.closest('[data-shader-socket="1"]') : null;
+            const targetNodeId = target ? target.dataset.nodeId : '';
+            const targetSocket = target ? target.dataset.socketName : '';
+            const targetSide = target ? target.dataset.socketSide : '';
+            const fromNodeId = pendingLink ? pendingLink.from : node.id;
+            const fromSocket = pendingLink ? pendingLink.fromSocket : socket.name;
+            clearPendingLink({ render: false });
+            if (targetNodeId && targetSocket && targetSide === 'in') {
+                createShaderGraphLink(fromNodeId, fromSocket, targetNodeId, targetSocket, beforeGraph);
+            } else {
+                renderLinks();
+            }
+        };
+        document.addEventListener('mousemove', pendingLinkMoveHandler);
+        document.addEventListener('mouseup', pendingLinkUpHandler);
+        renderGraph();
+    }
+
+    function createShaderGraphLink(fromNodeId, fromSocket, toNodeId, toSocket, beforeGraph = snapshotGraph()) {
+        if (!graph || !fromNodeId || !fromSocket || !toNodeId || !toSocket) return false;
+        if (fromNodeId === toNodeId) return false;
+        graph.links = Array.isArray(graph.links) ? graph.links : [];
+        graph.links = graph.links.filter((link) => !(link.to === toNodeId && link.toSocket === toSocket));
+        graph.links.push({ from: fromNodeId, fromSocket, to: toNodeId, toSocket });
+        setSelectedShaderNodes([]);
+        selectedLinkIndex = graph.links.length - 1;
+        pendingLink = null;
+        graphDirty = true;
+        pushHistorySnapshot('Shader: Add Link', beforeGraph);
+        renderGraph();
+        queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+        return true;
+    }
+
+    function deleteSelectedShaderGraphItems() {
+        if (!graph) return false;
+        const beforeGraph = snapshotGraph();
+        if (selectedLinkIndex >= 0 && Array.isArray(graph.links) && selectedLinkIndex < graph.links.length) {
+            return removeShaderGraphLink(selectedLinkIndex, beforeGraph);
+        }
+        const nodeIdsToDelete = new Set(getSelectedShaderNodes({ includeProtected: false }).map((node) => node.id));
+        if (nodeIdsToDelete.size > 0 && Array.isArray(graph.nodes)) {
+            graph.nodes = graph.nodes.filter((node) => node && !nodeIdsToDelete.has(node.id));
+            graph.links = Array.isArray(graph.links)
+                ? graph.links.filter((link) => link && !nodeIdsToDelete.has(link.from) && !nodeIdsToDelete.has(link.to))
+                : [];
+            clearShaderSelection();
+            clearPendingLink({ render: false });
+            graphDirty = true;
+            pushHistorySnapshot(nodeIdsToDelete.size > 1 ? 'Shader: Delete Nodes' : 'Shader: Delete Node', beforeGraph);
+            renderGraph();
+            queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+            return true;
+        }
+        return false;
+    }
+
+    function relativizeShaderTexturePath(texturePath) {
+        const normalizedPath = normalizePath(texturePath);
+        if (!normalizedPath) return '';
+        if (typeof window.relativizePath === 'function') {
+            return normalizePath(window.relativizePath(normalizedPath));
+        }
+        const projectRoot = normalizePath(window.projectRoot || (window.engineRef && window.engineRef.projectRoot) || '');
+        if (projectRoot && normalizedPath.toLowerCase().startsWith(`${projectRoot.toLowerCase()}/`)) {
+            return normalizedPath.slice(projectRoot.length + 1);
+        }
+        return normalizedPath;
+    }
+
+    function createShaderLogicLabel(text, description) {
+        const label = document.createElement('span');
+        label.textContent = text;
+        if (description) label.title = description;
+        Object.assign(label.style, {
+            color: '#aaa',
+            fontSize: '12px',
+            fontWeight: 'bold',
+            userSelect: 'none',
+            whiteSpace: 'nowrap'
+        });
+        return label;
+    }
+
+    function createShaderLogicInput() {
+        const input = document.createElement('input');
+        Object.assign(input.style, {
+            background: '#181818',
+            color: '#eee',
+            border: '1px solid #333',
+            fontSize: '11px',
+            padding: '4px 6px',
+            borderRadius: '3px',
+            outline: 'none',
+            transition: 'border-color 0.2s',
+            userSelect: 'text',
+            webkitUserSelect: 'text',
+            width: '100%',
+            minWidth: '0',
+            boxSizing: 'border-box'
+        });
+        input.onfocus = () => { input.style.borderColor = '#3498db'; };
+        input.onblur = () => { input.style.borderColor = '#333'; };
+        input.addEventListener('mousedown', (event) => event.stopPropagation());
+        return input;
+    }
+
+    function createShaderLogicPickerButton() {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (event) => event.stopPropagation());
+        return button;
+    }
+
+    function getShaderProjectFolderRoot(folder) {
+        const projectRoot = normalizePath(window.projectRoot || (window.engineRef && window.engineRef.projectRoot) || '');
+        return projectRoot ? `${projectRoot.replace(/\/$/, '')}/${String(folder || '').replace(/^\/+|\/+$/g, '')}` : 'C:/';
+    }
+
+    function setShaderNodeControlValue(node, control, value, beforeGraph = null, { render = false } = {}) {
+        if (!node || !control) return false;
+        node[control.key] = value;
+        graphDirty = true;
+        if (beforeGraph) pushHistorySnapshot(`Shader: Edit ${control.label || control.key}`, beforeGraph);
+        if (render) renderGraph();
+        else renderLinks();
+        queueShaderGraphPreviewApply({
+            autoSave: true,
+            patch: { nodeId: node.id, key: control.key, value }
+        });
+        return true;
+    }
+
+    function clampShaderNumber(value, min = 0, max = 1, fallback = 0) {
+        const numberValue = Number(value);
+        const safe = Number.isFinite(numberValue) ? numberValue : fallback;
+        return Math.max(min, Math.min(max, safe));
+    }
+
+    function createShaderRampStopId(index = 0) {
+        return `stop-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function normalizeShaderColorRamp(value) {
+        const source = value && typeof value === 'object' ? value : {};
+        const stops = Array.isArray(source.stops) && source.stops.length > 0
+            ? source.stops
+            : [
+                { position: 0, color: '#000000', alpha: 1 },
+                { position: 1, color: '#ffffff', alpha: 1 }
+            ];
+        const normalizedStops = stops
+            .map((stop, index) => ({
+                id: typeof (stop && stop.id) === 'string' && stop.id ? stop.id : createShaderRampStopId(index),
+                position: clampShaderNumber(stop && stop.position, 0, 1, 0),
+                color: /^#[0-9a-f]{6}$/i.test(String(stop && stop.color || '')) ? String(stop.color).toLowerCase() : '#ffffff',
+                alpha: clampShaderNumber(stop && stop.alpha, 0, 1, 1),
+                _order: index
+            }))
+            .sort((a, b) => (a.position - b.position) || (a._order - b._order))
+            .map(({ _order, ...stop }) => stop);
+        while (normalizedStops.length < 2) {
+            normalizedStops.push({ id: createShaderRampStopId(normalizedStops.length), position: normalizedStops.length === 0 ? 0 : 1, color: '#ffffff', alpha: 1 });
+        }
+        const requestedSelectedId = typeof source.selectedStopId === 'string' ? source.selectedStopId : '';
+        const fallbackSelectedIndex = Math.round(clampShaderNumber(source.selectedIndex, 0, normalizedStops.length - 1, 0));
+        const selectedIndex = normalizedStops.findIndex((stop) => stop.id === requestedSelectedId);
+        const safeSelectedIndex = selectedIndex >= 0 ? selectedIndex : fallbackSelectedIndex;
+        const selectedStopId = normalizedStops[safeSelectedIndex] ? normalizedStops[safeSelectedIndex].id : normalizedStops[0].id;
+        return {
+            colorMode: ['RGB', 'HSV', 'HSL'].includes(source.colorMode) ? source.colorMode : 'RGB',
+            interpolation: ['Ease', 'Cardinal', 'Linear', 'B-Spline', 'Constant'].includes(source.interpolation) ? source.interpolation : 'Linear',
+            hueInterpolation: ['Near', 'Far', 'CW', 'CCW'].includes(source.hueInterpolation) ? source.hueInterpolation : 'Near',
+            min: Number.isFinite(Number(source.min)) ? Number(source.min) : 0,
+            max: Number.isFinite(Number(source.max)) ? Number(source.max) : 1,
+            selectedIndex: safeSelectedIndex,
+            selectedStopId,
+            stops: normalizedStops
+        };
+    }
+
+    function shaderColorToCss(color, alpha = 1) {
+        const r = Math.round(clampShaderNumber(color && color.r, 0, 1, 0) * 255);
+        const g = Math.round(clampShaderNumber(color && color.g, 0, 1, 0) * 255);
+        const b = Math.round(clampShaderNumber(color && color.b, 0, 1, 0) * 255);
+        const a = clampShaderNumber(alpha, 0, 1, 1);
+        return `rgba(${r}, ${g}, ${b}, ${a})`;
+    }
+
+    function getShaderRampCssGradient(ramp) {
+        const normalized = normalizeShaderColorRamp(ramp);
+        const samples = [];
+        const sampleCount = normalized.interpolation === 'Constant' ? 64 : 32;
+        for (let index = 0; index <= sampleCount; index += 1) {
+            const t = index / sampleCount;
+            const evaluated = evaluateColorRamp(normalized, t);
+            samples.push(`${shaderColorToCss(evaluated.color, evaluated.alpha)} ${Math.round(t * 1000) / 10}%`);
+        }
+        return `linear-gradient(90deg, ${samples.join(', ')})`;
+    }
+
+    function createShaderRampSelect(value, options, onChange) {
+        const selectEl = document.createElement('select');
+        Object.assign(selectEl.style, {
+            background: '#202020',
+            color: '#eee',
+            border: '1px solid #444',
+            borderRadius: '3px',
+            height: '22px',
+            minWidth: '0',
+            fontSize: '10px',
+            outline: 'none'
+        });
+        options.forEach((option) => {
+            const optionEl = document.createElement('option');
+            optionEl.value = option;
+            optionEl.textContent = option;
+            selectEl.appendChild(optionEl);
+        });
+        selectEl.value = value;
+        selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
+        selectEl.onchange = () => onChange(selectEl.value);
+        return selectEl;
+    }
+
+    function createShaderColorRampField(node, control) {
+        const root = document.createElement('div');
+        Object.assign(root.style, {
+            height: `${Number(control.height) || 156}px`,
+            margin: '0 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '5px',
+            boxSizing: 'border-box',
+            fontFamily: 'monospace',
+            minWidth: '0'
+        });
+
+        const build = () => {
+            root.innerHTML = '';
+            const ramp = normalizeShaderColorRamp(node[control.key]);
+            node[control.key] = ramp;
+            const selectedStop = ramp.stops[ramp.selectedIndex] || ramp.stops[0];
+            const selectedStopId = selectedStop.id;
+            const getStopIndexById = (sourceRamp, stopId) => {
+                const index = sourceRamp.stops.findIndex((stop) => stop && stop.id === stopId);
+                return index >= 0 ? index : Math.max(0, Math.min(sourceRamp.selectedIndex || 0, sourceRamp.stops.length - 1));
+            };
+            const clampStopPositionForIndex = (sourceRamp, stopIndex, position) => {
+                const epsilon = 0.001;
+                const previous = sourceRamp.stops[stopIndex - 1];
+                const next = sourceRamp.stops[stopIndex + 1];
+                const min = previous ? previous.position + epsilon : 0;
+                const max = next ? next.position - epsilon : 1;
+                if (min > max) return clampShaderNumber((min + max) / 2, 0, 1, sourceRamp.stops[stopIndex].position);
+                return clampShaderNumber(position, min, max, sourceRamp.stops[stopIndex].position);
+            };
+
+            const toolbarRow = document.createElement('div');
+            Object.assign(toolbarRow.style, {
+                display: 'grid',
+                gridTemplateColumns: '22px 22px 22px minmax(0, 1fr) minmax(0, 1fr)',
+                gap: '4px',
+                alignItems: 'center',
+                height: '22px'
+            });
+
+            const makeMiniButton = (label, title, action) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                button.title = title;
+                Object.assign(button.style, {
+                    height: '22px',
+                    padding: '0',
+                    border: '1px solid #444',
+                    borderRadius: '3px',
+                    background: '#2b2b2b',
+                    color: '#ddd',
+                    cursor: 'pointer',
+                    fontSize: '12px'
+                });
+                button.addEventListener('mousedown', (event) => event.stopPropagation());
+                button.onclick = (event) => {
+                    event.stopPropagation();
+                    action();
+                };
+                return button;
+            };
+
+            toolbarRow.appendChild(makeMiniButton('+', 'Add stop', () => {
+                const beforeGraph = snapshotGraph();
+                const prev = ramp.stops[Math.max(0, ramp.selectedIndex - 1)] || ramp.stops[0];
+                const current = ramp.stops[ramp.selectedIndex] || ramp.stops[0];
+                const position = ramp.selectedIndex <= 0 && ramp.stops[1]
+                    ? (current.position + ramp.stops[1].position) / 2
+                    : (prev.position + current.position) / 2;
+                const newStop = { id: createShaderRampStopId(ramp.stops.length), position: clampShaderNumber(position, 0, 1, 0.5), color: current.color, alpha: current.alpha };
+                const stops = [...ramp.stops, newStop].sort((a, b) => a.position - b.position);
+                const selectedIndex = stops.indexOf(newStop);
+                setShaderNodeControlValue(node, control, { ...ramp, stops, selectedIndex, selectedStopId: newStop.id }, beforeGraph, { render: true });
+            }));
+
+            toolbarRow.appendChild(makeMiniButton('-', 'Remove selected stop', () => {
+                if (ramp.stops.length <= 2) return;
+                const beforeGraph = snapshotGraph();
+                const stops = ramp.stops.filter((stop) => stop && stop.id !== selectedStopId);
+                const selectedIndex = Math.max(0, Math.min(ramp.selectedIndex - 1, stops.length - 1));
+                const nextSelectedStop = stops[selectedIndex] || stops[0];
+                setShaderNodeControlValue(node, control, { ...ramp, stops, selectedIndex, selectedStopId: nextSelectedStop.id }, beforeGraph, { render: true });
+            }));
+
+            toolbarRow.appendChild(makeMiniButton('↔', 'Flip ramp', () => {
+                const beforeGraph = snapshotGraph();
+                const stops = ramp.stops.map((stop) => ({ ...stop, position: 1 - stop.position })).sort((a, b) => a.position - b.position);
+                const selectedIndex = getStopIndexById({ ...ramp, stops }, selectedStopId);
+                setShaderNodeControlValue(node, control, { ...ramp, stops, selectedIndex, selectedStopId }, beforeGraph, { render: true });
+            }));
+
+            toolbarRow.appendChild(createShaderRampSelect(ramp.colorMode, ['RGB', 'HSV', 'HSL'], (value) => {
+                setShaderNodeControlValue(node, control, { ...ramp, colorMode: value }, snapshotGraph(), { render: true });
+            }));
+            toolbarRow.appendChild(createShaderRampSelect(ramp.interpolation, ['Ease', 'Cardinal', 'Linear', 'B-Spline', 'Constant'], (value) => {
+                setShaderNodeControlValue(node, control, { ...ramp, interpolation: value }, snapshotGraph(), { render: true });
+            }));
+            root.appendChild(toolbarRow);
+
+            if (ramp.colorMode !== 'RGB') {
+                const hueRow = document.createElement('div');
+                Object.assign(hueRow.style, {
+                    display: 'grid',
+                    gridTemplateColumns: '72px minmax(0, 1fr)',
+                    gap: '6px',
+                    alignItems: 'center',
+                    height: '22px'
+                });
+                hueRow.appendChild(createShaderLogicLabel('Hue', 'Hue interpolation mode.'));
+                hueRow.appendChild(createShaderRampSelect(ramp.hueInterpolation, ['Near', 'Far', 'CW', 'CCW'], (value) => {
+                    setShaderNodeControlValue(node, control, { ...ramp, hueInterpolation: value }, snapshotGraph(), { render: true });
+                }));
+                root.appendChild(hueRow);
+            }
+
+            const gradientWrap = document.createElement('div');
+            Object.assign(gradientWrap.style, {
+                position: 'relative',
+                height: '32px',
+                margin: '0 2px',
+                overflow: 'visible'
+            });
+            const gradientBar = document.createElement('div');
+            Object.assign(gradientBar.style, {
+                position: 'absolute',
+                left: '0',
+                right: '0',
+                top: '9px',
+                height: '16px',
+                border: '1px solid #111',
+                borderRadius: '2px',
+                background: getShaderRampCssGradient(ramp),
+                boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.12)'
+            });
+            gradientWrap.appendChild(gradientBar);
+
+            ramp.stops.forEach((stop, index) => {
+                const pin = document.createElement('div');
+                Object.assign(pin.style, {
+                    position: 'absolute',
+                    left: `${stop.position * 100}%`,
+                    top: '0px',
+                    width: '0',
+                    height: '0',
+                    borderLeft: '5px solid transparent',
+                    borderRight: '5px solid transparent',
+                    borderTop: `${index === ramp.selectedIndex ? '10px solid #ffffff' : '10px solid #111111'}`,
+                    filter: index === ramp.selectedIndex ? 'drop-shadow(0 0 2px #000)' : 'drop-shadow(0 0 1px #fff)',
+                    transform: 'translateX(-5px)',
+                    cursor: 'ew-resize',
+                    zIndex: '3'
+                });
+                pin.title = `Stop ${index + 1}`;
+                pin.addEventListener('mousedown', (event) => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const beforeGraph = snapshotGraph();
+                    const rect = gradientBar.getBoundingClientRect();
+                    const stopId = stop.id;
+                    const moveStop = (clientX, commit = false) => {
+                        const currentRamp = normalizeShaderColorRamp(node[control.key]);
+                        const stopIndex = getStopIndexById(currentRamp, stopId);
+                        const rawPosition = (clientX - rect.left) / Math.max(1, rect.width);
+                        const position = clampStopPositionForIndex(currentRamp, stopIndex, rawPosition);
+                        const stops = currentRamp.stops.map((entry, entryIndex) => (
+                            entryIndex === stopIndex ? { ...entry, position } : { ...entry }
+                        )).sort((a, b) => a.position - b.position);
+                        const selectedIndex = getStopIndexById({ ...currentRamp, stops }, stopId);
+                        const nextRamp = { ...currentRamp, stops, selectedIndex, selectedStopId: stopId };
+                        setShaderNodeControlValue(node, control, nextRamp, commit ? beforeGraph : null, { render: commit });
+                        if (!commit) {
+                            pin.style.left = `${position * 100}%`;
+                            gradientBar.style.background = getShaderRampCssGradient(nextRamp);
+                        }
+                    };
+                    const onMove = (moveEvent) => moveStop(moveEvent.clientX, false);
+                    const onUp = (upEvent) => {
+                        document.removeEventListener('mousemove', onMove);
+                        document.removeEventListener('mouseup', onUp);
+                        moveStop(upEvent.clientX, true);
+                    };
+                    document.addEventListener('mousemove', onMove);
+                    document.addEventListener('mouseup', onUp);
+                });
+                pin.onclick = (event) => {
+                    event.stopPropagation();
+                    setShaderNodeControlValue(node, control, { ...ramp, selectedIndex: index, selectedStopId: stop.id }, null, { render: true });
+                };
+                gradientWrap.appendChild(pin);
+            });
+
+            root.appendChild(gradientWrap);
+
+            const selectedRow = document.createElement('div');
+            Object.assign(selectedRow.style, {
+                display: 'grid',
+                gridTemplateColumns: '54px minmax(0, 1fr) 46px',
+                gap: '6px',
+                alignItems: 'center',
+                height: '24px'
+            });
+            const colorInput = document.createElement('input');
+            colorInput.type = 'color';
+            colorInput.value = selectedStop.color;
+            colorInput.addEventListener('mousedown', (event) => event.stopPropagation());
+            let beforeColorEdit = null;
+            const applyStopColor = (beforeGraph = null, { render = false } = {}) => {
+                const currentRamp = normalizeShaderColorRamp(node[control.key]);
+                const selectedIndex = getStopIndexById(currentRamp, currentRamp.selectedStopId || selectedStopId);
+                const activeStopId = currentRamp.stops[selectedIndex] ? currentRamp.stops[selectedIndex].id : selectedStopId;
+                const stops = currentRamp.stops.map((stop, index) => (
+                    index === selectedIndex ? { ...stop, color: colorInput.value } : { ...stop }
+                ));
+                const nextRamp = { ...currentRamp, stops, selectedIndex, selectedStopId: activeStopId };
+                setShaderNodeControlValue(node, control, nextRamp, beforeGraph, { render });
+                gradientBar.style.background = getShaderRampCssGradient(nextRamp);
+            };
+            const beginColorEdit = () => {
+                if (!beforeColorEdit) beforeColorEdit = snapshotGraph();
+            };
+            colorInput.addEventListener('focus', beginColorEdit);
+            colorInput.addEventListener('pointerdown', beginColorEdit);
+            colorInput.oninput = () => {
+                applyStopColor(null, { render: false });
+            };
+            colorInput.onchange = () => {
+                applyStopColor(beforeColorEdit, { render: true });
+                beforeColorEdit = null;
+            };
+            selectedRow.appendChild(colorInput);
+
+            const posInput = createShaderLogicInput();
+            posInput.type = 'number';
+            posInput.min = '0';
+            posInput.max = '1';
+            posInput.step = '0.001';
+            posInput.value = Number(selectedStop.position).toFixed(3);
+            posInput.title = 'Selected stop position';
+            let beforePosEdit = null;
+            posInput.onfocus = () => { beforePosEdit = snapshotGraph(); };
+            const commitPosition = (beforeGraph = null) => {
+                const currentRamp = normalizeShaderColorRamp(node[control.key]);
+                const stopIndex = getStopIndexById(currentRamp, currentRamp.selectedStopId || selectedStopId);
+                const activeStopId = currentRamp.stops[stopIndex] ? currentRamp.stops[stopIndex].id : selectedStopId;
+                const nextPosition = clampStopPositionForIndex(currentRamp, stopIndex, Number(posInput.value));
+                const stops = currentRamp.stops.map((stop, index) => (
+                    index === stopIndex ? { ...stop, position: nextPosition } : { ...stop }
+                )).sort((a, b) => a.position - b.position);
+                const selectedIndex = getStopIndexById({ ...currentRamp, stops }, activeStopId);
+                setShaderNodeControlValue(node, control, { ...currentRamp, stops, selectedIndex, selectedStopId: activeStopId }, beforeGraph, { render: true });
+            };
+            posInput.oninput = () => commitPosition();
+            posInput.onblur = () => {
+                commitPosition(beforePosEdit);
+                beforePosEdit = null;
+            };
+            selectedRow.appendChild(posInput);
+
+            const alphaInput = createShaderLogicInput();
+            alphaInput.type = 'number';
+            alphaInput.min = '0';
+            alphaInput.max = '1';
+            alphaInput.step = '0.001';
+            alphaInput.value = Number(selectedStop.alpha).toFixed(3);
+            alphaInput.title = 'Selected stop alpha';
+            let beforeAlphaEdit = null;
+            alphaInput.onfocus = () => { beforeAlphaEdit = snapshotGraph(); };
+            const commitAlpha = (beforeGraph = null) => {
+                const currentRamp = normalizeShaderColorRamp(node[control.key]);
+                const stopIndex = getStopIndexById(currentRamp, currentRamp.selectedStopId || selectedStopId);
+                const activeStopId = currentRamp.stops[stopIndex] ? currentRamp.stops[stopIndex].id : selectedStopId;
+                const alpha = clampShaderNumber(alphaInput.value, 0, 1, currentRamp.stops[stopIndex].alpha);
+                const stops = currentRamp.stops.map((stop, index) => index === stopIndex ? { ...stop, alpha } : stop);
+                setShaderNodeControlValue(node, control, { ...currentRamp, stops, selectedIndex: stopIndex, selectedStopId: activeStopId }, beforeGraph, { render: true });
+            };
+            alphaInput.oninput = () => commitAlpha();
+            alphaInput.onblur = () => {
+                commitAlpha(beforeAlphaEdit);
+                beforeAlphaEdit = null;
+            };
+            selectedRow.appendChild(alphaInput);
+            root.appendChild(selectedRow);
+
+            const rangeRow = document.createElement('div');
+            Object.assign(rangeRow.style, {
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr 1fr',
+                gap: '6px',
+                alignItems: 'center',
+                height: '24px'
+            });
+            const makeRangeInput = (key, title) => {
+                const input = createShaderLogicInput();
+                input.type = 'number';
+                input.step = '0.001';
+                input.value = String(ramp[key]);
+                input.title = title;
+                let beforeEdit = null;
+                input.onfocus = () => { beforeEdit = snapshotGraph(); };
+                input.oninput = () => setShaderNodeControlValue(node, control, { ...ramp, [key]: Number(input.value) || 0 }, null, { render: false });
+                input.onblur = () => {
+                    setShaderNodeControlValue(node, control, { ...ramp, [key]: Number(input.value) || 0 }, beforeEdit, { render: true });
+                    beforeEdit = null;
+                };
+                return input;
+            };
+            rangeRow.appendChild(makeRangeInput('min', 'Minimum input range'));
+            rangeRow.appendChild(makeRangeInput('max', 'Maximum input range'));
+            const factorInput = createShaderLogicInput();
+            factorInput.type = 'number';
+            factorInput.min = '0';
+            factorInput.max = '1';
+            factorInput.step = '0.001';
+            factorInput.value = Number(node.factor ?? 0.5).toFixed(3);
+            factorInput.title = 'Default Factor when input is not connected';
+            let beforeFactorEdit = null;
+            factorInput.onfocus = () => { beforeFactorEdit = snapshotGraph(); };
+            factorInput.oninput = () => {
+                node.factor = clampShaderNumber(factorInput.value, 0, 1, 0.5);
+                graphDirty = true;
+                queueShaderGraphPreviewApply({
+                    autoSave: true,
+                    patch: { nodeId: node.id, key: 'factor', value: node.factor }
+                });
+            };
+            factorInput.onblur = () => {
+                node.factor = clampShaderNumber(factorInput.value, 0, 1, 0.5);
+                pushHistorySnapshot('Shader: Edit ColorRamp Factor', beforeFactorEdit);
+                beforeFactorEdit = null;
+                renderLinks();
+                queueShaderGraphPreviewApply({
+                    autoSave: true,
+                    patch: { nodeId: node.id, key: 'factor', value: node.factor }
+                });
+            };
+            rangeRow.appendChild(factorInput);
+            root.appendChild(rangeRow);
+        };
+
+        build();
+        return root;
+    }
+
+    function createShaderTextureControlField(node, control) {
+        const root = document.createElement('div');
+        Object.assign(root.style, {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '2px',
+            height: `${SHADER_NODE_TEXTURE_FIELD_HEIGHT}px`,
+            margin: `0 12px ${SHADER_NODE_TEXTURE_FIELD_GAP}px`,
+            boxSizing: 'border-box',
+            fontFamily: 'monospace'
+        });
+
+        root.appendChild(createShaderLogicLabel(control.label || 'Texture', control.description || 'Project texture path used by this node.'));
+
+        const row = document.createElement('div');
+        row.classList.add('logic-inline-input');
+        Object.assign(row.style, {
+            display: 'flex',
+            gap: '4px',
+            alignItems: 'center',
+            height: '24px',
+            fontFamily: 'monospace',
+            minWidth: '0'
+        });
+
+        const input = createShaderLogicInput();
+        input.type = 'text';
+        input.value = normalizePath(node[control.key]);
+        input.placeholder = 'textures/albedo.png';
+        input.style.width = '100%';
+        input.style.flex = '1 1 auto';
+        input.style.minWidth = '0';
+        let editBeforeGraph = null;
+        let committedValue = normalizePath(node[control.key]);
+        const commitTexturePath = (rawValue, beforeGraph = null, { render = false } = {}) => {
+            const normalized = normalizePath(rawValue);
+            if (input.value !== normalized) input.value = normalized;
+            if (normalized === committedValue) return false;
+            committedValue = normalized;
+            return setShaderNodeControlValue(node, control, normalized, beforeGraph, { render });
+        };
+        input.addEventListener('focus', () => {
+            editBeforeGraph = snapshotGraph();
+        });
+        input.addEventListener('input', (event) => {
+            event.stopPropagation();
+        });
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                commitTexturePath(input.value, editBeforeGraph);
+                editBeforeGraph = null;
+                input.blur();
+                return;
+            }
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                input.value = committedValue;
+                editBeforeGraph = null;
+                input.blur();
+            }
+        });
+        input.addEventListener('blur', (event) => {
+            commitTexturePath(event.target.value, editBeforeGraph);
+            editBeforeGraph = null;
+        });
+        row.appendChild(input);
+
+        const button = createShaderLogicPickerButton();
+        button.style.flex = '0 0 auto';
+        button.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (typeof window.showPicker !== 'function') {
+                if (window.showToast) window.showToast('File picker is not available.', 'warning');
+                return;
+            }
+            const texturesRoot = getShaderProjectFolderRoot(control.folder || 'textures');
+            const allowedExtensions = Array.isArray(control.extensions) && control.extensions.length > 0
+                ? control.extensions
+                : ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif'];
+            window.showPicker('Select Texture', texturesRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = normalizePath(pickedPath);
+                const lower = normalizedPickedPath.toLowerCase();
+                const isAllowed = allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast('Select an image file.', 'warning');
+                    return;
+                }
+                const finalPath = relativizeShaderTexturePath(normalizedPickedPath);
+                input.value = finalPath;
+                commitTexturePath(finalPath, snapshotGraph(), { render: true });
+            }, allowedExtensions, { rootPath: texturesRoot });
+        });
+        row.appendChild(button);
+
+        root.appendChild(row);
+        return root;
+    }
+
+    function createShaderControlEditor(node, control, options = {}) {
+        const disabled = !!(options && options.disabled);
+        const root = document.createElement('div');
+        Object.assign(root.style, {
+            minWidth: '0',
+            width: '100%',
+            opacity: disabled ? '0.55' : '1'
+        });
+        const commit = (value, beforeGraph = null) => setShaderNodeControlValue(node, control, value, beforeGraph);
+        let beforeEdit = null;
+
+        if (control.kind === 'select') {
+            const selectEl = document.createElement('select');
+            Object.assign(selectEl.style, {
+                background: '#181818',
+                color: '#eee',
+                border: '1px solid #333',
+                fontSize: '11px',
+                borderRadius: '3px',
+                height: '24px',
+                outline: 'none',
+                width: '100%',
+                minWidth: '0',
+                boxSizing: 'border-box'
+            });
+            selectEl.disabled = disabled;
+            (control.options || []).forEach((option) => {
+                const optionEl = document.createElement('option');
+                optionEl.value = option;
+                optionEl.textContent = option;
+                selectEl.appendChild(optionEl);
+            });
+            selectEl.value = node[control.key] ?? control.value ?? '';
+            selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
+            selectEl.onchange = () => {
+                commit(selectEl.value, beforeEdit || snapshotGraph());
+                beforeEdit = null;
+            };
+            root.appendChild(selectEl);
+            return root;
+        }
+
+        if (control.kind === 'checkbox') {
+            const checkboxEl = document.createElement('input');
+            checkboxEl.type = 'checkbox';
+            checkboxEl.checked = !!node[control.key];
+            checkboxEl.disabled = disabled;
+            checkboxEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            checkboxEl.onchange = () => commit(!!checkboxEl.checked, snapshotGraph());
+            root.appendChild(checkboxEl);
+            return root;
+        }
+
+        if (control.kind === 'color') {
+            const colorEl = document.createElement('input');
+            colorEl.type = 'color';
+            Object.assign(colorEl.style, {
+                width: '100%',
+                height: '24px',
+                background: '#181818',
+                border: '1px solid #333',
+                borderRadius: '3px',
+                boxSizing: 'border-box',
+                padding: '2px'
+            });
+            colorEl.disabled = disabled;
+            colorEl.value = /^#[0-9a-f]{6}$/i.test(node[control.key] || '') ? node[control.key] : (control.value || '#ffffff');
+            colorEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            colorEl.onfocus = () => { beforeEdit = snapshotGraph(); };
+            colorEl.oninput = () => commit(colorEl.value);
+            colorEl.onchange = () => {
+                commit(colorEl.value, beforeEdit || snapshotGraph());
+                beforeEdit = null;
+            };
+            root.appendChild(colorEl);
+            return root;
+        }
+
+        if (control.kind === 'vector2' || control.kind === 'vector3') {
+            const count = control.kind === 'vector2' ? 2 : 3;
+            const row = document.createElement('div');
+            Object.assign(row.style, {
+                display: 'grid',
+                gridTemplateColumns: `repeat(${count}, 1fr)`,
+                gap: '4px',
+                minWidth: '0'
+            });
+            const values = Array.isArray(node[control.key]) ? [...node[control.key]] : [...(control.value || [])];
+            while (values.length < count) values.push(control.key === 'scale' ? 1 : 0);
+            const commitVector = (beforeGraph = null) => {
+                const next = Array.from(row.querySelectorAll('input')).map((entry) => Number(entry.value) || 0);
+                commit(next, beforeGraph);
+            };
+            values.slice(0, count).forEach((value, index) => {
+                const input = createShaderLogicInput();
+                input.type = 'number';
+                input.step = String(control.step || 0.01);
+                input.value = String(value);
+                input.placeholder = ['X', 'Y', 'Z'][index];
+                input.disabled = disabled;
+                input.onfocus = () => { beforeEdit = snapshotGraph(); };
+                input.oninput = () => commitVector();
+                input.onblur = () => {
+                    commitVector(beforeEdit);
+                    beforeEdit = null;
+                };
+                row.appendChild(input);
+            });
+            root.appendChild(row);
+            return root;
+        }
+
+        const input = createShaderLogicInput();
+        input.type = control.kind === 'number' ? 'number' : 'text';
+        if (control.kind === 'number') {
+            if (control.min !== undefined) input.min = String(control.min);
+            if (control.max !== undefined) input.max = String(control.max);
+            input.step = String(control.step || 0.01);
+            input.value = String(Number(node[control.key] ?? control.value ?? 0));
+        } else {
+            input.value = String(node[control.key] ?? control.value ?? '');
+        }
+        input.disabled = disabled;
+        input.onfocus = () => { beforeEdit = snapshotGraph(); };
+        input.oninput = () => {
+            const value = control.kind === 'number' ? Number(input.value) || 0 : input.value;
+            commit(value);
+        };
+        input.onblur = () => {
+            const value = control.kind === 'number' ? Number(input.value) || 0 : input.value;
+            commit(value, beforeEdit);
+            beforeEdit = null;
+        };
+        root.appendChild(input);
+        return root;
+    }
+
+    function createShaderCompactControlField(node, control) {
+        const root = document.createElement('div');
+        Object.assign(root.style, {
+            display: 'grid',
+            gridTemplateColumns: '72px minmax(0, 1fr)',
+            gap: '6px',
+            alignItems: 'center',
+            height: '30px',
+            margin: '0 12px',
+            boxSizing: 'border-box',
+            fontFamily: 'monospace',
+            minWidth: '0',
+            overflow: 'hidden'
+        });
+        root.appendChild(createShaderLogicLabel(control.label || control.key, control.description || 'Shader node property.'));
+        root.appendChild(createShaderControlEditor(node, control));
+        return root;
+    }
+
+    function createShaderNodeControlField(node, control) {
+        if (!control) return document.createDocumentFragment();
+        if (control.kind === 'colorRamp') return createShaderColorRampField(node, control);
+        if (control.kind === 'texture') return createShaderTextureControlField(node, control);
+        return createShaderCompactControlField(node, control);
+    }
+
+    function getShaderNodeHeaderColor(nodeType) {
+        if (nodeType === 'output') return '#415070';
+        const definition = getMaterialShaderNodeDefinition(nodeType);
+        const category = definition ? definition.category : '';
+        const colors = {
+            Shader: '#4b5368',
+            Texture: '#4a3f63',
+            Input: '#3f5a4a',
+            Color: '#5b464f',
+            Converter: '#4e4a3f',
+            Vector: '#3f5360',
+            'Game Nodes': '#5b4b36'
+        };
+        return colors[category] || '#3b3b42';
+    }
+
+    function renderNode(node) {
+        normalizeMaterialShaderNode(node);
+        const nodeType = getShaderNodeType(node);
+        const definition = getMaterialShaderNodeDefinition(nodeType);
+        const nodeWidth = getShaderNodeWidth(node);
+        const nodeEl = document.createElement('div');
+        nodeEl.className = 'shader-graph-node';
+        nodeEl.dataset.nodeId = node.id;
+        const nodeDiagnosticStyle = getShaderNodeDiagnosticStyle(node.id, isShaderNodeSelected(node.id));
+        Object.assign(nodeEl.style, {
+            position: 'absolute',
+            left: `${Number(node.x || 0)}px`,
+            top: `${Number(node.y || 0)}px`,
+            width: `${nodeWidth}px`,
+            borderRadius: '6px',
+            border: nodeDiagnosticStyle.border,
+            background: '#1e1e1e',
+            boxShadow: nodeDiagnosticStyle.boxShadow,
+            color: 'var(--editor-text)',
+            userSelect: 'none',
+            overflow: 'visible',
+            boxSizing: 'border-box',
+            pointerEvents: 'auto'
+        });
+
+        const header = document.createElement('div');
+        const headerColor = getShaderNodeHeaderColor(nodeType);
+        Object.assign(header.style, {
+            height: `${SHADER_NODE_HEADER_HEIGHT}px`,
+            padding: '0 8px',
+            lineHeight: `${SHADER_NODE_HEADER_HEIGHT}px`,
+            fontSize: '11px',
+            fontWeight: '800',
+            letterSpacing: '.01em',
+            background: headerColor,
+            cursor: 'grab',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap'
+        });
+        header.textContent = (definition && definition.title) || node.title || node.type || 'Node';
+        if (definition && definition.description) header.title = definition.description;
+        nodeEl.appendChild(header);
+
+        const body = document.createElement('div');
+        Object.assign(body.style, {
+            padding: `${SHADER_NODE_BODY_PADDING_Y}px 0`,
+            display: 'flex',
+            flexDirection: 'column',
+            fontSize: '10px',
+            color: 'var(--editor-text-soft)'
+        });
+        const rows = getShaderNodeBodyRows(node);
+        rows.forEach((rowData) => {
+            if (rowData.kind === 'control' && rowData.control) {
+                body.appendChild(createShaderNodeControlField(node, rowData.control));
+                return;
+            }
+            const row = document.createElement('div');
+            const rowHeight = getShaderNodeBodyRowHeight(rowData);
+            Object.assign(row.style, {
+                height: `${rowHeight}px`,
+                position: 'relative',
+                padding: '0 12px',
+                boxSizing: 'border-box',
+                display: 'grid',
+                alignItems: 'center',
+                gap: '8px'
+            });
+
+            const createSocketDot = (socketName, side) => {
+                const hit = document.createElement('span');
+                Object.assign(hit.style, {
+                    position: 'absolute',
+                    top: '50%',
+                    left: side === 'out' ? `${nodeWidth}px` : '0px',
+                    transform: 'translate(-50%, -50%)',
+                    width: '24px',
+                    height: '24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: side === 'out' || pendingLink ? 'crosshair' : 'default',
+                    zIndex: '2'
+                });
+                const dot = document.createElement('span');
+                Object.assign(dot.style, {
+                    width: '10px',
+                    height: '10px',
+                    borderRadius: '50%',
+                    background: getSocketColor(socketName, side),
+                    border: pendingLink && side === 'in' ? '2px solid #ffffff' : '2px solid rgba(255,255,255,.28)',
+                    display: 'inline-block',
+                    boxSizing: 'border-box',
+                    boxShadow: '0 0 0 1px rgba(0,0,0,.45)',
+                    pointerEvents: 'none'
+                });
+                hit.dataset.nodeId = node.id;
+                hit.dataset.socketName = socketName;
+                hit.dataset.socketSide = side;
+                hit.dataset.shaderSocket = '1';
+                hit.onmousedown = (event) => startPendingSocketLink(event, node, { name: socketName, side });
+                hit.onclick = (event) => event.stopPropagation();
+                hit.appendChild(dot);
+                return hit;
+            };
+
+            const createLabel = (text, align = 'left') => {
+                const label = document.createElement('span');
+                Object.assign(label.style, {
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    color: 'var(--editor-text-soft)',
+                    textAlign: align,
+                    minWidth: '0'
+                });
+                label.textContent = text;
+                return label;
+            };
+
+            if (rowData.kind === 'input') {
+                const inputIsLinked = hasShaderNodeInputLink(node, rowData.input);
+                Object.assign(row.style, {
+                    gridTemplateColumns: rowData.control ? '72px minmax(0, 1fr)' : '1fr',
+                    paddingLeft: '18px'
+                });
+                row.appendChild(createSocketDot(rowData.input, 'in'));
+                const inputLabel = createLabel(rowData.input);
+                if (inputIsLinked) inputLabel.title = `${rowData.input} is using the connected node input.`;
+                row.appendChild(inputLabel);
+                if (rowData.control) {
+                    const editor = createShaderControlEditor(node, rowData.control, { disabled: inputIsLinked });
+                    editor.style.minWidth = '0';
+                    row.appendChild(editor);
+                }
+            } else if (rowData.kind === 'output') {
+                Object.assign(row.style, {
+                    gridTemplateColumns: '1fr',
+                    paddingRight: '18px'
+                });
+                const outputCell = document.createElement('div');
+                Object.assign(outputCell.style, {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    minWidth: '0'
+                });
+                outputCell.appendChild(createLabel(rowData.output, 'right'));
+                row.appendChild(outputCell);
+                row.appendChild(createSocketDot(rowData.output, 'out'));
+            }
+            body.appendChild(row);
+        });
+        nodeEl.appendChild(body);
+        nodeEl.onmousedown = (event) => {
+            if (event.button !== 0) return;
+            activateShaderEditorInput();
+            if (event.target && event.target.dataset && event.target.dataset.socketName) return;
+            if (event.target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(event.target.tagName)) return;
+            const additiveSelection = !!(event.shiftKey || event.ctrlKey || event.metaKey);
+            clearPendingLink({ render: false });
+            if (additiveSelection) {
+                toggleShaderNodeSelection(node.id);
+                refreshShaderNodeSelectionStyles();
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            if (!isShaderNodeSelected(node.id)) {
+                selectOnlyShaderNode(node.id);
+                refreshShaderNodeSelectionStyles();
+            } else {
+                selectedLinkIndex = -1;
+                syncPrimarySelectedShaderNode();
+                refreshShaderNodeSelectionStyles();
+            }
+            if (!header.contains(event.target)) {
+                event.preventDefault();
+                event.stopPropagation();
+                renderGraph();
+                return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            const startX = event.clientX;
+            const startY = event.clientY;
+            const draggedNodes = getSelectedShaderNodes({ includeProtected: true });
+            const startPositions = new Map(draggedNodes.map((entry) => [entry.id, {
+                x: Number(entry.x || 0),
+                y: Number(entry.y || 0)
+            }]));
+            const beforeGraph = snapshotGraph();
+            let didMove = false;
+            header.style.cursor = 'grabbing';
+            draggedNodes.forEach((entry) => {
+                const entryEl = getShaderNodeElementById(entry.id);
+                if (entryEl) entryEl.style.zIndex = '5';
+            });
+            const onMove = (moveEvent) => {
+                didMove = true;
+                const dx = (moveEvent.clientX - startX) / graphView.scale;
+                const dy = (moveEvent.clientY - startY) / graphView.scale;
+                draggedNodes.forEach((entry) => {
+                    const start = startPositions.get(entry.id);
+                    if (!start) return;
+                    entry.x = start.x + dx;
+                    entry.y = start.y + dy;
+                    const entryEl = getShaderNodeElementById(entry.id);
+                    if (entryEl) {
+                        entryEl.style.left = `${entry.x}px`;
+                        entryEl.style.top = `${entry.y}px`;
+                    }
+                });
+                graphDirty = true;
+                renderLinks();
+            };
+            const onUp = () => {
+                header.style.cursor = 'grab';
+                draggedNodes.forEach((entry) => {
+                    const entryEl = getShaderNodeElementById(entry.id);
+                    if (entryEl) entryEl.style.zIndex = '';
+                });
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('mouseup', onUp);
+                if (didMove) {
+                    pushHistorySnapshot(draggedNodes.length > 1 ? 'Shader: Move Nodes' : 'Shader: Move Node', beforeGraph);
+                    if (currentMaterial && graph) {
+                        currentMaterial.userData = currentMaterial.userData || {};
+                        currentMaterial.userData.shaderGraph = cloneGraph(graph);
+                        currentMaterial._unsaved = true;
+                        scheduleShaderGraphAutoSave();
+                    }
+                }
+                renderGraph();
+            };
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('mouseup', onUp);
+            if (!didMove) renderLinks();
+        };
+        nodeEl.oncontextmenu = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!isShaderNodeSelected(node.id)) selectOnlyShaderNode(node.id);
+            else selectedLinkIndex = -1;
+            refreshShaderNodeSelectionStyles();
+            showShaderNodeContextMenu(event.clientX, event.clientY);
+        };
+        nodeLayer.appendChild(nodeEl);
+    }
+
+    function renderGraph() {
+        nodeLayer.innerHTML = '';
+        if (!graph) graph = createDefaultGraph();
+        graph.nodes.forEach((node) => normalizeMaterialShaderNode(node));
+        refreshShaderGraphDiagnostics();
+        graph.nodes.forEach(renderNode);
+        renderLinks();
+        applyGraphViewTransform();
+        updateDeleteButtonState();
+    }
+
+    function addNode(type, position = null) {
+        if (!graph) graph = createDefaultGraph();
+        const beforeGraph = snapshotGraph();
+        const center = {
+            x: ((canvas.clientWidth || 0) / 2 - graphView.x) / graphView.scale,
+            y: ((canvas.clientHeight || 0) / 2 - graphView.y) / graphView.scale
+        };
+        const spawn = position && Number.isFinite(position.x) && Number.isFinite(position.y) ? position : center;
+        const stackedOffset = position ? 0 : graph.nodes.length * 8;
+        const normalizedType = normalizeMaterialShaderNodeType(type);
+        const id = `${normalizedType}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const node = createMaterialShaderNodeFromDefinition(normalizedType, {
+            id,
+            x: spawn.x,
+            y: spawn.y + stackedOffset
+        });
+        if (!node) {
+            if (window.showToast) window.showToast(`Unknown shader node: ${type}`, 'warning');
+            return;
+        }
+        graph.nodes.push(node);
+        selectOnlyShaderNode(node.id);
+        pendingLink = null;
+        graphDirty = true;
+        pushHistorySnapshot('Shader: Add Node', beforeGraph);
+        renderGraph();
+        currentMaterial && queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+    }
+
+    function copySelectedShaderNode() {
+        if (!graph) return false;
+        const selectedNodes = getSelectedShaderNodes({ includeProtected: false });
+        if (selectedNodes.length === 0) return false;
+        const copiedNodeIds = new Set(selectedNodes.map((node) => node.id));
+        clipboardGraph = {
+            nodes: selectedNodes.map((node) => JSON.parse(JSON.stringify(node))),
+            links: Array.isArray(graph.links)
+                ? graph.links.filter((link) => copiedNodeIds.has(link.from) && copiedNodeIds.has(link.to)).map((link) => ({ ...link }))
+                : []
+        };
+        updateDeleteButtonState();
+        return true;
+    }
+
+    function pasteShaderNodes(targetPoint = null) {
+        if (!graph || !clipboardGraph || !Array.isArray(clipboardGraph.nodes) || clipboardGraph.nodes.length === 0) return false;
+        const beforeGraph = snapshotGraph();
+        const firstNode = clipboardGraph.nodes[0];
+        const pastePoint = targetPoint || {
+            x: (((canvas.clientWidth || 0) / 2) - graphView.x) / graphView.scale,
+            y: (((canvas.clientHeight || 0) / 2) - graphView.y) / graphView.scale
+        };
+        const offset = {
+            x: pastePoint.x - Number(firstNode.x || 0),
+            y: pastePoint.y - Number(firstNode.y || 0)
+        };
+        const idMap = new Map();
+        const newNodes = clipboardGraph.nodes.map((node) => {
+            const newId = `${node.type || 'node'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+            idMap.set(node.id, newId);
+            return {
+                ...JSON.parse(JSON.stringify(node)),
+                id: newId,
+                x: Number(node.x || 0) + offset.x + 28,
+                y: Number(node.y || 0) + offset.y + 28
+            };
+        });
+        graph.nodes.push(...newNodes);
+        const newLinks = Array.isArray(clipboardGraph.links)
+            ? clipboardGraph.links
+                .filter((link) => idMap.has(link.from) && idMap.has(link.to))
+                .map((link) => ({ ...link, from: idMap.get(link.from), to: idMap.get(link.to) }))
+            : [];
+        graph.links = Array.isArray(graph.links) ? graph.links : [];
+        graph.links.push(...newLinks);
+        setSelectedShaderNodes(newNodes.map((node) => node.id));
+        selectedLinkIndex = -1;
+        graphDirty = true;
+        pushHistorySnapshot(newNodes.length > 1 ? 'Shader: Paste Nodes' : 'Shader: Paste Node', beforeGraph);
+        renderGraph();
+        currentMaterial && queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+        return true;
+    }
+
+    function duplicateSelectedShaderNodes() {
+        if (!graph) return false;
+        const selectedNodes = getSelectedShaderNodes({ includeProtected: false });
+        if (selectedNodes.length === 0) return false;
+        const beforeGraph = snapshotGraph();
+        const selectedIds = new Set(selectedNodes.map((node) => node.id));
+        const idMap = new Map();
+        const newNodes = selectedNodes.map((node) => {
+            const newId = `${node.type || 'node'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+            idMap.set(node.id, newId);
+            return {
+                ...JSON.parse(JSON.stringify(node)),
+                id: newId,
+                x: Number(node.x || 0) + 30,
+                y: Number(node.y || 0) + 30
+            };
+        });
+        graph.nodes.push(...newNodes);
+        const newLinks = Array.isArray(graph.links)
+            ? graph.links
+                .filter((link) => selectedIds.has(link.from) && selectedIds.has(link.to))
+                .map((link) => ({ ...link, from: idMap.get(link.from), to: idMap.get(link.to) }))
+            : [];
+        graph.links = Array.isArray(graph.links) ? graph.links : [];
+        graph.links.push(...newLinks);
+        setSelectedShaderNodes(newNodes.map((node) => node.id));
+        selectedLinkIndex = -1;
+        graphDirty = true;
+        pushHistorySnapshot(newNodes.length > 1 ? 'Shader: Duplicate Nodes' : 'Shader: Duplicate Node', beforeGraph);
+        renderGraph();
+        currentMaterial && queueShaderGraphPreviewApply({ refreshInspector: true, autoSave: true });
+        return true;
+    }
+
+    function focusShaderGraph() {
+        if (!graph || !Array.isArray(graph.nodes) || graph.nodes.length === 0) return false;
+        const targetNodes = getSelectedShaderNodes({ includeProtected: true });
+        const nodesToFrame = targetNodes.length > 0 ? targetNodes : graph.nodes;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        nodesToFrame.forEach((node) => {
+            const bounds = getShaderNodeBounds(node);
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+        });
+        if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return false;
+        const padding = 80;
+        const width = Math.max(1, maxX - minX);
+        const height = Math.max(1, maxY - minY);
+        const availableWidth = Math.max(1, (canvas.clientWidth || 1) - padding);
+        const availableHeight = Math.max(1, (canvas.clientHeight || 1) - padding);
+        const nextScale = Math.max(0.2, Math.min(1.4, Math.min(availableWidth / width, availableHeight / height)));
+        graphView.scale = nextScale;
+        graphView.x = ((canvas.clientWidth || 0) - width * nextScale) / 2 - minX * nextScale;
+        graphView.y = ((canvas.clientHeight || 0) - height * nextScale) / 2 - minY * nextScale;
+        applyGraphViewTransform();
+        renderLinks();
+        return true;
+    }
+
+    function zoomShaderGraph(event) {
+        event.preventDefault();
+        const beforeScale = graphView.scale;
+        const factor = event.deltaY < 0 ? 1.12 : 0.89;
+        const nextScale = Math.max(0.15, Math.min(3, beforeScale * factor));
+        if (Math.abs(nextScale - beforeScale) < 0.001) return;
+        const point = getCanvasPoint(event);
+        const worldX = (point.x - graphView.x) / beforeScale;
+        const worldY = (point.y - graphView.y) / beforeScale;
+        graphView.scale = nextScale;
+        graphView.x = point.x - worldX * nextScale;
+        graphView.y = point.y - worldY * nextScale;
+        applyGraphViewTransform();
+        renderLinks();
+    }
+
+    function startShaderGraphPan(event) {
+        const isBackground = event.target === canvas || event.target === nodeLayer || event.target === linkLayer;
+        const wantsPan = event.button === 1 || (event.button === 0 && event.altKey && isBackground);
+        if (!wantsPan) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const startViewX = graphView.x;
+        const startViewY = graphView.y;
+        canvas.style.cursor = 'grabbing';
+        const onMove = (moveEvent) => {
+            graphView.x = startViewX + (moveEvent.clientX - startX);
+            graphView.y = startViewY + (moveEvent.clientY - startY);
+            applyGraphViewTransform();
+        };
+        const onUp = () => {
+            canvas.style.cursor = '';
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('mouseup', onUp);
+        };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+        return true;
+    }
+
+    async function loadMaterialGraph(materialPath) {
+        cancelQueuedShaderGraphPreviewApply();
+        cancelQueuedShaderGraphSceneDirty();
+        cancelQueuedShaderGraphInspectorRefresh();
+        cancelQueuedShaderGraphViewportRender();
+        currentMaterialPath = getMaterialPath(materialPath);
+        materialLabel.textContent = currentMaterialPath ? `Material: ${currentMaterialPath.split('/').pop()}` : 'Material: none';
+        materialLabel.title = currentMaterialPath;
+        const engine = window.engineRef;
+        currentMaterial = null;
+        if (engine && currentMaterialPath) {
+            const absolutePath = engine.absolutizePath ? engine.absolutizePath(currentMaterialPath) : currentMaterialPath;
+            currentMaterial = engine.materialCache && (engine.materialCache.get(absolutePath) || engine.materialCache.get(currentMaterialPath));
+            if (!currentMaterial && typeof engine.loadMaterial === 'function') {
+                try {
+                    currentMaterial = await engine.loadMaterial(currentMaterialPath);
+                } catch (error) {
+                    console.warn('[ShaderEditor] Failed to load material:', error);
+                }
+            }
+        }
+        if (currentMaterial) {
+            currentMaterial.userData = currentMaterial.userData || {};
+            ensureMaterialShaderGraph(currentMaterial);
+            applyShaderGraphMaterialState(currentMaterial, {
+                THREE: window.THREE || globalThis.THREE,
+                disposeTextures: false,
+                onAsyncTextureLoaded: () => {
+                    requestShaderGraphViewportRender();
+                },
+                loadTexture: (texturePath, _mapProp, textureOptions = {}) => {
+                    const engineRef = window.engineRef;
+                    if (!texturePath || !engineRef || typeof engineRef.loadManagedTextureAsset !== 'function') return null;
+                    return engineRef.loadManagedTextureAsset(texturePath, {
+                        flipY: !!currentMaterial.userData.textureFlipY,
+                        textureRole: _mapProp,
+                        onLoad: textureOptions.onLoad
+                    });
+                }
+            });
+        }
+        graph = cloneGraph(currentMaterial && currentMaterial.userData ? currentMaterial.userData.shaderGraph : null);
+        ensureMaterialOutputNode(graph);
+        clearShaderSelection();
+        historyStack = [];
+        redoStack = [];
+        graphDirty = false;
+        renderGraph();
+    }
+
+    async function saveGraph() {
+        if (!currentMaterial) await loadMaterialGraph(currentMaterialPath);
+        if (!currentMaterial || !currentMaterialPath) {
+            if (window.showToast) window.showToast('No material selected.', 'warning');
+            return;
+        }
+        currentMaterial.userData = currentMaterial.userData || {};
+        currentMaterial.userData.shaderGraph = cloneGraph(graph);
+        applyShaderGraphToCurrentMaterial();
+        currentMaterial._unsaved = true;
+        if (typeof window.saveMaterial === 'function') {
+            await window.saveMaterial(currentMaterialPath, currentMaterial, true, {
+                skipShaderGraphApply: true,
+                suppressAssetHotReload: true
+            });
+        }
+        graphDirty = false;
+        if (window.showToast) window.showToast('Shader graph saved.', 'success');
+    }
+
+    saveBtn.onclick = () => saveGraph();
+    canvas.addEventListener('wheel', zoomShaderGraph, { passive: false });
+
+    canvas.addEventListener('mousedown', (event) => {
+        activateShaderEditorInput();
+        if (startShaderGraphPan(event)) return;
+        if (startShaderGraphSelectionBox(event)) return;
+    });
+
+    canvas.addEventListener('contextmenu', (event) => {
+        const isBackground = isShaderGraphBackgroundTarget(event.target);
+        if (!isBackground) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const point = getGraphPoint(event);
+        showShaderCanvasContextMenu(event.clientX, event.clientY, point.x, point.y);
+    });
+
+    function isShaderEditorTypingTarget(element) {
+        return !!element && (
+            element.isContentEditable
+            || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)
+        );
+    }
+
+    function isShaderEditorShortcutContext() {
+        const active = document.activeElement;
+        if (active && (container.contains(active) || (shaderCanvasContextMenu && shaderCanvasContextMenu.contains(active)))) return true;
+        const hoveredPanel = window.layoutMgr && window.layoutMgr.hoveredPanel;
+        if (hoveredPanel && hoveredPanel.element && hoveredPanel.element.contains(container)) return true;
+        try {
+            if (container.matches(':hover') || canvas.matches(':hover') || toolbar.matches(':hover')) return true;
+        } catch (_error) {
+            // ignored
+        }
+        return false;
+    }
+
+    const onShaderEditorKeyDown = (event) => {
+        if (!container.isConnected) return;
+        const active = document.activeElement;
+        if (!isShaderEditorShortcutContext()) return;
+        if (isShaderEditorTypingTarget(active) && event.key !== 'Escape') return;
+        const key = String(event.key || '').toLowerCase();
+        const commandKey = event.ctrlKey || event.metaKey;
+        if (commandKey && key === 'z') {
+            consumeShaderEditorKeyEvent(event);
+            if (event.shiftKey) redoGraphEdit();
+            else undoGraphEdit();
+            return;
+        }
+        if (commandKey && key === 'y') {
+            consumeShaderEditorKeyEvent(event);
+            redoGraphEdit();
+            return;
+        }
+        if (commandKey && key === 'c') {
+            consumeShaderEditorKeyEvent(event);
+            copySelectedShaderNode();
+            return;
+        }
+        if (commandKey && key === 'v') {
+            consumeShaderEditorKeyEvent(event);
+            pasteShaderNodes();
+            return;
+        }
+        if (event.shiftKey && key === 'd') {
+            consumeShaderEditorKeyEvent(event);
+            duplicateSelectedShaderNodes();
+            return;
+        }
+        if (!commandKey && key === 'f') {
+            consumeShaderEditorKeyEvent(event);
+            focusShaderGraph();
+            return;
+        }
+        if (event.key === 'Escape') {
+            consumeShaderEditorKeyEvent(event);
+            closeShaderToolbarDropdowns();
+            closeShaderCanvasContextMenu();
+            clearShaderSelection();
+            clearPendingLink({ render: false });
+            renderGraph();
+            return;
+        }
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+            consumeShaderEditorKeyEvent(event);
+            deleteSelectedShaderGraphItems();
+        }
+    };
+    window.addEventListener('keydown', onShaderEditorKeyDown, true);
+
+    window.refreshShaderEditorPanel = async function (materialPath) {
+        await loadMaterialGraph(materialPath);
+    };
+
+    container._panelSetVisible = (visible) => {
+        if (visible === false) return;
+        const nextMaterialPath = getMaterialPath(currentMaterialPath);
+        if (currentMaterial && currentMaterialPath === nextMaterialPath) {
+            renderGraph();
+            return;
+        }
+        loadMaterialGraph(nextMaterialPath);
+    };
+    container._panelCleanup = () => {
+        window.removeEventListener('keydown', onShaderEditorKeyDown, true);
+        cancelQueuedShaderGraphPreviewApply();
+        cancelQueuedShaderGraphSceneDirty();
+        cancelQueuedShaderGraphInspectorRefresh();
+        cancelQueuedShaderGraphViewportRender();
+        if (autoSaveTimer) {
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = null;
+        }
+        clearShaderGraphAutoSaveIdleHandle();
+        clearPendingLink({ render: false });
+        closeShaderCanvasContextMenu();
+        toolbarDropdownCleanups.forEach((entry) => {
+            if (entry && typeof entry.cleanup === 'function') entry.cleanup();
+        });
+        toolbarDropdownCleanups.length = 0;
+        if (window.refreshShaderEditorPanel) delete window.refreshShaderEditorPanel;
+    };
+
+    loadMaterialGraph(currentMaterialPath);
+}
+
 export function createPanelContent(type, panel) {
     const databasePanel = createDatabasePanelContent(type, panel);
     if (databasePanel) return databasePanel;
@@ -2189,6 +5330,8 @@ export function createPanelContent(type, panel) {
         return createGUIEditorPanel(panel);
     } else if (type === 'console') {
         return createConsolePanel(panel);
+    } else if (type === 'shadereditor') {
+        createShaderEditorPanelContent(container, panel);
     } else if (type === 'gamecontroller') {
         container.id = 'panel-gamecontroller-container';
         container.classList.add('editor-panel-scroll-y', 'editor-panel-surface');

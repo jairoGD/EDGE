@@ -48,10 +48,55 @@ import {
     normalizeTextureLayerTree,
     textureLayerPathToString
 } from '../shared/TextureLayerTree.js?v=1';
+import {
+    applyShaderGraphMaterialState,
+    clearMaterialShaderGraphGpuBackend,
+    clearMaterialShaderGraphRuntimeUserData,
+    getMaterialShaderGraphTexturePaths,
+    shouldRefreshMaterialShaderGraphGpuBackend,
+} from '../shared/MaterialShaderGraph.js?v=28';
 
 const GIZMO_LAYER = 1;
 
 const DEFAULT_POST_PROCESS_CONFIG = createDefaultPostProcessConfig();
+const MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS = [
+    'layerUniforms',
+    '_compiledLayerShader',
+    '_runtimeTextureLayerEntries',
+    '_runtimeTextureLayers',
+    '_runtimeLayerPathToIndex',
+    '_runtimeTextureFolderEntries',
+    '_runtimeTextureFolders',
+    '_runtimeFolderPathToIndex',
+    '_layerTextureCache',
+    '_textureLayerTreeInitialized',
+    '_layerAnimationConfigs',
+    '_layerAnimationRuntime',
+    '_layerMotionConfigs',
+    '_layerMotionRuntime',
+    '_hasAnimatedTextureLayers',
+    '_hasDepthFactorLayerSource',
+    '_baseRenderState',
+    '_basePolygonOffsetState',
+    '_layerCount',
+    '_layerVersion',
+    '_layerSceneColorCaptureMaterial',
+    '_layerSceneColorCaptureMaterialSignature',
+    '_isLitPatched'
+];
+
+function clearSerializedMaterialRuntimeUserData(target) {
+    const userData = target && target.userData ? target.userData : target;
+    if (!userData || typeof userData !== 'object') return false;
+    let changed = false;
+    MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(userData, key)) {
+            delete userData[key];
+            changed = true;
+        }
+    });
+    return changed;
+}
 
 export class Engine {
     constructor(canvas, isEditorMode = false, options = {}) {
@@ -117,6 +162,7 @@ export class Engine {
         this.assetCache = new Map(); // Cache for GLTF/FBX/OBJ
         this.materialCache = new Map(); // Cache for .mat files
         this.managedTextureVersionByPath = new Map(); // Absolute texture path -> monotonically increasing cache-buster
+        this.managedTextureAssetCache = new Map(); // Stable managed texture cache for editor/runtime material graph updates
         this.pendingMaterials = new Map(); // Race Condition Fix: Track in-progress material loads
         this.pendingLoads = new Map(); // Track in-progress loads
         this.activeMeshOperations = new Set(); // Track active promises
@@ -339,6 +385,7 @@ export class Engine {
         this.cacheBuster = Date.now();
         this.materialCache = new Map(); // Path -> Material
         this.assetCache = new Map();    // Path -> Loaded Asset (FBX/GLTF)
+        this.managedTextureAssetCache = this.managedTextureAssetCache || new Map(); // Path/options -> Texture
         this.pendingLoads = new Map();  // Path -> Promise (deduplication)
         this.pendingMaterials = new Map(); // Path -> Promise (material deduplication)
         this.materialDiscoveryCache = new Map(); // Path -> { slots, names } for .model slot discovery
@@ -424,7 +471,32 @@ export class Engine {
             : Math.max(1, Date.now());
 
         this.managedTextureVersionByPath.set(absolutePath, nextValue);
+        this._invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath);
         return nextValue;
+    }
+
+    _getManagedTextureCacheKey(absolutePath, options = {}) {
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return '';
+        const version = this._getManagedTextureVersionByAbsolutePath(normalizedAbsolutePath);
+        const flipY = options.flipY === true ? 1 : 0;
+        const repeatWrapping = options.repeatWrapping === true ? 1 : 0;
+        const mipmaps = this.useMipmaps ? 1 : 0;
+        const role = String(options.textureRole || options.role || options.mapProp || '').trim();
+        return `${normalizedAbsolutePath}|v=${version}|flipY=${flipY}|repeat=${repeatWrapping}|mip=${mipmaps}|role=${role}`;
+    }
+
+    _invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath) {
+        if (!this.managedTextureAssetCache || this.managedTextureAssetCache.size === 0) return 0;
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return 0;
+        let removed = 0;
+        this.managedTextureAssetCache.forEach((texture, key) => {
+            if (!String(key).startsWith(`${normalizedAbsolutePath}|`)) return;
+            this.managedTextureAssetCache.delete(key);
+            removed += 1;
+        });
+        return removed;
     }
 
     _buildManagedTextureRequestUrl(absolutePath) {
@@ -442,10 +514,28 @@ export class Engine {
         if (!normalizedPath) return null;
 
         const absPath = this.absolutizePath(normalizedPath);
+        const cacheKey = this._getManagedTextureCacheKey(absPath, options);
+        const notifyTextureLoaded = (loadedTexture = null) => {
+            const readyTexture = loadedTexture || null;
+            this._primeManagedTextureOnGPU(readyTexture);
+            if (typeof options.onLoad === 'function') options.onLoad(readyTexture);
+        };
+        if (cacheKey && this.managedTextureAssetCache && this.managedTextureAssetCache.has(cacheKey)) {
+            const cachedTexture = this.managedTextureAssetCache.get(cacheKey);
+            if (typeof options.onLoad === 'function') {
+                this._notifyWhenManagedTextureReady(cachedTexture, notifyTextureLoaded);
+            }
+            return cachedTexture;
+        }
+
         const requestUrl = this._buildManagedTextureRequestUrl(absPath);
         const tex = new THREE.TextureLoader().load(
             requestUrl,
-            typeof options.onLoad === 'function' ? options.onLoad : undefined
+            typeof options.onLoad === 'function'
+                ? ((loadedTexture) => notifyTextureLoaded(loadedTexture || tex))
+                : ((loadedTexture) => {
+                    this._primeManagedTextureOnGPU(loadedTexture || tex);
+                })
         );
 
         tex.name = normalizedPath.split('/').pop();
@@ -465,6 +555,10 @@ export class Engine {
         tex.userData = tex.userData || {};
         tex.userData.isAnimatedGif = this.isAnimatedGifTexturePath(normalizedPath);
         tex.userData.sourcePath = normalizedPath;
+        tex.userData.managedTextureCacheKey = cacheKey;
+        if (cacheKey && this.managedTextureAssetCache) {
+            this.managedTextureAssetCache.set(cacheKey, tex);
+        }
         return tex;
     }
 
@@ -491,6 +585,81 @@ export class Engine {
         }
 
         return true;
+    }
+
+    _notifyWhenManagedTextureReady(texture, callback, options = {}) {
+        if (typeof callback !== 'function') return false;
+        if (!texture || texture.isTexture !== true) {
+            callback(texture);
+            return true;
+        }
+        if (this._isManagedTextureReady(texture)) {
+            callback(texture);
+            return true;
+        }
+
+        const timeoutMsRaw = Number(options.timeoutMs);
+        const timeoutMs = Number.isFinite(timeoutMsRaw) ? Math.max(0, Math.floor(timeoutMsRaw)) : 10000;
+        const pollMsRaw = Number(options.pollMs);
+        const pollMs = Number.isFinite(pollMsRaw) ? Math.max(8, Math.floor(pollMsRaw)) : 16;
+        const startedAt = Date.now();
+        let done = false;
+        let timer = null;
+
+        const image = texture.image;
+        const cleanup = () => {
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            if (image && typeof image.removeEventListener === 'function') {
+                image.removeEventListener('load', finish);
+                image.removeEventListener('loadeddata', finish);
+                image.removeEventListener('error', cleanup);
+            }
+        };
+        const finish = () => {
+            if (done) return;
+            if (!this._isManagedTextureReady(texture)) {
+                schedulePoll();
+                return;
+            }
+            done = true;
+            cleanup();
+            callback(texture);
+        };
+        const schedulePoll = () => {
+            if (done) return;
+            if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+                cleanup();
+                return;
+            }
+            if (timer !== null) return;
+            timer = setTimeout(() => {
+                timer = null;
+                finish();
+            }, pollMs);
+        };
+
+        if (image && typeof image.addEventListener === 'function') {
+            image.addEventListener('load', finish, { once: true });
+            image.addEventListener('loadeddata', finish, { once: true });
+            image.addEventListener('error', cleanup, { once: true });
+        }
+        schedulePoll();
+        return true;
+    }
+
+    _primeManagedTextureOnGPU(texture) {
+        if (!texture || texture.isTexture !== true) return false;
+        if (!this.renderer || typeof this.renderer.initTexture !== 'function') return false;
+        if (!this._isManagedTextureReady(texture)) return false;
+        try {
+            this.renderer.initTexture(texture);
+            return true;
+        } catch (_error) {
+            return false;
+        }
     }
 
     _collectMaterialManagedTextures(material) {
@@ -556,14 +725,7 @@ export class Engine {
         let primedAny = false;
         for (let i = 0; i < textures.length; i++) {
             const texture = textures[i];
-            if (!texture || texture.isTexture !== true) continue;
-            if (!this._isManagedTextureReady(texture)) continue;
-            try {
-                this.renderer.initTexture(texture);
-                primedAny = true;
-            } catch (_error) {
-                // Keep runtime resilient; texture will still upload on first visible draw.
-            }
+            if (this._primeManagedTextureOnGPU(texture)) primedAny = true;
         }
         return primedAny;
     }
@@ -5002,10 +5164,18 @@ export class Engine {
             delete captureMaterial.userData._basePolygonOffsetState;
             delete captureMaterial.userData._layerSceneColorCaptureMaterial;
             delete captureMaterial.userData._layerSceneColorCaptureMaterialSignature;
-            this.rebuildMaterialLayers(captureMaterial);
+            delete captureMaterial.userData.shaderGraph;
+            delete captureMaterial.userData.shaderGraphDiagnostics;
+            clearMaterialShaderGraphRuntimeUserData(captureMaterial.userData);
+            this.rebuildMaterialLayers(captureMaterial, { skipShaderGraph: true });
 
             sourceMaterial._layerSceneColorCaptureMaterial = captureMaterial;
             sourceMaterial._layerSceneColorCaptureMaterialSignature = signature;
+        } else if (captureMaterial && captureMaterial.userData && captureMaterial.userData.shaderGraph) {
+            delete captureMaterial.userData.shaderGraph;
+            delete captureMaterial.userData.shaderGraphDiagnostics;
+            clearMaterialShaderGraphRuntimeUserData(captureMaterial.userData);
+            clearMaterialShaderGraphGpuBackend(captureMaterial);
         }
 
         return captureMaterial;
@@ -14184,10 +14354,15 @@ export class Engine {
         material.needsUpdate = true;
     }
 
-    rebuildMaterialLayers(material) {
+    rebuildMaterialLayers(material, options = {}) {
         if (!material) return;
-        const layers = (material.userData && material.userData.textureLayers) ? material.userData.textureLayers : [];
-        this._applyLayeredTextures(material, layers, true, null);
+        this._applyManagedMaterialRuntimeState(material, {
+            allowLayerInjection: true,
+            layerLoadTexture: typeof options.loadTexture === 'function' ? options.loadTexture : null,
+            shaderGraphLoadTexture: typeof options.loadTexture === 'function' ? options.loadTexture : null,
+            shaderGraphOptions: options.shaderGraphOptions || null,
+            skipShaderGraph: options.skipShaderGraph === true
+        });
     }
 
     _normalizeMaterialFaceOrientation(value) {
@@ -14683,6 +14858,182 @@ export class Engine {
         });
     }
 
+    _createMaterialShaderGraphTextureLoader(material, customLoadTexture = null) {
+        if (typeof customLoadTexture === 'function') return customLoadTexture;
+        const textureFlipY = !!(material && material.userData && material.userData.textureFlipY);
+        return (texturePath, textureRole = '', textureOptions = {}) => {
+            if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
+            return this.loadManagedTextureAsset(texturePath, {
+                flipY: textureFlipY,
+                textureRole,
+                onLoad: textureOptions.onLoad
+            });
+        };
+    }
+
+    _applyManagedMaterialRuntimeState(material, options = {}) {
+        if (!material) return false;
+        material.userData = material.userData || {};
+
+        const layers = Array.isArray(material.userData.textureLayers)
+            ? material.userData.textureLayers
+            : [];
+        const allowLayerInjection = options.allowLayerInjection !== false;
+        const skipShaderGraph = options.skipShaderGraph === true;
+        const layerLoadTexture = typeof options.layerLoadTexture === 'function'
+            ? options.layerLoadTexture
+            : null;
+
+        this._applyLayeredTextures(material, layers, allowLayerInjection, layerLoadTexture);
+
+        if (!skipShaderGraph && (material.userData.shaderGraph || (options.shaderGraphOptions && options.shaderGraphOptions.graph))) {
+            applyShaderGraphMaterialState(material, {
+                THREE,
+                disposeTextures: false,
+                loadTexture: this._createMaterialShaderGraphTextureLoader(material, options.shaderGraphLoadTexture),
+                ...((options.shaderGraphOptions && typeof options.shaderGraphOptions === 'object')
+                    ? options.shaderGraphOptions
+                    : {})
+            });
+        } else if (skipShaderGraph) {
+            clearMaterialShaderGraphGpuBackend(material);
+            clearMaterialShaderGraphRuntimeUserData(material.userData);
+        }
+
+        this.applyMaterialRenderPriority(material);
+        material.uniformsNeedUpdate = true;
+        return true;
+    }
+
+    syncMaterialAssetInstancesInScene(materialRef, sourceMaterial = null, options = {}) {
+        const normalizedRef = this._normalizeMaterialAssetInput(materialRef)
+            || (typeof materialRef === 'string' ? String(materialRef).replace(/\\/g, '/').trim() : '');
+        if (!normalizedRef) return 0;
+
+        const absolutePath = this.absolutizePath(normalizedRef);
+        if (!absolutePath) return 0;
+
+        const material = sourceMaterial
+            || this.materialCache.get(absolutePath)
+            || this.materialCache.get(normalizedRef)
+            || null;
+        if (!material) return 0;
+
+        const normalizeComparablePath = (value) => String(value || '').replace(/\\/g, '/').trim().toLowerCase();
+        const targetAbsolutePath = normalizeComparablePath(absolutePath);
+        const textureFlipY = !!(material.userData && material.userData.textureFlipY);
+        const graph = material.userData && material.userData.shaderGraph ? material.userData.shaderGraph : null;
+        const textureLayers = Array.isArray(material.userData && material.userData.textureLayers)
+            ? JSON.parse(JSON.stringify(material.userData.textureLayers))
+            : [];
+        const standardTexturePaths = (material.userData && material.userData.standardTexturePaths && typeof material.userData.standardTexturePaths === 'object')
+            ? JSON.parse(JSON.stringify(material.userData.standardTexturePaths))
+            : null;
+        const layerTransparencyMode = material.userData && material.userData.layerTransparencyMode;
+        const materialRenderPriority = Number(material.userData && material.userData.renderPriority);
+        const materialCastShadow = material.userData && material.userData.materialCastShadow;
+        const materialReceiveShadow = material.userData && material.userData.materialReceiveShadow;
+        const faceOrientation = material.userData && material.userData.faceOrientation;
+
+        const syncedMaterials = new Set();
+        const touchedNodes = new Set();
+        const loadTexture = (texturePath, mapProp = '', textureOptions = {}) => {
+            if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
+            return this.loadManagedTextureAsset(texturePath, {
+                flipY: textureFlipY,
+                textureRole: mapProp,
+                onLoad: textureOptions.onLoad
+            });
+        };
+
+        const syncLiveMaterial = (liveMaterial, node = null) => {
+            if (!liveMaterial) return false;
+            if (node) touchedNodes.add(node);
+            if (syncedMaterials.has(liveMaterial)) return false;
+            syncedMaterials.add(liveMaterial);
+
+            if (liveMaterial !== material && graph) {
+                liveMaterial.userData = liveMaterial.userData || {};
+                liveMaterial.userData.textureLayers = JSON.parse(JSON.stringify(textureLayers));
+                if (layerTransparencyMode !== undefined) liveMaterial.userData.layerTransparencyMode = layerTransparencyMode;
+                if (standardTexturePaths) liveMaterial.userData.standardTexturePaths = JSON.parse(JSON.stringify(standardTexturePaths));
+                else if (liveMaterial.userData.standardTexturePaths) delete liveMaterial.userData.standardTexturePaths;
+                liveMaterial.userData.textureFlipY = textureFlipY;
+                if (Number.isFinite(materialRenderPriority)) liveMaterial.userData.renderPriority = materialRenderPriority;
+                if (materialCastShadow !== undefined) liveMaterial.userData.materialCastShadow = !!materialCastShadow;
+                if (materialReceiveShadow !== undefined) liveMaterial.userData.materialReceiveShadow = !!materialReceiveShadow;
+                if (faceOrientation !== undefined) {
+                    liveMaterial.userData.faceOrientation = faceOrientation;
+                    liveMaterial.faceOrientation = faceOrientation;
+                }
+                this._applyManagedMaterialRuntimeState(liveMaterial, {
+                    allowLayerInjection: true,
+                    layerLoadTexture: loadTexture,
+                    shaderGraphLoadTexture: loadTexture,
+                    shaderGraphOptions: {
+                        disposeTextures: false,
+                        graph,
+                        ...options
+                    }
+                });
+            }
+
+            this.applyMaterialRenderPriority(liveMaterial);
+            liveMaterial.uniformsNeedUpdate = true;
+            return true;
+        };
+
+        const matchesSlotPath = (value) => normalizeComparablePath(this.absolutizePath(value)) === targetAbsolutePath;
+        const gameObjects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+        gameObjects.forEach((gameObject) => {
+            if (!gameObject || !gameObject.mesh) return;
+            const matchedSlotIndexes = [];
+            if (Array.isArray(gameObject.materialSlots)) {
+                gameObject.materialSlots.forEach((slotPath, slotIndex) => {
+                    if (slotPath && matchesSlotPath(slotPath)) matchedSlotIndexes.push(slotIndex);
+                });
+            } else if (gameObject.materialPath && matchesSlotPath(gameObject.materialPath)) {
+                matchedSlotIndexes.push(0);
+            }
+            if (matchedSlotIndexes.length === 0) return;
+
+            matchedSlotIndexes.forEach((slotIndex) => {
+                const bindings = this._collectGameObjectMaterialSlotBindings(gameObject, slotIndex);
+                bindings.forEach((binding) => {
+                    if (!binding) return;
+                    syncLiveMaterial(binding.material, binding.node || null);
+                });
+            });
+        });
+
+        if (syncedMaterials.size === 0 && this.scene && typeof this.scene.traverse === 'function') {
+            this.scene.traverse((node) => {
+                if (!node || !node.isMesh || !node.material) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((liveMaterial) => {
+                    if (!liveMaterial || !liveMaterial.userData) return;
+                    const sourcePath = normalizeComparablePath(liveMaterial.userData._EDGERuntimeSourcePath);
+                    if (sourcePath && sourcePath === normalizeComparablePath(normalizedRef)) {
+                        syncLiveMaterial(liveMaterial, node);
+                    }
+                });
+            });
+        }
+
+        touchedNodes.forEach((node) => {
+            if (!node) return;
+            this._applyNodeShadowStateFromMaterials(node);
+            this._applyNodeRenderPriorityFromMaterials(node);
+            this._ensureMaterialFaceOrientationRenderBinding(node);
+        });
+
+        if (options.refreshLighting === true && syncedMaterials.size > 0 && typeof this.updateLighting === 'function') {
+            this.updateLighting();
+        }
+
+        return syncedMaterials.size;
+    }
+
     async loadMaterial(path, gameObject = null) {
         if (!path) return null;
 
@@ -14693,6 +15044,11 @@ export class Engine {
         // Check Cache
         if (this.materialCache.has(absolutePath)) {
             const cached = this.materialCache.get(absolutePath);
+            if (shouldRefreshMaterialShaderGraphGpuBackend(cached)) {
+                clearMaterialShaderGraphGpuBackend(cached);
+                clearMaterialShaderGraphRuntimeUserData(cached.userData);
+                this._applyManagedMaterialRuntimeState(cached);
+            }
             this.applyMaterialRenderPriority(cached);
             return cached;
         }
@@ -14769,8 +15125,18 @@ export class Engine {
                 const savedStandardTexturePaths = (json.userData && typeof json.userData.standardTexturePaths === 'object' && json.userData.standardTexturePaths)
                     ? json.userData.standardTexturePaths
                     : {};
+                const savedShaderGraph = json.userData && json.userData.shaderGraph ? json.userData.shaderGraph : null;
+                if (json.userData) clearSerializedMaterialRuntimeUserData(json.userData);
+                if (json.userData) clearMaterialShaderGraphRuntimeUserData(json.userData);
+                const shaderGraphTexturePaths = savedShaderGraph ? getMaterialShaderGraphTexturePaths(savedShaderGraph) : null;
                 const resolvedStandardTexturePaths = {};
                 standardTexturePathProps.forEach((prop) => {
+                    if (shaderGraphTexturePaths) {
+                        if (isAssetPath(shaderGraphTexturePaths[prop])) {
+                            resolvedStandardTexturePaths[prop] = normalizeAssetPath(shaderGraphTexturePaths[prop]);
+                        }
+                        return;
+                    }
                     const rootValue = isAssetPath(json[prop]) ? normalizeAssetPath(json[prop]) : null;
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
                     if (rootValue || savedValue) {
@@ -14785,16 +15151,28 @@ export class Engine {
 
                 // Track textures by path to avoid redundant loads
                 const textureCache = new Map();
-                const loadTexture = (path) => {
+                const loadTexture = (path, _mapProp = '', textureOptions = {}) => {
                     if (!path) return null;
                     const absPath = this.absolutizePath(path);
-                    if (textureCache.has(absPath)) return textureCache.get(absPath);
+                    const textureCacheKey = this._getManagedTextureCacheKey(absPath, {
+                        flipY: textureFlipY,
+                        textureRole: _mapProp
+                    }) || absPath;
+                    if (textureCache.has(textureCacheKey)) {
+                        const cachedTexture = textureCache.get(textureCacheKey);
+                        if (typeof textureOptions.onLoad === 'function') {
+                            this._notifyWhenManagedTextureReady(cachedTexture, textureOptions.onLoad);
+                        }
+                        return cachedTexture;
+                    }
 
                     const tex = this.loadManagedTextureAsset(path, {
-                        flipY: textureFlipY
+                        flipY: textureFlipY,
+                        textureRole: _mapProp,
+                        onLoad: textureOptions.onLoad
                     });
 
-                    textureCache.set(absPath, tex);
+                    textureCache.set(textureCacheKey, tex);
                     return tex;
                 };
 
@@ -14811,6 +15189,8 @@ export class Engine {
                 standardTexturePathProps.forEach((prop) => {
                     if (resolvedStandardTexturePaths[prop]) {
                         json[prop] = resolvedStandardTexturePaths[prop];
+                    } else if (shaderGraphTexturePaths) {
+                        delete json[prop];
                     }
                 });
                 standardTexturePathProps.forEach((prop) => {
@@ -14902,6 +15282,9 @@ export class Engine {
                 } else if (material.userData.standardTexturePaths) {
                     delete material.userData.standardTexturePaths;
                 }
+                if (savedShaderGraph) {
+                    material.userData.shaderGraph = savedShaderGraph;
+                }
                 // 2. Handle Layered Textures System
                 const layers = json.textureLayerTree || json.textureLayers || [];
                 const allowLayerInjection = true;
@@ -14945,8 +15328,11 @@ export class Engine {
                 material.userData.shrinkwrapTag = savedShrinkwrapTag;
                 material.shrinkwrapTag = savedShrinkwrapTag;
 
-                this._applyLayeredTextures(material, material.userData.textureLayers, allowLayerInjection, loadTexture);
-                this.applyMaterialRenderPriority(material);
+                this._applyManagedMaterialRuntimeState(material, {
+                    allowLayerInjection,
+                    layerLoadTexture: loadTexture,
+                    shaderGraphLoadTexture: loadTexture
+                });
 
                 // Global Management
                 this.managedMaterials.add(material);

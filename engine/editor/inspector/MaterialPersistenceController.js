@@ -1,4 +1,9 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    applyShaderGraphMaterialState,
+    clearMaterialShaderGraphRuntimeUserData,
+    ensureMaterialShaderGraph
+} from '../../shared/MaterialShaderGraph.js?v=28';
 
 export function createMaterialPersistenceController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -21,6 +26,7 @@ export function createMaterialPersistenceController(options = {}) {
 
     const MATERIAL_RUNTIME_USERDATA_KEYS = [
         'layerUniforms',
+        '_compiledLayerShader',
         '_runtimeTextureLayerEntries',
         '_runtimeTextureLayers',
         '_runtimeLayerPathToIndex',
@@ -40,7 +46,13 @@ export function createMaterialPersistenceController(options = {}) {
         '_layerCount',
         '_layerVersion',
         '_layerSceneColorCaptureMaterial',
-        '_layerSceneColorCaptureMaterialSignature'
+        '_layerSceneColorCaptureMaterialSignature',
+        '_isLitPatched',
+        '_shaderGraphGpuBackend',
+        '_shaderGraphGpuProgram',
+        '_compiledShaderGraphGpuShader',
+        '_shaderGraphGpuAddedUseUv',
+        '_shaderGraphGpuSuppressedMap'
     ];
     const STANDARD_TEXTURE_PATH_PROPS = [
         'map',
@@ -54,6 +66,32 @@ export function createMaterialPersistenceController(options = {}) {
         'bumpMap'
     ];
 
+    function cloneSerializableMaterialSnapshot(material) {
+        if (!material || typeof material.clone !== 'function') return null;
+        const snapshot = material.clone();
+        snapshot.userData = JSON.parse(JSON.stringify(material.userData || {}));
+        if ('name' in material) snapshot.name = material.name;
+        if ('type' in material) snapshot.type = material.type;
+        STANDARD_TEXTURE_PATH_PROPS.forEach((prop) => {
+            if (Object.prototype.hasOwnProperty.call(snapshot, prop)) {
+                snapshot[prop] = null;
+            }
+        });
+        return snapshot;
+    }
+
+    function stripRuntimeUserDataForSerialization(userData) {
+        if (!userData || typeof userData !== 'object') return userData;
+        MATERIAL_RUNTIME_USERDATA_KEYS.forEach((runtimeKey) => {
+            if (Object.prototype.hasOwnProperty.call(userData, runtimeKey)) {
+                delete userData[runtimeKey];
+            }
+        });
+        clearMaterialShaderGraphRuntimeUserData(userData);
+        delete userData.materialEditorMode;
+        return userData;
+    }
+
     function shouldMinifyJsonAsset(path) {
         const normalized = String(path || '').trim().toLowerCase();
         if (!normalized) return false;
@@ -62,9 +100,12 @@ export function createMaterialPersistenceController(options = {}) {
             || normalized.endsWith('.mat');
     }
 
-    async function saveMaterial(path, providedMaterial = null, silent = false) {
+    async function saveMaterial(path, providedMaterial = null, silent = false, saveOptions = {}) {
         const engine = getEngine();
         if (!engine || !path) return;
+        const skipShaderGraphApply = !!(saveOptions && saveOptions.skipShaderGraphApply);
+        const skipPreviewRefresh = !!(saveOptions && saveOptions.skipPreviewRefresh);
+        const suppressAssetHotReload = !!(saveOptions && saveOptions.suppressAssetHotReload);
 
         const absPath = engine.absolutizePath(path);
         let material = providedMaterial;
@@ -74,21 +115,41 @@ export function createMaterialPersistenceController(options = {}) {
         if (!material) return;
 
         material.userData = material.userData || {};
-        const removedRuntimeUserData = new Map();
-        MATERIAL_RUNTIME_USERDATA_KEYS.forEach((runtimeKey) => {
-            if (Object.prototype.hasOwnProperty.call(material.userData, runtimeKey)) {
-                removedRuntimeUserData.set(runtimeKey, material.userData[runtimeKey]);
-                delete material.userData[runtimeKey];
-            }
-        });
-
-        let json;
-        try {
-            json = material.toJSON();
-        } finally {
-            removedRuntimeUserData.forEach((value, runtimeKey) => {
-                material.userData[runtimeKey] = value;
+        ensureMaterialShaderGraph(material);
+        if (!skipShaderGraphApply) {
+            applyShaderGraphMaterialState(material, {
+                THREE: windowRef.THREE || globalThis.THREE,
+                disposeTextures: false,
+                loadTexture: (texturePath, _mapProp = '', textureOptions = {}) => {
+                    if (!texturePath || !engine || typeof engine.loadManagedTextureAsset !== 'function') return null;
+                    return engine.loadManagedTextureAsset(texturePath, {
+                        flipY: !!material.userData.textureFlipY,
+                        textureRole: _mapProp,
+                        onLoad: textureOptions.onLoad
+                    });
+                }
             });
+        }
+        let json;
+        const materialSnapshot = cloneSerializableMaterialSnapshot(material);
+        if (materialSnapshot && typeof materialSnapshot.toJSON === 'function') {
+            stripRuntimeUserDataForSerialization(materialSnapshot.userData);
+            json = materialSnapshot.toJSON();
+        } else {
+            const removedRuntimeUserData = new Map();
+            MATERIAL_RUNTIME_USERDATA_KEYS.forEach((runtimeKey) => {
+                if (Object.prototype.hasOwnProperty.call(material.userData, runtimeKey)) {
+                    removedRuntimeUserData.set(runtimeKey, material.userData[runtimeKey]);
+                    delete material.userData[runtimeKey];
+                }
+            });
+            try {
+                json = material.toJSON();
+            } finally {
+                removedRuntimeUserData.forEach((value, runtimeKey) => {
+                    material.userData[runtimeKey] = value;
+                });
+            }
         }
         json.roughness = material.roughness;
         json.metalness = material.metalness;
@@ -110,12 +171,7 @@ export function createMaterialPersistenceController(options = {}) {
             }
         });
 
-        json.userData = json.userData || {};
-        MATERIAL_RUNTIME_USERDATA_KEYS.forEach((runtimeKey) => {
-            if (Object.prototype.hasOwnProperty.call(json.userData, runtimeKey)) {
-                delete json.userData[runtimeKey];
-            }
-        });
+        json.userData = stripRuntimeUserDataForSerialization(json.userData || {}) || {};
         if (Object.keys(standardTexturePaths).length > 0) {
             json.userData.standardTexturePaths = standardTexturePaths;
         } else if (json.userData.standardTexturePaths) {
@@ -135,6 +191,25 @@ export function createMaterialPersistenceController(options = {}) {
         if (material.type !== 'MeshStandardMaterial') {
             delete json.roughnessMap;
             delete json.metalnessMap;
+        }
+        const supportsNormalMap = material.type === 'MeshStandardMaterial' || material.type === 'MeshPhongMaterial';
+        if (supportsNormalMap && (standardTexturePaths.normalMap || material.normalMap)) {
+            const normalScale = material.normalScale;
+            const normalScaleX = normalScale && Number.isFinite(Number(normalScale.x)) ? Number(normalScale.x) : 1;
+            const normalScaleY = normalScale && Number.isFinite(Number(normalScale.y)) ? Number(normalScale.y) : 1;
+            json.normalScale = [normalScaleX, normalScaleY];
+        } else {
+            delete json.normalMap;
+            delete json.normalScale;
+            delete json.bumpMap;
+            delete json.bumpScale;
+            if (json.userData && json.userData.standardTexturePaths) {
+                delete json.userData.standardTexturePaths.normalMap;
+                delete json.userData.standardTexturePaths.bumpMap;
+                if (Object.keys(json.userData.standardTexturePaths).length === 0) {
+                    delete json.userData.standardTexturePaths;
+                }
+            }
         }
 
         if (material.userData.textureLayers) {
@@ -200,6 +275,13 @@ export function createMaterialPersistenceController(options = {}) {
             const serializedContent = shouldMinifyJsonAsset(absPath)
                 ? JSON.stringify(json)
                 : JSON.stringify(json, null, 2);
+            if (
+                suppressAssetHotReload
+                && windowRef.__projectAssetHotReloadController
+                && typeof windowRef.__projectAssetHotReloadController.markInternalAssetSave === 'function'
+            ) {
+                windowRef.__projectAssetHotReloadController.markInternalAssetSave(absPath);
+            }
             const res = await windowRef.fetch('/api/save', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -210,9 +292,9 @@ export function createMaterialPersistenceController(options = {}) {
             });
             console.log(`[SaveMaterial] Server response: ${res.status} for ${absPath}`);
             if (res.ok) {
-                if (typeof windowRef.invalidateMaterialAssetPreview === 'function') {
+                if (!skipPreviewRefresh && typeof windowRef.invalidateMaterialAssetPreview === 'function') {
                     windowRef.invalidateMaterialAssetPreview(absPath, { refreshVisible: true, delayMs: 20 });
-                } else if (typeof windowRef.refreshVisibleMaterialAssetPreviews === 'function') {
+                } else if (!skipPreviewRefresh && typeof windowRef.refreshVisibleMaterialAssetPreviews === 'function') {
                     windowRef.refreshVisibleMaterialAssetPreviews({ force: true, delayMs: 20 });
                 }
                 if (!silent) showToast('Material saved!');

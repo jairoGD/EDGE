@@ -39,7 +39,7 @@ export function createInspectorRebuildController(options = {}) {
     };
     const bindRenderInspectorControls = (...args) => (typeof options.bindRenderInspectorControls === 'function' ? options.bindRenderInspectorControls(...args) : undefined);
     const renderSelectedFileInspector = (...args) => (typeof options.renderSelectedFileInspector === 'function' ? options.renderSelectedFileInspector(...args) : false);
-    const RENDER_SUB_TABS = ['model', 'material', 'texture'];
+    const RENDER_SUB_TABS = ['model', 'material'];
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -100,6 +100,7 @@ export function createInspectorRebuildController(options = {}) {
 
     function normalizeRenderSubTab(value) {
         const normalized = String(value || '').trim().toLowerCase();
+        if (normalized === 'texture') return 'material';
         return RENDER_SUB_TABS.includes(normalized) ? normalized : 'model';
     }
 
@@ -107,8 +108,7 @@ export function createInspectorRebuildController(options = {}) {
         const normalizedActiveTab = normalizeRenderSubTab(activeTab);
         const tabs = [
             { key: 'model', label: 'Geometry' },
-            { key: 'material', label: 'Shader' },
-            { key: 'texture', label: 'Texture' }
+            { key: 'material', label: 'Shader' }
         ];
         return `
             <div class="inspector-render-subtabs" role="tablist" aria-label="Render subsections">
@@ -285,16 +285,12 @@ export function createInspectorRebuildController(options = {}) {
                                 } else {
                                     if (activeRenderSubTab === 'material') {
                                         materialExtrasHtml = loadingMaterialHtml;
-                                    } else if (activeRenderSubTab === 'texture') {
-                                        materialTextureLayersSectionHtml = createInspectorSection('Texture Layers', loadingMaterialHtml, 'goMatTextureLayers');
                                     }
                                     engine.loadMaterial(activeMatPath).then(() => rebuildInspector());
                                 }
                             } else {
                                 if (activeRenderSubTab === 'material') {
                                     materialExtrasHtml = noMaterialSelectedHtml;
-                                } else if (activeRenderSubTab === 'texture') {
-                                    materialTextureLayersSectionHtml = createInspectorSection('Texture Layers', noMaterialSelectedHtml, 'goMatTextureLayers');
                                 }
                             }
 
@@ -307,11 +303,6 @@ export function createInspectorRebuildController(options = {}) {
                                 html += materialBaseSectionHtml;
                                 html += materialPbrSectionHtml;
                                 html += materialToonSectionHtml;
-                                html += materialExtrasHtml;
-                            }
-
-                            if (activeRenderSubTab === 'texture') {
-                                html += materialTextureLayersSectionHtml;
                                 html += materialExtrasHtml;
                             }
                         }

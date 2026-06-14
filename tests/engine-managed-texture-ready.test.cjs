@@ -1,0 +1,386 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { test } = require('./harness.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+async function loadEngineForManagedTextureTest() {
+    const sourcePath = path.join(REPO_ROOT, 'engine/core/Engine.js');
+    const source = await fs.readFile(sourcePath, 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+const stubs = `
+const THREE = {
+    RepeatWrapping: 1000,
+    NearestFilter: 1001,
+    MeshBasicMaterial: class {
+        constructor() {
+            this.userData = {};
+            this.defines = undefined;
+            this.customDepthMaterial = null;
+            this.customDistanceMaterial = null;
+            this.isMeshBasicMaterial = true;
+        }
+        copy(source) {
+            Object.assign(this, source);
+            this.userData = JSON.parse(JSON.stringify(source && source.userData ? source.userData : {}));
+            return this;
+        }
+        dispose() {}
+    },
+    TextureLoader: class {
+        load(url, onLoad) {
+            const texture = {
+                isTexture: true,
+                image: createFakeManagedTextureImage(),
+                userData: {},
+                url
+            };
+            if (typeof onLoad === 'function') texture._loaderOnLoad = onLoad;
+            return texture;
+        }
+    }
+};
+function createFakeManagedTextureImage() {
+    const listeners = new Map();
+    return {
+        complete: false,
+        naturalWidth: 0,
+        naturalHeight: 0,
+        addEventListener(type, listener) {
+            listeners.set(type, listener);
+        },
+        removeEventListener(type, listener) {
+            if (listeners.get(type) === listener) listeners.delete(type);
+        },
+        dispatch(type) {
+            const listener = listeners.get(type);
+            if (listener) listener();
+        }
+    };
+}
+function createDefaultPostProcessConfig() { return {}; }
+function normalizeTextureLayerTree(nodes) { return JSON.parse(JSON.stringify(Array.isArray(nodes) ? nodes : [])); }
+function applyShaderGraphMaterialState(material, options = {}) {
+    material.userData = material.userData || {};
+    material.userData.shaderGraph = options.graph || material.userData.shaderGraph || null;
+    material.needsUpdate = true;
+    material.uniformsNeedUpdate = true;
+    material.__shaderGraphCapturedOnBeforeCompile = material.onBeforeCompile || null;
+    material.__shaderGraphCapturedCustomProgramCacheKey = material.customProgramCacheKey || null;
+    material.__lastAppliedShaderGraph = material.userData.shaderGraph;
+    return true;
+}
+function clearMaterialShaderGraphGpuBackend(material) {
+    if (!material) return false;
+    material.__clearedShaderGraphGpuBackend = true;
+    return true;
+}
+function clearMaterialShaderGraphRuntimeUserData(target) {
+    const userData = target && target.userData ? target.userData : target;
+    if (!userData || typeof userData !== 'object') return false;
+    delete userData._shaderGraphGpuBackend;
+    delete userData._shaderGraphGpuProgram;
+    delete userData._compiledShaderGraphGpuShader;
+    delete userData._shaderGraphGpuAddedUseUv;
+    delete userData._shaderGraphGpuSuppressedMap;
+    return true;
+}
+function getMaterialShaderGraphTexturePaths() { return {}; }
+function shouldRefreshMaterialShaderGraphGpuBackend() { return false; }
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
+function createFakeImage() {
+    const listeners = new Map();
+    return {
+        complete: false,
+        naturalWidth: 0,
+        naturalHeight: 0,
+        addEventListener(type, listener) {
+            listeners.set(type, listener);
+        },
+        removeEventListener(type, listener) {
+            if (listeners.get(type) === listener) listeners.delete(type);
+        },
+        dispatch(type) {
+            const listener = listeners.get(type);
+            if (listener) listener();
+        }
+    };
+}
+
+test('Engine notifies cached managed texture callback after delayed load', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    const image = createFakeImage();
+    const texture = { isTexture: true, image };
+    let callbackCount = 0;
+
+    engine._notifyWhenManagedTextureReady(texture, () => {
+        callbackCount += 1;
+    }, { timeoutMs: 1000, pollMs: 100 });
+
+    assert.equal(callbackCount, 0);
+
+    image.complete = true;
+    image.naturalWidth = 4;
+    image.naturalHeight = 4;
+    image.dispatch('load');
+
+    assert.equal(callbackCount, 1);
+});
+
+test('Engine notifies cached managed texture callback immediately when already ready', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    const texture = {
+        isTexture: true,
+        image: {
+            complete: true,
+            naturalWidth: 2,
+            naturalHeight: 2
+        }
+    };
+    let callbackTexture = null;
+
+    engine._notifyWhenManagedTextureReady(texture, (readyTexture) => {
+        callbackTexture = readyTexture;
+    });
+
+    assert.equal(callbackTexture, texture);
+});
+
+test('Engine reuses managed texture cache for matching path and role', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value).replace(/^\/+/, '')}`;
+
+    const first = engine.loadManagedTextureAsset('textures/grass.png', {
+        flipY: false,
+        textureRole: 'map'
+    });
+    const second = engine.loadManagedTextureAsset('textures/grass.png', {
+        flipY: false,
+        textureRole: 'map'
+    });
+    const roughness = engine.loadManagedTextureAsset('textures/grass.png', {
+        flipY: false,
+        textureRole: 'roughnessMap'
+    });
+
+    assert.equal(second, first);
+    assert.notEqual(roughness, first);
+    assert.equal(engine.managedTextureAssetCache.size, 2);
+});
+
+test('Engine primes managed texture on GPU before notifying load callback', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value).replace(/^\/+/, '')}`;
+
+    const primedTextures = [];
+    engine.renderer = {
+        initTexture(texture) {
+            primedTextures.push(texture);
+        }
+    };
+
+    let callbackTexture = null;
+    const texture = engine.loadManagedTextureAsset('textures/stone.png', {
+        textureRole: 'map',
+        onLoad(readyTexture) {
+            callbackTexture = readyTexture;
+        }
+    });
+
+    texture.image.complete = true;
+    texture.image.naturalWidth = 8;
+    texture.image.naturalHeight = 8;
+    texture._loaderOnLoad(texture);
+
+    assert.equal(callbackTexture, texture);
+    assert.deepEqual(primedTextures, [texture]);
+});
+
+test('Engine invalidates managed texture cache when asset version changes', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value).replace(/^\/+/, '')}`;
+
+    const first = engine.loadManagedTextureAsset('textures/grass.png', {
+        textureRole: 'map'
+    });
+
+    assert.equal(engine.managedTextureAssetCache.size, 1);
+
+    engine.setManagedTextureAssetVersion('textures/grass.png', 2);
+    const second = engine.loadManagedTextureAsset('textures/grass.png', {
+        textureRole: 'map'
+    });
+
+    assert.notEqual(second, first);
+    assert.equal(engine.managedTextureAssetCache.size, 1);
+    assert.ok(second.url.includes('&v=2'));
+});
+
+test('Engine syncs live runtime material instances from material asset preview updates', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.materialCache = new Map();
+    engine.gameObjects = [];
+    engine.absolutizePath = (value) => {
+        const normalized = String(value || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        return normalized.startsWith('C:/') ? normalized : `C:/project/${normalized}`;
+    };
+    engine._applyLayeredTextures = () => {};
+    engine.applyMaterialRenderPriority = () => {};
+    engine._applyNodeShadowStateFromMaterials = () => {};
+    engine._applyNodeRenderPriorityFromMaterials = () => {};
+    engine._ensureMaterialFaceOrientationRenderBinding = () => {};
+    let lightingRefreshCount = 0;
+    engine.updateLighting = () => { lightingRefreshCount += 1; };
+
+    const assetGraph = {
+        version: 1,
+        nodes: [{ id: 'material-output', type: 'output', inputs: ['Base Color'] }],
+        links: []
+    };
+    const assetMaterial = {
+        userData: {
+            shaderGraph: assetGraph,
+            textureFlipY: false,
+            standardTexturePaths: { map: 'textures/water.png' }
+        },
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const runtimeMaterial = {
+        userData: {
+            _EDGERuntimeOwner: 'go-1',
+            _EDGERuntimeSlotIndex: 0,
+            _EDGERuntimeSourcePath: 'materials/water.mat'
+        },
+        name: 'DefaultMaterial',
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const meshNode = {
+        isMesh: true,
+        material: runtimeMaterial,
+        userData: {
+            gameObject: null,
+            __EDGESlotMap: [0]
+        }
+    };
+    const gameObject = {
+        uuid: 'go-1',
+        materialSlots: ['materials/water.mat'],
+        materialSlotNames: ['DefaultMaterial'],
+        mesh: {
+            traverse(callback) {
+                callback(meshNode);
+            }
+        }
+    };
+    meshNode.userData.gameObject = gameObject;
+    engine.gameObjects.push(gameObject);
+    engine.materialCache.set('C:/project/materials/water.mat', assetMaterial);
+
+    const syncedCount = engine.syncMaterialAssetInstancesInScene('materials/water.mat', assetMaterial);
+
+    assert.equal(syncedCount, 1);
+    assert.equal(runtimeMaterial.__lastAppliedShaderGraph, assetGraph);
+    assert.equal(runtimeMaterial.userData.standardTexturePaths.map, 'textures/water.png');
+    assert.equal(runtimeMaterial.needsUpdate, true);
+    assert.equal(runtimeMaterial.uniformsNeedUpdate, true);
+    assert.equal(lightingRefreshCount, 0);
+});
+
+test('Engine rebuildMaterialLayers preserves shader graph backend ordering', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+
+    let layerApplyCount = 0;
+    engine._applyLayeredTextures = (material) => {
+        layerApplyCount += 1;
+        material.onBeforeCompile = () => 'layer-backend';
+        material.customProgramCacheKey = () => 'layer-cache-key';
+    };
+    engine.applyMaterialRenderPriority = () => {};
+
+    const graph = {
+        version: 1,
+        nodes: [{ id: 'material-output', type: 'output', inputs: ['Base Color'] }],
+        links: []
+    };
+    const material = {
+        userData: {
+            textureLayers: [],
+            shaderGraph: graph
+        },
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+
+    engine.rebuildMaterialLayers(material);
+
+    assert.equal(layerApplyCount, 1);
+    assert.equal(material.__lastAppliedShaderGraph, graph);
+    assert.equal(typeof material.__shaderGraphCapturedOnBeforeCompile, 'function');
+    assert.equal(typeof material.__shaderGraphCapturedCustomProgramCacheKey, 'function');
+    assert.equal(material.needsUpdate, true);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('Engine scene color capture materials skip shader graph runtime rebuild', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+
+    const rebuildCalls = [];
+    engine.rebuildMaterialLayers = (material, options = {}) => {
+        rebuildCalls.push({ material, options });
+        material.__rebuildOptions = options;
+    };
+
+    const sourceMaterial = {
+        isMeshBasicMaterial: false,
+        userData: {
+            textureLayers: [{ path: '/textures/test.png' }],
+            shaderGraph: {
+                version: 1,
+                nodes: [{ id: 'material-output', type: 'output', inputs: ['Base Color'] }],
+                links: []
+            },
+            shaderGraphDiagnostics: [{ type: 'warning' }],
+            _shaderGraphGpuBackend: { signature: 'runtime' }
+        },
+        color: { getHexString() { return 'ffffff'; } },
+        opacity: 1,
+        alphaTest: 0,
+        transparent: false,
+        depthWrite: true,
+        depthTest: true,
+        side: 0,
+        map: null,
+        alphaHash: false
+    };
+
+    const captureMaterial = engine._getLayerSceneColorCaptureMaterial(sourceMaterial);
+
+    assert.equal(!!captureMaterial, true);
+    assert.equal(rebuildCalls.length, 1);
+    assert.equal(rebuildCalls[0].options.skipShaderGraph, true);
+    assert.equal(captureMaterial.userData.shaderGraph, undefined);
+    assert.equal(captureMaterial.userData.shaderGraphDiagnostics, undefined);
+});

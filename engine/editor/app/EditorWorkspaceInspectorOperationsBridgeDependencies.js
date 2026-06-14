@@ -35,15 +35,15 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=3';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=8';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=10';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=2';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
 import { createMaterialAssignmentController } from '../inspector/MaterialAssignmentController.js?v=1';
-import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=2';
+import { createMaterialPersistenceController } from '../inspector/MaterialPersistenceController.js?v=28';
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=1';
-import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=2';
+import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=24';
 import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=1';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=3';
@@ -59,8 +59,8 @@ import { createProjectImportController } from '../project/ProjectImportControlle
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=6';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=5';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
-import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=13';
-import { createProjectSaveController } from '../project/ProjectSaveController.js?v=1';
+import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=15';
+import { createProjectSaveController } from '../project/ProjectSaveController.js?v=3';
 import { createProjectPlayController } from '../project/ProjectPlayController.js?v=3';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
@@ -71,7 +71,7 @@ import { createTextureLayerAnimationController } from '../inspector/TextureLayer
 import { createTextureLayerController } from '../inspector/TextureLayerController.js?v=2';
 import { createTextureLayerAnimationActionsController } from '../inspector/TextureLayerAnimationActionsController.js?v=1';
 import { createTextureLayerPropertyController } from '../inspector/TextureLayerPropertyController.js?v=1';
-import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=3';
+import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=28';
 import {
     CreateObjectCommand,
     DeleteObjectCommand,

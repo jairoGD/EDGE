@@ -49,40 +49,6 @@ export function createProjectSaveController(options = {}) {
         return undefined;
     };
 
-    function rebuildSceneLayeredMaterials(engine) {
-        if (!engine || !engine.scene || typeof engine.scene.traverse !== 'function') return 0;
-
-        const refreshedMaterials = new Set();
-        engine.scene.traverse((node) => {
-            if (!node || !node.isMesh || !node.material) return;
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            materials.forEach((material) => {
-                if (!material || refreshedMaterials.has(material)) return;
-                const hasLayerTree = !!(
-                    material.userData
-                    && Array.isArray(material.userData.textureLayers)
-                    && material.userData.textureLayers.length > 0
-                );
-                if (!hasLayerTree) return;
-
-                refreshedMaterials.add(material);
-                if (typeof engine.rebuildMaterialLayers === 'function') {
-                    engine.rebuildMaterialLayers(material);
-                }
-                if (typeof engine.applyMaterialRenderPriority === 'function') {
-                    engine.applyMaterialRenderPriority(material);
-                }
-                material.uniformsNeedUpdate = true;
-                material.needsUpdate = true;
-            });
-        });
-
-        if (refreshedMaterials.size > 0 && typeof engine.updateLighting === 'function') {
-            engine.updateLighting();
-        }
-        return refreshedMaterials.size;
-    }
-
     function alertUser(message) {
         if (typeof options.alertUser === 'function') {
             options.alertUser(message);
@@ -140,7 +106,11 @@ export function createProjectSaveController(options = {}) {
             for (const [materialPath, material] of engine.materialCache.entries()) {
                 if (material && material._unsaved) {
                     try {
-                        await saveMaterial(materialPath, material, true);
+                        await saveMaterial(materialPath, material, true, {
+                            skipShaderGraphApply: true,
+                            skipPreviewRefresh: true,
+                            suppressAssetHotReload: true
+                        });
                         material._unsaved = false;
                         materialsSaved++;
                     } catch (error) {
@@ -151,11 +121,6 @@ export function createProjectSaveController(options = {}) {
             if (materialsSaved > 0) {
                 console.log('[SaveProject] Auto-saved ' + materialsSaved + ' materials.');
             }
-        }
-
-        const rebuiltLayeredMaterials = rebuildSceneLayeredMaterials(engine);
-        if (rebuiltLayeredMaterials > 0) {
-            console.log('[SaveProject] Rebuilt layered runtime state for ' + rebuiltLayeredMaterials + ' scene materials.');
         }
 
         const sceneJson = engine.toJSON();

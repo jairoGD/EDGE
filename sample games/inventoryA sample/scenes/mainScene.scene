@@ -116,13 +116,13 @@
       "intensity": 2,
       "color": 16777215,
       "enabled": true,
-      "castShadow": true,
+      "castShadow": false,
       "shadowBias": -0.0001,
       "shadowRadius": 1,
       "shadowResolution": 1024,
-      "shadowSize": 29.37171560631523,
-      "shadowNear": 160.2780342616737,
-      "shadowFar": 291.32110433189155,
+      "shadowSize": 28.463312030862184,
+      "shadowNear": 163.85662902364592,
+      "shadowFar": 294.8996990938638,
       "useCSM": false,
       "shadowDistance": 120,
       "shadowCascades": 3,
@@ -138,9 +138,9 @@
           "z": 2.695955697102697
         },
         "rotation": {
-          "x": -0.04764973368077657,
-          "y": -0.7342987390150364,
-          "z": 0.5525829181174409
+          "x": 2.306282927096725,
+          "y": 0.48848395086346424,
+          "z": -1.3829600177676
         },
         "scale": {
           "x": 1,
@@ -491,7 +491,7 @@
       "transform": {
         "position": {
           "x": -1.9517276258700362,
-          "y": 0.0574005822788235,
+          "y": 0.3566236877863058,
           "z": -4.352322949606917
         },
         "rotation": {
@@ -575,9 +575,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.7320786166992805,
-          "y": 0.24788096606083232,
-          "z": -4.352322949606917
+          "x": 3.3512721600159887,
+          "y": 0.3532981007505891,
+          "z": -4.482112575802375
         },
         "rotation": {
           "x": 0,
@@ -654,9 +654,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.8123919552122656,
-          "y": 0,
-          "z": -0.3127450222455832
+          "x": 2.5374044125106847,
+          "y": -0.264247363278324,
+          "z": -0.385933753922989
         },
         "rotation": {
           "x": 0,
@@ -708,6 +708,85 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/player.prefab"
+    },
+    {
+      "name": "ground.001",
+      "uuid": "23639a11-2ee7-4442-930b-2eebaeee227f",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Plane.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/testeMat.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "0ee2d903-7ae9-4a32-b1c1-e9efbe1713dd"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -2.5632626896660895,
+          "y": 0.5547429456801187,
+          "z": -0.9375999663047854
+        },
+        "rotation": {
+          "x": -1.5707963267948972,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 15.297736512228983,
+          "y": 15.297736512228983,
+          "z": 15.297736512228983
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
     }
   ],
   "initialCamera": "main Camera"

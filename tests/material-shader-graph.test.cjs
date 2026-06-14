@@ -1,0 +1,3476 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+function makeTestColor(r = 0, g = 0, b = 0) {
+    return {
+        r,
+        g,
+        b,
+        setRGB(nextR, nextG, nextB) {
+            this.r = nextR;
+            this.g = nextG;
+            this.b = nextB;
+        },
+        set(hex) {
+            const value = String(hex || '#000000').replace(/^#/, '');
+            this.r = parseInt(value.slice(0, 2), 16) / 255;
+            this.g = parseInt(value.slice(2, 4), 16) / 255;
+            this.b = parseInt(value.slice(4, 6), 16) / 255;
+        },
+        getHexString() {
+            const part = (component) => Math.round(Math.max(0, Math.min(1, component)) * 255).toString(16).padStart(2, '0');
+            return `${part(this.r)}${part(this.g)}${part(this.b)}`;
+        }
+    };
+}
+
+function assertColorApprox(color, expected, epsilon = 0.01) {
+    assert.ok(Math.abs(color.r - expected.r) <= epsilon, `expected r ${color.r} to be near ${expected.r}`);
+    assert.ok(Math.abs(color.g - expected.g) <= epsilon, `expected g ${color.g} to be near ${expected.g}`);
+    assert.ok(Math.abs(color.b - expected.b) <= epsilon, `expected b ${color.b} to be near ${expected.b}`);
+}
+
+test('MaterialShaderGraph applies connected texture links and clears disconnected maps', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    {
+                        id: mod.MATERIAL_OUTPUT_NODE_ID,
+                        type: 'output',
+                        inputs: [...mod.MATERIAL_OUTPUT_INPUTS]
+                    },
+                    {
+                        id: 'image-texture-map',
+                        type: 'imageTexture',
+                        mapProp: 'map',
+                        path: 'textures/albedo.png',
+                        outputs: ['Color', 'Alpha']
+                    },
+                    {
+                        id: 'image-texture-normalMap',
+                        type: 'imageTexture',
+                        mapProp: 'normalMap',
+                        path: 'textures/normal.png',
+                        outputs: ['Color', 'Alpha']
+                    }
+                ],
+                links: [
+                    {
+                        from: 'image-texture-map',
+                        fromSocket: 'Color',
+                        to: mod.MATERIAL_OUTPUT_NODE_ID,
+                        toSocket: 'Base Color'
+                    }
+                ]
+            },
+            standardTexturePaths: {
+                map: 'textures/old-albedo.png',
+                normalMap: 'textures/old-normal.png',
+                lightMap: 'textures/old-light.png'
+            }
+        },
+        color: makeTestColor(1, 0, 0),
+        map: { isTexture: true, disposed: false, dispose() { this.disposed = true; } },
+        normalMap: { isTexture: true, disposed: false, dispose() { this.disposed = true; } }
+    };
+
+    const loadedTextures = new Map();
+    const paths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path) {
+            const texture = { isTexture: true, path };
+            loadedTextures.set(path, texture);
+            return texture;
+        }
+    });
+
+    assert.deepEqual(paths, { map: 'textures/albedo.png' });
+    assert.equal(material.map, loadedTextures.get('textures/albedo.png'));
+    assert.equal(material.normalMap, null);
+    assert.equal(material.color.r, 1);
+    assert.equal(material.color.g, 1);
+    assert.equal(material.color.b, 1);
+    assert.deepEqual(material.userData.standardTexturePaths, { map: 'textures/albedo.png' });
+    assert.equal(material.needsUpdate, true);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('applyShaderGraphMaterialState applies scene-loaded graph without editor state', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = { isTexture: true, path: 'textures/albedo.png' };
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(0, 0, 0),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    const loaded = [];
+    mod.applyShaderGraphMaterialState(material, {
+        loadTexture(path, mapProp) {
+            loaded.push([path, mapProp]);
+            return texture;
+        }
+    });
+
+    assert.equal(material.map, texture);
+    assert.deepEqual(loaded, [['textures/albedo.png', 'map']]);
+
+    mod.applyShaderGraphMaterialState(material, {
+        graph: {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] }
+            ],
+            links: [
+                { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        },
+        loadTexture(path, mapProp) {
+            loaded.push([path, mapProp]);
+            return texture;
+        }
+    });
+
+    assert.equal(material.map, null);
+    assert.equal(Math.round(material.color.r * 255), 51);
+    assert.equal(Math.round(material.color.g * 255), 102);
+    assert.equal(Math.round(material.color.b * 255), 153);
+});
+
+test('MaterialShaderGraph infers map property from Material Output input socket', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'custom-image', type: 'imageTexture', path: 'textures/rough.png', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'custom-image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+
+    assert.deepEqual(mod.getMaterialShaderGraphTexturePaths(graph), {
+        roughnessMap: 'textures/rough.png'
+    });
+});
+
+test('MaterialShaderGraph applies RGB node to material base color', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb-red', type: 'rgb', color: '#ff2200', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'rgb-red', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor()
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.color.r, 1);
+    assert.equal(Math.round(material.color.g * 255), 34);
+    assert.equal(material.color.b, 0);
+    assert.notEqual(material.needsUpdate, true);
+});
+
+test('MaterialShaderGraph clears stale base color when output link is removed', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb-red', type: 'rgb', color: '#ff0000', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'rgb-red', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor()
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.color.r, 1);
+    assert.equal(material.color.g, 0);
+    assert.equal(material.color.b, 0);
+
+    material.userData.shaderGraph.links = [];
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.color.r, 1);
+    assert.equal(material.color.g, 1);
+    assert.equal(material.color.b, 1);
+});
+
+test('MaterialShaderGraph clears stale scalar outputs when links are removed', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rough', type: 'value', value: 0.25, outputs: ['Value'] },
+                    { id: 'metal', type: 'value', value: 0.75, outputs: ['Value'] },
+                    { id: 'alpha', type: 'value', value: 0.35, outputs: ['Value'] }
+                ],
+                links: [
+                    { from: 'rough', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+                    { from: 'metal', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' },
+                    { from: 'alpha', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.roughness, 0.25);
+    assert.equal(material.metalness, 0.75);
+    assert.equal(material.opacity, 0.35);
+    assert.equal(material.transparent, true);
+
+    material.userData.shaderGraph.links = [];
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.roughness, 1);
+    assert.equal(material.metalness, 0);
+    assert.equal(material.opacity, 1);
+    assert.equal(material.transparent, false);
+});
+
+test('MaterialShaderGraph evaluates ColorRamp node for color and alpha', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'value-half', type: 'value', value: 0.5, outputs: ['Value'] },
+                    {
+                        id: 'ramp',
+                        type: 'colorRamp',
+                        factor: 0,
+                        colorRamp: {
+                            colorMode: 'RGB',
+                            interpolation: 'Linear',
+                            hueInterpolation: 'Near',
+                            min: 0,
+                            max: 1,
+                            selectedIndex: 0,
+                            stops: [
+                                { position: 0, color: '#000000', alpha: 0.25 },
+                                { position: 1, color: '#ffffff', alpha: 0.75 }
+                            ]
+                        },
+                        inputs: ['Factor'],
+                        outputs: ['Color', 'Alpha']
+                    }
+                ],
+                links: [
+                    { from: 'value-half', fromSocket: 'Value', to: 'ramp', toSocket: 'Factor' },
+                    { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'ramp', fromSocket: 'Alpha', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(Math.round(material.color.r * 255), 128);
+    assert.equal(Math.round(material.color.g * 255), 128);
+    assert.equal(Math.round(material.color.b * 255), 128);
+    assert.equal(material.opacity, 0.5);
+    assert.equal(material.transparent, true);
+});
+
+test('MaterialShaderGraph samples ColorRamp stop positions predictably', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const ramp = {
+        colorMode: 'RGB',
+        interpolation: 'Linear',
+        hueInterpolation: 'Near',
+        min: 0,
+        max: 1,
+        stops: [
+            { position: 0.75, color: '#ffffff', alpha: 1 },
+            { position: 0.25, color: '#00ff00', alpha: 1 }
+        ]
+    };
+
+    const low = mod.evaluateColorRamp(ramp, 0);
+    const middle = mod.evaluateColorRamp(ramp, 0.5);
+    const high = mod.evaluateColorRamp(ramp, 1);
+
+    assert.equal(Math.round(low.color.r * 255), 0);
+    assert.equal(Math.round(low.color.g * 255), 255);
+    assert.equal(Math.round(low.color.b * 255), 0);
+    assert.equal(Math.round(middle.color.r * 255), 128);
+    assert.equal(Math.round(middle.color.g * 255), 255);
+    assert.equal(Math.round(middle.color.b * 255), 128);
+    assert.equal(Math.round(high.color.r * 255), 255);
+    assert.equal(Math.round(high.color.g * 255), 255);
+    assert.equal(Math.round(high.color.b * 255), 255);
+});
+
+test('MaterialShaderGraph applies ColorRamp to linked image texture pixels', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const sourceTexture = {
+        isTexture: true,
+        name: 'mask',
+        image: { width: 2, height: 1, complete: true },
+        userData: { sourcePath: 'textures/mask.png' }
+    };
+    let lastImageData = null;
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return {
+                width: 0,
+                height: 0,
+                getContext() {
+                    return {
+                        clearRect() {},
+                        drawImage() {},
+                        getImageData() {
+                            return {
+                                data: new Uint8ClampedArray([
+                                    0, 0, 0, 255,
+                                    255, 255, 255, 255
+                                ])
+                            };
+                        },
+                        putImageData(imageData) {
+                            lastImageData = imageData;
+                        }
+                    };
+                }
+            };
+        }
+    };
+
+    try {
+        const material = {
+            userData: {
+                shaderGraph: {
+                    version: 1,
+                    nodes: [
+                        { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                        { id: 'image', type: 'imageTexture', path: 'textures/mask.png', outputs: ['Color', 'Alpha'] },
+                        {
+                            id: 'ramp',
+                            type: 'colorRamp',
+                            factor: 0.5,
+                            colorRamp: {
+                                colorMode: 'RGB',
+                                interpolation: 'Linear',
+                                hueInterpolation: 'Near',
+                                min: 0,
+                                max: 1,
+                                selectedIndex: 0,
+                                stops: [
+                                    { position: 0, color: '#ff0000', alpha: 1 },
+                                    { position: 1, color: '#0000ff', alpha: 1 }
+                                ]
+                            },
+                            inputs: ['Factor'],
+                            outputs: ['Color', 'Alpha']
+                        }
+                    ],
+                    links: [
+                        { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                        { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                    ]
+                }
+            },
+            color: makeTestColor(1, 0, 0),
+            map: null
+        };
+        const THREERef = {
+            CanvasTexture: class {
+                constructor(canvas) {
+                    this.image = canvas;
+                    this.isTexture = true;
+                    this.userData = {};
+                }
+            },
+            SRGBColorSpace: 'srgb',
+            sRGBEncoding: 'srgb-encoding'
+        };
+
+        const values = mod.getMaterialShaderGraphOutputValues(material);
+        assert.equal(values.baseColor.kind, 'colorRampTexture');
+        assert.equal(values.baseColor.value, 'textures/mask.png');
+        assert.equal(values.baseColor.channel, 'Color');
+
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            THREE: THREERef,
+            loadTexture(path, mapProp, options = {}) {
+                assert.equal(path, 'textures/mask.png');
+                assert.equal(mapProp, 'map');
+                assert.equal(typeof options.onLoad, 'function');
+                return sourceTexture;
+            }
+        });
+
+        assert.notEqual(material.map, sourceTexture);
+        assert.equal(material.map.userData.colorRampGenerated, true);
+        assert.equal(material.color.r, 1);
+        assert.equal(material.color.g, 1);
+        assert.equal(material.color.b, 1);
+        assert.equal(lastImageData.data[0], 255);
+        assert.equal(lastImageData.data[1], 0);
+        assert.equal(lastImageData.data[2], 0);
+        assert.equal(lastImageData.data[4], 0);
+        assert.equal(lastImageData.data[5], 0);
+        assert.equal(lastImageData.data[6], 255);
+        assert.equal(material.map.needsUpdate, true);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph resolves texture paths through ColorRamp links', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/stage/grass.png', outputs: ['Color', 'Alpha'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                colorRamp: {
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                },
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha']
+            }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+
+    assert.deepEqual(mod.getMaterialShaderGraphTexturePaths(graph), {
+        map: 'textures/stage/grass.png'
+    });
+});
+
+test('MaterialShaderGraph keeps source texture visible while ColorRamp image loads', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    let deferredOnLoad = null;
+    const sourceTexture = {
+        isTexture: true,
+        name: 'loading-mask',
+        image: { width: 0, height: 0, complete: false },
+        userData: { sourcePath: 'textures/loading-mask.png' }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return {
+                width: 0,
+                height: 0,
+                getContext() {
+                    return {
+                        fillRect() {},
+                        clearRect() {},
+                        drawImage() {},
+                        getImageData() {
+                            return {
+                                data: new Uint8ClampedArray([
+                                    255, 255, 255, 255
+                                ])
+                            };
+                        },
+                        putImageData() {}
+                    };
+                }
+            };
+        }
+    };
+
+    try {
+        const material = {
+            userData: {
+                shaderGraph: {
+                    version: 1,
+                    nodes: [
+                        { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                        { id: 'image', type: 'imageTexture', path: 'textures/loading-mask.png', outputs: ['Color', 'Alpha'] },
+                        {
+                            id: 'ramp',
+                            type: 'colorRamp',
+                            colorRamp: {
+                                stops: [
+                                    { position: 0, color: '#00ff00', alpha: 1 },
+                                    { position: 1, color: '#ffffff', alpha: 1 }
+                                ]
+                            },
+                            inputs: ['Factor'],
+                            outputs: ['Color', 'Alpha']
+                        }
+                    ],
+                    links: [
+                        { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                        { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                    ]
+                }
+            },
+            color: makeTestColor(0, 0, 0),
+            map: null
+        };
+        const THREERef = {
+            CanvasTexture: class {
+                constructor(canvas) {
+                    this.image = canvas;
+                    this.isTexture = true;
+                    this.userData = {};
+                }
+            },
+            SRGBColorSpace: 'srgb',
+            sRGBEncoding: 'srgb-encoding'
+        };
+
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            THREE: THREERef,
+            loadTexture(path, mapProp, options = {}) {
+                assert.equal(path, 'textures/loading-mask.png');
+                assert.equal(mapProp, 'map');
+                deferredOnLoad = options.onLoad;
+                return sourceTexture;
+            }
+        });
+
+        assert.equal(material.map, sourceTexture);
+        assert.equal(material.map.userData.colorRampGenerated, undefined);
+
+        sourceTexture.image = { width: 1, height: 1, complete: true };
+        deferredOnLoad(sourceTexture);
+
+        assert.notEqual(material.map, sourceTexture);
+        assert.equal(material.map.userData.colorRampGenerated, true);
+        assert.equal(material.needsUpdate, true);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph handles synchronous cached ColorRamp texture load', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    let putImageDataCalled = false;
+    const sourceTexture = {
+        isTexture: true,
+        name: 'cached-mask',
+        image: { width: 1, height: 1, complete: true },
+        userData: { sourcePath: 'textures/cached-mask.png' }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return {
+                width: 0,
+                height: 0,
+                getContext() {
+                    return {
+                        fillRect() {},
+                        clearRect() {},
+                        drawImage() {},
+                        getImageData() {
+                            return {
+                                data: new Uint8ClampedArray([
+                                    255, 255, 255, 255
+                                ])
+                            };
+                        },
+                        putImageData() {
+                            putImageDataCalled = true;
+                        }
+                    };
+                }
+            };
+        }
+    };
+
+    try {
+        const material = {
+            userData: {
+                shaderGraph: {
+                    version: 1,
+                    nodes: [
+                        { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                        { id: 'image', type: 'imageTexture', path: 'textures/cached-mask.png', outputs: ['Color', 'Alpha'] },
+                        {
+                            id: 'ramp',
+                            type: 'colorRamp',
+                            colorRamp: {
+                                stops: [
+                                    { position: 0, color: '#000000', alpha: 1 },
+                                    { position: 1, color: '#ffffff', alpha: 1 }
+                                ]
+                            },
+                            inputs: ['Factor'],
+                            outputs: ['Color', 'Alpha']
+                        }
+                    ],
+                    links: [
+                        { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                        { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                    ]
+                }
+            },
+            color: makeTestColor(),
+            map: null
+        };
+        const THREERef = {
+            CanvasTexture: class {
+                constructor(canvas) {
+                    this.image = canvas;
+                    this.isTexture = true;
+                    this.userData = {};
+                }
+            },
+            SRGBColorSpace: 'srgb',
+            sRGBEncoding: 'srgb-encoding'
+        };
+
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            THREE: THREERef,
+            loadTexture(path, mapProp, options = {}) {
+                assert.equal(path, 'textures/cached-mask.png');
+                assert.equal(mapProp, 'map');
+                options.onLoad(sourceTexture);
+                return sourceTexture;
+            }
+        });
+
+        assert.notEqual(material.map, sourceTexture);
+        assert.equal(material.map.userData.colorRampGenerated, true);
+        assert.equal(putImageDataCalled, true);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph reuses generated ColorRamp preview texture across applies', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const sourceTexture = {
+        isTexture: true,
+        name: 'cached-mask',
+        image: { width: 1, height: 1, complete: true },
+        repeat: { copy() {} },
+        offset: { copy() {} },
+        userData: { sourcePath: 'textures/cached-mask.png' }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return {
+                width: 0,
+                height: 0,
+                getContext() {
+                    return {
+                        fillRect() {},
+                        clearRect() {},
+                        drawImage() {},
+                        getImageData() {
+                            return {
+                                data: new Uint8ClampedArray([
+                                    255, 255, 255, 255
+                                ])
+                            };
+                        },
+                        putImageData() {}
+                    };
+                }
+            };
+        }
+    };
+
+    try {
+        const graph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'image', type: 'imageTexture', path: 'textures/cached-mask.png', outputs: ['Color', 'Alpha'] },
+                {
+                    id: 'ramp',
+                    type: 'colorRamp',
+                    colorRamp: {
+                        stops: [
+                            { position: 0, color: '#000000', alpha: 1 },
+                            { position: 1, color: '#ffffff', alpha: 1 }
+                        ]
+                    },
+                    inputs: ['Factor'],
+                    outputs: ['Color', 'Alpha']
+                }
+            ],
+            links: [
+                { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        const material = {
+            userData: { shaderGraph: graph },
+            color: makeTestColor(),
+            map: null
+        };
+        const THREERef = {
+            CanvasTexture: class {
+                constructor(canvas) {
+                    this.image = canvas;
+                    this.isTexture = true;
+                    this.userData = {};
+                }
+                dispose() {
+                    this.disposed = true;
+                }
+            },
+            SRGBColorSpace: 'srgb',
+            sRGBEncoding: 'srgb-encoding'
+        };
+
+        const loadTexture = (path, mapProp, options = {}) => {
+            assert.equal(path, 'textures/cached-mask.png');
+            assert.equal(mapProp, 'map');
+            if (typeof options.onLoad === 'function') options.onLoad(sourceTexture);
+            return sourceTexture;
+        };
+
+        mod.applyMaterialShaderGraphToMaterial(material, { THREE: THREERef, loadTexture, disposeTextures: false });
+        const firstGeneratedTexture = material.map;
+        assert.equal(firstGeneratedTexture.userData.colorRampGenerated, true);
+
+        mod.applyMaterialShaderGraphToMaterial(material, { THREE: THREERef, loadTexture, disposeTextures: false });
+        assert.equal(material.map, firstGeneratedTexture);
+        assert.equal(firstGeneratedTexture.disposed, undefined);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph disposes stale generated ColorRamp preview texture when graph changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const sourceTexture = {
+        isTexture: true,
+        name: 'cached-mask',
+        image: { width: 1, height: 1, complete: true },
+        repeat: { copy() {} },
+        offset: { copy() {} },
+        userData: { sourcePath: 'textures/cached-mask.png' }
+    };
+    global.document = {
+        createElement() {
+            return {
+                width: 0,
+                height: 0,
+                getContext() {
+                    return {
+                        fillRect() {},
+                        clearRect() {},
+                        drawImage() {},
+                        getImageData() {
+                            return { data: new Uint8ClampedArray([255, 255, 255, 255]) };
+                        },
+                        putImageData() {}
+                    };
+                }
+            };
+        }
+    };
+
+    try {
+        const rampGraph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'image', type: 'imageTexture', path: 'textures/cached-mask.png', outputs: ['Color', 'Alpha'] },
+                {
+                    id: 'ramp',
+                    type: 'colorRamp',
+                    colorRamp: {
+                        stops: [
+                            { position: 0, color: '#000000', alpha: 1 },
+                            { position: 1, color: '#ffffff', alpha: 1 }
+                        ]
+                    },
+                    outputs: ['Color', 'Alpha']
+                }
+            ],
+            links: [
+                { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        const rgbGraph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                { id: 'rgb', type: 'rgb', color: '#ffffff', outputs: ['Color'] }
+            ],
+            links: [
+                { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        const material = {
+            userData: { shaderGraph: rampGraph },
+            color: makeTestColor(),
+            map: null
+        };
+        const THREERef = {
+            CanvasTexture: class {
+                constructor(canvas) {
+                    this.image = canvas;
+                    this.isTexture = true;
+                    this.userData = {};
+                }
+                dispose() {
+                    this.disposed = true;
+                }
+            },
+            SRGBColorSpace: 'srgb',
+            sRGBEncoding: 'srgb-encoding'
+        };
+
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            THREE: THREERef,
+            loadTexture() {
+                return sourceTexture;
+            },
+            disposeTextures: false
+        });
+
+        const generatedTexture = material.map;
+        assert.equal(generatedTexture.userData.colorRampGenerated, true);
+
+        mod.applyShaderGraphMaterialState(material, {
+            graph: rgbGraph,
+            disposeTextures: false
+        });
+
+        assert.equal(material.map, null);
+        assert.equal(generatedTexture.disposed, true);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialGraphRuntime patches uniform-only edits without reloading textures', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        image: { width: 1, height: 1, complete: true },
+        userData: { sourcePath: 'textures/albedo.png' }
+    };
+    let loadCount = 0;
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', outputs: ['Color', 'Alpha'] },
+                    { id: 'rough', type: 'value', value: 0.2, outputs: ['Value'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'rough', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material, {
+        loadTexture(path, mapProp) {
+            loadCount += 1;
+            assert.equal(path, 'textures/albedo.png');
+            assert.equal(mapProp, 'map');
+            return texture;
+        }
+    });
+
+    runtime.apply();
+
+    assert.equal(loadCount, 1);
+    assert.equal(material.map, texture);
+    assert.equal(material.roughness, 0.2);
+
+    runtime.patchNodeValue('rough', 'value', 0.8);
+    assert.deepEqual(runtime.getDirtyFlags(), {
+        topologyDirty: false,
+        textureDirty: false,
+        uniformDirty: true,
+        renderStateDirty: false
+    });
+    runtime.apply();
+
+    assert.equal(loadCount, 1);
+    assert.equal(material.map, texture);
+    assert.equal(material.roughness, 0.8);
+});
+
+test('MaterialGraphRuntime cache reuses runtime for incremental editor patches', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb', type: 'rgb', color: '#111111', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    const runtimeA = mod.getMaterialGraphRuntime(material);
+    const runtimeB = mod.getMaterialGraphRuntime(material);
+
+    assert.equal(runtimeA, runtimeB);
+    runtimeA.apply();
+    runtimeB.patchNodeValue('rgb', 'color', '#336699');
+    runtimeB.apply();
+
+    assert.equal(Math.round(material.color.r * 255), 51);
+    assert.equal(Math.round(material.color.g * 255), 102);
+    assert.equal(Math.round(material.color.b * 255), 153);
+});
+
+test('MaterialGraphRuntime marks topology dirty when links are patched', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb-red', type: 'rgb', color: '#ff0000', outputs: ['Color'] }
+                ],
+                links: []
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+
+    const flags = runtime.patchLinks([
+        { from: 'rgb-red', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+    ]);
+
+    assert.equal(flags.topologyDirty, true);
+    assert.equal(flags.renderStateDirty, true);
+
+    runtime.apply();
+
+    assert.equal(material.color.r, 1);
+    assert.equal(material.color.g, 0);
+    assert.equal(material.color.b, 0);
+    assert.deepEqual(runtime.getDirtyFlags(), {
+        topologyDirty: false,
+        textureDirty: false,
+        uniformDirty: false,
+        renderStateDirty: false
+    });
+});
+
+test('MaterialGraphRuntime keeps compiled graph outputs and texture paths in sync', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', outputs: ['Color', 'Alpha'] },
+            { id: 'rough', type: 'value', value: 0.2, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'rough', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    assert.deepEqual(runtime.getCompiledGraph().texturePaths, {
+        map: 'textures/albedo.png'
+    });
+    assert.equal(runtime.getCompiledGraph().outputValues.roughness.value, 0.2);
+
+    runtime.patchNodeValue('rough', 'value', 0.9);
+
+    assert.equal(runtime.getCompiledGraph().outputValues.roughness.value, 0.9);
+    assert.deepEqual(runtime.getCompiledGraph().texturePaths, {
+        map: 'textures/albedo.png'
+    });
+});
+
+test('MaterialShaderGraph recompiles only affected output subtree for value patches', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'rgb', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+            { id: 'rough', type: 'value', value: 0.25, outputs: ['Value'] },
+            { id: 'metal', type: 'value', value: 0.5, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'rough', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'metal', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const patched = mod.patchCompiledMaterialShaderGraphNodeValue(compiled, 'rough', 'value', 0.75);
+
+    assert.strictEqual(patched.outputValues.baseColor, compiled.outputValues.baseColor);
+    assert.strictEqual(patched.outputValues.metalness, compiled.outputValues.metalness);
+    assert.notStrictEqual(patched.outputValues.roughness, compiled.outputValues.roughness);
+    assert.equal(patched.outputValues.roughness.value, 0.75);
+    assert.deepEqual(patched.outputDependencies.roughness, ['rough']);
+    assert.deepEqual(patched.outputDependencies.baseColor, ['rgb']);
+});
+
+test('MaterialShaderGraph builds uniform layout only for connected output dependencies', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'base-rgb', type: 'rgb', color: '#336699', outputs: ['Color'] },
+            { id: 'rough-value', type: 'value', value: 0.4, outputs: ['Value'] },
+            { id: 'unused-rgb', type: 'rgb', color: '#ff00ff', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'base-rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'rough-value', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const uniforms = compiled.uniformLayout.uniforms;
+
+    assert.deepEqual(uniforms.map((uniform) => uniform.name), [
+        'u_base_rgb_color',
+        'u_rough_value_value'
+    ]);
+    assert.deepEqual(compiled.uniformLayout.byOutput.baseColor, ['u_base_rgb_color']);
+    assert.deepEqual(compiled.uniformLayout.byOutput.roughness, ['u_rough_value_value']);
+    assert.equal(compiled.uniformLayout.byNode['unused-rgb'], undefined);
+    assert.equal(typeof compiled.uniformLayoutSignature, 'string');
+});
+
+test('MaterialGraphRuntime marks uniform dirty when connected texture uniform layout changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        image: { width: 1, height: 1, complete: true },
+        userData: { sourcePath: 'textures/albedo.png' }
+    };
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    runtime.apply();
+    const previousSignature = runtime.getCompiledGraph().uniformLayoutSignature;
+    const flags = runtime.patchNodeValue('image', 'tiling', [2, 3]);
+
+    assert.equal(flags.topologyDirty, false);
+    assert.equal(flags.textureDirty, false);
+    assert.equal(flags.uniformDirty, true);
+    assert.notEqual(runtime.getCompiledGraph().uniformLayoutSignature, previousSignature);
+    assert.deepEqual(
+        runtime.getCompiledGraph().uniformLayout.uniforms.find((uniform) => uniform.name === 'u_image_tiling').value,
+        [2, 3]
+    );
+});
+
+test('MaterialShaderGraph keeps direct RGB and Value outputs native', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        uuid: 'mat-native-direct',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] },
+                    { id: 'rough', type: 'value', value: 0.35, outputs: ['Value'] }
+                ],
+                links: [
+                    { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'rough', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null,
+        roughnessMap: null,
+        metalnessMap: null,
+        emissiveMap: null,
+        alphaMap: null,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(Math.round(material.color.r * 255), 51);
+    assert.equal(Math.round(material.color.g * 255), 102);
+    assert.equal(Math.round(material.color.b * 255), 153);
+    assert.equal(material.roughness, 0.35);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+    assert.equal(material.customProgramCacheKey, undefined);
+    assert.equal(material.needsUpdate, false);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialGraphRuntime swaps native Base Color links without forcing material recompile', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        uuid: 'mat-native-swap',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'red', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+                    { id: 'blue', type: 'rgb', color: '#0000ff', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'red', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null,
+        roughnessMap: null,
+        metalnessMap: null,
+        emissiveMap: null,
+        alphaMap: null,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+    material.needsUpdate = false;
+    material.uniformsNeedUpdate = false;
+    runtime.patchLinks([
+        { from: 'blue', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+    ]);
+    runtime.apply();
+
+    assert.equal(Math.round(material.color.r * 255), 0);
+    assert.equal(Math.round(material.color.g * 255), 0);
+    assert.equal(Math.round(material.color.b * 255), 255);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+    assert.equal(material.needsUpdate, false);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialGraphRuntime updates GPU uniforms without changing shader program key', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = { isTexture: true, name: 'albedo' };
+    const material = {
+        uuid: 'mat-gpu-update',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+                    { id: 'tint', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+                    { id: 'mix', type: 'mixColor', mode: 'Multiply', factor: 1, outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+                    { from: 'tint', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+                    { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    runtime.apply();
+    const shader = {
+        uniforms: {},
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\nvec3 totalEmissiveRadiance = emissive;\n#include <alphamap_fragment>\n}'
+    };
+    material.onBeforeCompile(shader, {});
+    const previousKey = material.customProgramCacheKey();
+    material.needsUpdate = false;
+    material.uniformsNeedUpdate = false;
+
+    runtime.patchNodeValue('tint', 'color', '#00ff00');
+    runtime.apply();
+
+    assert.equal(material.customProgramCacheKey(), previousKey);
+    assert.equal(material.needsUpdate, false);
+    assert.equal(material.uniformsNeedUpdate, true);
+    assert.equal(Math.round(shader.uniforms.u_tint_color.value.r * 255), 0);
+    assert.equal(Math.round(shader.uniforms.u_tint_color.value.g * 255), 255);
+    assert.equal(Math.round(shader.uniforms.u_tint_color.value.b * 255), 0);
+});
+
+test('MaterialShaderGraph keeps CPU-evaluable Mix Color node native', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'red', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+            { id: 'blue', type: 'rgb', color: '#0000ff', outputs: ['Color'] },
+            { id: 'factor', type: 'value', value: 0.25, outputs: ['Value'] },
+            { id: 'mix', type: 'mixColor', mode: 'Multiply', factor: 0.5, colorA: '#ffffff', colorB: '#000000', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'red', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+            { from: 'blue', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'factor', fromSocket: 'Value', to: 'mix', toSocket: 'Factor' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+
+    assert.equal(program.supported, false);
+    assert.deepEqual(program.expressions, {});
+    assert.deepEqual(program.uniforms, []);
+});
+
+test('MaterialShaderGraph keeps CPU-evaluable Math node native', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'a', type: 'value', value: 0.2, outputs: ['Value'] },
+            { id: 'b', type: 'value', value: 0.3, outputs: ['Value'] },
+            { id: 'math', type: 'math', operation: 'Add', valueA: 0, valueB: 0, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'a', fromSocket: 'Value', to: 'math', toSocket: 'Value A' },
+            { from: 'b', fromSocket: 'Value', to: 'math', toSocket: 'Value B' },
+            { from: 'math', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-math-gpu',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null,
+        roughnessMap: null,
+        metalnessMap: null,
+        emissiveMap: null,
+        alphaMap: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.roughness, 0.5);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph evaluates converter nodes natively for constant inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'red', type: 'value', value: 0.2, outputs: ['Value'] },
+            { id: 'green', type: 'value', value: 0.4, outputs: ['Value'] },
+            { id: 'blue', type: 'value', value: 0.6, outputs: ['Value'] },
+            { id: 'combine', type: 'combineColor', mode: 'RGB', outputs: ['Color'] },
+            { id: 'separate', type: 'separateColor', mode: 'RGB', outputs: ['Red / Hue', 'Green / Saturation', 'Blue / Value'] },
+            { id: 'range', type: 'mapRange', fromMin: 0, fromMax: 1, toMin: 0.2, toMax: 0.8, clamp: true, mode: 'Linear', outputs: ['Result'] },
+            { id: 'clamp', type: 'clamp', min: 0.3, max: 0.5, outputs: ['Result'] },
+            { id: 'bw', type: 'rgbToBw', outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'red', fromSocket: 'Value', to: 'combine', toSocket: 'Red/Hue' },
+            { from: 'green', fromSocket: 'Value', to: 'combine', toSocket: 'Green/Saturation' },
+            { from: 'blue', fromSocket: 'Value', to: 'combine', toSocket: 'Blue/Value' },
+            { from: 'combine', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'combine', fromSocket: 'Color', to: 'separate', toSocket: 'Color' },
+            { from: 'separate', fromSocket: 'Green / Saturation', to: 'range', toSocket: 'Value' },
+            { from: 'range', fromSocket: 'Result', to: 'clamp', toSocket: 'Value' },
+            { from: 'clamp', fromSocket: 'Result', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'combine', fromSocket: 'Color', to: 'bw', toSocket: 'Color' },
+            { from: 'bw', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assertColorApprox(material.color, { r: 0.2, g: 0.4, b: 0.6 });
+    assert.ok(Math.abs(material.roughness - 0.44) < 0.000001);
+    assert.ok(Math.abs(material.metalness - 0.37192) < 0.00001);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph compiles converter nodes to GPU when texture-driven', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/mask.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+            { id: 'bw', type: 'rgbToBw', outputs: ['Value'] },
+            { id: 'range', type: 'mapRange', fromMin: 0, fromMax: 1, toMin: 0.25, toMax: 0.75, clamp: true, mode: 'Smooth Step', outputs: ['Result'] },
+            { id: 'separate', type: 'separateColor', mode: 'HSV', outputs: ['Red / Hue', 'Green / Saturation', 'Blue / Value'] },
+            { id: 'combine', type: 'combineColor', mode: 'HSL', outputs: ['Color'] },
+            { id: 'sat', type: 'value', value: 1, outputs: ['Value'] },
+            { id: 'light', type: 'value', value: 0.5, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'bw', toSocket: 'Color' },
+            { from: 'bw', fromSocket: 'Value', to: 'range', toSocket: 'Value' },
+            { from: 'range', fromSocket: 'Result', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'image', fromSocket: 'Color', to: 'separate', toSocket: 'Color' },
+            { from: 'separate', fromSocket: 'Red / Hue', to: 'combine', toSocket: 'Red/Hue' },
+            { from: 'sat', fromSocket: 'Value', to: 'combine', toSocket: 'Green/Saturation' },
+            { from: 'light', fromSocket: 'Value', to: 'combine', toSocket: 'Blue/Value' },
+            { from: 'combine', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+
+    assert.equal(program.supported, true);
+    assert.equal(!!program.expressions.roughness, true);
+    assert.equal(!!program.expressions.baseColor, true);
+    assert.equal(program.helpers.includes('hsv'), true);
+    assert.equal(program.helpers.includes('hsl'), true);
+    assert.match(program.expressions.roughness.code, /dot\( clamp\( texture2D/);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'range' && uniform.key === 'toMin' && uniform.value === 0.25), true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphHslToRgb/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphRgbToHsv/);
+});
+
+test('MaterialShaderGraph compiles Gradient Texture to GPU and enables UVs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'coords', type: 'textureCoordinate', outputs: ['Generated', 'UV'] },
+            { id: 'gradient', type: 'gradientTexture', gradientType: 'Radial', outputs: ['Factor', 'Color'] }
+        ],
+        links: [
+            { from: 'coords', fromSocket: 'UV', to: 'gradient', toSocket: 'Vector' },
+            { from: 'gradient', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'gradient', fromSocket: 'Factor', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.equal(program.usesUv, true);
+    assert.equal(program.usesSampler, false);
+    assert.match(program.expressions.baseColor.code, /length\( vUv - vec2\( 0\.5 \) \)/);
+    assert.match(program.expressions.roughness.code, /length\( vUv - vec2\( 0\.5 \) \)/);
+});
+
+test('MaterialGraphRuntime recompiles Gradient Texture when mode changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        uuid: 'mat-gradient-mode-recompile',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'gradient', type: 'gradientTexture', gradientType: 'Linear', outputs: ['Factor', 'Color'] }
+                ],
+                links: [
+                    { from: 'gradient', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+    runtime.apply();
+    const firstSignature = material.userData._shaderGraphGpuProgram.signature;
+
+    const flags = runtime.patchNodeValue('gradient', 'gradientType', 'Radial');
+    runtime.apply();
+
+    assert.equal(flags.topologyDirty, true);
+    assert.notEqual(material.userData._shaderGraphGpuProgram.signature, firstSignature);
+    assert.match(material.userData._shaderGraphGpuProgram.expressions.baseColor.code, /length\( vUv - vec2\( 0\.5 \) \)/);
+});
+
+test('MaterialShaderGraph compiles Checker Texture to GPU with editable uniforms', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'checker', type: 'checkerTexture', colorA: '#ffffff', colorB: '#000000', scale: 8, outputs: ['Color', 'Factor'] }
+        ],
+        links: [
+            { from: 'checker', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'checker', fromSocket: 'Factor', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-checker-procedural',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null,
+        roughnessMap: null,
+        metalnessMap: null,
+        emissiveMap: null,
+        alphaMap: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    const program = material.userData._shaderGraphGpuProgram;
+    assert.equal(!!program, true);
+    assert.equal(program.supported, true);
+    assert.equal(program.usesUv, true);
+    assert.equal(material.defines.USE_UV, '');
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'checker' && uniform.key === 'colorA'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'checker' && uniform.key === 'colorB'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'checker' && uniform.key === 'scale' && uniform.value === 8), true);
+    assert.match(program.expressions.baseColor.code, /mix\( u_checker_color_a, u_checker_color_b/);
+    assert.match(program.expressions.metalness.code, /floor\( vUv\.x \* max\( u_checker_scale/);
+});
+
+test('MaterialShaderGraph compiles Noise, Voronoi, and Brick Texture nodes to GPU', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const buildProgram = (node, fromSocket = 'Color') => {
+        const graph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                node
+            ],
+            links: [
+                { from: node.id, fromSocket, to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        return mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    };
+
+    const noise = buildProgram({ id: 'noise', type: 'noiseTexture', scale: 6, detail: 5, roughness: 0.55, distortion: 1.2, outputs: ['Factor', 'Color'] });
+    const voronoi = buildProgram({ id: 'voronoi', type: 'voronoiTexture', scale: 7, randomness: 0.8, smoothness: 0.1, outputs: ['Distance', 'Color', 'Position'] });
+    const brick = buildProgram({ id: 'brick', type: 'brickTexture', colorA: '#8d4b32', colorB: '#5c3024', mortarColor: '#2a2a2a', scale: 5, mortarSize: 0.05, outputs: ['Color', 'Factor'] });
+
+    assert.equal(noise.supported, true);
+    assert.equal(noise.helpers.includes('proceduralNoise'), true);
+    assert.match(noise.expressions.baseColor.code, /shaderGraphFbmNoise/);
+    assert.equal(noise.uniforms.some((uniform) => uniform.nodeId === 'noise' && uniform.key === 'detail'), true);
+
+    assert.equal(voronoi.supported, true);
+    assert.equal(voronoi.helpers.includes('proceduralVoronoi'), true);
+    assert.match(voronoi.expressions.baseColor.code, /shaderGraphVoronoiDistance/);
+    assert.equal(voronoi.uniforms.some((uniform) => uniform.nodeId === 'voronoi' && uniform.key === 'randomness'), true);
+
+    assert.equal(brick.supported, true);
+    assert.equal(brick.helpers.includes('proceduralBrick'), true);
+    assert.match(brick.expressions.baseColor.code, /shaderGraphBrickFactor/);
+    assert.equal(brick.uniforms.some((uniform) => uniform.nodeId === 'brick' && uniform.key === 'mortarColor'), true);
+});
+
+test('MaterialShaderGraph composes procedural Texture nodes through ColorRamp on GPU', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', scale: 5, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#003366', alpha: 1 },
+                        { position: 1, color: '#ffcc00', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.equal(program.helpers.includes('proceduralNoise'), true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFbmNoise/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color\( shaderGraphFbmNoise/);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'ramp' && uniform.key === 'stop0Color'), true);
+    assert.equal(program.helperDeclarations.some((declaration) => /mix\( u_ramp_stop0_color, u_ramp_stop1_color/.test(declaration)), true);
+});
+
+test('MaterialGraphRuntime patches procedural ColorRamp stops as uniforms without shader recompile', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', scale: 20, detail: 8, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#cc9999', alpha: 1 },
+                        { position: 0.409, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-noise-ramp-uniform-patch',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+    runtime.apply();
+    const firstSignature = material.userData._shaderGraphGpuProgram.signature;
+    const nextRamp = {
+        ...graph.nodes.find((node) => node.id === 'ramp').colorRamp,
+        stops: [
+            { position: 0, color: '#cc9999', alpha: 1 },
+            { position: 0.65, color: '#ffffff', alpha: 1 }
+        ]
+    };
+
+    const flags = runtime.patchNodeValue('ramp', 'colorRamp', nextRamp);
+    runtime.apply();
+
+    assert.equal(flags.topologyDirty, false);
+    assert.equal(flags.uniformDirty, true);
+    assert.equal(material.userData._shaderGraphGpuProgram.signature, firstSignature);
+    assert.equal(material.userData._shaderGraphGpuBackend.signature, firstSignature);
+});
+
+test('applyShaderGraphMaterialState force-applies cached procedural GPU backend after reload', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', scale: 20, detail: 8, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0.25, color: '#c39292', alpha: 1 },
+                        { position: 0.75, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-force-cached-noise-ramp',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+
+    mod.applyShaderGraphMaterialState(material);
+    const firstSignature = material.userData._shaderGraphGpuBackend.signature;
+    material.needsUpdate = false;
+    delete material.userData._shaderGraphGpuBackend;
+    delete material.userData._shaderGraphGpuProgram;
+    delete material.userData._compiledShaderGraphGpuShader;
+
+    mod.applyShaderGraphMaterialState(material, { forceApply: true });
+
+    assert.equal(!!material.userData._shaderGraphGpuBackend, true);
+    assert.equal(material.userData._shaderGraphGpuBackend.signature, firstSignature);
+    assert.equal(material.needsUpdate, true);
+    assert.match(material.userData._shaderGraphGpuProgram.expressions.baseColor.code, /shaderGraphRamp_ramp_color/);
+});
+
+test('MaterialShaderGraph does not refresh healthy procedural GPU backend repeatedly', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', scale: 12, detail: 5, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0.2, color: '#222244', alpha: 1 },
+                        { position: 0.8, color: '#eeeeff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-healthy-cached-noise-ramp',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+
+    mod.applyShaderGraphMaterialState(material);
+    material.needsUpdate = false;
+
+    assert.equal(mod.shouldRefreshMaterialShaderGraphGpuBackend(material), false);
+
+    material.userData._shaderGraphGpuBackend.runtimeVersion = 0;
+    assert.equal(mod.shouldRefreshMaterialShaderGraphGpuBackend(material), true);
+});
+
+test('MaterialShaderGraph composes procedural Color output through ColorRamp factor on GPU', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'checker', type: 'checkerTexture', colorA: '#000000', colorB: '#ffffff', scale: 4, outputs: ['Color', 'Factor'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Ease',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#0000ff', alpha: 1 },
+                        { position: 1, color: '#ff0000', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'checker', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /dot\( mix\( u_checker_color_a, u_checker_color_b/);
+});
+
+test('MaterialShaderGraph composes every Texture node output through ColorRamp on GPU', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const cases = [
+        {
+            name: 'gradient factor',
+            node: { id: 'texture', type: 'gradientTexture', gradientType: 'Spherical', outputs: ['Factor', 'Color'] },
+            socket: 'Factor'
+        },
+        {
+            name: 'gradient color',
+            node: { id: 'texture', type: 'gradientTexture', gradientType: 'Quadratic Sphere', outputs: ['Factor', 'Color'] },
+            socket: 'Color'
+        },
+        {
+            name: 'checker factor',
+            node: { id: 'texture', type: 'checkerTexture', colorA: '#101010', colorB: '#f0f0f0', scale: 6, outputs: ['Color', 'Factor'] },
+            socket: 'Factor'
+        },
+        {
+            name: 'checker color',
+            node: { id: 'texture', type: 'checkerTexture', colorA: '#101010', colorB: '#f0f0f0', scale: 6, outputs: ['Color', 'Factor'] },
+            socket: 'Color'
+        },
+        {
+            name: 'noise factor',
+            node: { id: 'texture', type: 'noiseTexture', scale: 5, detail: 4, roughness: 0.55, distortion: 0.25, outputs: ['Factor', 'Color'] },
+            socket: 'Factor',
+            helper: 'proceduralNoise'
+        },
+        {
+            name: 'noise color',
+            node: { id: 'texture', type: 'noiseTexture', scale: 5, detail: 4, roughness: 0.55, distortion: 0.25, outputs: ['Factor', 'Color'] },
+            socket: 'Color',
+            helper: 'proceduralNoise'
+        },
+        {
+            name: 'voronoi distance',
+            node: { id: 'texture', type: 'voronoiTexture', scale: 5, randomness: 0.8, smoothness: 0.1, outputs: ['Distance', 'Color'] },
+            socket: 'Distance',
+            helper: 'proceduralVoronoi'
+        },
+        {
+            name: 'voronoi color',
+            node: { id: 'texture', type: 'voronoiTexture', scale: 5, randomness: 0.8, smoothness: 0.1, outputs: ['Distance', 'Color'] },
+            socket: 'Color',
+            helper: 'proceduralVoronoi'
+        },
+        {
+            name: 'brick factor',
+            node: { id: 'texture', type: 'brickTexture', colorA: '#8d4b32', colorB: '#5c3024', mortarColor: '#2a2a2a', scale: 5, mortarSize: 0.05, outputs: ['Color', 'Factor'] },
+            socket: 'Factor',
+            helper: 'proceduralBrick'
+        },
+        {
+            name: 'brick color',
+            node: { id: 'texture', type: 'brickTexture', colorA: '#8d4b32', colorB: '#5c3024', mortarColor: '#2a2a2a', scale: 5, mortarSize: 0.05, outputs: ['Color', 'Factor'] },
+            socket: 'Color',
+            helper: 'proceduralBrick'
+        },
+        {
+            name: 'environment color',
+            node: { id: 'texture', type: 'environmentTexture', path: 'textures/sky.png', outputs: ['Color'] },
+            socket: 'Color'
+        }
+    ];
+
+    for (const testCase of cases) {
+        const graph = {
+            version: 1,
+            nodes: [
+                { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                testCase.node,
+                {
+                    id: 'ramp',
+                    type: 'colorRamp',
+                    outputs: ['Color', 'Alpha'],
+                    colorRamp: {
+                        colorMode: 'RGB',
+                        interpolation: 'Linear',
+                        min: 0,
+                        max: 1,
+                        stops: [
+                            { position: 0, color: '#001122', alpha: 1 },
+                            { position: 1, color: '#eecc44', alpha: 1 }
+                        ]
+                    }
+                }
+            ],
+            links: [
+                { from: 'texture', fromSocket: testCase.socket, to: 'ramp', toSocket: 'Factor' },
+                { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+            ]
+        };
+        const compiled = mod.compileMaterialShaderGraph(graph);
+        const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+        assert.equal(compiled.outputValues.baseColor, null, `${testCase.name} should not collapse to native fallback`);
+        assert.equal(program.supported, true, `${testCase.name} should compile to GPU`);
+        assert.equal(program.usesUv, true, `${testCase.name} should keep UV dependency`);
+        assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color\(/, `${testCase.name} should call ramp helper`);
+        assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'ramp' && uniform.key === 'stop1Color'), true, `${testCase.name} should expose ramp uniforms`);
+        assert.equal(program.helperDeclarations.some((declaration) => /mix\( u_ramp_stop0_color, u_ramp_stop1_color/.test(declaration)), true, `${testCase.name} should include ramp helper declaration`);
+        if (testCase.helper) assert.equal(program.helpers.includes(testCase.helper), true, `${testCase.name} should keep helper ${testCase.helper}`);
+    }
+});
+
+test('MaterialShaderGraph compiles Environment Texture to GPU sampler output', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'env', type: 'environmentTexture', path: 'textures/sky.png', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'env', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+
+    assert.equal(program.supported, true);
+    assert.equal(program.usesSampler, true);
+    assert.equal(program.usesUv, true);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'env' && uniform.key === 'path'), true);
+    assert.match(program.expressions.baseColor.code, /texture2D\( u_env_path, \( vUv \* vec2\( 1\.0 \) \) \+ vec2\( 0\.0 \) \)\.rgb/);
+});
+
+test('MaterialShaderGraph applies procedural Base Color GPU backend to MeshBasicMaterial', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'checker', type: 'checkerTexture', colorA: '#ff0000', colorB: '#0000ff', scale: 4, outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'checker', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-basic-checker-procedural',
+        type: 'MeshBasicMaterial',
+        isMeshBasicMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const shader = {
+        uniforms: {},
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <alphamap_fragment>\ngl_FragColor = diffuseColor;\n}'
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.equal(!!material.userData._shaderGraphGpuBackend, true);
+    assert.equal(material.defines.USE_UV, '');
+    assert.match(shader.fragmentShader, /vec4 diffuseColor = vec4\( mix\( u_checker_color_a, u_checker_color_b/);
+    assert.equal(shader.uniforms.u_checker_scale.value, 4);
+    assert.equal(material.needsUpdate, true);
+});
+
+test('MaterialShaderGraph evaluates color adjustment nodes natively for constant colors', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const buildGraph = (node) => ({
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'rgb', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+            node
+        ],
+        links: [
+            { from: 'rgb', fromSocket: 'Color', to: node.id, toSocket: 'Color' },
+            { from: node.id, fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    });
+    const cases = [
+        {
+            graph: buildGraph({ id: 'hue', type: 'hueSaturation', hue: 0.833333, saturation: 1, value: 1, factor: 1, outputs: ['Color'] }),
+            expected: { r: 0, g: 1, b: 0 }
+        },
+        {
+            graph: buildGraph({ id: 'brightness', type: 'brightnessContrast', brightness: 0.25, contrast: 0, outputs: ['Color'] }),
+            expected: { r: 1, g: 0.25, b: 0.25 }
+        },
+        {
+            graph: buildGraph({ id: 'gamma', type: 'gamma', gamma: 2, outputs: ['Color'] }),
+            expected: { r: 1, g: 0, b: 0 }
+        },
+        {
+            graph: buildGraph({ id: 'invert', type: 'invertColor', factor: 1, outputs: ['Color'] }),
+            expected: { r: 0, g: 1, b: 1 }
+        }
+    ];
+
+    cases.forEach(({ graph, expected }) => {
+        const compiled = mod.compileMaterialShaderGraph(graph);
+        const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+        assert.equal(compiled.outputValues.baseColor.kind, 'color');
+        assert.equal(program.supported, false);
+        assertColorApprox(compiled.outputValues.baseColor.value, expected);
+    });
+});
+
+test('MaterialShaderGraph generates GPU expressions for texture-driven color adjustment nodes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const buildGraph = (node) => ({
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+            node
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: node.id, toSocket: 'Color' },
+            { from: node.id, fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    });
+    const cases = [
+        {
+            graph: buildGraph({ id: 'hue', type: 'hueSaturation', hue: 0.6, saturation: 1.2, value: 0.8, factor: 1, outputs: ['Color'] }),
+            pattern: /shaderGraphHueSaturation\( texture2D\( u_image_path/
+        },
+        {
+            graph: buildGraph({ id: 'brightness', type: 'brightnessContrast', brightness: 0.1, contrast: 0.2, outputs: ['Color'] }),
+            pattern: /shaderGraphBrightnessContrast\( texture2D\( u_image_path/
+        },
+        {
+            graph: buildGraph({ id: 'gamma', type: 'gamma', gamma: 2.2, outputs: ['Color'] }),
+            pattern: /pow\( max\( texture2D\( u_image_path/
+        },
+        {
+            graph: buildGraph({ id: 'invert', type: 'invertColor', factor: 0.75, outputs: ['Color'] }),
+            pattern: /mix\( texture2D\( u_image_path/
+        }
+    ];
+
+    cases.forEach(({ graph, pattern }) => {
+        const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+        assert.equal(program.supported, true);
+        assert.match(program.expressions.baseColor.code, pattern);
+        assert.equal(program.uniforms.some((uniform) => uniform.name === 'u_image_path' && uniform.type === 'sampler2D'), true);
+    });
+});
+
+test('MaterialShaderGraph injects GPU helper functions for texture-driven color adjustment nodes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = { isTexture: true, name: 'albedo' };
+    const material = {
+        uuid: 'mat-hue-gpu',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+                    { id: 'hue', type: 'hueSaturation', hue: 0.6, saturation: 1, value: 1, factor: 1, outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'hue', toSocket: 'Color' },
+                    { from: 'hue', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    const shader = {
+        uniforms: {},
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\nvec3 totalEmissiveRadiance = emissive;\n#include <alphamap_fragment>\n}'
+    };
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.fragmentShader, /vec3 shaderGraphRgbToHsv/);
+    assert.match(shader.fragmentShader, /vec3 shaderGraphHueSaturation/);
+    assert.match(shader.fragmentShader, /vec4 diffuseColor = vec4\( shaderGraphHueSaturation/);
+    assert.equal(shader.uniforms.u_image_path.value, texture);
+});
+
+test('MaterialShaderGraph uses native map for direct Image Texture output', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        repeat: {
+            x: 1,
+            y: 1,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        },
+        offset: {
+            x: 0,
+            y: 0,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        }
+    };
+    const material = {
+        uuid: 'mat-image-gpu',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [2, 3], offset: [0.1, 0.2], outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+    const loaded = [];
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp) {
+            loaded.push([path, mapProp]);
+            return texture;
+        }
+    });
+
+    assert.equal(material.map, texture);
+    assert.deepEqual(loaded, [
+        ['textures/albedo.png', 'map']
+    ]);
+    assert.equal(texture.repeat.x, 2);
+    assert.equal(texture.repeat.y, 3);
+    assert.equal(texture.offset.x, 0.1);
+    assert.equal(texture.offset.y, 0.2);
+    assert.equal(texture.needsUpdate, true);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph routes Normal Map node to native normalMap and normalScale', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        repeat: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } },
+        offset: { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } }
+    };
+    const material = {
+        uuid: 'mat-normal-node',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/normal.png', tiling: [2, 3], offset: [0.1, 0.2], outputs: ['Color', 'Alpha'] },
+                    { id: 'normal', type: 'normalMap', strength: 0.42, outputs: ['Normal'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'normal', toSocket: 'Color' },
+                    { from: 'normal', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Normal' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        normalMap: null,
+        bumpMap: null,
+        normalScale: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } }
+    };
+    const loaded = [];
+
+    const paths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp) {
+            loaded.push([path, mapProp]);
+            return texture;
+        }
+    });
+
+    assert.deepEqual(paths, { normalMap: 'textures/normal.png' });
+    assert.equal(material.normalMap, texture);
+    assert.equal(material.bumpMap, null);
+    assert.deepEqual(loaded, [['textures/normal.png', 'normalMap']]);
+    assert.equal(texture.repeat.x, 2);
+    assert.equal(texture.repeat.y, 3);
+    assert.equal(texture.offset.x, 0.1);
+    assert.equal(texture.offset.y, 0.2);
+    assert.equal(material.normalScale.x, 0.42);
+    assert.equal(material.normalScale.y, 0.42);
+});
+
+test('MaterialShaderGraph routes Bump node to native bumpMap and bumpScale', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = { isTexture: true };
+    const material = {
+        uuid: 'mat-bump-node',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'height', type: 'imageTexture', path: 'textures/height.png', outputs: ['Color', 'Alpha'] },
+                    { id: 'bump', type: 'bump', strength: 2, distance: 0.25, outputs: ['Normal'] }
+                ],
+                links: [
+                    { from: 'height', fromSocket: 'Color', to: 'bump', toSocket: 'Height' },
+                    { from: 'bump', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Normal' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        normalMap: null,
+        bumpMap: null,
+        bumpScale: 1
+    };
+    const loaded = [];
+
+    const paths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp) {
+            loaded.push([path, mapProp]);
+            return texture;
+        }
+    });
+
+    assert.deepEqual(paths, { bumpMap: 'textures/height.png' });
+    assert.equal(material.normalMap, null);
+    assert.equal(material.bumpMap, texture);
+    assert.deepEqual(loaded, [['textures/height.png', 'bumpMap']]);
+    assert.equal(material.bumpScale, 0.5);
+});
+
+test('MaterialShaderGraph texture picker bump output does not create competing normalMap', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] }
+                ],
+                links: []
+            }
+        },
+        color: makeTestColor(),
+        bumpMap: null,
+        normalMap: null
+    };
+    const texture = { isTexture: true };
+
+    mod.syncMaterialTextureNode(material, 'bumpMap', 'textures/bump.png');
+    const graph = material.userData.shaderGraph;
+    assert.equal(graph.nodes.some((node) => node && node.type === 'bump'), true);
+    assert.equal(graph.links.some((link) => link && link.to === 'bump-node-bumpMap' && link.toSocket === 'Height'), true);
+    assert.equal(graph.links.some((link) => link && link.from === 'bump-node-bumpMap' && link.toSocket === 'Normal'), true);
+    const paths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    assert.deepEqual(paths, { bumpMap: 'textures/bump.png' });
+    assert.equal(material.bumpMap, texture);
+    assert.equal(material.normalMap, null);
+});
+
+test('MaterialShaderGraph supports Image Texture sampler inside Mix Color GPU graph', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+            { id: 'tint', type: 'rgb', color: '#88ccff', outputs: ['Color'] },
+            { id: 'mix', type: 'mixColor', mode: 'Multiply', factor: 1, outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+            { from: 'tint', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /texture2D\( u_image_path, \( vUv \* u_image_tiling \) \+ u_image_offset \)\.rgb/);
+    assert.match(program.expressions.baseColor.code, /u_tint_color/);
+    assert.equal(program.uniforms.some((uniform) => uniform.name === 'u_image_path' && uniform.type === 'sampler2D'), true);
+});
+
+test('MaterialShaderGraph keeps CPU-evaluable ColorRamp from float factor native', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'factor', type: 'value', value: 0.25, outputs: ['Value'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                },
+                outputs: ['Color', 'Alpha']
+            }
+        ],
+        links: [
+            { from: 'factor', fromSocket: 'Value', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, false);
+    assert.equal(compiled.outputValues.baseColor.kind, 'color');
+    assert.equal(compiled.outputValues.baseColor.value.r, 0.25);
+    assert.equal(compiled.outputValues.baseColor.value.g, 0.25);
+    assert.equal(compiled.outputValues.baseColor.value.b, 0.25);
+});
+
+test('MaterialShaderGraph uses generated map for Image Texture through ColorRamp', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+            return {
+                fillStyle: '',
+                fillRect() {},
+                clearRect() {},
+                drawImage() {},
+                getImageData() {
+                    return { data: new Uint8ClampedArray([255, 255, 255, 255]) };
+                },
+                putImageData() {}
+            };
+        }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return canvas;
+        }
+    };
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        image: { width: 1, height: 1, complete: true },
+        repeat: { copy() {} },
+        offset: { copy() {} },
+        userData: { sourcePath: 'textures/albedo.png' }
+    };
+    const material = {
+        uuid: 'mat-ramp-generated',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+                    {
+                        id: 'ramp',
+                        type: 'colorRamp',
+                        colorRamp: {
+                            colorMode: 'RGB',
+                            interpolation: 'Ease',
+                            min: 0,
+                            max: 1,
+                            stops: [
+                                { position: 0, color: '#003300', alpha: 1 },
+                                { position: 1, color: '#ccff00', alpha: 1 }
+                            ]
+                        },
+                        outputs: ['Color', 'Alpha']
+                    }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                    { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+    const loaded = [];
+
+    try {
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            loadTexture(path, mapProp) {
+                loaded.push([path, mapProp]);
+                return texture;
+            },
+            THREE: {
+                SRGBColorSpace: 'srgb',
+                CanvasTexture: class {
+                    constructor(image) {
+                        this.isTexture = true;
+                        this.image = image;
+                        this.userData = {};
+                    }
+                }
+            }
+        });
+
+        assert.deepEqual(loaded, [['textures/albedo.png', 'map']]);
+        assert.notEqual(material.map, null);
+        assert.notEqual(material.map, texture);
+        assert.equal(material.map.userData.colorRampGenerated, true);
+        assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph keeps source texture visible until ColorRamp image is ready', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        image: { width: 0, height: 0, complete: false },
+        repeat: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } },
+        offset: { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } },
+        userData: { sourcePath: 'textures/albedo.png' }
+    };
+    let deferredOnLoad = null;
+    const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+            return {
+                fillStyle: '',
+                fillRect() {},
+                clearRect() {},
+                drawImage() {},
+                getImageData() {
+                    return { data: new Uint8ClampedArray([128, 128, 128, 255]) };
+                },
+                putImageData() {}
+            };
+        }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return canvas;
+        }
+    };
+    const material = {
+        uuid: 'mat-ramp-race',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [3, 4], offset: [0.2, 0.3], outputs: ['Color', 'Alpha'] },
+                    {
+                        id: 'ramp',
+                        type: 'colorRamp',
+                        colorRamp: {
+                            colorMode: 'RGB',
+                            interpolation: 'Linear',
+                            stops: [
+                                { position: 0, color: '#000000', alpha: 1 },
+                                { position: 1, color: '#ffffff', alpha: 1 }
+                            ]
+                        },
+                        outputs: ['Color', 'Alpha']
+                    }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+                    { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+
+    try {
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            loadTexture(_path, _mapProp, options = {}) {
+                deferredOnLoad = options.onLoad;
+                return texture;
+            },
+            THREE: {
+                SRGBColorSpace: 'srgb',
+                CanvasTexture: class {
+                    constructor(image) {
+                        this.isTexture = true;
+                        this.image = image;
+                        this.userData = {};
+                    }
+                }
+            }
+        });
+
+        assert.equal(material.map, texture);
+        assert.equal(texture.repeat.x, 3);
+        assert.equal(texture.repeat.y, 4);
+        assert.equal(texture.offset.x, 0.2);
+        assert.equal(texture.offset.y, 0.3);
+        assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+
+        texture.image = { width: 1, height: 1, complete: true };
+        if (deferredOnLoad) deferredOnLoad(texture);
+
+        assert.notEqual(material.map, texture);
+        assert.equal(material.map.userData.colorRampGenerated, true);
+        assert.equal(material.needsUpdate, true);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph ignores stale ColorRamp texture callbacks after graph changes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const previousDocument = global.document;
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        image: { width: 0, height: 0, complete: false },
+        repeat: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } },
+        offset: { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } },
+        userData: { sourcePath: 'textures/albedo.png' }
+    };
+    let deferredOnLoad = null;
+    const canvas = {
+        width: 0,
+        height: 0,
+        getContext() {
+            return {
+                fillStyle: '',
+                fillRect() {},
+                clearRect() {},
+                drawImage() {},
+                getImageData() {
+                    return { data: new Uint8ClampedArray([128, 128, 128, 255]) };
+                },
+                putImageData() {}
+            };
+        }
+    };
+    global.document = {
+        createElement(tagName) {
+            assert.equal(tagName, 'canvas');
+            return canvas;
+        }
+    };
+    const graphWithDeferredRamp = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [3, 4], offset: [0.2, 0.3], outputs: ['Color', 'Alpha'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                },
+                outputs: ['Color', 'Alpha']
+            }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const graphWithRgb = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-ramp-stale-callback',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: graphWithDeferredRamp
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+
+    try {
+        mod.applyShaderGraphMaterialState(material, {
+            graph: graphWithDeferredRamp,
+            loadTexture(_path, _mapProp, options = {}) {
+                deferredOnLoad = options.onLoad;
+                return texture;
+            },
+            THREE: {
+                SRGBColorSpace: 'srgb',
+                CanvasTexture: class {
+                    constructor(image) {
+                        this.isTexture = true;
+                        this.image = image;
+                        this.userData = {};
+                    }
+                }
+            }
+        });
+
+        assert.equal(typeof deferredOnLoad, 'function');
+        assert.equal(material.map, texture);
+
+        mod.applyShaderGraphMaterialState(material, {
+            graph: graphWithRgb,
+            loadTexture() {
+                throw new Error('rgb graph should not request textures');
+            }
+        });
+
+        assert.equal(material.map, null);
+        assert.equal(Math.round(material.color.r * 255), 51);
+        assert.equal(Math.round(material.color.g * 255), 102);
+        assert.equal(Math.round(material.color.b * 255), 153);
+
+        texture.image = { width: 1, height: 1, complete: true };
+        deferredOnLoad(texture);
+
+        assert.equal(material.map, null);
+        assert.equal(Math.round(material.color.r * 255), 51);
+        assert.equal(Math.round(material.color.g * 255), 102);
+        assert.equal(Math.round(material.color.b * 255), 153);
+    } finally {
+        global.document = previousDocument;
+    }
+});
+
+test('MaterialShaderGraph notifies async image texture loads for direct map outputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    let deferredOnLoad = null;
+    let asyncPayload = null;
+    const texture = {
+        isTexture: true,
+        name: 'deferred-map',
+        image: { width: 0, height: 0, complete: false },
+        userData: {}
+    };
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/deferred.png', outputs: ['Color', 'Alpha'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-direct-image-async',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null
+    };
+
+    mod.applyShaderGraphMaterialState(material, {
+        graph,
+        loadTexture(_path, _mapProp, options = {}) {
+            deferredOnLoad = options.onLoad;
+            return texture;
+        },
+        onAsyncTextureLoaded(payload) {
+            asyncPayload = payload;
+        }
+    });
+
+    assert.equal(typeof deferredOnLoad, 'function');
+    assert.equal(material.map, texture);
+    deferredOnLoad(texture);
+    assert.equal(asyncPayload.kind, 'map');
+    assert.equal(asyncPayload.mapProp, 'map');
+    assert.equal(asyncPayload.texture, texture);
+});
+
+test('MaterialGraphRuntime ignores disconnected value edits during apply', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rgb', type: 'rgb', color: '#224466', outputs: ['Color'] },
+                    { id: 'unused', type: 'value', value: 0.1, outputs: ['Value'] }
+                ],
+                links: [
+                    { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+    material.needsUpdate = false;
+    material.uniformsNeedUpdate = false;
+
+    const flags = runtime.patchNodeValue('unused', 'value', 0.9);
+
+    assert.deepEqual(flags, {
+        topologyDirty: false,
+        textureDirty: false,
+        uniformDirty: false,
+        renderStateDirty: false
+    });
+    assert.equal(runtime.apply(), false);
+    assert.equal(material.needsUpdate, false);
+    assert.equal(material.uniformsNeedUpdate, false);
+});
+
+test('MaterialShaderGraph reports cycles without forcing black material', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'a', type: 'math', operation: 'Add', valueA: 0, valueB: 1, outputs: ['Value'] },
+            { id: 'b', type: 'math', operation: 'Add', valueA: 0, valueB: 1, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'a', fromSocket: 'Value', to: 'b', toSocket: 'Value A' },
+            { from: 'b', fromSocket: 'Value', to: 'a', toSocket: 'Value A' },
+            { from: 'a', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(0, 0, 0),
+        roughness: 0.5,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    assert.equal(compiled.diagnostics.length, 1);
+    assert.equal(compiled.diagnostics[0].type, 'cycle');
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(material.roughness, 1);
+    assert.equal(material.color.r, 1);
+    assert.equal(material.color.g, 1);
+    assert.equal(material.color.b, 1);
+    assert.equal(material.userData.shaderGraphDiagnostics[0].type, 'cycle');
+});
+
+test('MaterialShaderGraph validates broken links and connected image paths', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: '', outputs: ['Color', 'Alpha'] }
+        ],
+        links: [
+            { from: 'missing-node', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const diagnosticTypes = compiled.diagnostics.map((entry) => entry.type);
+
+    assert.equal(diagnosticTypes.includes('missing-source-node'), true);
+    assert.equal(diagnosticTypes.includes('missing-texture-path'), true);
+    assert.equal(compiled.diagnostics.find((entry) => entry.type === 'missing-texture-path').severity, 'warning');
+});
+
+test('MaterialShaderGraph syncs inspector base color through RGB node only', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor()
+    };
+
+    mod.syncMaterialBaseColorNode(material, '#336699');
+    const graph = material.userData.shaderGraph;
+    const colorNode = graph.nodes.find((node) => node.id === mod.MATERIAL_BASE_COLOR_NODE_ID);
+    const principledNode = graph.nodes.find((node) => node.id === mod.PRINCIPLED_BSDF_NODE_ID);
+    assert.equal(colorNode.color, '#336699');
+    assert.equal(graph.links.some((link) => link.from === 'image' && link.toSocket === 'Base Color'), false);
+    assert.ok(principledNode);
+    assert.equal(graph.links.some((link) => link.from === mod.MATERIAL_BASE_COLOR_NODE_ID && link.to === mod.PRINCIPLED_BSDF_NODE_ID && link.toSocket === 'Base Color'), true);
+    assert.equal(graph.links.some((link) => link.from === mod.PRINCIPLED_BSDF_NODE_ID && link.to === mod.MATERIAL_OUTPUT_NODE_ID && link.toSocket === 'Surface'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    assert.equal(Math.round(material.color.r * 255), 51);
+    assert.equal(Math.round(material.color.g * 255), 102);
+    assert.equal(Math.round(material.color.b * 255), 153);
+});
+
+test('MaterialShaderGraph syncs inspector PBR scalars through Value nodes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'rough-image', type: 'imageTexture', path: 'textures/rough.png', outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'rough-image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        roughnessMap: { isTexture: true }
+    };
+
+    mod.syncMaterialValueNode(material, 'roughness', 0.42);
+    mod.syncMaterialValueNode(material, 'metalness', 0.73);
+    mod.syncMaterialValueNode(material, 'alpha', 0.31);
+    mod.applyShaderGraphMaterialState(material);
+
+    const graph = material.userData.shaderGraph;
+    const roughNode = graph.nodes.find((node) => node.id === 'material-value-roughness');
+    const metalNode = graph.nodes.find((node) => node.id === 'material-value-metalness');
+    const alphaNode = graph.nodes.find((node) => node.id === 'material-value-alpha');
+
+    assert.equal(roughNode.value, 0.42);
+    assert.equal(metalNode.value, 0.73);
+    assert.equal(alphaNode.value, 0.31);
+    assert.equal(graph.links.some((link) => link.from === 'rough-image' && link.toSocket === 'Roughness'), false);
+    assert.equal(graph.links.some((link) => link.from === 'material-value-roughness' && link.to === mod.PRINCIPLED_BSDF_NODE_ID && link.toSocket === 'Roughness'), true);
+    assert.equal(graph.links.some((link) => link.from === mod.PRINCIPLED_BSDF_NODE_ID && link.to === mod.MATERIAL_OUTPUT_NODE_ID && link.toSocket === 'Surface'), true);
+    assert.equal(material.roughness, 0.42);
+    assert.equal(material.metalness, 0.73);
+    assert.equal(material.opacity, 0.31);
+    assert.equal(material.transparent, true);
+    assert.equal(material.roughnessMap, null);
+});
+
+test('Material texture picker writes shader graph and applies material from nodes', async () => {
+    const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialTextureController.js')).href}?test=${Date.now()}`;
+    const { createMaterialTextureController } = await import(controllerUrl);
+    const material = {
+        userData: {},
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    let saveCalls = 0;
+    let refreshCalls = 0;
+    let shaderRefreshCalls = 0;
+    const engine = {
+        useMipmaps: true,
+        materialCache: new Map(),
+        absolutizePath(path) {
+            return `abs/${String(path || '').replace(/\\/g, '/')}`;
+        },
+        loadManagedTextureAsset(path) {
+            return { isTexture: true, path, name: '' };
+        }
+    };
+    engine.materialCache.set('abs/materials/test.mat', material);
+    const windowRef = {
+        THREE: {
+            TextureLoader: class {
+                load(path) { return { isTexture: true, path, name: '' }; }
+            },
+            SRGBColorSpace: 'srgb',
+            NoColorSpace: 'none',
+            sRGBEncoding: 'srgb-encoding',
+            LinearEncoding: 'linear-encoding',
+            NearestFilter: 1003
+        },
+        engineRef: engine,
+        relativizePath(value) {
+            return String(value || '').replace(/\\/g, '/').replace(/^.*textures\//, 'textures/');
+        },
+        refreshInspector() {
+            refreshCalls += 1;
+        },
+        refreshShaderEditorPanel() {
+            shaderRefreshCalls += 1;
+        },
+        markSceneDirty() {},
+        async saveMaterial() {
+            saveCalls += 1;
+        }
+    };
+
+    const controller = createMaterialTextureController({ windowRef });
+    await controller.uiSetMaterialTexture('materials/test.mat', 'map', 'C:/project/textures/albedo.png');
+
+    assert.equal(material.map.path, 'textures/albedo.png');
+    assert.deepEqual(material.userData.standardTexturePaths, { map: 'textures/albedo.png' });
+    assert.equal(material.userData.shaderGraph.nodes.some((node) => node.id === 'image-texture-map'), true);
+    assert.equal(material.userData.shaderGraph.links.some((link) => link.to === windowRef.engineRef.materialCache.get('abs/materials/test.mat').userData.shaderGraph.nodes.find((node) => node.id === 'principled-bsdf')?.id && link.toSocket === 'Base Color'), true);
+    assert.equal(material.userData.shaderGraph.links.some((link) => link.from === 'principled-bsdf' && link.to === 'material-output' && link.toSocket === 'Surface'), true);
+    assert.equal(refreshCalls, 1);
+    assert.equal(shaderRefreshCalls, 1);
+    assert.equal(saveCalls, 1);
+});
+
+test('MaterialShaderGraph applies Principled BSDF surface to material channels', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    {
+                        id: mod.PRINCIPLED_BSDF_NODE_ID,
+                        type: 'principledBsdf',
+                        baseColor: '#224466',
+                        metallic: 0.3,
+                        roughness: 0.7,
+                        emission: '#112233',
+                        alpha: 0.5,
+                        ao: 1,
+                        outputs: ['BSDF']
+                    }
+                ],
+                links: [
+                    { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assert.equal(Math.round(material.color.r * 255), 34);
+    assert.equal(Math.round(material.color.g * 255), 68);
+    assert.equal(Math.round(material.color.b * 255), 102);
+    assert.equal(Math.round(material.emissive.r * 255), 17);
+    assert.equal(Math.round(material.emissive.g * 255), 34);
+    assert.equal(Math.round(material.emissive.b * 255), 51);
+    assert.equal(material.metalness, 0.3);
+    assert.equal(material.roughness, 0.7);
+    assert.equal(material.opacity, 0.5);
+    assert.equal(material.transparent, true);
+});
+
+test('MaterialShaderGraph prioritizes connected Principled inputs over fallback controls', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    {
+                        id: mod.PRINCIPLED_BSDF_NODE_ID,
+                        type: 'principledBsdf',
+                        baseColor: '#ff0000',
+                        metallic: 0.9,
+                        roughness: 0.1,
+                        emission: '#000000',
+                        alpha: 1,
+                        ao: 1,
+                        outputs: ['BSDF']
+                    },
+                    { id: 'rgb', type: 'rgb', color: '#00ff00', outputs: ['Color'] },
+                    { id: 'rough', type: 'value', value: 0.65, outputs: ['Value'] },
+                    { id: 'alpha', type: 'value', value: 0.4, outputs: ['Value'] }
+                ],
+                links: [
+                    { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' },
+                    { from: 'rgb', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'rough', fromSocket: 'Value', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Roughness' },
+                    { from: 'alpha', fromSocket: 'Value', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Alpha' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(material.userData.shaderGraph);
+    assert.equal(compiled.outputValues.baseColor.value.hex, '#00ff00');
+    assert.equal(compiled.outputValues.roughness.value, 0.65);
+    assert.equal(compiled.outputValues.alpha.value, 0.4);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    assert.equal(material.color.getHexString(), '00ff00');
+    assert.equal(material.roughness, 0.65);
+    assert.equal(material.opacity, 0.4);
+    assert.equal(material.transparent, true);
+});
+
+test('MaterialShaderGraph coerces color factor for CPU-native Mix Color evaluation', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'red', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+            { id: 'blue', type: 'rgb', color: '#0000ff', outputs: ['Color'] },
+            { id: 'factor', type: 'rgb', color: '#808080', outputs: ['Color'] },
+            { id: 'mix', type: 'mixColor', mode: 'Mix', factor: 0, colorA: '#ffffff', colorB: '#000000', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'red', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+            { from: 'blue', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'factor', fromSocket: 'Color', to: 'mix', toSocket: 'Factor' },
+            { from: 'mix', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.equal(compiled.outputValues.baseColor.kind, 'color');
+    assert.ok(compiled.outputValues.baseColor.value.r > 0.49 && compiled.outputValues.baseColor.value.r < 0.51);
+    assert.equal(compiled.outputValues.baseColor.value.g, 0);
+    assert.ok(compiled.outputValues.baseColor.value.b > 0.49 && compiled.outputValues.baseColor.value.b < 0.51);
+});
+
+test('MaterialShaderGraph does not fall back to Principled control when linked Mix Color needs GPU evaluation', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: mod.PRINCIPLED_BSDF_NODE_ID,
+                type: 'principledBsdf',
+                baseColor: '#ff0000',
+                metallic: 0,
+                roughness: 1,
+                emission: '#000000',
+                alpha: 1,
+                ao: 1,
+                outputs: ['BSDF']
+            },
+            { id: 'noise', type: 'noiseTexture', scale: 5, detail: 8, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'rampA',
+                type: 'colorRamp',
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                },
+                outputs: ['Color', 'Alpha']
+            },
+            {
+                id: 'rampB',
+                type: 'colorRamp',
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#222222', alpha: 1 },
+                        { position: 1, color: '#eeee00', alpha: 1 }
+                    ]
+                },
+                outputs: ['Color', 'Alpha']
+            },
+            { id: 'image', type: 'imageTexture', path: 'textures/dirt.png', tiling: [1, 1], offset: [0, 0], outputs: ['Color', 'Alpha'] },
+            { id: 'bright', type: 'brightnessContrast', brightness: 0, contrast: 0.3, outputs: ['Color'] },
+            { id: 'mix', type: 'mixColor', mode: 'Mix', factor: 0.5, outputs: ['Color'] }
+        ],
+        links: [
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' },
+            { from: 'noise', fromSocket: 'Factor', to: 'rampA', toSocket: 'Factor' },
+            { from: 'image', fromSocket: 'Color', to: 'rampB', toSocket: 'Factor' },
+            { from: 'rampA', fromSocket: 'Color', to: 'mix', toSocket: 'Factor' },
+            { from: 'rampA', fromSocket: 'Color', to: 'bright', toSocket: 'Color' },
+            { from: 'bright', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+            { from: 'rampB', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'mix', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.ok(program.expressions.baseColor);
+});
+
+test('Material autosave can skip runtime apply and preview invalidation', async () => {
+    const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialPersistenceController.js')).href}?test=${Date.now()}`;
+    const { createMaterialPersistenceController } = await import(controllerUrl);
+    const material = {
+        type: 'MeshStandardMaterial',
+        userData: {
+            _shaderGraphGpuBackend: { signature: 'stale-runtime-state' },
+            _shaderGraphGpuProgram: { supported: true },
+            _compiledShaderGraphGpuShader: { uniforms: {} },
+            _compiledLayerShader: {
+                uniforms: { fake: { value: 1 } },
+                fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }'
+            },
+            _shaderGraphGpuAddedUseUv: true,
+            _shaderGraphGpuSuppressedMap: { isTexture: true },
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Base Color'] },
+                    { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'rgb', fromSocket: 'Color', to: 'material-output', toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(0, 0, 0),
+        roughness: 1,
+        metalness: 0,
+        vertexColors: false,
+        side: 0,
+        toJSON() {
+            return {
+                userData: JSON.parse(JSON.stringify(this.userData || {}))
+            };
+        }
+    };
+    let managedTextureLoads = 0;
+    let previewInvalidations = 0;
+    let fetchCalls = 0;
+    let savedContent = '';
+    const internallySavedPaths = [];
+    const engine = {
+        materialCache: new Map(),
+        absolutizePath(pathValue) {
+            return `abs/${String(pathValue || '').replace(/\\/g, '/')}`;
+        },
+        loadManagedTextureAsset() {
+            managedTextureLoads += 1;
+            return { isTexture: true };
+        }
+    };
+    engine.materialCache.set('abs/materials/test.mat', material);
+    const windowRef = {
+        engineRef: engine,
+        THREE: {},
+        fetch: async (_url, options) => {
+            fetchCalls += 1;
+            const body = JSON.parse(options.body);
+            assert.equal(body.path, 'abs/materials/test.mat');
+            assert.match(body.content, /shaderGraph/);
+            savedContent = body.content;
+            return { ok: true, status: 200 };
+        },
+        invalidateMaterialAssetPreview() {
+            previewInvalidations += 1;
+        },
+        __projectAssetHotReloadController: {
+            markInternalAssetSave(pathValue) {
+                internallySavedPaths.push(pathValue);
+            }
+        }
+    };
+
+    const controller = createMaterialPersistenceController({ windowRef });
+    await controller.saveMaterial('materials/test.mat', material, true, {
+        skipShaderGraphApply: true,
+        skipPreviewRefresh: true,
+        suppressAssetHotReload: true
+    });
+
+    assert.equal(fetchCalls, 1);
+    assert.equal(managedTextureLoads, 0);
+    assert.equal(previewInvalidations, 0);
+    assert.deepEqual(internallySavedPaths, ['abs/materials/test.mat']);
+    assert.equal(material.color.r, 0);
+    assert.equal(material.color.g, 0);
+    assert.equal(material.color.b, 0);
+    assert.doesNotMatch(savedContent, /_shaderGraphGpu/);
+    assert.doesNotMatch(savedContent, /_compiledShaderGraphGpuShader/);
+    assert.doesNotMatch(savedContent, /_compiledLayerShader/);
+    assert.equal(material.userData._shaderGraphGpuBackend.signature, 'stale-runtime-state');
+});
+
+test('Material save serializes detached clone without mutating live runtime state', async () => {
+    const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialPersistenceController.js')).href}?test=${Date.now()}`;
+    const { createMaterialPersistenceController } = await import(controllerUrl);
+    let liveMapTouched = false;
+    const liveMaterial = {
+        type: 'MeshStandardMaterial',
+        userData: {
+            _shaderGraphGpuBackend: { signature: 'live-runtime' },
+            _compiledLayerShader: { uniforms: { fake: { value: 1 } } },
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Base Color'] },
+                    { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'rgb', fromSocket: 'Color', to: 'material-output', toSocket: 'Base Color' }
+                ]
+            },
+            standardTexturePaths: { map: 'textures/albedo.png' }
+        },
+        map: {
+            get touched() {
+                liveMapTouched = true;
+                return true;
+            }
+        },
+        color: makeTestColor(0.1, 0.2, 0.3),
+        roughness: 0.4,
+        metalness: 0.5,
+        vertexColors: false,
+        side: 0,
+        clone() {
+            return {
+                type: this.type,
+                userData: JSON.parse(JSON.stringify(this.userData)),
+                map: this.map,
+                normalMap: null,
+                roughnessMap: null,
+                metalnessMap: null,
+                emissiveMap: null,
+                aoMap: null,
+                alphaMap: null,
+                lightMap: null,
+                bumpMap: null,
+                toJSON() {
+                    return {
+                        userData: JSON.parse(JSON.stringify(this.userData || {})),
+                        map: this.map ? { shouldNotPersistRuntimeMap: true } : undefined
+                    };
+                }
+            };
+        },
+        toJSON() {
+            throw new Error('live material toJSON should not be called when clone exists');
+        }
+    };
+    let savedContent = '';
+    const engine = {
+        materialCache: new Map(),
+        absolutizePath(pathValue) {
+            return `abs/${String(pathValue || '').replace(/\\/g, '/')}`;
+        }
+    };
+    engine.materialCache.set('abs/materials/test.mat', liveMaterial);
+    const windowRef = {
+        engineRef: engine,
+        THREE: {},
+        fetch: async (_url, options) => {
+            const body = JSON.parse(options.body);
+            savedContent = body.content;
+            return { ok: true, status: 200 };
+        }
+    };
+
+    const controller = createMaterialPersistenceController({ windowRef });
+    await controller.saveMaterial('materials/test.mat', liveMaterial, true, {
+        skipShaderGraphApply: true,
+        skipPreviewRefresh: true,
+        suppressAssetHotReload: true
+    });
+
+    assert.equal(liveMaterial.userData._shaderGraphGpuBackend.signature, 'live-runtime');
+    assert.equal(!!liveMaterial.userData._compiledLayerShader, true);
+    assert.equal(liveMapTouched, false);
+    assert.match(savedContent, /textures\/albedo\.png/);
+    assert.doesNotMatch(savedContent, /shouldNotPersistRuntimeMap/);
+    assert.doesNotMatch(savedContent, /_shaderGraphGpuBackend/);
+});
+
+test('MaterialShaderGraph clears serialized GPU runtime userData before load/apply', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const userData = {
+        shaderGraph: { version: 1, nodes: [{ id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] }], links: [] },
+        _shaderGraphGpuBackend: { signature: 'serialized' },
+        _shaderGraphGpuProgram: { supported: true },
+        _compiledShaderGraphGpuShader: { uniforms: {} },
+        _shaderGraphGpuAddedUseUv: true,
+        _shaderGraphGpuSuppressedMap: { path: 'textures/albedo.png' }
+    };
+
+    assert.equal(mod.clearMaterialShaderGraphRuntimeUserData(userData), true);
+
+    assert.equal(userData.shaderGraph.version, 1);
+    assert.equal(userData._shaderGraphGpuBackend, undefined);
+    assert.equal(userData._shaderGraphGpuProgram, undefined);
+    assert.equal(userData._compiledShaderGraphGpuShader, undefined);
+    assert.equal(userData._shaderGraphGpuAddedUseUv, undefined);
+    assert.equal(userData._shaderGraphGpuSuppressedMap, undefined);
+});

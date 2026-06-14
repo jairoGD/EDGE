@@ -28,6 +28,7 @@ export function createProjectAssetHotReloadController(options = {}) {
     let processInFlight = false;
     let processAgain = false;
     const queuedChanges = new Map(); // path -> type
+    const internallySavedAssetPaths = new Map(); // normalized path -> expiresAt
 
     let refreshBrowserTimer = null;
     let lastErrorToastMs = 0;
@@ -98,6 +99,7 @@ export function createProjectAssetHotReloadController(options = {}) {
         const normalizedPath = normalizeFsPath(path);
         if (!normalizedPath) return;
         if (!activeProjectRoot || !isSameOrDescendantPath(normalizedPath, activeProjectRoot)) return;
+        if (consumeInternalAssetSave(normalizedPath)) return;
         queuedChanges.set(normalizedPath, type);
 
         if (processTimer) return;
@@ -105,6 +107,26 @@ export function createProjectAssetHotReloadController(options = {}) {
             processTimer = null;
             processQueuedChanges();
         }, 120);
+    }
+
+    function markInternalAssetSave(path, options = {}) {
+        const normalizedPath = normalizeFsPath(path);
+        if (!normalizedPath) return false;
+        const ttlMsRaw = Number(options.ttlMs);
+        const ttlMs = Number.isFinite(ttlMsRaw) ? Math.max(250, ttlMsRaw) : 5000;
+        internallySavedAssetPaths.set(normalizedPath.toLowerCase(), Date.now() + ttlMs);
+        return true;
+    }
+
+    function consumeInternalAssetSave(path) {
+        const normalizedPath = normalizeFsPath(path);
+        if (!normalizedPath) return false;
+        const key = normalizedPath.toLowerCase();
+        const expiresAt = Number(internallySavedAssetPaths.get(key)) || 0;
+        if (!expiresAt) return false;
+        if (expiresAt >= Date.now()) return true;
+        internallySavedAssetPaths.delete(key);
+        return false;
     }
 
     function scheduleAssetBrowserRefresh() {
@@ -498,6 +520,7 @@ export function createProjectAssetHotReloadController(options = {}) {
         clearReconnectTimer();
         closeStream();
         queuedChanges.clear();
+        internallySavedAssetPaths.clear();
         processAgain = false;
 
         if (processTimer) {
@@ -523,6 +546,7 @@ export function createProjectAssetHotReloadController(options = {}) {
     }
 
     const controller = {
+        markInternalAssetSave,
         startWatching,
         stopWatching,
         getState,
