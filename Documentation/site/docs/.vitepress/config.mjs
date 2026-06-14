@@ -67,6 +67,7 @@ export default defineConfig({
           { text: 'System API Reference', link: '/scripting/api-system' },
           { text: 'Input, Time and Script Context', link: '/scripting/api-input-time-context' },
           { text: 'GUI API Reference', link: '/scripting/api-gui' },
+          { text: 'Dynamic GUI Widgets', link: '/scripting/api-gui-dynamic-widgets' },
           { text: 'Practical Recipes', link: '/scripting/practical-recipes' },
           { text: 'Lifecycle and Events', link: '/scripting/events-lifecycle' }
         ]
