@@ -2322,6 +2322,427 @@ test('MaterialShaderGraph compiles direct Surface UV output as unlit GPU preview
     assert.equal(program.usesUv, true);
 });
 
+test('MaterialShaderGraph compiles direct Surface Geometry Normal as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'geometry', type: 'geometry', outputs: ['Position', 'Normal', 'Tangent', 'True Normal', 'Incoming', 'Backfacing'] }
+        ],
+        links: [
+            { from: 'geometry', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-surface-geometry-normal',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphWorldNormal/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /varying vec3 vShaderGraphWorldNormal;/);
+    assert.match(shader.vertexShader, /vShaderGraphWorldNormal = normalize\( mat3\( modelMatrix \) \* objectNormal \);/);
+    assert.match(shader.fragmentShader, /normalize\( vShaderGraphWorldNormal \)/);
+});
+
+test('MaterialShaderGraph uses Geometry Position as vector source for procedural textures', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'geometry', type: 'geometry', outputs: ['Position', 'Normal', 'Tangent', 'True Normal', 'Incoming', 'Backfacing'] },
+            { id: 'noise', type: 'noiseTexture', scale: 3, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] }
+        ],
+        links: [
+            { from: 'geometry', fromSocket: 'Position', to: 'noise', toSocket: 'Vector' },
+            { from: 'noise', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.equal(program.helpers.includes('proceduralNoise'), true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFbmNoise/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphWorldPosition/);
+});
+
+test('MaterialShaderGraph compiles Object Info Color as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'object-info', type: 'objectInfo', outputs: ['Location', 'Color', 'Object Index', 'Material Index', 'Random'] }
+        ],
+        links: [
+            { from: 'object-info', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'objectInfo' && uniform.key === 'color'), true);
+    assert.match(program.expressions.baseColor.code, /u_object_info_color/);
+});
+
+test('MaterialShaderGraph updates Object Info uniforms from render object context', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'object-info', type: 'objectInfo', outputs: ['Location', 'Color', 'Object Index', 'Material Index', 'Random'] }
+        ],
+        links: [
+            { from: 'object-info', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-object-info',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+    const rendererSetCalls = [];
+    const renderer = {
+        getContext() {
+            return { tag: 'gl' };
+        },
+        properties: {
+            get() {
+                return { uniforms: {} };
+            }
+        }
+    };
+    const programHandle = {
+        getUniforms() {
+            return {
+                setValue(_gl, name, value) {
+                    rendererSetCalls.push([name, value]);
+                }
+            };
+        }
+    };
+    const object = {
+        uuid: 'object-123',
+        name: 'Cube',
+        matrixWorld: {
+            elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 5, 6, 1]
+        },
+        userData: {
+            color: '#336699'
+        }
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, renderer);
+    const updated = mod.updateMaterialShaderGraphObjectInfoUniforms(
+        material,
+        object,
+        null,
+        { materialIndex: 2 },
+        renderer,
+        programHandle
+    );
+
+    assert.equal(updated, true);
+    assert.equal(shader.uniforms.u_object_info_color.value.r, 0x33 / 255);
+    assert.equal(shader.uniforms.u_object_info_color.value.g, 0x66 / 255);
+    assert.equal(shader.uniforms.u_object_info_color.value.b, 0x99 / 255);
+    assert.equal(shader.uniforms.u_object_info_location.value.x, 4);
+    assert.equal(shader.uniforms.u_object_info_location.value.y, 5);
+    assert.equal(shader.uniforms.u_object_info_location.value.z, 6);
+    assert.equal(shader.uniforms.u_object_info_material_index.value, 2);
+    assert.equal(typeof shader.uniforms.u_object_info_random.value, 'number');
+    assert.equal(typeof shader.uniforms.u_object_info_object_index.value, 'number');
+    assert.equal(rendererSetCalls.some(([name]) => name === 'u_object_info_color'), true);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialShaderGraph compiles Texture Coordinate World as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'texcoord', type: 'textureCoordinate', outputs: ['Generated', 'Normal', 'UV', 'Object', 'World', 'Camera', 'Window', 'Reflection'] }
+        ],
+        links: [
+            { from: 'texcoord', fromSocket: 'World', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-surface-texcoord-world',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphWorldPosition/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /varying vec3 vShaderGraphLocalPosition;/);
+    assert.match(shader.vertexShader, /varying vec3 vShaderGraphViewPosition;/);
+    assert.match(shader.vertexShader, /varying vec4 vShaderGraphClipPosition;/);
+    assert.match(shader.vertexShader, /vShaderGraphWorldPosition = shaderGraphWorldPosition\.xyz;/);
+    assert.match(shader.fragmentShader, /vShaderGraphWorldPosition/);
+});
+
+test('MaterialShaderGraph compiles Texture Coordinate Camera through Image Texture on Principled BSDF', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: mod.PRINCIPLED_BSDF_NODE_ID, type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'], baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1 },
+            { id: 'texcoord', type: 'textureCoordinate', outputs: ['Generated', 'Normal', 'UV', 'Object', 'World', 'Camera', 'Window', 'Reflection'] },
+            { id: 'image', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/test.png', tiling: [1, 1], offset: [0, 0] }
+        ],
+        links: [
+            { from: 'texcoord', fromSocket: 'Camera', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-texcoord-image-principled',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.outputValues.baseColor.kind, 'texture');
+    assert.equal(program.supported, true);
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.match(program.expressions.baseColor.code, /texture2D/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphViewPosition/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.fragmentShader, /texture2D/);
+    assert.match(shader.fragmentShader, /vShaderGraphViewPosition/);
+});
+
+test('MaterialShaderGraph compiles Camera Data View Vector as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'camera', type: 'cameraData', outputs: ['View Vector', 'View Z Depth', 'View Distance'] }
+        ],
+        links: [
+            { from: 'camera', fromSocket: 'View Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-camera-data-view-vector',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.match(program.expressions.baseColor.code, /normalize\( -vShaderGraphViewPosition \)/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /varying vec3 vShaderGraphViewPosition;/);
+    assert.match(shader.fragmentShader, /normalize\( -vShaderGraphViewPosition \)/);
+});
+
+test('MaterialShaderGraph compiles Camera Data View Z Depth as normalized unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'camera', type: 'cameraData', outputs: ['View Vector', 'View Z Depth', 'View Distance'] }
+        ],
+        links: [
+            { from: 'camera', fromSocket: 'View Z Depth', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-camera-data-view-z-depth',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'cameraData' && uniform.key === 'near'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'cameraData' && uniform.key === 'far'), true);
+    assert.match(program.expressions.baseColor.code, /u_camera_near/);
+    assert.match(program.expressions.baseColor.code, /u_camera_far/);
+    assert.match(program.expressions.baseColor.code, /clamp/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+    const updated = mod.updateMaterialShaderGraphCameraDataUniforms(material, { near: 2, far: 102 });
+
+    assert.equal(updated, true);
+    assert.equal(shader.uniforms.u_camera_near.value, 2);
+    assert.equal(shader.uniforms.u_camera_far.value, 102);
+    assert.match(shader.fragmentShader, /u_camera_near/);
+    assert.match(shader.fragmentShader, /u_camera_far/);
+});
+
+test('MaterialShaderGraph uses Camera Data View Distance as normalized ColorRamp factor', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'camera', type: 'cameraData', outputs: ['View Vector', 'View Z Depth', 'View Distance'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    hueInterpolation: 'Near',
+                    min: 0,
+                    max: 1,
+                    selectedIndex: 0,
+                    selectedStopId: 'stop-a',
+                    stops: [
+                        { id: 'stop-a', position: 0, color: '#000000', alpha: 1 },
+                        { id: 'stop-b', position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'camera', fromSocket: 'View Distance', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.helpers.includes('geometryData'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'cameraData' && uniform.key === 'near'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'cameraData' && uniform.key === 'far'), true);
+    assert.match(program.expressions.baseColor.code, /length\( vShaderGraphViewPosition \)/);
+    assert.match(program.expressions.baseColor.code, /u_camera_near/);
+    assert.match(program.expressions.baseColor.code, /u_camera_far/);
+});
+
 test('MaterialShaderGraph evaluates color adjustment nodes natively for constant colors', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const buildGraph = (node) => ({

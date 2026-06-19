@@ -53,6 +53,8 @@ import {
     clearMaterialShaderGraphGpuBackend,
     clearMaterialShaderGraphRuntimeUserData,
     getMaterialShaderGraphTexturePaths,
+    updateMaterialShaderGraphCameraDataUniforms,
+    updateMaterialShaderGraphObjectInfoUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
 } from '../shared/MaterialShaderGraph.js?v=28';
 
@@ -8809,6 +8811,7 @@ export class Engine {
                             mesh.castShadow = true;
                             mesh.receiveShadow = true;
                             this._ensureMaterialFaceOrientationRenderBinding(mesh);
+                            this._ensureShaderGraphObjectInfoRenderBinding(mesh);
                             group.add(mesh);
                         } else if (ext === 'fbx') {
                             await new Promise((resolve) => {
@@ -8822,6 +8825,7 @@ export class Engine {
                                             c.castShadow = true;
                                             c.receiveShadow = true;
                                             this._ensureMaterialFaceOrientationRenderBinding(c);
+                                            this._ensureShaderGraphObjectInfoRenderBinding(c);
                                         }
                                     });
                                     group.add(fbx);
@@ -9152,6 +9156,7 @@ export class Engine {
                 if (!node.isMesh || !node.material) return;
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
                 this._ensureMaterialFaceOrientationRenderBinding(node);
+                this._ensureShaderGraphObjectInfoRenderBinding(node);
             });
         };
         if (slots.length === 0) {
@@ -10717,6 +10722,23 @@ export class Engine {
         };
     }
 
+    _ensureShaderGraphObjectInfoRenderBinding(node) {
+        if (!node) return;
+        node.userData = node.userData || {};
+        if (node.userData._shaderGraphObjectInfoRenderBindingInstalled) return;
+
+        const previousOnBeforeMaterialDraw = typeof node.onBeforeMaterialDraw === 'function' ? node.onBeforeMaterialDraw : null;
+        node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
+        node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
+        node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+            updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
+            if (previousOnBeforeMaterialDraw) {
+                previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);
+            }
+        };
+    }
+
     _assignLayerSpriteFrameUniformBuffer(renderMaterial, spriteFrames, renderer = null, program = null) {
         if (!renderMaterial || !spriteFrames) return;
         renderMaterial.userData = renderMaterial.userData || {};
@@ -11073,6 +11095,7 @@ export class Engine {
                 binding.node.material = runtimeMaterial;
             }
             this._ensureMaterialFaceOrientationRenderBinding(binding.node);
+            this._ensureShaderGraphObjectInfoRenderBinding(binding.node);
             if (runtimeMaterial.customDepthMaterial) binding.node.customDepthMaterial = runtimeMaterial.customDepthMaterial;
             else if (binding.node.customDepthMaterial) delete binding.node.customDepthMaterial;
             if (runtimeMaterial.customDistanceMaterial) binding.node.customDistanceMaterial = runtimeMaterial.customDistanceMaterial;
@@ -15025,6 +15048,7 @@ export class Engine {
             this._applyNodeShadowStateFromMaterials(node);
             this._applyNodeRenderPriorityFromMaterials(node);
             this._ensureMaterialFaceOrientationRenderBinding(node);
+            this._ensureShaderGraphObjectInfoRenderBinding(node);
         });
 
         if (options.refreshLighting === true && syncedMaterials.size > 0 && typeof this.updateLighting === 'function') {
