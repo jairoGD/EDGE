@@ -2046,6 +2046,282 @@ test('MaterialShaderGraph applies procedural Base Color GPU backend to MeshBasic
     assert.equal(material.needsUpdate, true);
 });
 
+test('MaterialShaderGraph treats direct Surface RGB input as native unlit color', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'rgb', type: 'rgb', color: '#336699', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'rgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const material = {
+        uuid: 'mat-surface-unlit-rgb',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        emissive: makeTestColor(0, 0, 0),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, { compiledGraph: compiled });
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 0x33 / 255, g: 0x66 / 255, b: 0x99 / 255 });
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph routes direct Surface Image Texture to native unlit emissive map', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        name: 'albedo',
+        repeat: {
+            x: 1,
+            y: 1,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        },
+        offset: {
+            x: 0,
+            y: 0,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        }
+    };
+    const material = {
+        uuid: 'mat-surface-unlit-image',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [2, 3], offset: [0.1, 0.2], outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null,
+        emissiveMap: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    assert.equal(material.map, null);
+    assert.equal(material.emissiveMap, texture);
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 1, g: 1, b: 1 });
+    assert.equal(texture.repeat.x, 2);
+    assert.equal(texture.repeat.y, 3);
+    assert.equal(texture.offset.x, 0.1);
+    assert.equal(texture.offset.y, 0.2);
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph compiles direct Surface procedural color as unlit GPU program', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'checker', type: 'checkerTexture', colorA: '#ff0000', colorB: '#0000ff', scale: 4, outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'checker', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const program = mod.compileMaterialShaderGraphGpuProgram(mod.compileMaterialShaderGraph(graph));
+    const shader = {
+        uniforms: {},
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.match(program.expressions.baseColor.code, /mix\( u_checker_color_a, u_checker_color_b/);
+
+    const injected = mod.applyMaterialShaderGraphGpuBackend({
+        uuid: 'mat-surface-unlit-procedural',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    }, mod.compileMaterialShaderGraph(graph));
+
+    assert.equal(injected, true);
+    const material = {
+        uuid: 'mat-surface-unlit-procedural-compile',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+    assert.match(shader.fragmentShader, /gl_FragColor = vec4\( diffuseColor\.rgb \+ totalEmissiveRadiance, diffuseColor\.a \);/);
+});
+
+test('MaterialShaderGraph treats direct Surface Value input as grayscale unlit preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'value', type: 'value', value: 0.25, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'value', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const material = {
+        uuid: 'mat-surface-unlit-value',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        emissive: makeTestColor(0, 0, 0),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, { compiledGraph: compiled });
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(compiled.outputValues.baseColor.kind, 'color');
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 0.25, g: 0.25, b: 0.25 });
+    assert.equal(material.userData._shaderGraphGpuBackend, undefined);
+});
+
+test('MaterialShaderGraph previews direct Surface normal output through source texture', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const texture = {
+        isTexture: true,
+        name: 'normal',
+        repeat: {
+            x: 1,
+            y: 1,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        },
+        offset: {
+            x: 0,
+            y: 0,
+            set(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        }
+    };
+    const material = {
+        uuid: 'mat-surface-unlit-normal-preview',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/normal.png', tiling: [2, 2], offset: [0.25, 0.5], outputs: ['Color', 'Alpha'] },
+                    { id: 'normal', type: 'normalMap', strength: 0.75, outputs: ['Normal'] }
+                ],
+                links: [
+                    { from: 'image', fromSocket: 'Color', to: 'normal', toSocket: 'Color' },
+                    { from: 'normal', fromSocket: 'Normal', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        map: null,
+        emissiveMap: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+
+    assert.equal(material.map, null);
+    assert.equal(material.emissiveMap, texture);
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 1, g: 1, b: 1 });
+    assert.equal(texture.repeat.x, 2);
+    assert.equal(texture.repeat.y, 2);
+    assert.equal(texture.offset.x, 0.25);
+    assert.equal(texture.offset.y, 0.5);
+});
+
+test('MaterialShaderGraph compiles direct Surface UV output as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uv', type: 'textureCoordinate', outputs: ['UV', 'Generated'] }
+        ],
+        links: [
+            { from: 'uv', fromSocket: 'UV', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.match(program.expressions.baseColor.code, /vec3\( vUv, 0\.0 \)/);
+    assert.equal(program.usesUv, true);
+});
+
 test('MaterialShaderGraph evaluates color adjustment nodes natively for constant colors', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const buildGraph = (node) => ({

@@ -44,15 +44,15 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "ca79518f-8218-4acf-aa57-12e69768250b"
+        "5706a207-c4e8-468e-a765-a5126bce653a"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 0,
+          "x": -0.02477718507610427,
           "y": 0,
-          "z": 0
+          "z": -0.037869245812458985
         },
         "rotation": {
           "x": -1.5707963267948972,
@@ -99,7 +99,13 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/scripts/teste2.js",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [
         "Obstacle"
       ],
@@ -728,7 +734,7 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "0ee2d903-7ae9-4a32-b1c1-e9efbe1713dd"
+        "81c3a816-4f00-4ec5-aaa8-ab38b15c5c1a"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,

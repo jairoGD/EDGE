@@ -130,9 +130,9 @@ This example generates a functional inventory grid that is 100% plug-and-play. I
 
 ```js
 function start() {
-    // 1. Initialize persistent state
-    if (!State.inventory) {
-        State.inventory = [
+    // 1. Initialize persistent state using 'this' to persist across events
+    if (!this.inventory) {
+        this.inventory = [
             "Health Potion", "Empty", "Empty", "Empty", "Empty", "Empty"
         ];
     }
@@ -164,8 +164,8 @@ function start() {
     EDGE.setWidgetColor(grid, 'backgroundColor', '#111115');
     
     // 5. Populate the Grid with items from State
-    for(let i = 0; i < State.inventory.length; i++) {
-        const itemName = State.inventory[i];
+    for (let i = 0; i < this.inventory.length; i++) {
+        const itemName = this.inventory[i];
         const itemBtn = EDGE.createWidget({
             type: 'button', logicName: `inv_slot_${i}`,
             width: 100, height: 80,
@@ -195,33 +195,36 @@ function start() {
 function onGUIClick(guiEvent) {
     if (!guiEvent) return;
     
+    // Check if the event is specifically a 'click' to avoid double-triggering on 'released'
+    if (guiEvent.eventType !== 'click') return;
+
     // Handle Looting
     if (guiEvent.logicName === 'btn_loot_item') {
         // Find first empty slot
-        const emptyIndex = State.inventory.indexOf("Empty");
+        const emptyIndex = this.inventory.indexOf("Empty");
         if (emptyIndex !== -1) {
-            State.inventory[emptyIndex] = "Magic Sword"; // Add item
+            this.inventory[emptyIndex] = "Magic Sword"; // Add item
             
-            // Update the UI slot directly
+            // Update the UI slot directly using the slot logic name
             const slotLogicName = `inv_slot_${emptyIndex}`;
             EDGE.setWidgetText(slotLogicName, "Magic Sword");
             EDGE.setWidgetColor(slotLogicName, 'backgroundColor', '#3b475d');
-            EDGE.log("Looted a Magic Sword!");
+            console.log("Looted a Magic Sword!");
         } else {
-            EDGE.log("Inventory is full!");
+            console.log("Inventory is full!");
         }
     }
     
     // Handle Consuming/Equipping from slots
     if (guiEvent.logicName.startsWith('inv_slot_')) {
         const index = parseInt(guiEvent.logicName.replace('inv_slot_', ''), 10);
-        const clickedItem = State.inventory[index];
+        const clickedItem = this.inventory[index];
         
         if (clickedItem !== "Empty") {
-            EDGE.log(`Player used: ${clickedItem}`);
+            console.log(`Player used: ${clickedItem}`);
             
             // Clear the slot
-            State.inventory[index] = "Empty";
+            this.inventory[index] = "Empty";
             EDGE.setWidgetText(guiEvent.logicName, "Empty");
             EDGE.setWidgetColor(guiEvent.logicName, 'backgroundColor', '#222222');
         }
@@ -238,14 +241,14 @@ This example creates a fully plug-and-play charge bar without any external depen
 ```js
 function start() {
     // 1. Initialize logic state
-    if (State.chargeValue == null) State.chargeValue = 0;
+    if (this.chargeValue == null) this.chargeValue = 0;
 
     // 2. Create the Progress Bar widget
     const chargeBar = EDGE.createWidget({
         type: 'progress-bar', logicName: 'MagicChargeBar',
         x: 50, y: 50, width: 300, height: 30
     });
-    EDGE.setProgressBarWidgetPercent(chargeBar, State.chargeValue / 100);
+    EDGE.setProgressBarWidgetPercent(chargeBar, this.chargeValue / 100);
     EDGE.setWidgetColor(chargeBar, 'fillColor', '#8a2be2');
     EDGE.setWidgetColor(chargeBar, 'backgroundColor', '#2c3e50');
 
@@ -270,24 +273,27 @@ function start() {
 function onGUIClick(guiEvent) {
     if (!guiEvent) return;
     
+    // Only process 'click' events, ignore 'released' or 'pointerdown'
+    if (guiEvent.eventType !== 'click') return;
+    
     let changed = false;
 
     if (guiEvent.logicName === 'btn_charge') {
-        State.chargeValue += 10;
+        this.chargeValue += 10;
         changed = true;
     }
     
     if (guiEvent.logicName === 'btn_discharge') {
-        State.chargeValue -= 10;
+        this.chargeValue -= 10;
         changed = true;
     }
 
     if (changed) {
         // Clamp value between 0 and 100
-        State.chargeValue = Math.max(0, Math.min(100, State.chargeValue));
+        this.chargeValue = Math.max(0, Math.min(100, this.chargeValue));
         
         // Push the new value to the GUI Widget dynamically (value requires normalized 0.0 to 1.0)
-        EDGE.setProgressBarWidgetPercent('MagicChargeBar', State.chargeValue / 100);
+        EDGE.setProgressBarWidgetPercent('MagicChargeBar', this.chargeValue / 100);
     }
 }
 ```

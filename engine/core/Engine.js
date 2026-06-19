@@ -17339,10 +17339,18 @@ export class Engine {
             // Execute with scopeProxy as 'this'
             runner.call(scopeProxy, this.EDGE, gameObject, params.call);
 
-            // Capture start/update from the object scope
+            // Capture start/update and other lifecycle hooks from the object scope
             return {
                 start: typeof script._scope.start === 'function' ? script._scope.start : null,
-                update: typeof script._scope.update === 'function' ? script._scope.update : null
+                update: typeof script._scope.update === 'function' ? script._scope.update : null,
+                onMessage: typeof script._scope.onMessage === 'function' ? script._scope.onMessage : null,
+                onCollision: typeof script._scope.onCollision === 'function' ? script._scope.onCollision : null,
+                onCollisionEnter: typeof script._scope.onCollisionEnter === 'function' ? script._scope.onCollisionEnter : null,
+                onCollisionExit: typeof script._scope.onCollisionExit === 'function' ? script._scope.onCollisionExit : null,
+                onTrigger: typeof script._scope.onTrigger === 'function' ? script._scope.onTrigger : null,
+                onTriggerEnter: typeof script._scope.onTriggerEnter === 'function' ? script._scope.onTriggerEnter : null,
+                onTriggerExit: typeof script._scope.onTriggerExit === 'function' ? script._scope.onTriggerExit : null,
+                onGUIClick: typeof script._scope.onGUIClick === 'function' ? script._scope.onGUIClick : null
             };
         } catch (e) {
             console.error(`[EDGE Error] Script logic error in ${script.path}:`, e);

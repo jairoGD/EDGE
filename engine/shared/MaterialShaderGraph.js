@@ -26,7 +26,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 1;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 3;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -1040,6 +1040,40 @@ function coerceShaderGraphResult(result, targetKind) {
     return null;
 }
 
+function coerceShaderGraphSurfacePreviewResult(result) {
+    if (!result) return null;
+    if (
+        result.kind === 'color'
+        || result.kind === 'texture'
+        || result.kind === 'colorRampTexture'
+    ) {
+        return result;
+    }
+    if (result.kind === 'normalTexture' || result.kind === 'bumpTexture') {
+        const path = normalizeTexturePath(result.value);
+        if (!path) return null;
+        return {
+            kind: 'texture',
+            value: path,
+            channel: result.channel || 'Color',
+            nodeId: result.sourceNodeId || result.nodeId || '',
+            mapProp: result.sourceMapProp || result.mapProp || ''
+        };
+    }
+    if (result.kind === 'surface' && result.value) {
+        return (
+            coerceShaderGraphSurfacePreviewResult(result.value.baseColor)
+            || coerceShaderGraphSurfacePreviewResult(result.value.emissive)
+            || coerceShaderGraphSurfacePreviewResult(result.value.alpha)
+            || coerceShaderGraphSurfacePreviewResult(result.value.ao)
+            || coerceShaderGraphSurfacePreviewResult(result.value.roughness)
+            || coerceShaderGraphSurfacePreviewResult(result.value.metalness)
+            || coerceShaderGraphSurfacePreviewResult(result.value.normal)
+        );
+    }
+    return coerceShaderGraphResult(result, 'color');
+}
+
 function clampColorValue(color) {
     return {
         r: clamp01(color && color.r, 0),
@@ -1490,6 +1524,46 @@ function evaluateMaterialOutputInput(graph, inputSocket, context = null, outputK
     return result;
 }
 
+function evaluateMaterialSurfaceInfo(graph, context = null) {
+    const evaluationContext = context || createGraphEvaluationContext(graph);
+    const surfaceLink = findMaterialOutputLink(evaluationContext.graph, 'Surface');
+    if (!surfaceLink) return null;
+    const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
+    if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf') {
+        return {
+            mode: 'lit',
+            link: surfaceLink,
+            sourceNodeId: sourceNode.id
+        };
+    }
+    const surfaceResult = evaluateShaderNodeOutput(evaluationContext, surfaceLink.from, surfaceLink.fromSocket);
+    if (!surfaceResult) {
+        return {
+            mode: 'unlit',
+            link: surfaceLink,
+            sourceNodeId: surfaceLink.from,
+            result: null,
+            baseColor: null
+        };
+    }
+    if (surfaceResult.kind === 'surface') {
+        return {
+            mode: surfaceResult.value && surfaceResult.value.mode === 'unlit' ? 'unlit' : 'lit',
+            link: surfaceLink,
+            sourceNodeId: surfaceLink.from,
+            result: surfaceResult
+        };
+    }
+    const baseColor = coerceShaderGraphSurfacePreviewResult(surfaceResult);
+    return {
+        mode: 'unlit',
+        link: surfaceLink,
+        sourceNodeId: surfaceLink.from,
+        result: surfaceResult,
+        baseColor
+    };
+}
+
 function findMaterialOutputLink(graph, socketName) {
     return (graph && Array.isArray(graph.links) ? graph.links : []).find((entry) => (
         entry
@@ -1530,8 +1604,43 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
 
     const surfaceResult = evaluateShaderNodeOutput(evaluationContext, surfaceLink.from, surfaceLink.fromSocket);
     assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, surfaceLink);
-    if (!surfaceResult || surfaceResult.kind !== 'surface' || !surfaceResult.value) return null;
-    return surfaceResult.value[outputKey] || null;
+    if (surfaceResult && surfaceResult.kind === 'surface' && surfaceResult.value) {
+        return surfaceResult.value[outputKey] || null;
+    }
+    if (outputKey === 'baseColor') {
+        return coerceShaderGraphSurfacePreviewResult(surfaceResult);
+    }
+    return null;
+}
+
+function isMeshBasicMaterialLike(material) {
+    if (!material) return false;
+    return !!(
+        material.isMeshBasicMaterial
+        || String(material.type || '') === 'MeshBasicMaterial'
+    );
+}
+
+function applyNativeUnlitMaterialSurface(material, baseColorValue, THREERef) {
+    if (!material || !baseColorValue) return false;
+    const isBasicMaterial = isMeshBasicMaterialLike(material);
+    if (baseColorValue.kind === 'color') {
+        if (isBasicMaterial || material.emissive === undefined) {
+            return setMaterialColorProperty(material, 'color', baseColorValue.value, THREERef);
+        }
+        setMaterialColorProperty(material, 'color', '#000000', THREERef);
+        return setMaterialColorProperty(material, 'emissive', baseColorValue.value, THREERef);
+    }
+    if (baseColorValue.kind === 'texture' || baseColorValue.kind === 'colorRampTexture') {
+        if (isBasicMaterial || material.emissive === undefined) {
+            return setMaterialColorWhite(material, THREERef);
+        }
+        if (material.map && material.emissiveMap !== material.map) material.emissiveMap = material.map;
+        material.map = null;
+        setMaterialColorProperty(material, 'color', '#000000', THREERef);
+        return setMaterialColorProperty(material, 'emissive', '#ffffff', THREERef);
+    }
+    return false;
 }
 
 function setMaterialColorProperty(material, property, colorValue, THREERef) {
@@ -2586,7 +2695,15 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
 
 function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
     const graph = compiledGraph && compiledGraph.graph;
-    if (isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey)) return null;
+    const surfaceInfo = compiledGraph && compiledGraph.surfaceInfo;
+    const supportsDirectSurfaceUnlitGpu = !!(
+        outputKey === 'baseColor'
+        && surfaceInfo
+        && surfaceInfo.mode === 'unlit'
+        && surfaceInfo.link
+        && !isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey)
+    );
+    if (!supportsDirectSurfaceUnlitGpu && isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey)) return null;
     const context = createShaderGraphGpuExpressionContext(compiledGraph);
     let expression = null;
 
@@ -2600,16 +2717,22 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const principledSpec = getPrincipledOutputSpec(outputKey);
-        if (!sourceNode || normalizeShaderNodeType(sourceNode.type) !== 'principledBsdf' || !principledSpec || !principledSpec.uniformKey || !principledSpec.glslType) {
+        if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' && principledSpec && principledSpec.uniformKey && principledSpec.glslType) {
+            expression = getShaderGraphGpuInputExpression(
+                context,
+                sourceNode,
+                principledSpec.socket,
+                principledSpec.uniformKey,
+                principledSpec.glslType
+            );
+        } else if (supportsDirectSurfaceUnlitGpu && outputKey === 'baseColor') {
+            expression = coerceShaderGraphGpuExpression(
+                createShaderGraphGpuNodeExpression(context, surfaceLink.from, surfaceLink.fromSocket),
+                'vec3'
+            );
+        } else {
             return null;
         }
-        expression = getShaderGraphGpuInputExpression(
-            context,
-            sourceNode,
-            principledSpec.socket,
-            principledSpec.uniformKey,
-            principledSpec.glslType
-        );
     }
     if (!expression) return null;
     return { ...expression, outputKey };
@@ -2645,7 +2768,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         uniforms: uniforms.map((uniform) => [uniform.name, uniform.type]),
         helpers,
         helperDeclarations,
-        usesUv
+        usesUv,
+        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit'
     });
 
     return {
@@ -2656,7 +2780,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         helpers,
         helperDeclarations,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
-        usesUv
+        usesUv,
+        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit'
     };
 }
 
@@ -2888,6 +3013,31 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
             'alphamap_fragment',
             `diffuseColor.a = clamp( ${alpha.code}, 0.0, 1.0 );`
         );
+    }
+
+    if (program.surfaceMode === 'unlit') {
+        if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `gl_FragColor = vec4( diffuseColor.rgb + totalEmissiveRadiance, diffuseColor.a );
+#ifdef OPAQUE
+gl_FragColor.a = 1.0;
+#endif
+#ifdef USE_TRANSMISSION
+gl_FragColor.a *= material.transmissionAlpha;
+#endif`
+            );
+        } else if (shader.fragmentShader.includes('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+                'gl_FragColor = vec4( diffuseColor.rgb + totalEmissiveRadiance, diffuseColor.a );'
+            );
+        } else if (shader.fragmentShader.includes('gl_FragColor = diffuseColor;')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'gl_FragColor = diffuseColor;',
+                'gl_FragColor = vec4( diffuseColor.rgb + totalEmissiveRadiance, diffuseColor.a );'
+            );
+        }
     }
 
     return true;
@@ -3249,14 +3399,17 @@ function resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues) {
     return texturePaths;
 }
 
-function buildMaterialPatch(outputValues, texturePaths) {
+function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
     const values = outputValues || {};
     const patch = {
         colors: {},
         scalars: {},
         vectors: {},
         texturePaths: { ...(texturePaths || {}) },
-        generatedTextures: {}
+        generatedTextures: {},
+        renderState: {
+            surfaceMode: surfaceInfo && surfaceInfo.mode === 'unlit' ? 'unlit' : 'lit'
+        }
     };
     if (values.baseColor && values.baseColor.kind === 'color') patch.colors.color = values.baseColor.value;
     if (values.baseColor && values.baseColor.kind === 'texture') patch.colors.color = MATERIAL_OUTPUT_DEFAULTS.baseColor.value;
@@ -3472,6 +3625,7 @@ export function analyzeMaterialShaderGraph(source) {
     Object.keys(MATERIAL_OUTPUT_VALUE_SOCKETS).forEach((outputKey) => {
         outputValues[outputKey] = evaluateMaterialOutputValue(clonedGraph, outputKey, context);
     });
+    const surfaceInfo = evaluateMaterialSurfaceInfo(clonedGraph, context);
     const texturePaths = resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues);
     const outputDependencies = cloneOutputDependencies(context.outputDependencies);
     const topologySignature = JSON.stringify(createGraphSignatureObject(clonedGraph));
@@ -3487,7 +3641,8 @@ export function analyzeMaterialShaderGraph(source) {
         uniformLayoutSignature: uniformLayout.signature,
         texturePaths,
         outputValues,
-        materialPatch: buildMaterialPatch(outputValues, texturePaths),
+        surfaceInfo: surfaceInfo ? JSON.parse(JSON.stringify(surfaceInfo)) : null,
+        materialPatch: buildMaterialPatch(outputValues, texturePaths, surfaceInfo),
         uniformLayout,
         outputDependencies,
         diagnostics: cloneGraphDiagnostics(context.diagnostics)
@@ -3536,6 +3691,7 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
         ...cloneOutputDependencies(compiledGraph.outputDependencies),
         ...cloneOutputDependencies(context.outputDependencies)
     };
+    const surfaceInfo = evaluateMaterialSurfaceInfo(context.graph, context);
     const texturePaths = resolveMaterialShaderGraphTexturePaths(context.graph, outputValues);
     const uniformLayout = buildMaterialShaderGraphUniformLayout(context.graph, outputDependencies);
     const topologySignature = JSON.stringify(createGraphSignatureObject(context.graph));
@@ -3551,7 +3707,8 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
         uniformLayoutSignature: uniformLayout.signature,
         texturePaths,
         outputValues,
-        materialPatch: buildMaterialPatch(outputValues, texturePaths),
+        surfaceInfo: surfaceInfo ? JSON.parse(JSON.stringify(surfaceInfo)) : null,
+        materialPatch: buildMaterialPatch(outputValues, texturePaths, surfaceInfo),
         uniformLayout,
         outputDependencies,
         diagnostics: cloneGraphDiagnostics(context.diagnostics)
@@ -3569,7 +3726,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const THREERef = options.THREE || null;
     const markNeedsUpdate = options.markNeedsUpdate !== false;
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
-    const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths);
+    const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
     if (outputValuesUseGeneratedTexture(outputValues)) return false;
 
     setMaterialGraphDefaults(material, THREERef);
@@ -3602,6 +3759,10 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     } else if (material.alphaMap) {
         material.opacity = 1;
         material.transparent = true;
+    }
+
+    if (materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit') {
+        applyNativeUnlitMaterialSurface(material, outputValues.baseColor || null, THREERef);
     }
 
     if (markNeedsUpdate) material.needsUpdate = true;
@@ -3819,6 +3980,7 @@ export class MaterialGraphRuntime {
             uniformLayoutSignature: this.compiledGraph ? this.compiledGraph.uniformLayoutSignature : '',
             texturePaths: { ...((this.compiledGraph && this.compiledGraph.texturePaths) || {}) },
             outputValues: JSON.parse(JSON.stringify((this.compiledGraph && this.compiledGraph.outputValues) || {})),
+            surfaceInfo: JSON.parse(JSON.stringify((this.compiledGraph && this.compiledGraph.surfaceInfo) || null)),
             materialPatch: JSON.parse(JSON.stringify((this.compiledGraph && this.compiledGraph.materialPatch) || {})),
             uniformLayout: cloneUniformLayout(this.compiledGraph && this.compiledGraph.uniformLayout),
             outputDependencies: cloneOutputDependencies(this.compiledGraph && this.compiledGraph.outputDependencies),
@@ -3874,7 +4036,8 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     const nextTextures = new Set();
     const reusableGeneratedTextures = {};
     const outputValues = compiledGraph.outputValues || {};
-    const materialPatch = compiledGraph.materialPatch || buildMaterialPatch(outputValues, texturePaths);
+    const materialPatch = compiledGraph.materialPatch || buildMaterialPatch(outputValues, texturePaths, compiledGraph.surfaceInfo);
+    const surfaceMode = materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit' ? 'unlit' : 'lit';
     const gpuProgram = getMaterialShaderGraphGpuProgramForMaterial(material, compiledGraph, options);
     const gpuHandledOutputs = getMaterialShaderGraphGpuHandledOutputKeys(gpuProgram);
     const gpuHandledMapProps = getMaterialShaderGraphGpuHandledMapProps(gpuProgram);
@@ -4025,6 +4188,12 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     } else if (material.alphaMap) {
         material.opacity = 1;
         material.transparent = true;
+    }
+    if (surfaceMode === 'unlit' && !gpuHandledOutputs.has('baseColor')) {
+        const unlitApplied = applyNativeUnlitMaterialSurface(material, outputValues.baseColor || compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.baseColor || null, THREERef);
+        if (unlitApplied && material.emissiveMap && material.emissiveMap !== material.map) {
+            requiresMaterialProgramUpdate = true;
+        }
     }
     if (previousTransparent !== material.transparent) requiresMaterialProgramUpdate = true;
 
