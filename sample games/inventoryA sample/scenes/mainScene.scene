@@ -734,7 +734,7 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "111b5f22-6358-4f8d-a5f3-7fc0c4c72151"
+        "80326d43-ea27-4606-88b3-9747c8c7b365"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
@@ -753,6 +753,83 @@
           "x": 15.297736512228983,
           "y": 15.297736512228983,
           "z": 15.297736512228983
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "New Sphere",
+      "uuid": "b5aabbda-50d3-4d13-b40e-ab953ccb721e",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        null
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0.7319049487778977,
+          "y": 1.3212409489534762,
+          "z": -1.0221505850188626
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 2.368718202824867,
+          "y": 2.368718202824867,
+          "z": 2.368718202824867
         }
       },
       "physics": {

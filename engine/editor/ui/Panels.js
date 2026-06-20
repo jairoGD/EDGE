@@ -4545,6 +4545,63 @@ function createShaderEditorPanelContent(container, panel) {
             return root;
         }
 
+        if (control.kind === 'number' && control.uiWidget === 'slider') {
+            const row = document.createElement('div');
+            Object.assign(row.style, {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 1fr) 42px',
+                gap: '6px',
+                alignItems: 'center',
+                minWidth: '0'
+            });
+
+            const sliderEl = document.createElement('input');
+            sliderEl.type = 'range';
+            sliderEl.min = String(control.min ?? 0);
+            sliderEl.max = String(control.max ?? 1);
+            sliderEl.step = String(control.step || 0.01);
+            sliderEl.value = String(Number(node[control.key] ?? control.value ?? 0));
+            sliderEl.disabled = disabled;
+            Object.assign(sliderEl.style, {
+                width: '100%',
+                minWidth: '0',
+                accentColor: '#9b59b6',
+                cursor: disabled ? 'default' : 'pointer'
+            });
+            sliderEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            sliderEl.onfocus = () => { beforeEdit = snapshotGraph(); };
+            sliderEl.onpointerdown = () => { if (!beforeEdit) beforeEdit = snapshotGraph(); };
+
+            const valueLabel = document.createElement('div');
+            Object.assign(valueLabel.style, {
+                fontSize: '10px',
+                color: 'var(--editor-text-soft)',
+                textAlign: 'right',
+                fontFamily: 'monospace',
+                whiteSpace: 'nowrap'
+            });
+            const syncSliderLabel = () => {
+                const numericValue = Number(sliderEl.value) || 0;
+                valueLabel.textContent = numericValue.toFixed(2).replace(/\.?0+$/, '');
+            };
+            syncSliderLabel();
+
+            sliderEl.oninput = () => {
+                syncSliderLabel();
+                commit(Number(sliderEl.value) || 0);
+            };
+            sliderEl.onchange = () => {
+                syncSliderLabel();
+                commit(Number(sliderEl.value) || 0, beforeEdit || snapshotGraph());
+                beforeEdit = null;
+            };
+
+            row.appendChild(sliderEl);
+            row.appendChild(valueLabel);
+            root.appendChild(row);
+            return root;
+        }
+
         const input = createShaderLogicInput();
         input.type = control.kind === 'number' ? 'number' : 'text';
         if (control.kind === 'number') {

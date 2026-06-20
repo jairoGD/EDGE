@@ -49,6 +49,16 @@ const MATERIAL_OUTPUT_VALUE_SOCKETS = Object.freeze({
     alpha: 'Alpha'
 });
 
+const MATERIAL_SURFACE_OUTPUT_KEYS = Object.freeze([
+    'baseColor',
+    'normal',
+    'ao',
+    'roughness',
+    'metalness',
+    'emissive',
+    'alpha'
+]);
+
 const PRINCIPLED_BSDF_OUTPUT_SPECS = Object.freeze({
     baseColor: Object.freeze({ socket: 'Base Color', fallbackKind: 'color', fallbackValue: '#ffffff', uniformKey: 'baseColor', glslType: 'vec3' }),
     normal: Object.freeze({ socket: 'Normal', fallbackKind: null, fallbackValue: null, uniformKey: null, glslType: null }),
@@ -1006,6 +1016,77 @@ function makeSurfaceResult(value = {}) {
     return { kind: 'surface', value };
 }
 
+function createDefaultSurfaceOutputResult(outputKey) {
+    if (outputKey === 'baseColor') return makeColorResult(MATERIAL_OUTPUT_DEFAULTS.baseColor.value, '#ffffff');
+    if (outputKey === 'emissive') return makeColorResult(MATERIAL_OUTPUT_DEFAULTS.emissive.value, '#000000');
+    if (outputKey === 'roughness') return makeFloatResult(MATERIAL_OUTPUT_DEFAULTS.roughness.value, 1);
+    if (outputKey === 'metalness') return makeFloatResult(MATERIAL_OUTPUT_DEFAULTS.metalness.value, 0);
+    if (outputKey === 'alpha') return makeFloatResult(MATERIAL_OUTPUT_DEFAULTS.alpha.value, 1);
+    if (outputKey === 'ao') return makeFloatResult(1, 1);
+    return null;
+}
+
+function coerceShaderGraphResultToSurfaceValue(result) {
+    if (!result) return null;
+    if (result.kind === 'surface' && result.value) return result.value;
+    const preview = coerceShaderGraphSurfacePreviewResult(result);
+    if (!preview) return null;
+    return {
+        mode: 'unlit',
+        baseColor: preview
+    };
+}
+
+function mixSurfaceChannelResults(outputKey, mode, valueA, valueB, factor) {
+    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    if (normalizeShaderBlendMode(mode) === 'Mix') {
+        if (t <= 0) return valueA;
+        if (t >= 1) return valueB;
+    }
+    if (!valueA && !valueB) return null;
+    if (!valueA) return valueB;
+    if (!valueB) return valueA;
+
+    if (valueA.kind === 'color' && valueB.kind === 'color') {
+        return {
+            kind: 'color',
+            value: blendColorValues(mode, valueA.value, valueB.value, t)
+        };
+    }
+    if (valueA.kind === 'float' && valueB.kind === 'float') {
+        return makeFloatResult(
+            blendScalarValues(mode, getFloatResultValue(valueA, 0), getFloatResultValue(valueB, 0), t),
+            0
+        );
+    }
+    if (outputKey === 'normal') {
+        return t < 0.5 ? valueA : valueB;
+    }
+    return null;
+}
+
+function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
+    const surfaceValueA = surfaceA || {};
+    const surfaceValueB = surfaceB || {};
+    const mixed = {
+        mode: (
+            String(surfaceValueA.mode || 'lit') === 'unlit'
+            && String(surfaceValueB.mode || 'lit') === 'unlit'
+        ) ? 'unlit' : 'lit'
+    };
+    MATERIAL_SURFACE_OUTPUT_KEYS.forEach((outputKey) => {
+        const mixedValue = mixSurfaceChannelResults(
+            outputKey,
+            mode,
+            surfaceValueA[outputKey] || createDefaultSurfaceOutputResult(outputKey),
+            surfaceValueB[outputKey] || createDefaultSurfaceOutputResult(outputKey),
+            factor
+        );
+        if (mixedValue) mixed[outputKey] = mixedValue;
+    });
+    return mixed;
+}
+
 function getLinkedInputState(context, node, inputSocket, fallbackResult) {
     const link = context.links.find((entry) => (
         entry
@@ -1042,11 +1123,47 @@ function allInputStatesResolved(...states) {
 }
 
 function mixColors(colorA, colorB, factor) {
-    const t = clamp01(factor, 0);
+    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
     return {
         r: colorA.r + (colorB.r - colorA.r) * t,
         g: colorA.g + (colorB.g - colorA.g) * t,
         b: colorA.b + (colorB.b - colorA.b) * t
+    };
+}
+
+function normalizeShaderBlendMode(mode) {
+    const normalized = String(mode || 'Mix').trim();
+    const allowedModes = new Set(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
+    return allowedModes.has(normalized) ? normalized : 'Mix';
+}
+
+function blendOverlayScalar(a, b) {
+    return a < 0.5 ? 2 * a * b : 1 - 2 * (1 - a) * (1 - b);
+}
+
+function blendScalarValues(mode, valueA, valueB, factor) {
+    const a = Number.isFinite(Number(valueA)) ? Number(valueA) : 0;
+    const b = Number.isFinite(Number(valueB)) ? Number(valueB) : 0;
+    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    const blendMode = normalizeShaderBlendMode(mode);
+    let blended = b;
+    if (blendMode === 'Add') blended = a + b;
+    else if (blendMode === 'Multiply') blended = a * b;
+    else if (blendMode === 'Screen') blended = 1 - (1 - a) * (1 - b);
+    else if (blendMode === 'Overlay') blended = blendOverlayScalar(a, b);
+    else if (blendMode === 'Subtract') blended = a - b;
+    else if (blendMode === 'Divide') blended = a / (Math.abs(b) > 0.000001 ? b : (b < 0 ? -0.000001 : 0.000001));
+    else if (blendMode === 'Difference') blended = Math.abs(a - b);
+    else if (blendMode === 'Darken') blended = Math.min(a, b);
+    else if (blendMode === 'Lighten') blended = Math.max(a, b);
+    return a + (blended - a) * t;
+}
+
+function blendColorValues(mode, colorA, colorB, factor) {
+    return {
+        r: blendScalarValues(mode, colorA.r, colorB.r, factor),
+        g: blendScalarValues(mode, colorA.g, colorB.g, factor),
+        b: blendScalarValues(mode, colorA.b, colorB.b, factor)
     };
 }
 
@@ -1116,6 +1233,76 @@ function clampColorValue(color) {
         g: clamp01(color && color.g, 0),
         b: clamp01(color && color.b, 0)
     };
+}
+
+function normalizeFloatCurvePoints(curveValue) {
+    const rawPoints = [];
+    if (Array.isArray(curveValue)) {
+        curveValue.forEach((entry) => {
+            if (Array.isArray(entry) && entry.length >= 2) {
+                rawPoints.push([entry[0], entry[1]]);
+                return;
+            }
+            if (entry && typeof entry === 'object') {
+                rawPoints.push([entry.x, entry.y]);
+            }
+        });
+    } else {
+        String(curveValue || '0,0;1,1')
+            .split(';')
+            .map((entry) => entry.trim())
+            .filter(Boolean)
+            .forEach((entry) => {
+                const values = entry.split(',').map((value) => Number(value.trim()));
+                if (values.length >= 2) rawPoints.push([values[0], values[1]]);
+            });
+    }
+
+    const points = rawPoints
+        .map(([x, y]) => ({ x: Number(x), y: Number(y) }))
+        .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+        .sort((a, b) => a.x - b.x);
+
+    if (points.length === 0) {
+        return [
+            { x: 0, y: 0 },
+            { x: 1, y: 1 }
+        ];
+    }
+
+    const deduped = [];
+    points.forEach((point) => {
+        const previous = deduped[deduped.length - 1];
+        if (previous && Math.abs(previous.x - point.x) < 0.000001) previous.y = point.y;
+        else deduped.push({ x: point.x, y: point.y });
+    });
+
+    if (deduped.length === 1) {
+        const point = deduped[0];
+        deduped.push({ x: point.x + 1, y: point.y });
+    }
+
+    return deduped;
+}
+
+function evaluateFloatCurve(points, inputValue) {
+    const curvePoints = normalizeFloatCurvePoints(points);
+    const value = Number(inputValue);
+    if (!Number.isFinite(value)) return curvePoints[0].y;
+    if (value <= curvePoints[0].x) return curvePoints[0].y;
+    if (value >= curvePoints[curvePoints.length - 1].x) return curvePoints[curvePoints.length - 1].y;
+
+    for (let index = 0; index < curvePoints.length - 1; index += 1) {
+        const start = curvePoints[index];
+        const end = curvePoints[index + 1];
+        if (value < start.x || value > end.x) continue;
+        const range = end.x - start.x;
+        if (Math.abs(range) < 0.000001) return end.y;
+        const t = (value - start.x) / range;
+        return start.y + (end.y - start.y) * t;
+    }
+
+    return curvePoints[curvePoints.length - 1].y;
 }
 
 function adjustHueSaturationColor(color, hue = 0.5, saturation = 1, value = 1, factor = 1) {
@@ -1291,6 +1478,20 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'mixShader' && socket === 'Shader') {
+            const factor = getLinkedInputValue(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
+            const shaderA = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader A', null));
+            const shaderB = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader B', null));
+            result = makeSurfaceResult(
+                mixShaderSurfaceValues(
+                    shaderA,
+                    shaderB,
+                    getFloatResultValue(factor, Number(node.factor) || 0.5),
+                    normalizeShaderBlendMode(node.mode)
+                )
+            );
+        }
+
         if (!result && type === 'mixColor' && socket === 'Color') {
             const factorState = getLinkedInputState(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
             const colorAState = getLinkedInputState(context, node, 'Color A', makeColorResult(node.colorA, '#ffffff'));
@@ -1299,7 +1500,15 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             const colorA = coerceShaderGraphResult(getResolvedInputStateValue(colorAState), 'color');
             const colorB = coerceShaderGraphResult(getResolvedInputStateValue(colorBState), 'color');
             if (colorA && colorA.kind === 'color' && colorB && colorB.kind === 'color') {
-                result = { kind: 'color', value: mixColors(colorA.value, colorB.value, factor && factor.value) };
+                result = {
+                    kind: 'color',
+                    value: blendColorValues(
+                        normalizeShaderBlendMode(node.mode),
+                        colorA.value,
+                        colorB.value,
+                        factor && factor.value
+                    )
+                };
             }
         }
 
@@ -1462,6 +1671,13 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             const max = getLinkedInputState(context, node, 'Max', makeFloatResult(node.max, 1));
             if ([value, min, max].every((entry) => entry.value && entry.value.kind === 'float')) {
                 result = makeFloatResult(clampRangeValue(value.value.value, min.value.value, max.value.value), 0);
+            }
+        }
+
+        if (!result && type === 'floatCurve' && socket === 'Value') {
+            const factor = getLinkedInputState(context, node, 'Factor', makeFloatResult(0, 0));
+            if (factor.value && factor.value.kind === 'float') {
+                result = makeFloatResult(evaluateFloatCurve(node.curve, factor.value.value), 0);
             }
         }
 
@@ -1757,9 +1973,14 @@ function normalizeSignatureNode(node) {
     };
     if (type === 'math') signature.operation = String(node.operation || 'Add');
     if (type === 'mixColor') signature.mode = String(node.mode || 'Mix');
+    if (type === 'mixShader') signature.mode = String(node.mode || 'Mix');
     if (type === 'mapRange') {
         signature.mode = String(node.mode || 'Linear');
         signature.clamp = node.clamp !== false;
+    }
+    if (type === 'floatCurve') {
+        signature.curve = normalizeFloatCurvePoints(node.curve)
+            .map((point) => [Number(point.x.toFixed(6)), Number(point.y.toFixed(6))]);
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
     if (type === 'gradientTexture') signature.gradientType = String(node.gradientType || 'Linear');
@@ -2046,7 +2267,9 @@ function createShaderGraphGpuExpressionContext(compiledGraph) {
         links: Array.isArray(graph.links) ? graph.links : [],
         uniformLayout: compiledGraph && compiledGraph.uniformLayout ? compiledGraph.uniformLayout : {},
         cache: new Map(),
-        stack: []
+        stack: [],
+        surfaceCache: new Map(),
+        surfaceStack: []
     };
 }
 
@@ -2066,6 +2289,101 @@ function createShaderGraphUniformExpression(context, node, key, glslType) {
         code: uniform.name,
         uniforms: [uniform]
     };
+}
+
+function getMaterialSurfaceOutputGlslType(outputKey) {
+    if (outputKey === 'baseColor' || outputKey === 'emissive') return 'vec3';
+    if (outputKey === 'roughness' || outputKey === 'metalness' || outputKey === 'alpha' || outputKey === 'ao') return 'float';
+    return null;
+}
+
+function createShaderGraphDefaultOutputExpression(outputKey) {
+    const glslType = getMaterialSurfaceOutputGlslType(outputKey);
+    const fallback = createDefaultSurfaceOutputResult(outputKey);
+    if (!glslType || !fallback) return null;
+    if (glslType === 'vec3' && fallback.kind === 'color') {
+        return {
+            glslType: 'vec3',
+            code: formatGlslVec3(fallback.value),
+            uniforms: []
+        };
+    }
+    if (glslType === 'float' && fallback.kind === 'float') {
+        return {
+            glslType: 'float',
+            code: formatGlslFloat(fallback.value, 0),
+            uniforms: []
+        };
+    }
+    return null;
+}
+
+function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, outputKey) {
+    const link = getShaderGraphInputLink(context, node, inputSocket);
+    if (!link) return createShaderGraphDefaultOutputExpression(outputKey);
+    const sourceNode = context.nodesById.get(link.from);
+    const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
+    if (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader') {
+        return createShaderGraphGpuSurfaceComponentExpression(context, link.from, outputKey);
+    }
+    if (outputKey === 'baseColor') {
+        return coerceShaderGraphGpuExpression(createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket), 'vec3')
+            || createShaderGraphDefaultOutputExpression(outputKey);
+    }
+    return createShaderGraphDefaultOutputExpression(outputKey);
+}
+
+function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputKey) {
+    const cacheKey = `${nodeId}:${outputKey}`;
+    if (context.surfaceCache && context.surfaceCache.has(cacheKey)) return context.surfaceCache.get(cacheKey);
+    if (context.surfaceStack && context.surfaceStack.includes(cacheKey)) return null;
+    if (context.surfaceStack) context.surfaceStack.push(cacheKey);
+    let expression = null;
+    try {
+        const node = context.nodesById.get(nodeId);
+        if (!node) return null;
+        const type = normalizeShaderNodeType(node.type);
+        if (type === 'principledBsdf') {
+            const spec = getPrincipledOutputSpec(outputKey);
+            if (!spec || !spec.uniformKey || !spec.glslType) return null;
+            expression = getShaderGraphGpuInputExpression(
+                context,
+                node,
+                spec.socket,
+                spec.uniformKey,
+                spec.glslType
+            );
+        } else if (type === 'mixShader') {
+            const glslType = getMaterialSurfaceOutputGlslType(outputKey);
+            const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.factor, 0.5), uniforms: [] };
+            let shaderA = createShaderGraphGpuSurfaceInputExpression(context, node, 'Shader A', outputKey);
+            let shaderB = createShaderGraphGpuSurfaceInputExpression(context, node, 'Shader B', outputKey);
+            if (!shaderA && !shaderB) return null;
+            if (!shaderA) shaderA = createShaderGraphDefaultOutputExpression(outputKey);
+            if (!shaderB) shaderB = createShaderGraphDefaultOutputExpression(outputKey);
+            if (glslType && shaderA && shaderB) {
+                expression = {
+                    glslType,
+                    code: createShaderGraphBlendExpressionCode(
+                        node.mode,
+                        shaderA.code,
+                        shaderB.code,
+                        factor.code,
+                        glslType
+                    ),
+                    uniforms: mergeShaderGraphGpuUniforms(shaderA, shaderB, factor),
+                    helpers: mergeShaderGraphGpuHelpers(shaderA, shaderB, factor),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(shaderA, shaderB, factor),
+                    usesUv: mergeShaderGraphGpuUsesUv(shaderA, shaderB, factor)
+                };
+            }
+        }
+        if (context.surfaceCache) context.surfaceCache.set(cacheKey, expression);
+        return expression;
+    } finally {
+        if (context.surfaceStack) context.surfaceStack.pop();
+    }
 }
 
 function createShaderGraphUvExpression() {
@@ -2366,6 +2684,21 @@ function createShaderGraphClampExpressionCode(value, min, max) {
     return `clamp( ${value.code}, min( ${min.code}, ${max.code} ), max( ${min.code}, ${max.code} ) )`;
 }
 
+function createShaderGraphFloatCurveExpressionCode(points, factorCode) {
+    const curvePoints = normalizeFloatCurvePoints(points);
+    if (curvePoints.length === 0) return '0.0';
+    let code = formatGlslFloat(curvePoints[curvePoints.length - 1].y, 0);
+    for (let index = curvePoints.length - 2; index >= 0; index -= 1) {
+        const start = curvePoints[index];
+        const end = curvePoints[index + 1];
+        const range = Math.max(0.000001, end.x - start.x);
+        const tCode = `clamp( ( ${factorCode} - ${formatGlslFloat(start.x, 0)} ) / ${formatGlslFloat(range, 1)}, 0.0, 1.0 )`;
+        const segmentCode = `mix( ${formatGlslFloat(start.y, 0)}, ${formatGlslFloat(end.y, 0)}, ${tCode} )`;
+        code = `( ${factorCode} <= ${formatGlslFloat(end.x, 0)} ? ${segmentCode} : ${code} )`;
+    }
+    return `( ${factorCode} <= ${formatGlslFloat(curvePoints[0].x, 0)} ? ${formatGlslFloat(curvePoints[0].y, 0)} : ${code} )`;
+}
+
 function createShaderGraphSeparateColorExpressionCode(color, mode = 'RGB', socketName = '') {
     const index = getColorComponentSocketIndex(socketName);
     if (mode === 'HSV') return `shaderGraphRgbToHsv( clamp( ${color.code}, 0.0, 1.0 ) ).${['x', 'y', 'z'][index]}`;
@@ -2542,18 +2875,32 @@ ${returnType} ${functionName}( float factor ) {
 }
 
 function createShaderGraphMixColorExpressionCode(mode, colorA, colorB, factor) {
-    const a = colorA.code;
-    const b = colorB.code;
-    const f = `clamp( ${factor.code}, 0.0, 1.0 )`;
-    if (mode === 'Add') return `mix( ${a}, ${a} + ${b}, ${f} )`;
-    if (mode === 'Multiply') return `mix( ${a}, ${a} * ${b}, ${f} )`;
-    if (mode === 'Screen') return `mix( ${a}, 1.0 - ( 1.0 - ${a} ) * ( 1.0 - ${b} ), ${f} )`;
-    if (mode === 'Subtract') return `mix( ${a}, ${a} - ${b}, ${f} )`;
-    if (mode === 'Divide') return `mix( ${a}, ${a} / max( ${b}, vec3( 0.000001 ) ), ${f} )`;
-    if (mode === 'Difference') return `mix( ${a}, abs( ${a} - ${b} ), ${f} )`;
-    if (mode === 'Darken') return `mix( ${a}, min( ${a}, ${b} ), ${f} )`;
-    if (mode === 'Lighten') return `mix( ${a}, max( ${a}, ${b} ), ${f} )`;
-    return `mix( ${a}, ${b}, ${f} )`;
+    return createShaderGraphBlendExpressionCode(mode, colorA.code, colorB.code, factor.code, 'vec3');
+}
+
+function createShaderGraphBlendExpressionCode(mode, valueA, valueB, factorCode, glslType = 'vec3') {
+    const blendMode = normalizeShaderBlendMode(mode);
+    const one = glslType === 'float' ? '1.0' : `${glslType}( 1.0 )`;
+    const two = glslType === 'float' ? '2.0' : `${glslType}( 2.0 )`;
+    const epsilon = glslType === 'float' ? '0.000001' : `${glslType}( 0.000001 )`;
+    const half = glslType === 'float' ? '0.5' : `${glslType}( 0.5 )`;
+    const minValue = glslType === 'float' ? `min( ${valueA}, ${valueB} )` : `min( ${valueA}, ${valueB} )`;
+    const maxValue = glslType === 'float' ? `max( ${valueA}, ${valueB} )` : `max( ${valueA}, ${valueB} )`;
+    const overlay = glslType === 'float'
+        ? `mix( ${two} * ${valueA} * ${valueB}, ${one} - ${two} * ( ${one} - ${valueA} ) * ( ${one} - ${valueB} ), step( 0.5, ${valueA} ) )`
+        : `mix( ${two} * ${valueA} * ${valueB}, ${one} - ${two} * ( ${one} - ${valueA} ) * ( ${one} - ${valueB} ), step( ${half}, ${valueA} ) )`;
+
+    let blended = valueB;
+    if (blendMode === 'Add') blended = `( ${valueA} + ${valueB} )`;
+    else if (blendMode === 'Multiply') blended = `( ${valueA} * ${valueB} )`;
+    else if (blendMode === 'Screen') blended = `( ${one} - ( ${one} - ${valueA} ) * ( ${one} - ${valueB} ) )`;
+    else if (blendMode === 'Overlay') blended = overlay;
+    else if (blendMode === 'Subtract') blended = `( ${valueA} - ${valueB} )`;
+    else if (blendMode === 'Divide') blended = `( ${valueA} / max( abs( ${valueB} ), ${epsilon} ) )`;
+    else if (blendMode === 'Difference') blended = `abs( ${valueA} - ${valueB} )`;
+    else if (blendMode === 'Darken') blended = minValue;
+    else if (blendMode === 'Lighten') blended = maxValue;
+    return `( ${valueA} + ( ${blended} - ${valueA} ) * ${factorCode} )`;
 }
 
 function createShaderGraphHueSaturationExpressionCode(color, hue, saturation, value, factor) {
@@ -3012,6 +3359,16 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     usesUv: mergeShaderGraphGpuUsesUv(value, min, max)
                 };
             }
+        } else if (type === 'floatCurve' && socket === 'Value') {
+            const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float') || { glslType: 'float', code: '0.0', uniforms: [] };
+            expression = {
+                glslType: 'float',
+                code: createShaderGraphFloatCurveExpressionCode(node.curve, factor.code),
+                uniforms: mergeShaderGraphGpuUniforms(factor),
+                helpers: mergeShaderGraphGpuHelpers(factor),
+                helperDeclarations: mergeShaderGraphGpuHelperDeclarations(factor),
+                usesUv: mergeShaderGraphGpuUsesUv(factor)
+            };
         } else if (type === 'rgbToBw' && socket === 'Value') {
             const color = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3') || { glslType: 'vec3', code: 'vec3( 1.0 )', uniforms: [] };
             expression = {
@@ -3260,15 +3617,9 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         const surfaceLink = findMaterialOutputLink(graph, 'Surface');
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
-        const principledSpec = getPrincipledOutputSpec(outputKey);
-        if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' && principledSpec && principledSpec.uniformKey && principledSpec.glslType) {
-            expression = getShaderGraphGpuInputExpression(
-                context,
-                sourceNode,
-                principledSpec.socket,
-                principledSpec.uniformKey,
-                principledSpec.glslType
-            );
+        const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+            expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
         } else if (supportsDirectSurfaceUnlitGpu && outputKey === 'baseColor') {
             expression = coerceShaderGraphGpuExpression(
                 createShaderGraphGpuNodeExpression(context, surfaceLink.from, surfaceLink.fromSocket),
@@ -4325,6 +4676,11 @@ function getNodeUniformSpecs(node) {
             { key: 'mortarColor', type: 'color3', value: parseColorValue(node.mortarColor, '#2a2a2a') },
             { key: 'scale', type: 'float', value: Number.isFinite(Number(node.scale)) ? Number(node.scale) : 5 },
             { key: 'mortarSize', type: 'float', value: Number.isFinite(Number(node.mortarSize)) ? Number(node.mortarSize) : 0.02 }
+        ];
+    }
+    if (type === 'mixShader') {
+        return [
+            { key: 'factor', type: 'float', value: Number.isFinite(Number(node.factor)) ? Number(node.factor) : 0.5 }
         ];
     }
     if (type === 'mixColor') {

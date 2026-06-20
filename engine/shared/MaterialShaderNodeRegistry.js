@@ -7,6 +7,7 @@ const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind
 const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
 const checkbox = (key, label, value = false) => Object.freeze({ key, label, kind: 'checkbox', value });
 const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
+const SHADER_BLEND_MODES = Object.freeze(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
 const ramp = (key = 'colorRamp', label = 'Color Ramp') => Object.freeze({
     key,
     label,
@@ -58,17 +59,10 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
         number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 260, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
-    node('toonShader', 'Shader', 'Toon Shader', 'Stylized lighting with flat shadow bands.', ['Color', 'Shadow Color', 'Threshold', 'Smoothness', 'Specular', 'Specular Color'], ['BSDF'], [
-        color('color', 'Color', '#ffffff'),
-        color('shadowColor', 'Shadow Color', '#242424'),
-        number('threshold', 'Threshold', 0.5, { min: 0, max: 1, step: 0.01 }),
-        number('smoothness', 'Smoothness', 0.05, { min: 0, max: 1, step: 0.01 }),
-        number('specular', 'Specular', 0.2, { min: 0, max: 1, step: 0.01 }),
-        color('specularColor', 'Specular Color', '#ffffff')
-    ]),
-    node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with a 0-1 factor.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
-        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01 })
-    ]),
+    node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with blend modes and a factor control.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
+        select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
+        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })
+    ], { width: 310 }),
     node('addShader', 'Shader', 'Add Shader', 'Add two shader branches together.', ['Shader A', 'Shader B'], ['Shader']),
 
     node('imageTexture', 'Texture', 'Image Texture', 'Sample an image texture and output color, alpha, and channels.', ['Vector', 'Tiling', 'Offset'], ['Color', 'Alpha', 'R', 'G', 'B'], [
@@ -124,7 +118,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('cameraData', 'Input', 'Camera Data', 'Read data related to the active camera.', [], ['View Vector', 'View Z Depth', 'View Distance']),
 
     node('mixColor', 'Color', 'Mix Color', 'Blend two colors with common blend modes.', ['Factor', 'Color A', 'Color B'], ['Color'], [
-        select('mode', 'Mode', 'Mix', ['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']),
+        select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01 }),
         color('colorA', 'Color A', '#ffffff'),
         color('colorB', 'Color B', '#000000')
