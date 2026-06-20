@@ -187,26 +187,7 @@ export function createProjectAssetHotReloadController(options = {}) {
             }
         }
 
-        const visitLayerTree = (nodes) => {
-            if (!Array.isArray(nodes)) return false;
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                if (!node || typeof node !== 'object') continue;
-
-                if (compareAssetPath(node.path)) return true;
-                if (compareAssetPath(node.maskPath)) return true;
-                if (compareAssetPath(node.displacementPath)) return true;
-
-                if (visitLayerTree(node.children)) return true;
-            }
-            return false;
-        };
-
-        const textureLayers = material.userData && Array.isArray(material.userData.textureLayers)
-            ? material.userData.textureLayers
-            : [];
-
-        return visitLayerTree(textureLayers);
+        return false;
     }
 
     async function refreshMaterialPaths(engine, absoluteMaterialPaths = []) {

@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createDefaultTextureLayer } from '../../shared/TextureLayerTree.js?v=1';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=28';
 
 export function createPrefabViewportDropController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -268,7 +268,10 @@ export function createPrefabViewportDropController(options = {}) {
 
         const materialAbsolutePath = await allocateUniqueMaterialPath(materialsDirectory, desiredMaterialName);
         const materialAssetPath = toRelativeAssetPath(materialAbsolutePath);
-        const textureLayer = createDefaultTextureLayer({ path: textureAssetPath });
+        const shaderGraph = createMaterialShaderGraphFromTexturePaths(
+            { map: textureAssetPath },
+            { roughness: 0.5, metalness: 0, alpha: 1 }
+        );
 
         const materialPayload = {
             metadata: { version: 4.5, type: 'Material', generator: 'Material.toJSON' },
@@ -280,9 +283,14 @@ export function createPrefabViewportDropController(options = {}) {
             metalness: 0,
             emissive: 0,
             side: 0,
-            textureLayers: [textureLayer],
-            layerTransparencyMode: 'classic',
-            renderPriority: 0
+            map: textureAssetPath,
+            renderPriority: 0,
+            userData: {
+                standardTexturePaths: {
+                    map: textureAssetPath
+                },
+                shaderGraph
+            }
         };
 
         const saveResponse = await windowRef.fetch('/api/save', {

@@ -737,109 +737,7 @@ export function createProjectImportController(options = {}) {
                 json[propName] = normalizePath(value);
             }
         }
-        if (options.convertStandardMapsToTextureLayers) {
-            const generatedLayerTree = buildLayerTreeFromStandardMaterialMaps(json, material);
-            if (generatedLayerTree.length > 0) {
-                json.textureLayerTree = generatedLayerTree;
-                json.textureLayers = generatedLayerTree;
-                json.userData.textureLayers = generatedLayerTree;
-                json.userData.importedTextureLayers = true;
-                json.userData.importedTextureLayersVersion = 2;
-
-                // Prevent double contribution (base map + same map in layers).
-                const hasLayerWithPath = (pathValue) => generatedLayerTree.some((layer) =>
-                    layer && typeof layer.path === 'string' && layer.path === normalizePath(pathValue)
-                );
-                if (hasLayerWithPath(json.map)) delete json.map;
-                if (hasLayerWithPath(json.normalMap)) {
-                    delete json.normalMap;
-                    delete json.normalScale;
-                }
-                if (hasLayerWithPath(json.emissiveMap)) delete json.emissiveMap;
-                if (hasLayerWithPath(json.alphaMap)) delete json.alphaMap;
-            }
-        }
         return json;
-    }
-
-    function clamp01(value, fallback = 1) {
-        const numeric = Number(value);
-        if (!Number.isFinite(numeric)) return Math.min(Math.max(Number(fallback) || 0, 0), 1);
-        return Math.min(Math.max(numeric, 0), 1);
-    }
-
-    function buildLayerTreeFromStandardMaterialMaps(materialJson, materialInstance) {
-        const source = materialJson || {};
-        const userDataLayers = source && source.userData && Array.isArray(source.userData.textureLayers)
-            ? source.userData.textureLayers
-            : null;
-        const rootLayers = Array.isArray(source.textureLayerTree)
-            ? source.textureLayerTree
-            : (Array.isArray(source.textureLayers) ? source.textureLayers : null);
-
-        if ((rootLayers && rootLayers.length) || (userDataLayers && userDataLayers.length)) {
-            return [];
-        }
-
-        const normalizedPath = (value) => {
-            if (typeof value !== 'string') return '';
-            const next = normalizePath(value);
-            return next.trim();
-        };
-
-        const baseColorPath = normalizedPath(source.map);
-        const normalPath = normalizedPath(source.normalMap);
-        const alphaPath = normalizedPath(source.alphaMap);
-
-        // Only auto-convert to layer workflow when we have a color texture map.
-        // Converting materials that only contain utility maps (normal/alpha) can
-        // result in "white" looking output and confusing inspector behavior.
-        if (!baseColorPath) {
-            return [];
-        }
-
-        const layers = [{
-            name: 'Base Color',
-            path: baseColorPath,
-            sourceType: 0,
-            blendMode: 0,
-            opacity: 1,
-            useAlpha: true
-        }];
-
-        if (normalPath) {
-            const normalScaleX = Number(
-                source.normalScale && Array.isArray(source.normalScale) ? source.normalScale[0] : materialInstance?.normalScale?.x
-            );
-            const normalStrength = clamp01(Math.abs(normalScaleX), 1);
-            layers.push({
-                name: 'Normal',
-                path: normalPath,
-                sourceType: 0,
-                blendMode: 5,
-                opacity: normalStrength,
-                useAlpha: false
-            });
-        }
-
-        // Keep emissive as native MeshStandardMaterial data.
-        // Converting emissive map to an additive color layer can over-brighten
-        // some imported assets (notably certain slot-0 body materials).
-
-        if (alphaPath) {
-            const alphaThreshold = clamp01(source.alphaTest, 0.15);
-            layers.push({
-                name: 'Alpha Cutout',
-                path: alphaPath,
-                sourceType: 0,
-                blendMode: 4,
-                opacity: 1,
-                useAlpha: true,
-                alphaThreshold
-            });
-        }
-
-        return layers;
     }
 
     function sanitizeMaterialTextureReferencesForExport(materialEntries) {
@@ -2150,8 +2048,7 @@ export function createProjectImportController(options = {}) {
         if (includeMaterials) {
             for (const entry of materialEntries) {
                 await saveAsset(entry.assetPath, buildMaterialExportJson(entry.material, {
-                    textureFlipY: false,
-                    convertStandardMapsToTextureLayers: true
+                    textureFlipY: false
                 }));
                 completedWorkUnits += 1;
                 advanceProgress('Saving materials...');

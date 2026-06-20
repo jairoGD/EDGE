@@ -66,11 +66,6 @@ import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';
 import { createTexturePickerController } from '../inspector/TexturePickerController.js?v=2';
-import { createTextureLayerPickerController } from '../inspector/TextureLayerPickerController.js?v=1';
-import { createTextureLayerAnimationController } from '../inspector/TextureLayerAnimationController.js?v=1';
-import { createTextureLayerController } from '../inspector/TextureLayerController.js?v=2';
-import { createTextureLayerAnimationActionsController } from '../inspector/TextureLayerAnimationActionsController.js?v=1';
-import { createTextureLayerPropertyController } from '../inspector/TextureLayerPropertyController.js?v=1';
 import { createMaterialInspectorUIController } from '../inspector/MaterialInspectorUIController.js?v=28';
 import {
     CreateObjectCommand,
@@ -151,11 +146,6 @@ export function getEditorWorkspaceInspectorOperationsBridgeDependencies() {
         createModelPickerController,
         createMaterialPickerController,
         createTexturePickerController,
-        createTextureLayerPickerController,
-        createTextureLayerAnimationController,
-        createTextureLayerController,
-        createTextureLayerAnimationActionsController,
-        createTextureLayerPropertyController,
         createMaterialInspectorUIController,
         CreateObjectCommand,
         DeleteObjectCommand,

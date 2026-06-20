@@ -5,7 +5,6 @@ import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=5';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { SpriteAPI } from './SpriteAPI.js?v=1';
 
 export class EDGEAPI {
     constructor(engine) {
@@ -17,7 +16,34 @@ export class EDGEAPI {
         this.System = new SystemAPI(engine);
         this.Character = new CharacterAPI(engine);
         this.Animation = new AnimationAPI(engine);
-        this.Sprite = new SpriteAPI(engine);
+        this.Sprite = Object.freeze({
+            set2DAnimation: () => false,
+            set2DFrameRange: (_materialName, _animationName, startFrame = 1, endFrame = 1) => ({
+                changed: false,
+                startFrame: Math.max(1, Math.floor(Number(startFrame) || 1)),
+                endFrame: Math.max(1, Math.floor(Number(endFrame) || 1))
+            }),
+            set2DFps: (_materialName, _animationName, fps = 8) => ({
+                changed: false,
+                fps: Number.isFinite(Number(fps)) ? Number(fps) : 8
+            }),
+            set2DLoop: (_materialName, _animationName, loop = true) => ({
+                changed: false,
+                loop: !!loop
+            }),
+            set2DFlip: (_materialName, flipX = false, flipY = false) => ({
+                changed: false,
+                flipX: !!flipX,
+                flipY: !!flipY
+            }),
+            set2DFrame: (_materialName, _animationName, frame = 1) => ({
+                changed: false,
+                frame: Math.max(1, Math.floor(Number(frame) || 1))
+            }),
+            stop2DAnimation: () => false,
+            set2DAnimationPlayback: () => false,
+            get2DCurrentFrame: () => 0
+        });
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
         this._tmpThreeVec = new THREE.Vector3();

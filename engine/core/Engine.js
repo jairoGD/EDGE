@@ -43,15 +43,10 @@ import {
     normalizeScenePostProcessEntry
 } from './postprocess/PostProcessRegistry.js';
 import {
-    MAX_LAYER_RAMP_COLOR_COUNT,
-    flattenTextureLayerTree,
-    normalizeTextureLayerTree,
-    textureLayerPathToString
-} from '../shared/TextureLayerTree.js?v=1';
-import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
     clearMaterialShaderGraphRuntimeUserData,
+    createMaterialShaderGraphFromTexturePaths,
     getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
@@ -85,7 +80,11 @@ const MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS = [
     '_layerVersion',
     '_layerSceneColorCaptureMaterial',
     '_layerSceneColorCaptureMaterialSignature',
-    '_isLitPatched'
+    '_isLitPatched',
+    'textureLayers',
+    'layerTransparencyMode',
+    'importedTextureLayers',
+    'importedTextureLayersVersion'
 ];
 
 function clearSerializedMaterialRuntimeUserData(target) {
@@ -93,6 +92,103 @@ function clearSerializedMaterialRuntimeUserData(target) {
     if (!userData || typeof userData !== 'object') return false;
     let changed = false;
     MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(userData, key)) {
+            delete userData[key];
+            changed = true;
+        }
+    });
+    return changed;
+}
+
+function flattenLegacyTextureLayerNodes(nodes, out = []) {
+    if (!Array.isArray(nodes)) return out;
+    nodes.forEach((node) => {
+        if (!node || typeof node !== 'object') return;
+        out.push(node);
+        if (Array.isArray(node.children) && node.children.length > 0) {
+            flattenLegacyTextureLayerNodes(node.children, out);
+        }
+    });
+    return out;
+}
+
+function extractLegacyTextureLayerStandardTexturePaths(layerTree = []) {
+    const paths = {};
+    const flatLayers = flattenLegacyTextureLayerNodes(layerTree, []);
+    for (let index = 0; index < flatLayers.length; index += 1) {
+        const layer = flatLayers[index];
+        if (!layer || layer.isFolder || Array.isArray(layer.children)) continue;
+
+        const path = String(layer.path || layer.texturePath || '').replace(/\\/g, '/').trim();
+        if (!path) continue;
+
+        const blendMode = Number(layer.blendMode);
+        const layerName = String(layer.name || '').trim().toLowerCase();
+
+        if (!paths.map && (!Number.isFinite(blendMode) || blendMode === 0 || blendMode === 1 || blendMode === 2 || blendMode === 3)) {
+            paths.map = path;
+        }
+        if (!paths.normalMap && blendMode === 5) {
+            paths.normalMap = path;
+        }
+        if (!paths.alphaMap && blendMode === 4) {
+            paths.alphaMap = path;
+        }
+        if (!paths.emissiveMap && layerName === 'emissive') {
+            paths.emissiveMap = path;
+        }
+        if (!paths.roughnessMap && layerName.includes('roughness')) {
+            paths.roughnessMap = path;
+        }
+        if (!paths.metalnessMap && layerName.includes('metal')) {
+            paths.metalnessMap = path;
+        }
+        if (!paths.aoMap && (layerName === 'ao' || layerName.includes('ambient occlusion'))) {
+            paths.aoMap = path;
+        }
+    }
+    return paths;
+}
+
+function clearLegacyTextureLayerUserData(userData) {
+    if (!userData || typeof userData !== 'object') return false;
+    let changed = false;
+    [
+        'layerUniforms',
+        '_compiledLayerShader',
+        'textureLayers',
+        'textureLayerTree',
+        'layerTransparencyMode',
+        '_textureLayerTreeInitialized',
+        '_runtimeTextureLayerEntries',
+        '_runtimeTextureLayers',
+        '_runtimeLayerPathToIndex',
+        '_runtimeTextureFolderEntries',
+        '_runtimeTextureFolders',
+        '_runtimeFolderPathToIndex',
+        '_layerTextureCache',
+        '_layerAnimationConfigs',
+        '_layerAnimationRuntime',
+        '_layerMotionConfigs',
+        '_layerMotionRuntime',
+        '_hasAnimatedTextureLayers',
+        '_hasLocalAnimatedTextureLayers',
+        '_hasDepthFactorLayerSource',
+        '_hasOpticsSceneCapture',
+        '_hasOpticsRefraction',
+        '_hasVertexPaintLayerSource',
+        '_baseVertexColors',
+        '_baseRenderState',
+        '_basePolygonOffsetState',
+        '_layerCount',
+        '_layerVersion',
+        '_layerSignature',
+        '_layerSceneColorCaptureMaterial',
+        '_layerSceneColorCaptureMaterialSignature',
+        '_isLitPatched',
+        'importedTextureLayers',
+        'importedTextureLayersVersion'
+    ].forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(userData, key)) {
             delete userData[key];
             changed = true;
@@ -1876,8 +1972,6 @@ export class Engine {
         }
         if (this.editorCamera) this.editorCamera.update(this.time.deltaTime);
         if (this.directionalShadowOptimizer) this.directionalShadowOptimizer.update(this.camera);
-        this._updateManagedMaterialLayerAnimations(this.time.deltaTime);
-        this._updateGameObjectMaterialLayerAnimations(this.time.deltaTime);
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
         }
@@ -3736,6 +3830,13 @@ export class Engine {
     }
 
     _getMaterialLayerOpticsSceneCaptureSettings(material) {
+        return {
+            usesSceneCapture: false,
+            usesCubeCapture: false,
+            usesPlanarCapture: false,
+            resolution: 128,
+            updateMode: 1
+        };
         const tree = Array.isArray(material && material.userData && material.userData.textureLayers)
             ? material.userData.textureLayers
             : [];
@@ -5112,6 +5213,7 @@ export class Engine {
     }
 
     _getLayerSceneColorCaptureMaterial(sourceMaterial) {
+        return null;
         if (!sourceMaterial || sourceMaterial.isMeshBasicMaterial === true) return sourceMaterial;
         const textureLayers = Array.isArray(sourceMaterial.userData && sourceMaterial.userData.textureLayers)
             ? sourceMaterial.userData.textureLayers
@@ -6193,9 +6295,6 @@ export class Engine {
 
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
-        this._updateLayerDepthFactorUniformsForFrame();
-        this._updateLayerOpticsSceneCaptureUniformsForFrame();
-        this._updateLayerSceneColorUniformsForFrame();
         this.renderer.clear();
         this._renderMainScene();
 
@@ -10476,54 +10575,7 @@ export class Engine {
     }
 
     setGameObjectMaterialLayerActiveAnimation(gameObjectRef, materialRef, layerIndex, animationRef, options = {}) {
-        const gameObject = this._resolveGameObjectReference(gameObjectRef);
-        const material = this._resolveManagedMaterialReference(materialRef) || materialRef;
-        if (!gameObject || !material || !this._gameObjectUsesMaterial(gameObject, material)) return false;
-
-        const sharedContext = this._getMaterialLayerAnimationContext(material, layerIndex);
-        if (!sharedContext || !sharedContext.config || sharedContext.config.enabled !== true) return false;
-
-        const localState = this._ensureGameObjectMaterialLayerAnimationState(gameObject, material, {
-            resetPlayback: options.resetPlayback === true,
-            forceLayerIndex: sharedContext.layerIndex
-        });
-        if (!localState || !Array.isArray(localState.runtimeEntries)) return false;
-
-        let runtime = localState.runtimeEntries[sharedContext.layerIndex];
-        if (!runtime) {
-            const storedSelectionIndex = Array.isArray(localState.selectionEntries)
-                ? Number(localState.selectionEntries[sharedContext.layerIndex])
-                : NaN;
-            runtime = this._reconcileTextureLayerAnimationRuntime(sharedContext.config, null, {
-                resetPlayback: true,
-                fallbackSelectionIndex: Number.isFinite(storedSelectionIndex)
-                    ? Math.floor(storedSelectionIndex)
-                    : sharedContext.config.activeAnimationIndex
-            });
-            localState.runtimeEntries[sharedContext.layerIndex] = runtime;
-        }
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            sharedContext.config,
-            animationRef,
-            runtime.selectedAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(sharedContext.config, animationIndex);
-        runtime.selectedAnimationIndex = animationIndex;
-        runtime.activeAnimationIndex = animationIndex;
-        runtime.useManualFrame = false;
-        runtime.manualFrame = startFrame;
-        if (options.resetPlayback !== false) runtime.elapsed = 0;
-        runtime.currentFrame = startFrame;
-        runtime.isPlaying = options.play !== false && sharedContext.config.enabled;
-
-        if (!Array.isArray(localState.selectionEntries)) {
-            localState.selectionEntries = this._createMaterialLayerSelectionEntries(sharedContext.layerIndex + 1);
-        }
-        localState.selectionEntries[sharedContext.layerIndex] = animationIndex;
-        return true;
+        return false;
     }
 
     _ensureGameObjectMaterialLayerAnimationState(gameObjectRef, materialRef, options = {}) {
@@ -11207,122 +11259,36 @@ export class Engine {
     }
 
     _setMaterialRuntimeTextureLayers(material, layerTree) {
-        if (!material) return [];
-        const tree = normalizeTextureLayerTree(Array.isArray(layerTree) ? layerTree : []);
-        const runtimeEntries = flattenTextureLayerTree(tree, {
-            includeFolders: false,
-            includeLayers: true,
-            includeCollapsedChildren: true
-        });
-        const runtimeFolderEntries = flattenTextureLayerTree(tree, {
-            includeFolders: true,
-            includeLayers: false,
-            includeCollapsedChildren: true
-        });
-        const runtimePathToIndex = {};
-        const runtimeFolderPathToIndex = {};
-        runtimeEntries.forEach((entry, index) => {
-            runtimePathToIndex[entry.path] = index;
-        });
-        runtimeFolderEntries.forEach((entry, index) => {
-            runtimeFolderPathToIndex[entry.path] = index;
-        });
-
-        material.userData = material.userData || {};
-        material.userData.textureLayers = tree;
-        material.userData._textureLayerTreeInitialized = true;
-        material.userData._runtimeTextureLayerEntries = runtimeEntries;
-        material.userData._runtimeTextureLayers = runtimeEntries.map((entry) => entry.node);
-        material.userData._runtimeLayerPathToIndex = runtimePathToIndex;
-        material.userData._runtimeTextureFolderEntries = runtimeFolderEntries;
-        material.userData._runtimeTextureFolders = runtimeFolderEntries.map((entry) => entry.node);
-        material.userData._runtimeFolderPathToIndex = runtimeFolderPathToIndex;
-        return runtimeEntries;
+        if (material && material.userData) clearLegacyTextureLayerUserData(material.userData);
+        return [];
     }
 
     _getRuntimeTextureLayerEntries(material) {
-        if (!material || !material.userData) return [];
-        if (Array.isArray(material.userData._runtimeTextureLayerEntries)) {
-            return material.userData._runtimeTextureLayerEntries;
-        }
-        return this._setMaterialRuntimeTextureLayers(material, material.userData.textureLayers || []);
+        return [];
     }
 
     _getRuntimeTextureLayers(material) {
-        return this._getRuntimeTextureLayerEntries(material).map((entry) => entry.node);
+        return [];
     }
 
     _getRuntimeTextureFolderEntries(material) {
-        if (!material || !material.userData) return [];
-        if (Array.isArray(material.userData._runtimeTextureFolderEntries)) {
-            return material.userData._runtimeTextureFolderEntries;
-        }
-        this._setMaterialRuntimeTextureLayers(material, material.userData.textureLayers || []);
-        return Array.isArray(material.userData._runtimeTextureFolderEntries) ? material.userData._runtimeTextureFolderEntries : [];
+        return [];
     }
 
     _resolveRuntimeTextureLayerIndex(material, layerRef) {
-        if (!material || !material.userData) return -1;
-        const runtimeEntries = this._getRuntimeTextureLayerEntries(material);
-        if (runtimeEntries.length === 0) return -1;
-
-        const numericRef = Number(layerRef);
-        // Important: path refs like "1" or "0/2" come from the layer tree UI as strings.
-        // Treat only non-string refs as numeric indexes; string refs must resolve by path.
-        if (typeof layerRef !== 'string' && Number.isFinite(numericRef)) {
-            const layerIndex = Math.floor(numericRef);
-            if (layerIndex >= 0 && layerIndex < runtimeEntries.length) return layerIndex;
-        }
-
-        const pathRef = textureLayerPathToString(layerRef);
-        if (!pathRef) return -1;
-
-        const map = material.userData._runtimeLayerPathToIndex || {};
-        if (Object.prototype.hasOwnProperty.call(map, pathRef)) {
-            const mapped = Number(map[pathRef]);
-            if (Number.isFinite(mapped)) return mapped;
-        }
-
-        const fallbackIndex = runtimeEntries.findIndex((entry) => entry.path === pathRef);
-        return fallbackIndex >= 0 ? fallbackIndex : -1;
+        return -1;
     }
 
     _resolveRuntimeTextureFolderIndex(material, layerRef) {
-        if (!material || !material.userData) return -1;
-        const runtimeEntries = this._getRuntimeTextureFolderEntries(material);
-        if (runtimeEntries.length === 0) return -1;
-
-        const numericRef = Number(layerRef);
-        // Important: path refs like "1" or "0/2" come from the layer tree UI as strings.
-        // Treat only non-string refs as numeric indexes; string refs must resolve by path.
-        if (typeof layerRef !== 'string' && Number.isFinite(numericRef)) {
-            const layerIndex = Math.floor(numericRef);
-            if (layerIndex >= 0 && layerIndex < runtimeEntries.length) return layerIndex;
-        }
-
-        const pathRef = textureLayerPathToString(layerRef);
-        if (!pathRef) return -1;
-
-        const map = material.userData._runtimeFolderPathToIndex || {};
-        if (Object.prototype.hasOwnProperty.call(map, pathRef)) {
-            const mapped = Number(map[pathRef]);
-            if (Number.isFinite(mapped)) return mapped;
-        }
-
-        const fallbackIndex = runtimeEntries.findIndex((entry) => entry.path === pathRef);
-        return fallbackIndex >= 0 ? fallbackIndex : -1;
+        return -1;
     }
 
     getMaterialTextureLayerRuntimeIndex(materialRef, layerRef) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material) return -1;
-        return this._resolveRuntimeTextureLayerIndex(material, layerRef);
+        return -1;
     }
 
     getMaterialTextureFolderRuntimeIndex(materialRef, layerRef) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material) return -1;
-        return this._resolveRuntimeTextureFolderIndex(material, layerRef);
+        return -1;
     }
 
     getMaterialVertexColorAttributeOptions(materialRef) {
@@ -11358,21 +11324,6 @@ export class Engine {
                 });
             }
         };
-        const visitLayerNodes = (nodes) => {
-            if (!Array.isArray(nodes)) return;
-            nodes.forEach((node) => {
-                if (!node || typeof node !== 'object') return;
-                if (Number(node.sourceType) === 2) {
-                    registerOption(node.vertexColorAttribute || 'color', 4);
-                }
-                if (Array.isArray(node.children)) visitLayerNodes(node.children);
-            });
-        };
-
-        if (material && material.userData && Array.isArray(material.userData.textureLayers)) {
-            visitLayerNodes(material.userData.textureLayers);
-        }
-
         if (this.scene && material) {
             this.scene.traverse((node) => {
                 if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material || !node.geometry || !node.geometry.attributes) return;
@@ -11473,31 +11424,7 @@ export class Engine {
     }
 
     _getMaterialLayerAnimationContext(materialRef, layerIndex) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material || !material.userData) return null;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const resolvedLayerIndex = this._resolveRuntimeTextureLayerIndex(material, layerIndex);
-        if (resolvedLayerIndex < 0 || resolvedLayerIndex >= layers.length) return null;
-
-        const configs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : null;
-        const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : null;
-        const needsRefresh = !configs || !runtimeEntries || configs.length !== layers.length || runtimeEntries.length !== layers.length;
-        if (needsRefresh) this.refreshMaterialLayerAnimationState(material, false);
-
-        const refreshedConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-        const refreshedRuntime = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-        const config = refreshedConfigs[resolvedLayerIndex] || null;
-        const runtime = refreshedRuntime[resolvedLayerIndex] || null;
-        if (!config || !runtime) return null;
-
-        return {
-            material,
-            layer: layers[resolvedLayerIndex],
-            layerIndex: resolvedLayerIndex,
-            config,
-            runtime
-        };
+        return null;
     }
 
     _setMaterialLayerAnimationFrameValue(material, layerIndex, frame) {
@@ -11529,417 +11456,53 @@ export class Engine {
     }
 
     _getMaterialLayerMotionContext(materialRef, layerIndex) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material || !material.userData) return null;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const resolvedLayerIndex = this._resolveRuntimeTextureLayerIndex(material, layerIndex);
-        if (resolvedLayerIndex < 0 || resolvedLayerIndex >= layers.length) return null;
-
-        const configs = Array.isArray(material.userData._layerMotionConfigs) ? material.userData._layerMotionConfigs : null;
-        const runtimeEntries = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : null;
-        const needsRefresh = !configs || !runtimeEntries || configs.length !== layers.length || runtimeEntries.length !== layers.length;
-        if (needsRefresh) this.refreshMaterialLayerMotionState(material, false);
-
-        const refreshedConfigs = Array.isArray(material.userData._layerMotionConfigs) ? material.userData._layerMotionConfigs : [];
-        const refreshedRuntime = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : [];
-        const config = refreshedConfigs[resolvedLayerIndex] || null;
-        const runtime = refreshedRuntime[resolvedLayerIndex] || null;
-        if (!config || !runtime) return null;
-
-        return {
-            material,
-            layer: layers[resolvedLayerIndex],
-            layerIndex: resolvedLayerIndex,
-            config,
-            runtime
-        };
+        return null;
     }
 
     refreshMaterialLayerMotionState(material, syncFromLayer = false) {
         if (!material || !material.userData) return;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const layerUniforms = material.userData.layerUniforms;
-        if (!layerUniforms || !layerUniforms.uLayerUvMotionEnabled || !layerUniforms.uLayerUvScrollSpeeds || !layerUniforms.uLayerUvRotationSpeeds) {
-            material.userData._layerMotionConfigs = [];
-            material.userData._layerMotionRuntime = [];
-            return;
-        }
-
-        const motionEnabled = layerUniforms.uLayerUvMotionEnabled.value;
-        const scrollSpeeds = layerUniforms.uLayerUvScrollSpeeds.value;
-        const rotationSpeeds = layerUniforms.uLayerUvRotationSpeeds.value;
-        const previousRuntime = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : [];
-        const motionConfigs = [];
-        const motionRuntime = [];
-
-        for (let i = 0; i < layers.length; i++) {
-            const config = this._sanitizeTextureLayerMotion(layers[i]);
-            const existingRuntime = previousRuntime[i] || null;
-            const runtime = (!existingRuntime || syncFromLayer)
-                ? {
-                    enabled: config.enabled,
-                    speedX: config.speedX,
-                    speedY: config.speedY,
-                    rotationDegrees: config.rotationDegrees
-                }
-                : {
-                    enabled: existingRuntime.enabled !== undefined ? !!existingRuntime.enabled : config.enabled,
-                    speedX: Number.isFinite(Number(existingRuntime.speedX)) ? Number(existingRuntime.speedX) : config.speedX,
-                    speedY: Number.isFinite(Number(existingRuntime.speedY)) ? Number(existingRuntime.speedY) : config.speedY,
-                    rotationDegrees: Number.isFinite(Number(existingRuntime.rotationDegrees)) ? Number(existingRuntime.rotationDegrees) : config.rotationDegrees
-                };
-
-            motionConfigs.push(config);
-            motionRuntime.push(runtime);
-            motionEnabled[i] = runtime.enabled ? 1 : 0;
-            scrollSpeeds[i * 2] = runtime.speedX;
-            scrollSpeeds[i * 2 + 1] = runtime.speedY;
-            rotationSpeeds[i] = (runtime.rotationDegrees * Math.PI) / 180.0;
-        }
-
-        material.userData._layerMotionConfigs = motionConfigs;
-        material.userData._layerMotionRuntime = motionRuntime;
-        this._touchMaterialLayerAnimationUniforms(material);
+        material.userData._layerMotionConfigs = [];
+        material.userData._layerMotionRuntime = [];
     }
 
     getMaterialLayerTextureMotionState(materialRef, layerIndex) {
-        const context = this._getMaterialLayerMotionContext(materialRef, layerIndex);
-        if (!context) return null;
-
-        return {
-            enabled: context.runtime.enabled === true,
-            moveTexture: context.runtime.enabled === true,
-            supportsTextureMotion: context.config.supportsTextureMotion,
-            speedX: context.runtime.speedX,
-            speedY: context.runtime.speedY,
-            rotation: context.runtime.rotationDegrees,
-            rotationDegrees: context.runtime.rotationDegrees,
-            defaultEnabled: context.config.enabled,
-            defaultSpeedX: context.config.speedX,
-            defaultSpeedY: context.config.speedY,
-            defaultRotation: context.config.rotationDegrees
-        };
+        return null;
     }
 
     setMaterialLayerTextureMotion(materialRef, layerIndex, motion = {}, options = {}) {
-        const context = this._getMaterialLayerMotionContext(materialRef, layerIndex);
-        if (!context) return false;
-
-        const hasEnabled = motion.enabled !== undefined || motion.moveTexture !== undefined;
-        const hasSpeedX = motion.speedX !== undefined || motion.x !== undefined || motion.moveSpeedX !== undefined;
-        const hasSpeedY = motion.speedY !== undefined || motion.y !== undefined || motion.moveSpeedY !== undefined;
-        const hasRotation = motion.rotation !== undefined || motion.rotationDegrees !== undefined || motion.moveRotation !== undefined;
-
-        if (hasEnabled) {
-            context.runtime.enabled = motion.enabled !== undefined ? !!motion.enabled : !!motion.moveTexture;
-        }
-        if (hasSpeedX) {
-            const speedXValue = Number(motion.speedX !== undefined ? motion.speedX : (motion.x !== undefined ? motion.x : motion.moveSpeedX));
-            context.runtime.speedX = Number.isFinite(speedXValue) ? speedXValue : 0;
-        }
-        if (hasSpeedY) {
-            const speedYValue = Number(motion.speedY !== undefined ? motion.speedY : (motion.y !== undefined ? motion.y : motion.moveSpeedY));
-            context.runtime.speedY = Number.isFinite(speedYValue) ? speedYValue : 0;
-        }
-        if (hasRotation) {
-            const rotationValue = Number(motion.rotationDegrees !== undefined ? motion.rotationDegrees : (motion.rotation !== undefined ? motion.rotation : motion.moveRotation));
-            context.runtime.rotationDegrees = Number.isFinite(rotationValue) ? rotationValue : 0;
-        }
-
-        if (options.persist === true) {
-            context.layer.moveTexture = context.runtime.enabled;
-            context.layer.moveSpeedX = context.runtime.speedX;
-            context.layer.moveSpeedY = context.runtime.speedY;
-            context.layer.moveRotation = context.runtime.rotationDegrees;
-            context.material._unsaved = true;
-        }
-
-        const motionEnabled = context.material.userData.layerUniforms.uLayerUvMotionEnabled.value;
-        const scrollSpeeds = context.material.userData.layerUniforms.uLayerUvScrollSpeeds.value;
-        const rotationSpeeds = context.material.userData.layerUniforms.uLayerUvRotationSpeeds.value;
-        const runtimeLayerIndex = context.layerIndex;
-        motionEnabled[runtimeLayerIndex] = context.runtime.enabled ? 1 : 0;
-        scrollSpeeds[runtimeLayerIndex * 2] = context.runtime.speedX;
-        scrollSpeeds[runtimeLayerIndex * 2 + 1] = context.runtime.speedY;
-        rotationSpeeds[runtimeLayerIndex] = (context.runtime.rotationDegrees * Math.PI) / 180.0;
-        this._touchMaterialLayerAnimationUniforms(context.material);
-        return true;
+        return false;
     }
 
     getMaterialLayerAnimationState(materialRef, layerIndex, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return null;
-
-        const selectedAnimationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            context.runtime.selectedAnimationIndex,
-            context.config.activeAnimationIndex
-        );
-        const selectedAnimation = selectedAnimationIndex >= 0 ? context.config.animations[selectedAnimationIndex] : null;
-        const currentFrameZeroBased = Number.isFinite(context.runtime.currentFrame)
-            ? Math.min(Math.max(Math.floor(context.runtime.currentFrame), 0), Math.max(0, context.config.totalFrames - 1))
-            : this._getTextureLayerAnimationStartFrame(context.config, selectedAnimationIndex);
-
-        return {
-            enabled: context.config.enabled,
-            supportsSpriteAnimation: context.config.supportsSpriteAnimation,
-            animateTexture: context.config.animateTexture,
-            syncAnimation: context.config.syncAnimation,
-            columns: context.config.columns,
-            rows: context.config.rows,
-            totalFrames: context.config.totalFrames,
-            defaultAnimationIndex: context.config.activeAnimationIndex,
-            selectedAnimationIndex,
-            selectedAnimationName: selectedAnimation ? selectedAnimation.name : null,
-            currentFrame: currentFrameZeroBased + 1,
-            currentFrameZeroBased,
-            isPlaying: context.runtime.isPlaying === true && context.config.enabled,
-            usesLocalRuntime: context.usesLocalRuntime === true,
-            hasManualFrameOverride: context.runtime.useManualFrame === true,
-            animations: context.config.animations.map((animation, index) => ({
-                index,
-                name: animation.name,
-                startFrame: animation.startFrame,
-                endFrame: animation.endFrame,
-                fps: animation.fps,
-                loop: animation.loop
-            }))
-        };
+        return null;
     }
 
     getMaterialLayerSpriteFlipState(materialRef, layerIndex, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return null;
-
-        const localFlipEntry = context.localState && Array.isArray(context.localState.spriteFlipEntries)
-            ? context.localState.spriteFlipEntries[context.layerIndex] || null
-            : null;
-
-        return {
-            flipX: localFlipEntry ? !!localFlipEntry.flipX : !!(context.layer && context.layer.flipX),
-            flipY: localFlipEntry ? !!localFlipEntry.flipY : !!(context.layer && context.layer.flipY),
-            usesLocalOverride: !!localFlipEntry,
-            usesLocalRuntime: context.usesLocalRuntime === true
-        };
+        return null;
     }
 
     setMaterialLayerActiveAnimation(materialRef, layerIndex, animationRef, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            animationRef,
-            context.runtime.selectedAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        let targetMaterial = context.material;
-        let targetLayer = context.layer;
-
-        if (options.persistSelection === true && context.usesLocalRuntime !== true) {
-            targetLayer.activeAnimationIndex = animationIndex;
-            targetMaterial._unsaved = true;
-            this.refreshMaterialLayerAnimationState(targetMaterial, true);
-        }
-
-        const refreshedContext = this._getResolvedMaterialLayerAnimationContext(targetMaterial, layerIndex, options);
-        if (!refreshedContext) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(refreshedContext.config, animationIndex);
-        refreshedContext.runtime.selectedAnimationIndex = animationIndex;
-        refreshedContext.runtime.activeAnimationIndex = animationIndex;
-        refreshedContext.runtime.useManualFrame = false;
-        refreshedContext.runtime.manualFrame = startFrame;
-        if (options.resetPlayback !== false) {
-            refreshedContext.runtime.elapsed = 0;
-        }
-        refreshedContext.runtime.currentFrame = startFrame;
-        refreshedContext.runtime.isPlaying = options.play !== false && refreshedContext.config.enabled;
-        if (refreshedContext.usesLocalRuntime === true && refreshedContext.localState && Array.isArray(refreshedContext.localState.selectionEntries)) {
-            refreshedContext.localState.selectionEntries[refreshedContext.layerIndex] = animationIndex;
-        }
-        if (refreshedContext.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(refreshedContext.material, refreshedContext.layerIndex, startFrame);
-        }
-        return true;
+        return false;
     }
 
     setMaterialLayerAnimationPlaying(materialRef, layerIndex, isPlaying = true, options = {}) {
-        if (options.animationRef !== undefined) {
-            return this.setMaterialLayerActiveAnimation(materialRef, layerIndex, options.animationRef, {
-                play: isPlaying,
-                resetPlayback: options.restart !== false,
-                persistSelection: options.persistSelection === true,
-                forceLocalOverride: options.forceLocalOverride === true,
-                gameObjectRef: options.gameObjectRef,
-                targetObject: options.targetObject,
-                ownerGameObject: options.ownerGameObject
-            });
-        }
-
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            context.runtime.selectedAnimationIndex,
-            context.config.activeAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(context.config, animationIndex);
-        context.runtime.selectedAnimationIndex = animationIndex;
-        context.runtime.activeAnimationIndex = animationIndex;
-
-        if (isPlaying) {
-            context.runtime.useManualFrame = false;
-            context.runtime.manualFrame = startFrame;
-            if (options.restart === true) {
-                context.runtime.elapsed = 0;
-                context.runtime.currentFrame = startFrame;
-            }
-            context.runtime.isPlaying = context.config.enabled;
-        } else {
-            context.runtime.isPlaying = false;
-            if (options.resetToStart === true) {
-                context.runtime.elapsed = 0;
-                context.runtime.useManualFrame = false;
-                context.runtime.manualFrame = startFrame;
-                context.runtime.currentFrame = startFrame;
-            }
-        }
-
-        if (context.usesLocalRuntime === true && context.localState && Array.isArray(context.localState.selectionEntries)) {
-            context.localState.selectionEntries[context.layerIndex] = animationIndex;
-        }
-        if (context.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(context.material, context.layerIndex, context.runtime.currentFrame);
-        }
-        return true;
+        return false;
     }
 
     setMaterialLayerAnimationFrame(materialRef, layerIndex, frame, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const totalFrames = Math.max(1, context.config.totalFrames);
-        const clampedFrame = options.zeroBased === true
-            ? Math.min(Math.max(Math.floor(Number(frame) || 0), 0), totalFrames - 1)
-            : Math.max(0, this._clampTextureLayerFrame(frame, totalFrames, 1) - 1);
-
-        context.runtime.useManualFrame = true;
-        context.runtime.manualFrame = clampedFrame;
-        context.runtime.currentFrame = clampedFrame;
-        if (options.pause !== false) {
-            context.runtime.isPlaying = false;
-        }
-        if (options.resetElapsed !== false) {
-            context.runtime.elapsed = 0;
-        }
-
-        if (context.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(context.material, context.layerIndex, clampedFrame);
-        }
-        return true;
+        return false;
     }
 
     refreshMaterialLayerAnimationState(material, resetPlayback = false) {
         if (!material || !material.userData) return;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const layerUniforms = material.userData.layerUniforms;
-        if (!layerUniforms || !layerUniforms.uLayerSpriteEnabled || !layerUniforms.uLayerSpriteGrids || !layerUniforms.uLayerSpriteFrames) {
-            material.userData._layerAnimationConfigs = [];
-            material.userData._layerAnimationRuntime = [];
-            material.userData._hasAnimatedTextureLayers = false;
-            material.userData._hasLocalAnimatedTextureLayers = false;
-            return;
-        }
-
-        const spriteEnabled = layerUniforms.uLayerSpriteEnabled.value;
-        const spriteGrids = layerUniforms.uLayerSpriteGrids.value;
-        const spriteFlips = layerUniforms.uLayerSpriteFlips ? layerUniforms.uLayerSpriteFlips.value : null;
-        const spriteFrames = layerUniforms.uLayerSpriteFrames.value;
-        const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-        const animationConfigs = [];
-        let hasAnimatedTextureLayers = false;
-        let hasLocalAnimatedTextureLayers = false;
-
-        for (let i = 0; i < layers.length; i++) {
-            const config = this._sanitizeTextureLayerAnimation(layers[i]);
-            animationConfigs.push(config);
-            spriteEnabled[i] = config.enabled ? 1 : 0;
-            spriteGrids[i * 2] = config.columns;
-            spriteGrids[i * 2 + 1] = config.rows;
-            if (spriteFlips) {
-                spriteFlips[i * 2] = layers[i] && layers[i].flipX ? 1 : 0;
-                spriteFlips[i * 2 + 1] = layers[i] && layers[i].flipY ? 1 : 0;
-            }
-
-            const runtime = this._reconcileTextureLayerAnimationRuntime(config, runtimeEntries[i], {
-                resetPlayback
-            });
-
-            spriteFrames[i] = runtime.useManualFrame ? runtime.manualFrame : runtime.currentFrame;
-            runtimeEntries[i] = runtime;
-            if (config.enabled) hasAnimatedTextureLayers = true;
-            if (config.enabled && config.syncAnimation === false) hasLocalAnimatedTextureLayers = true;
-        }
-
-        runtimeEntries.length = layers.length;
-        material.userData._layerAnimationConfigs = animationConfigs;
-        material.userData._layerAnimationRuntime = runtimeEntries;
-        material.userData._hasAnimatedTextureLayers = hasAnimatedTextureLayers;
-        material.userData._hasLocalAnimatedTextureLayers = hasLocalAnimatedTextureLayers;
-        this._touchMaterialLayerAnimationUniforms(material);
+        material.userData._layerAnimationConfigs = [];
+        material.userData._layerAnimationRuntime = [];
+        material.userData._hasAnimatedTextureLayers = false;
+        material.userData._hasLocalAnimatedTextureLayers = false;
     }
 
     _updateManagedMaterialLayerAnimations(deltaTime) {
-        const safeDeltaTime = Number.isFinite(deltaTime) ? Math.max(0, deltaTime) : 0;
-        if (!this.managedMaterials || this.managedMaterials.size === 0) return;
-
-        this.managedMaterials.forEach((material) => {
-            if (!material || !material.userData || material.userData._hasAnimatedTextureLayers !== true) return;
-
-            const layerUniforms = material.userData.layerUniforms;
-            const animationConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-            const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-            if (!layerUniforms || !layerUniforms.uLayerSpriteFrames || animationConfigs.length === 0 || runtimeEntries.length !== animationConfigs.length) {
-                this.refreshMaterialLayerAnimationState(material, true);
-            }
-
-            const spriteFrames = material.userData.layerUniforms && material.userData.layerUniforms.uLayerSpriteFrames
-                ? material.userData.layerUniforms.uLayerSpriteFrames.value
-                : null;
-            const refreshedConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-            const refreshedRuntime = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-            if (!spriteFrames || refreshedConfigs.length === 0) return;
-
-            let uniformsChanged = false;
-
-            for (let i = 0; i < refreshedConfigs.length; i++) {
-                const config = refreshedConfigs[i];
-                const runtime = this._reconcileTextureLayerAnimationRuntime(config, refreshedRuntime[i], {
-                    resetPlayback: false
-                });
-                const nextFrame = this._stepTextureLayerAnimationRuntime(config, runtime, safeDeltaTime);
-
-                if (spriteFrames[i] !== nextFrame) {
-                    spriteFrames[i] = nextFrame;
-                    uniformsChanged = true;
-                }
-
-                runtime.currentFrame = nextFrame;
-                refreshedRuntime[i] = runtime;
-            }
-
-            if (uniformsChanged) {
-                this._touchMaterialLayerAnimationUniforms(material);
-            }
-        });
+        return;
     }
 
     _applyLayeredTextures(material, layers, allowLayerInjection = true, loadTextureFn = null) {
@@ -14448,9 +14011,9 @@ export class Engine {
 
     rebuildMaterialLayers(material, options = {}) {
         if (!material) return;
+        material.userData = material.userData || {};
+        clearLegacyTextureLayerUserData(material.userData);
         this._applyManagedMaterialRuntimeState(material, {
-            allowLayerInjection: true,
-            layerLoadTexture: typeof options.loadTexture === 'function' ? options.loadTexture : null,
             shaderGraphLoadTexture: typeof options.loadTexture === 'function' ? options.loadTexture : null,
             shaderGraphOptions: options.shaderGraphOptions || null,
             skipShaderGraph: options.skipShaderGraph === true
@@ -14967,17 +14530,8 @@ export class Engine {
     _applyManagedMaterialRuntimeState(material, options = {}) {
         if (!material) return false;
         material.userData = material.userData || {};
-
-        const layers = Array.isArray(material.userData.textureLayers)
-            ? material.userData.textureLayers
-            : [];
-        const allowLayerInjection = options.allowLayerInjection !== false;
         const skipShaderGraph = options.skipShaderGraph === true;
-        const layerLoadTexture = typeof options.layerLoadTexture === 'function'
-            ? options.layerLoadTexture
-            : null;
-
-        this._applyLayeredTextures(material, layers, allowLayerInjection, layerLoadTexture);
+        clearLegacyTextureLayerUserData(material.userData);
 
         if (!skipShaderGraph && (material.userData.shaderGraph || (options.shaderGraphOptions && options.shaderGraphOptions.graph))) {
             applyShaderGraphMaterialState(material, {
@@ -15016,13 +14570,9 @@ export class Engine {
         const targetAbsolutePath = normalizeComparablePath(absolutePath);
         const textureFlipY = !!(material.userData && material.userData.textureFlipY);
         const graph = material.userData && material.userData.shaderGraph ? material.userData.shaderGraph : null;
-        const textureLayers = Array.isArray(material.userData && material.userData.textureLayers)
-            ? JSON.parse(JSON.stringify(material.userData.textureLayers))
-            : [];
         const standardTexturePaths = (material.userData && material.userData.standardTexturePaths && typeof material.userData.standardTexturePaths === 'object')
             ? JSON.parse(JSON.stringify(material.userData.standardTexturePaths))
             : null;
-        const layerTransparencyMode = material.userData && material.userData.layerTransparencyMode;
         const materialRenderPriority = Number(material.userData && material.userData.renderPriority);
         const materialCastShadow = material.userData && material.userData.materialCastShadow;
         const materialReceiveShadow = material.userData && material.userData.materialReceiveShadow;
@@ -15046,12 +14596,13 @@ export class Engine {
             if (syncedMaterials.has(liveMaterial)) return false;
             syncedMaterials.add(liveMaterial);
 
-            if (liveMaterial !== material && graph) {
+            if (liveMaterial !== material) {
                 liveMaterial.userData = liveMaterial.userData || {};
-                liveMaterial.userData.textureLayers = JSON.parse(JSON.stringify(textureLayers));
-                if (layerTransparencyMode !== undefined) liveMaterial.userData.layerTransparencyMode = layerTransparencyMode;
+                clearLegacyTextureLayerUserData(liveMaterial.userData);
                 if (standardTexturePaths) liveMaterial.userData.standardTexturePaths = JSON.parse(JSON.stringify(standardTexturePaths));
                 else if (liveMaterial.userData.standardTexturePaths) delete liveMaterial.userData.standardTexturePaths;
+                if (graph) liveMaterial.userData.shaderGraph = JSON.parse(JSON.stringify(graph));
+                else delete liveMaterial.userData.shaderGraph;
                 liveMaterial.userData.textureFlipY = textureFlipY;
                 if (Number.isFinite(materialRenderPriority)) liveMaterial.userData.renderPriority = materialRenderPriority;
                 if (materialCastShadow !== undefined) liveMaterial.userData.materialCastShadow = !!materialCastShadow;
@@ -15061,8 +14612,6 @@ export class Engine {
                     liveMaterial.faceOrientation = faceOrientation;
                 }
                 this._applyManagedMaterialRuntimeState(liveMaterial, {
-                    allowLayerInjection: true,
-                    layerLoadTexture: loadTexture,
                     shaderGraphLoadTexture: loadTexture,
                     shaderGraphOptions: {
                         disposeTextures: false,
@@ -15161,49 +14710,17 @@ export class Engine {
                     throw new Error(`Failed to load material file: ${path}`);
                 }
                 const json = await response.json();
-                const importedTextureLayersVersion = Number(
-                    json && json.userData ? json.userData.importedTextureLayersVersion : 0
-                );
-                if (importedTextureLayersVersion === 1) {
-                    const sourceLayerTree = Array.isArray(json.textureLayerTree)
-                        ? json.textureLayerTree
-                        : (Array.isArray(json.textureLayers) ? json.textureLayers : []);
-                    const legacyEmissiveIndex = sourceLayerTree.findIndex((layer) => {
-                        if (!layer || layer.isFolder) return false;
-                        const layerName = String(layer.name || '').trim().toLowerCase();
-                        const layerBlendMode = Number(layer.blendMode);
-                        const layerSourceType = Number(layer.sourceType);
-                        const layerPath = typeof layer.path === 'string' ? layer.path.trim() : '';
-                        return layerName === 'emissive'
-                            && layerBlendMode === 2
-                            && (layerSourceType === 0 || !Number.isFinite(layerSourceType))
-                            && layerPath.length > 0;
-                    });
-                    if (legacyEmissiveIndex >= 0) {
-                        const legacyEmissiveLayer = sourceLayerTree[legacyEmissiveIndex];
-                        const legacyEmissivePath = String(legacyEmissiveLayer.path || '').replace(/\\/g, '/').trim();
-                        if (legacyEmissivePath && !json.emissiveMap) {
-                            json.emissiveMap = legacyEmissivePath;
-                        }
-                        if (!Number.isFinite(Number(json.emissiveIntensity)) || Number(json.emissiveIntensity) <= 0) {
-                            json.emissiveIntensity = 1;
-                        }
-                        if (json.emissive === undefined) {
-                            json.emissive = 0xffffff;
-                        }
-
-                        const removeAtIndex = (collection) => (
-                            Array.isArray(collection)
-                                ? collection.filter((_entry, index) => index !== legacyEmissiveIndex)
-                                : collection
-                        );
-                        json.textureLayerTree = removeAtIndex(json.textureLayerTree);
-                        json.textureLayers = removeAtIndex(json.textureLayers);
-                        if (json.userData && Array.isArray(json.userData.textureLayers)) {
-                            json.userData.textureLayers = removeAtIndex(json.userData.textureLayers);
-                        }
-                    }
-                }
+                const legacyTextureLayers = Array.isArray(json.textureLayerTree)
+                    ? json.textureLayerTree
+                    : (Array.isArray(json.textureLayers)
+                        ? json.textureLayers
+                        : (json.userData && Array.isArray(json.userData.textureLayers)
+                            ? json.userData.textureLayers
+                            : []));
+                const legacyTexturePaths = extractLegacyTextureLayerStandardTexturePaths(legacyTextureLayers);
+                delete json.textureLayerTree;
+                delete json.textureLayers;
+                delete json.layerTransparencyMode;
                 const normalizeAssetPath = (value) => String(value).replace(/\\/g, '/');
                 const isAssetPath = (value) => typeof value === 'string' && value.length > 0 && (value.includes('/') || value.includes('\\') || /\.[a-z0-9]+$/i.test(value));
                 const standardTexturePathProps = [
@@ -15221,8 +14738,11 @@ export class Engine {
                     ? json.userData.standardTexturePaths
                     : {};
                 const savedShaderGraph = json.userData && json.userData.shaderGraph ? json.userData.shaderGraph : null;
-                if (json.userData) clearSerializedMaterialRuntimeUserData(json.userData);
-                if (json.userData) clearMaterialShaderGraphRuntimeUserData(json.userData);
+                if (json.userData) {
+                    clearSerializedMaterialRuntimeUserData(json.userData);
+                    clearMaterialShaderGraphRuntimeUserData(json.userData);
+                    clearLegacyTextureLayerUserData(json.userData);
+                }
                 const shaderGraphTexturePaths = savedShaderGraph ? getMaterialShaderGraphNativeTexturePaths(savedShaderGraph) : null;
                 const resolvedStandardTexturePaths = {};
                 standardTexturePathProps.forEach((prop) => {
@@ -15234,8 +14754,9 @@ export class Engine {
                     }
                     const rootValue = isAssetPath(json[prop]) ? normalizeAssetPath(json[prop]) : null;
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
-                    if (rootValue || savedValue) {
-                        resolvedStandardTexturePaths[prop] = rootValue || savedValue;
+                    const legacyValue = isAssetPath(legacyTexturePaths[prop]) ? normalizeAssetPath(legacyTexturePaths[prop]) : null;
+                    if (rootValue || savedValue || legacyValue) {
+                        resolvedStandardTexturePaths[prop] = rootValue || savedValue || legacyValue;
                     }
                 });
 
@@ -15383,11 +14904,17 @@ export class Engine {
                 }
                 if (savedShaderGraph) {
                     material.userData.shaderGraph = savedShaderGraph;
+                } else if (Object.keys(normalizedStandardTexturePaths).length > 0) {
+                    material.userData.shaderGraph = createMaterialShaderGraphFromTexturePaths(
+                        normalizedStandardTexturePaths,
+                        {
+                            baseColor: material.color,
+                            roughness: material.roughness,
+                            metalness: material.metalness,
+                            alpha: material.opacity
+                        }
+                    );
                 }
-                // 2. Handle Layered Textures System
-                const layers = json.textureLayerTree || json.textureLayers || [];
-                const allowLayerInjection = true;
-                const savedTransparencyMode = String(json.layerTransparencyMode || json.transparencyMode || "classic").toLowerCase();
                 const savedRenderPriority = Number(json.renderPriority !== undefined ? json.renderPriority : (json.zOffset !== undefined ? json.zOffset : 0));
                 const savedFaceOrientation = this._normalizeMaterialFaceOrientation(
                     json.faceOrientation !== undefined
@@ -15415,8 +14942,6 @@ export class Engine {
                     const fromUserData = String(json.userData && json.userData.shrinkwrapTag || '').trim();
                     return fromTopLevel || fromUserData || '';
                 })();
-                material.userData.textureLayers = normalizeTextureLayerTree(layers); // Persist in memory
-                material.userData.layerTransparencyMode = (savedTransparencyMode === "hash" || savedTransparencyMode === "auto") ? savedTransparencyMode : "classic";
                 material.userData.renderPriority = Number.isFinite(savedRenderPriority) ? savedRenderPriority : 0;
                 material.userData.faceOrientation = savedFaceOrientation;
                 material.faceOrientation = savedFaceOrientation;
@@ -15426,10 +14951,9 @@ export class Engine {
                 material.shrinkwrapOffset = savedShrinkwrapOffset;
                 material.userData.shrinkwrapTag = savedShrinkwrapTag;
                 material.shrinkwrapTag = savedShrinkwrapTag;
+                clearLegacyTextureLayerUserData(material.userData);
 
                 this._applyManagedMaterialRuntimeState(material, {
-                    allowLayerInjection,
-                    layerLoadTexture: loadTexture,
                     shaderGraphLoadTexture: loadTexture
                 });
 

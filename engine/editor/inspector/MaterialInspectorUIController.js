@@ -1,11 +1,4 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createColorRampUIController } from './ColorRampUI.js?v=2';
-import {
-    flattenTextureLayerTree,
-    getTextureLayerNodeByPath,
-    normalizeTextureLayerTree,
-    textureLayerPathToString
-} from '../../shared/TextureLayerTree.js?v=1';
 import {
     applyShaderGraphMaterialState,
     getMaterialShaderGraphOutputValues,
@@ -120,11 +113,6 @@ export function createMaterialInspectorUIController(options = {}) {
         applyMaterialShaderGraphFromInspector(material, materialPath);
         return true;
     };
-    const colorRampUI = createColorRampUIController({
-        windowRef,
-        documentRef,
-        refreshInspector
-    });
 
         window.uiOpenMaterialShaderEditor = function (matPath) {
             const materialPath = String(matPath || '').trim();
@@ -170,11 +158,6 @@ export function createMaterialInspectorUIController(options = {}) {
                 const value = Number(material.toonLightThreshold);
                 if (!Number.isFinite(value)) return 0.7;
                 return Math.min(Math.max(value, 0), 1);
-            })();
-            const layerTransparencyMode = (() => {
-                const raw = String((material.userData && material.userData.layerTransparencyMode) || 'classic').toLowerCase();
-                if (raw === 'hash' || raw === 'auto') return raw;
-                return 'classic';
             })();
             const renderPriority = (() => {
                 const value = Number(material.userData && material.userData.renderPriority);
@@ -597,14 +580,6 @@ export function createMaterialInspectorUIController(options = {}) {
                 ${window.editorUI.row('Opacity', `<span id="val-${idPrefix}opacity" style="font-size:10px; color:var(--editor-text-muted); margin-right:4px;">${material.opacity.toFixed(1)}</span>` + window.editorUI.input(idPrefix + 'opacity', material.opacity, 'range', `step="0.1" min="0" max="1" style="width:50px;" oninput="document.getElementById('val-${idPrefix}opacity').innerText = parseFloat(this.value).toFixed(1)"`))}
                 ${materialMapsContent}
                 <div class="ins-field" style="margin-top:6px;">
-                    <label class="ins-label" style="font-size:11px; margin-bottom:4px;">Transparency Method</label>
-                    <select id="${idPrefix}transparency-mode" class="ins-input" style="padding:2px;">
-                        <option value="classic" ${layerTransparencyMode === 'classic' ? 'selected' : ''}>Classic (Blend)</option>
-                        <option value="hash" ${layerTransparencyMode === 'hash' ? 'selected' : ''}>Hash (Dithered)</option>
-                        <option value="auto" ${layerTransparencyMode === 'auto' ? 'selected' : ''}>Auto</option>
-                    </select>
-                </div>
-                <div class="ins-field" style="margin-top:6px;">
                     <label class="ins-label" style="font-size:11px; margin-bottom:4px;">Face Orientation</label>
                     <select id="${idPrefix}face-orientation" class="ins-input" style="padding:2px;">
                         <option value="normal" ${faceOrientation === 'normal' ? 'selected' : ''}>Normal</option>
@@ -670,6 +645,7 @@ export function createMaterialInspectorUIController(options = {}) {
             html += `<div style="font-size:9px; color:var(--editor-border-strong); margin-top:10px; text-align:right; padding: 0 4px;">ID: ${material.uuid}</div>`;
             return html;
 
+            /* Legacy texture-layer inspector retired.
             // 3. TEXTURE LAYERS
             material.userData = material.userData || {};
             let layerTree = Array.isArray(material.userData.textureLayers) ? material.userData.textureLayers : [];
@@ -1377,6 +1353,7 @@ export function createMaterialInspectorUIController(options = {}) {
             html += createInspectorSection('Texture Layers', layersContent, idPrefix + 'Layers');
             html += `<div style="font-size:9px; color:var(--editor-border-strong); margin-top:10px; text-align:right; padding: 0 4px;">ID: ${material.uuid}</div>`;
 
+            */
             return html;
         };
 
@@ -1427,19 +1404,9 @@ export function createMaterialInspectorUIController(options = {}) {
             const bindNum = (id, prop) => {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('input', (e) => {
-                    const prev = Number(material[prop]);
                     const val = parseFloat(e.target.value);
                     const graphHandled = syncMaterialScalarNodeFromInspector(material, prop, val, absPath);
                     if (!graphHandled) material[prop] = val;
-                    if (prop === 'opacity' && material.userData.layerUniforms && material.userData.layerUniforms.uBaseOpacity) {
-                        material.userData.layerUniforms.uBaseOpacity.value = val;
-                    }
-                    if (prop === 'opacity' && material.userData && Array.isArray(material.userData.textureLayers) && material.userData.textureLayers.length > 0) {
-                        const crossedOpaqueBoundary = (prev >= 0.995 && val < 0.995) || (prev < 0.995 && val >= 0.995);
-                        if (crossedOpaqueBoundary && window.engineRef && window.engineRef.rebuildMaterialLayers) {
-                            window.engineRef.rebuildMaterialLayers(material);
-                        }
-                    }
                     material.needsUpdate = true;
                     material.uniformsNeedUpdate = true;
                     material._unsaved = true;
@@ -1454,14 +1421,6 @@ export function createMaterialInspectorUIController(options = {}) {
                     if (prop === 'transparent') {
                         material.depthWrite = !e.target.checked;
                         material.depthTest = true;
-                        material.userData = material.userData || {};
-                        material.userData._baseRenderState = material.userData._baseRenderState || {};
-                        material.userData._baseRenderState.transparent = e.target.checked;
-                        material.userData._baseRenderState.depthWrite = !e.target.checked;
-                        material.userData._baseRenderState.depthTest = true;
-                        if (Array.isArray(material.userData.textureLayers) && material.userData.textureLayers.length > 0 && window.engineRef && window.engineRef.rebuildMaterialLayers) {
-                            window.engineRef.rebuildMaterialLayers(material);
-                        }
                     }
                     material.needsUpdate = true;
                     material._unsaved = true;
@@ -1517,20 +1476,6 @@ export function createMaterialInspectorUIController(options = {}) {
                         console.warn('[MaterialInspector] Failed to save material map slider:', error);
                     }
                 });
-            });
-
-            const transparencyModeEl = document.getElementById(idPrefix + 'transparency-mode');
-            if (transparencyModeEl) transparencyModeEl.addEventListener('change', (e) => {
-                const mode = String(e.target.value || 'classic').toLowerCase();
-                material.userData = material.userData || {};
-                material.userData.layerTransparencyMode = (mode === 'hash' || mode === 'auto') ? mode : 'classic';
-                material.needsUpdate = true;
-                material._unsaved = true;
-                if (Array.isArray(material.userData.textureLayers) && material.userData.textureLayers.length > 0 && window.engineRef && window.engineRef.rebuildMaterialLayers) {
-                    window.engineRef.rebuildMaterialLayers(material);
-                }
-                markSceneDirty();
-                markMaterialPreviewDirty();
             });
 
             const faceOrientationEl = document.getElementById(idPrefix + 'face-orientation');

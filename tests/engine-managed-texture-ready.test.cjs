@@ -347,6 +347,7 @@ test('Engine loadMaterial drops stale standard texture paths for GPU-only shader
     const { Engine } = await loadEngineForManagedTextureTest();
     const engine = Object.create(Engine.prototype);
     engine.useMipmaps = true;
+    engine.managedMaterials = new Set();
     engine.materialCache = new Map();
     engine.pendingMaterials = new Map();
     engine.managedTextureVersionByPath = new Map();
@@ -472,7 +473,7 @@ test('Engine syncs live runtime material instances from material asset preview u
     assert.equal(lightingRefreshCount, 0);
 });
 
-test('Engine rebuildMaterialLayers preserves shader graph backend ordering', async () => {
+test('Engine rebuildMaterialLayers only reapplies shader graph when legacy layers are retired', async () => {
     const { Engine } = await loadEngineForManagedTextureTest();
     const engine = Object.create(Engine.prototype);
 
@@ -500,15 +501,14 @@ test('Engine rebuildMaterialLayers preserves shader graph backend ordering', asy
 
     engine.rebuildMaterialLayers(material);
 
-    assert.equal(layerApplyCount, 1);
+    assert.equal(layerApplyCount, 0);
     assert.equal(material.__lastAppliedShaderGraph, graph);
-    assert.equal(typeof material.__shaderGraphCapturedOnBeforeCompile, 'function');
-    assert.equal(typeof material.__shaderGraphCapturedCustomProgramCacheKey, 'function');
+    assert.equal(material.userData.textureLayers, undefined);
     assert.equal(material.needsUpdate, true);
     assert.equal(material.uniformsNeedUpdate, true);
 });
 
-test('Engine scene color capture materials skip shader graph runtime rebuild', async () => {
+test('Engine scene color capture materials stay disabled after legacy layer cleanup', async () => {
     const { Engine } = await loadEngineForManagedTextureTest();
     const engine = Object.create(Engine.prototype);
 
@@ -543,9 +543,6 @@ test('Engine scene color capture materials skip shader graph runtime rebuild', a
 
     const captureMaterial = engine._getLayerSceneColorCaptureMaterial(sourceMaterial);
 
-    assert.equal(!!captureMaterial, true);
-    assert.equal(rebuildCalls.length, 1);
-    assert.equal(rebuildCalls[0].options.skipShaderGraph, true);
-    assert.equal(captureMaterial.userData.shaderGraph, undefined);
-    assert.equal(captureMaterial.userData.shaderGraphDiagnostics, undefined);
+    assert.equal(captureMaterial, null);
+    assert.equal(rebuildCalls.length, 0);
 });

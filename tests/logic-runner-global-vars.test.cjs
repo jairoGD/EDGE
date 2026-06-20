@@ -7,10 +7,9 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 
 async function loadLogicRunnerWithStubbedServices() {
     const absolutePath = path.join(REPO_ROOT, 'engine/core/LogicRunner.js');
-    const source = await fs.readFile(absolutePath, 'utf8');
+const source = await fs.readFile(absolutePath, 'utf8');
     const stubs = `
 const THREE = {};
-class SpriteLayerService { constructor() {} }
 class TargetResolverService { constructor() {} }
 class ActionPlaybackService { constructor() {} }
 class LogicDiagnosticsService { constructor() {} }

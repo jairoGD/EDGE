@@ -9,22 +9,12 @@
     const createModelPickerControllerRef = options.createModelPickerController || null;
     const createMaterialPickerControllerRef = options.createMaterialPickerController || null;
     const createTexturePickerControllerRef = options.createTexturePickerController || null;
-    const createTextureLayerPickerControllerRef = options.createTextureLayerPickerController || null;
-    const createTextureLayerAnimationControllerRef = options.createTextureLayerAnimationController || null;
-    const createTextureLayerControllerRef = options.createTextureLayerController || null;
-    const createTextureLayerAnimationActionsControllerRef = options.createTextureLayerAnimationActionsController || null;
-    const createTextureLayerPropertyControllerRef = options.createTextureLayerPropertyController || null;
     const createMaterialInspectorUIControllerRef = options.createMaterialInspectorUIController || null;
 
     if (!createTagControllerRef
         || !createModelPickerControllerRef
         || !createMaterialPickerControllerRef
         || !createTexturePickerControllerRef
-        || !createTextureLayerPickerControllerRef
-        || !createTextureLayerAnimationControllerRef
-        || !createTextureLayerControllerRef
-        || !createTextureLayerAnimationActionsControllerRef
-        || !createTextureLayerPropertyControllerRef
         || !createMaterialInspectorUIControllerRef) {
         return null;
     }
@@ -100,56 +90,6 @@
         relativizePath: (...args) => relativizePath(...args)
     });
 
-    const textureLayerPickerController = createTextureLayerPickerControllerRef({
-        windowRef: windowRef,
-        getEngine: () => getEngine(),
-        fetchTextureList: (...args) => windowRef.fetchTextureList && windowRef.fetchTextureList(...args),
-        createTexturePickerItem: (...args) => windowRef.uiCreateTexturePickerItem && windowRef.uiCreateTexturePickerItem(...args),
-        positionAnchoredPanel: (...args) => positionAnchoredPanel(...args),
-        relativizePath: (...args) => relativizePath(...args),
-        refreshMaterial: (...args) => windowRef.uiRefreshMaterial && windowRef.uiRefreshMaterial(...args),
-        refreshInspector: (...args) => refreshInspector(...args),
-        markSceneDirty: (...args) => markSceneDirty(...args)
-    });
-
-    const textureLayerAnimationController = createTextureLayerAnimationControllerRef({
-        windowRef: windowRef,
-        getEngine: () => getEngine(),
-        refreshInspector: (...args) => refreshInspector(...args),
-        markSceneDirty: (...args) => markSceneDirty(...args)
-    });
-
-    const textureLayerController = createTextureLayerControllerRef({
-        windowRef: windowRef,
-        getEngine: () => getEngine(),
-        getInspectorSectionState: () => getInspectorSectionState(),
-        getActiveTextureLayerKey: (...args) => windowRef.uiGetActiveTextureLayerKey && windowRef.uiGetActiveTextureLayerKey(...args),
-        refreshMaterial: (...args) => windowRef.uiRefreshMaterial && windowRef.uiRefreshMaterial(...args),
-        refreshInspector: (...args) => refreshInspector(...args),
-        markSceneDirty: (...args) => markSceneDirty(...args)
-    });
-
-    const textureLayerAnimationActionsController = createTextureLayerAnimationActionsControllerRef({
-        windowRef: windowRef,
-        getEngine: () => getEngine(),
-        getTextureLayerFrameCount: (...args) => windowRef.uiGetTextureLayerFrameCount && windowRef.uiGetTextureLayerFrameCount(...args),
-        clampTextureLayerFrame: (...args) => windowRef.uiClampTextureLayerFrame && windowRef.uiClampTextureLayerFrame(...args),
-        normalizeTextureLayerAnimations: (...args) => windowRef.uiNormalizeTextureLayerAnimations && windowRef.uiNormalizeTextureLayerAnimations(...args),
-        touchLayerAnimation: (...args) => windowRef.uiTouchLayerAnimation && windowRef.uiTouchLayerAnimation(...args),
-        updateLayerProperty: (...args) => windowRef.uiUpdateLayerProperty && windowRef.uiUpdateLayerProperty(...args),
-        refreshInspector: (...args) => refreshInspector(...args),
-        markSceneDirty: (...args) => markSceneDirty(...args)
-    });
-
-    const textureLayerPropertyController = createTextureLayerPropertyControllerRef({
-        windowRef: windowRef,
-        getEngine: () => getEngine(),
-        normalizeTextureLayerAnimations: (...args) => windowRef.uiNormalizeTextureLayerAnimations && windowRef.uiNormalizeTextureLayerAnimations(...args),
-        touchLayerAnimation: (...args) => windowRef.uiTouchLayerAnimation && windowRef.uiTouchLayerAnimation(...args),
-        refreshInspector: (...args) => refreshInspector(...args),
-        markSceneDirty: (...args) => markSceneDirty(...args)
-    });
-
     const materialInspectorUIController = createMaterialInspectorUIControllerRef({
         windowRef: windowRef,
         documentRef: documentRef,
@@ -164,11 +104,6 @@
         modelPickerController,
         materialPickerController,
         texturePickerController,
-        textureLayerPickerController,
-        textureLayerAnimationController,
-        textureLayerController,
-        textureLayerAnimationActionsController,
-        textureLayerPropertyController,
         materialInspectorUIController
     };
 

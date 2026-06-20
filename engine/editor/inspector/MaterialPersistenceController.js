@@ -49,6 +49,10 @@ export function createMaterialPersistenceController(options = {}) {
         '_layerSceneColorCaptureMaterial',
         '_layerSceneColorCaptureMaterialSignature',
         '_isLitPatched',
+        'textureLayers',
+        'layerTransparencyMode',
+        'importedTextureLayers',
+        'importedTextureLayersVersion',
         '_shaderGraphGpuBackend',
         '_shaderGraphGpuProgram',
         '_compiledShaderGraphGpuShader',
@@ -216,12 +220,6 @@ export function createMaterialPersistenceController(options = {}) {
             }
         }
 
-        if (material.userData.textureLayers) {
-            json.textureLayers = material.userData.textureLayers;
-        }
-        json.layerTransparencyMode = (material.userData && (material.userData.layerTransparencyMode === 'hash' || material.userData.layerTransparencyMode === 'auto'))
-            ? material.userData.layerTransparencyMode
-            : 'classic';
         json.faceOrientation = (() => {
             const raw = String(
                 (material.userData && material.userData.faceOrientation)

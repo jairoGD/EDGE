@@ -489,6 +489,34 @@ export function syncMaterialStandardTextureNodes(material) {
     return ensureMaterialShaderGraph(material);
 }
 
+export function createMaterialShaderGraphFromTexturePaths(texturePaths = {}, options = {}) {
+    const material = { userData: {} };
+    ensureMaterialShaderGraph(material);
+
+    const normalizedTexturePaths = {};
+    Object.keys(MATERIAL_MAP_NODE_SPECS).forEach((mapProp) => {
+        const path = normalizeTexturePath(texturePaths[mapProp]);
+        if (!path) return;
+        normalizedTexturePaths[mapProp] = path;
+        syncMaterialTextureNode(material, mapProp, path);
+    });
+
+    if (!normalizedTexturePaths.map && options.baseColor !== undefined) {
+        syncMaterialBaseColorNode(material, options.baseColor);
+    }
+    if (!normalizedTexturePaths.roughnessMap && options.roughness !== undefined) {
+        syncMaterialValueNode(material, 'roughness', options.roughness);
+    }
+    if (!normalizedTexturePaths.metalnessMap && options.metalness !== undefined) {
+        syncMaterialValueNode(material, 'metalness', options.metalness);
+    }
+    if (!normalizedTexturePaths.alphaMap && options.alpha !== undefined) {
+        syncMaterialValueNode(material, 'alpha', options.alpha);
+    }
+
+    return cloneMaterialShaderGraph(material.userData.shaderGraph);
+}
+
 function normalizeTexturePath(value) {
     return typeof value === 'string' ? value.replace(/\\/g, '/').trim() : '';
 }

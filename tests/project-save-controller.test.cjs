@@ -77,7 +77,13 @@ test('Project save does not rebuild live scene material runtime state', async ()
     let lightingCalls = 0;
     const liveMaterial = {
         userData: {
-            textureLayers: [{ path: 'textures/a.png' }]
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Surface'] }
+                ],
+                links: []
+            }
         },
         needsUpdate: false,
         uniformsNeedUpdate: false

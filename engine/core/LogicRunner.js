@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
 import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
@@ -176,7 +175,6 @@ export class LogicRunner {
         this._spawnPrefabPoolEntriesByRootUUID = new Map();
         this._runtimeCallableAssetPendingLoads = new Map();
         this._runtimeCallableStack = [];
-        this.spriteLayers = new SpriteLayerService(engine);
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
         this.guiWidgets = new GuiWidgetService();
@@ -6715,9 +6713,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _apply2DAnimationPlaybackState(node, materialName, animationName, ownerObject, options = {}) {
         const targets = this._resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName, ownerObject);
         if (targets.length === 0) return false;
-
-        this.spriteLayers.setPlaybackState(materialName, animationName, ownerObject, options);
-        return true;
+        return false;
     }
 
     _setWorldPositionVector(target, worldPos) {
@@ -7654,14 +7650,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _cloneMaterialSet(materialRef) {
         const cloneWithRuntimeRebuild = (material) => {
             if (!material || typeof material.clone !== 'function') return material;
-            const cloned = material.clone();
-            if (this.engine && typeof this.engine.rebuildMaterialLayers === 'function') {
-                const hasLayerTree = !!(cloned.userData && Array.isArray(cloned.userData.textureLayers) && cloned.userData.textureLayers.length > 0);
-                if (hasLayerTree) {
-                    this.engine.rebuildMaterialLayers(cloned);
-                }
-            }
-            return cloned;
+            return material.clone();
         };
 
         if (Array.isArray(materialRef)) {
@@ -7804,11 +7793,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _resolveManagedMaterialsByName(materialName) {
-        return this.spriteLayers.resolveManagedMaterialsByName(materialName);
+        return [];
     }
 
     _findTextureLayerAnimationIndex(layer, animationName) {
-        return this.spriteLayers.findTextureLayerAnimationIndex(layer, animationName);
+        return -1;
     }
 
     _resolve2DAnimationOwner(node, logicData, index) {
@@ -7946,19 +7935,19 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _collect2DAnimationLayerTargets(materialName, animationName = '', ownerObject = null) {
-        return this.spriteLayers.collectTargets(materialName, animationName, ownerObject);
+        return [];
     }
 
     _apply2DAnimationMutation(materialName, animationName, mutateLayer, options = {}) {
-        return this.spriteLayers.applyMutation(materialName, animationName, mutateLayer, options);
+        return false;
     }
 
     _read2DAnimationValue(materialName, animationName, reader, fallbackValue = 0, ownerObject = null) {
-        return this.spriteLayers.readValue(materialName, animationName, reader, fallbackValue, ownerObject);
+        return fallbackValue;
     }
 
     _read2DAnimationCurrentFrame(materialName, animationName, fallbackValue = 0, ownerObject = null) {
-        return this.spriteLayers.readCurrentFrame(materialName, animationName, fallbackValue, ownerObject);
+        return fallbackValue;
     }
 
     async _runReplaceMeshNode(node, targetObject, srcModelRef, srcMeshName, targetModelRef, targetMeshName) {
