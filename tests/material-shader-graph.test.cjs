@@ -3059,6 +3059,53 @@ test('MaterialShaderGraph compiles Mix Shader overlay mode into GPU expressions'
     assert.match(program.expressions.roughness.code, /step\( 0\.5,/);
 });
 
+test('MaterialShaderGraph compiles Flipbook with runtime time uniform updates', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'flip', type: 'flipbook', path: '/textures/atlas.png', columns: 4, rows: 2, speed: 8, frame: 1, loop: true, inputs: ['UV', 'Columns', 'Rows', 'Speed', 'Frame'], outputs: ['Color', 'Alpha', 'UV'] }
+        ],
+        links: [
+            { from: 'flip', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-flipbook',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphFlipbookUv/);
+    assert.match(program.expressions.baseColor.code, /texture2D/);
+    assert.equal(program.helperDeclarations.some((declaration) => /floor\( max\( frame, 0\.0 \) \+ 0\.000001 \)/.test(declaration)), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.name === 'u_flip_path'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.name === 'u_flip_time' && uniform.shaderGraphSource === 'time'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+    mod.updateMaterialShaderGraphTimeUniforms(material, 1.25, 0.02);
+
+    assert.match(shader.fragmentShader, /shaderGraphFlipbookUv/);
+    assert.equal(shader.uniforms.u_flip_time.value, 1.25);
+});
+
 test('MaterialShaderGraph compiles Mapping through Image Texture on Principled BSDF', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

@@ -1723,6 +1723,16 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
         }
 
+        if (!result && type === 'flipbook' && (socket === 'Color' || socket === 'Alpha')) {
+            getLinkedInputState(context, node, 'UV', null);
+            getLinkedInputState(context, node, 'Columns', makeFloatResult(node.columns, 4));
+            getLinkedInputState(context, node, 'Rows', makeFloatResult(node.rows, 4));
+            getLinkedInputState(context, node, 'Speed', makeFloatResult(node.speed, 12));
+            getLinkedInputState(context, node, 'Frame', makeFloatResult(node.frame, 0));
+            const path = normalizeTexturePath(node.path);
+            if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
+        }
+
         if (!result && type === 'normalMap' && socket === 'Normal') {
             const color = getLinkedInputValue(context, node, 'Color', null);
             const strength = getLinkedInputValue(context, node, 'Strength', makeFloatResult(node.strength, 1));
@@ -2437,6 +2447,17 @@ function createShaderGraphSyntheticUniformExpression(node, key, uniformType, gls
     };
 }
 
+function createShaderGraphTimeExpression(node, key = 'time', fallback = 0) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        key,
+        'float',
+        'float',
+        fallback,
+        { shaderGraphSource: 'time' }
+    );
+}
+
 function normalizeShaderGraphAttributeName(value) {
     const raw = typeof value === 'string' ? value.trim() : '';
     if (!raw) return 'color';
@@ -2903,6 +2924,39 @@ function createShaderGraphBlendExpressionCode(mode, valueA, valueB, factorCode, 
     return `( ${valueA} + ( ${blended} - ${valueA} ) * ${factorCode} )`;
 }
 
+function createShaderGraphFlipbookHelperDeclaration() {
+    return `
+vec2 shaderGraphFlipbookUv( vec2 uv, vec2 spriteGrid, vec2 spriteFlip, float frame ) {
+    vec2 safeGrid = max( spriteGrid, vec2( 1.0 ) );
+    float columns = safeGrid.x;
+    float rows = safeGrid.y;
+    float safeFrame = floor( max( frame, 0.0 ) + 0.000001 );
+    float column = mod( safeFrame, columns );
+    float row = min( floor( safeFrame / columns ), rows - 1.0 );
+    vec2 localUv = fract( uv );
+    localUv.y = fract( 1.0 - localUv.y );
+    bool shouldFlipX = ( spriteFlip.x > 0.5 );
+    if ( spriteFlip.y > 0.5 ) {
+        localUv.y = fract( 1.0 - localUv.y );
+    }
+    if ( !gl_FrontFacing ) {
+        shouldFlipX = !shouldFlipX;
+    }
+    if ( shouldFlipX ) {
+        localUv.x = fract( 1.0 - localUv.x );
+    }
+    return ( localUv + vec2( column, row ) ) / safeGrid;
+}`.trim();
+}
+
+function createShaderGraphFlipbookFrameCode(columnsCode, rowsCode, speedCode, frameCode, loopCode, timeCode) {
+    const totalFrames = `max( floor( max( ${columnsCode}, 1.0 ) ) * floor( max( ${rowsCode}, 1.0 ) ), 1.0 )`;
+    const animatedFrame = `floor( ( ${frameCode} + ${speedCode} * ${timeCode} ) + 0.000001 )`;
+    const wrappedFrame = `mod( mod( ${animatedFrame}, ${totalFrames} ) + ${totalFrames}, ${totalFrames} )`;
+    const clampedFrame = `clamp( ${animatedFrame}, 0.0, ${totalFrames} - 1.0 )`;
+    return `( ${loopCode} >= 0.5 ? ${wrappedFrame} : ${clampedFrame} )`;
+}
+
 function createShaderGraphHueSaturationExpressionCode(color, hue, saturation, value, factor) {
     return `shaderGraphHueSaturation( ${color.code}, ${hue.code}, ${saturation.code}, ${value.code}, ${factor.code} )`;
 }
@@ -3078,6 +3132,41 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             }
         } else if (type === 'uvMap' && socket === 'UV') {
             expression = createShaderGraphUvChannelExpression(node, node.uvChannel);
+        } else if (type === 'time') {
+            const time = createShaderGraphTimeExpression(node, 'time', 0);
+            const deltaTime = createShaderGraphTimeExpression(node, 'deltaTime', 1 / 60);
+            if (socket === 'Time') {
+                expression = time;
+            } else if (socket === 'Sine Time') {
+                expression = {
+                    glslType: 'float',
+                    code: `sin( ${time.code} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(time)
+                };
+            } else if (socket === 'Cos Time') {
+                expression = {
+                    glslType: 'float',
+                    code: `cos( ${time.code} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(time)
+                };
+            } else if (socket === 'Delta Time') {
+                expression = deltaTime;
+            }
+        } else if (type === 'panner' && socket === 'UV') {
+            const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
+            const speedX = getShaderGraphGpuInputExpression(context, node, 'Speed X', 'speedX', 'float');
+            const speedY = getShaderGraphGpuInputExpression(context, node, 'Speed Y', 'speedY', 'float');
+            const time = getShaderGraphGpuInputExpression(context, node, 'Time', null, 'float') || createShaderGraphTimeExpression(node, 'time', 0);
+            if (uv && speedX && speedY && time) {
+                expression = {
+                    glslType: 'vec2',
+                    code: `( ${uv.code} + vec2( ${speedX.code}, ${speedY.code} ) * ${time.code} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(uv, speedX, speedY, time),
+                    helpers: mergeShaderGraphGpuHelpers(uv, speedX, speedY, time),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(uv, speedX, speedY, time),
+                    usesUv: true
+                };
+            }
         } else if (type === 'mapping' && socket === 'Vector') {
             const vector = getShaderGraphGpuVector3InputExpression(context, node, 'Vector', createShaderGraphUvExpression());
             const location = getShaderGraphGpuInputExpression(context, node, 'Location', 'location', 'vec3');
@@ -3177,6 +3266,45 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector, tiling, offset),
                     usesUv: mergeShaderGraphGpuUsesUv(vector, tiling, offset)
                 };
+            }
+        } else if (type === 'flipbook' && (socket === 'Color' || socket === 'Alpha' || socket === 'UV')) {
+            const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
+            const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
+            const columns = getShaderGraphGpuInputExpression(context, node, 'Columns', 'columns', 'float');
+            const rows = getShaderGraphGpuInputExpression(context, node, 'Rows', 'rows', 'float');
+            const speed = getShaderGraphGpuInputExpression(context, node, 'Speed', 'speed', 'float');
+            const frameInputLink = getShaderGraphInputLink(context, node, 'Frame');
+            const baseFrame = getShaderGraphGpuInputExpression(context, node, 'Frame', 'frame', 'float');
+            const loop = getShaderGraphGpuInputExpression(context, node, 'loop', 'loop', 'float')
+                || { glslType: 'float', code: (node.loop === false ? '0.0' : '1.0'), uniforms: [] };
+            const time = createShaderGraphTimeExpression(node, 'time', 0);
+            if (uv && columns && rows && speed && baseFrame) {
+                const animatedFrameCode = frameInputLink
+                    ? baseFrame.code
+                    : createShaderGraphFlipbookFrameCode(columns.code, rows.code, speed.code, baseFrame.code, loop.code, time.code);
+                const uvExpression = {
+                    glslType: 'vec2',
+                    code: `shaderGraphFlipbookUv( ${uv.code}, vec2( max( ${columns.code}, 1.0 ), max( ${rows.code}, 1.0 ) ), vec2( 0.0 ), ${animatedFrameCode} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(uv, columns, rows, speed, baseFrame, loop, time),
+                    helpers: mergeShaderGraphGpuHelpers(uv, columns, rows, speed, baseFrame, loop, time),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(uv, columns, rows, speed, baseFrame, loop, time, {
+                        helperDeclarations: [createShaderGraphFlipbookHelperDeclaration()]
+                    }),
+                    usesUv: true
+                };
+                if (socket === 'UV') {
+                    expression = uvExpression;
+                } else if (sampler) {
+                    const sampleCode = `texture2D( ${sampler.code}, ${uvExpression.code} )`;
+                    expression = {
+                        glslType: socket === 'Alpha' ? 'float' : 'vec3',
+                        code: socket === 'Alpha' ? `${sampleCode}.a` : `${sampleCode}.rgb`,
+                        uniforms: mergeShaderGraphGpuUniforms(sampler, uvExpression),
+                        helpers: mergeShaderGraphGpuHelpers(sampler, uvExpression),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(sampler, uvExpression),
+                        usesUv: true
+                    };
+                }
             }
         } else if (type === 'environmentTexture' && (socket === 'Color' || socket === 'Alpha')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
@@ -4167,6 +4295,34 @@ export function updateMaterialShaderGraphCameraDataUniforms(material, camera = n
     return true;
 }
 
+export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0, deltaTime = 1 / 60, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const timeUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'time');
+    if (timeUniforms.length === 0) return false;
+
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const safeElapsedTime = Number.isFinite(Number(elapsedTime))
+        ? Number(elapsedTime)
+        : ((typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() / 1000 : 0);
+    const safeDeltaTime = Number.isFinite(Number(deltaTime)) ? Number(deltaTime) : (1 / 60);
+    const valuesByKey = {
+        time: safeElapsedTime,
+        deltaTime: safeDeltaTime
+    };
+
+    timeUniforms.forEach((uniform) => {
+        const nextValue = valuesByKey[uniform.key];
+        if (nextValue === undefined) return;
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
 function updateMaterialShaderGraphGpuDefines(material, graphProgram) {
     material.defines = material.defines || {};
     const previousAddedUseUv = !!(material.userData && material.userData._shaderGraphGpuAddedUseUv);
@@ -4644,6 +4800,22 @@ function getNodeUniformSpecs(node) {
             { key: 'location', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.location, 3, [0, 0, 0]) },
             { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) },
             { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) }
+        ];
+    }
+    if (type === 'panner') {
+        return [
+            { key: 'speedX', type: 'float', value: Number.isFinite(Number(node.speedX)) ? Number(node.speedX) : 0.1 },
+            { key: 'speedY', type: 'float', value: Number.isFinite(Number(node.speedY)) ? Number(node.speedY) : 0 }
+        ];
+    }
+    if (type === 'flipbook') {
+        return [
+            { key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) },
+            { key: 'columns', type: 'float', value: Math.max(1, Math.floor(Number(node.columns) || 4)) },
+            { key: 'rows', type: 'float', value: Math.max(1, Math.floor(Number(node.rows) || 4)) },
+            { key: 'speed', type: 'float', value: Number.isFinite(Number(node.speed)) ? Number(node.speed) : 12 },
+            { key: 'frame', type: 'float', value: Number.isFinite(Number(node.frame)) ? Number(node.frame) : 0 },
+            { key: 'loop', type: 'float', value: node.loop === false ? 0 : 1 }
         ];
     }
     if (type === 'environmentTexture') return [{ key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) }];

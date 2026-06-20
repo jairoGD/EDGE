@@ -55,6 +55,7 @@ import {
     getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
+    updateMaterialShaderGraphTimeUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
 } from '../shared/MaterialShaderGraph.js?v=28';
 
@@ -10732,6 +10733,7 @@ export class Engine {
         node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
         node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
         node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+            updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
             if (previousOnBeforeMaterialDraw) {
