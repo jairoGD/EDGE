@@ -52,7 +52,7 @@ import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
     clearMaterialShaderGraphRuntimeUserData,
-    getMaterialShaderGraphTexturePaths,
+    getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
@@ -15221,7 +15221,7 @@ export class Engine {
                 const savedShaderGraph = json.userData && json.userData.shaderGraph ? json.userData.shaderGraph : null;
                 if (json.userData) clearSerializedMaterialRuntimeUserData(json.userData);
                 if (json.userData) clearMaterialShaderGraphRuntimeUserData(json.userData);
-                const shaderGraphTexturePaths = savedShaderGraph ? getMaterialShaderGraphTexturePaths(savedShaderGraph) : null;
+                const shaderGraphTexturePaths = savedShaderGraph ? getMaterialShaderGraphNativeTexturePaths(savedShaderGraph) : null;
                 const resolvedStandardTexturePaths = {};
                 standardTexturePathProps.forEach((prop) => {
                     if (shaderGraphTexturePaths) {
@@ -15249,7 +15249,8 @@ export class Engine {
                     const absPath = this.absolutizePath(path);
                     const textureCacheKey = this._getManagedTextureCacheKey(absPath, {
                         flipY: textureFlipY,
-                        textureRole: _mapProp
+                        textureRole: _mapProp,
+                        repeatWrapping: textureOptions.repeatWrapping === true
                     }) || absPath;
                     if (textureCache.has(textureCacheKey)) {
                         const cachedTexture = textureCache.get(textureCacheKey);
@@ -15262,6 +15263,7 @@ export class Engine {
                     const tex = this.loadManagedTextureAsset(path, {
                         flipY: textureFlipY,
                         textureRole: _mapProp,
+                        repeatWrapping: textureOptions.repeatWrapping === true,
                         onLoad: textureOptions.onLoad
                     });
 
@@ -15367,7 +15369,9 @@ export class Engine {
                 standardTexturePathProps.forEach((prop) => {
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
                     const resolvedValue = resolvedStandardTexturePaths[prop] || null;
-                    const nextValue = resolvedValue || savedValue;
+                    const nextValue = shaderGraphTexturePaths
+                        ? resolvedValue
+                        : (resolvedValue || savedValue);
                     if (nextValue) normalizedStandardTexturePaths[prop] = nextValue;
                 });
                 if (Object.keys(normalizedStandardTexturePaths).length > 0) {

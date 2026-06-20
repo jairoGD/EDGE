@@ -2,7 +2,8 @@ import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphRuntimeUserData,
-    ensureMaterialShaderGraph
+    ensureMaterialShaderGraph,
+    getMaterialShaderGraphNativeTexturePaths
 } from '../../shared/MaterialShaderGraph.js?v=28';
 
 export function createMaterialPersistenceController(options = {}) {
@@ -125,6 +126,7 @@ export function createMaterialPersistenceController(options = {}) {
                     return engine.loadManagedTextureAsset(texturePath, {
                         flipY: !!material.userData.textureFlipY,
                         textureRole: _mapProp,
+                        repeatWrapping: textureOptions.repeatWrapping === true,
                         onLoad: textureOptions.onLoad
                     });
                 }
@@ -163,7 +165,9 @@ export function createMaterialPersistenceController(options = {}) {
         }
 
         const standardTexturePaths = {};
-        const savedStandardTexturePaths = (material.userData && material.userData.standardTexturePaths) || {};
+        const savedStandardTexturePaths = material.userData && material.userData.shaderGraph
+            ? getMaterialShaderGraphNativeTexturePaths(material)
+            : ((material.userData && material.userData.standardTexturePaths) || {});
         STANDARD_TEXTURE_PATH_PROPS.forEach((prop) => {
             const value = savedStandardTexturePaths[prop];
             if (typeof value === 'string' && value) {

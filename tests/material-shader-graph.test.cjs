@@ -102,6 +102,42 @@ test('MaterialShaderGraph applies connected texture links and clears disconnecte
     assert.equal(material.uniformsNeedUpdate, true);
 });
 
+test('MaterialShaderGraph keeps standardTexturePaths empty for GPU-only mapped textures', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'uv', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+                    { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [2, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/stage/grass.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] }
+                ],
+                links: [
+                    { from: 'uv', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+                    { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+                    { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            },
+            standardTexturePaths: {
+                map: 'textures/old-grass.png'
+            }
+        },
+        color: makeTestColor(1, 1, 1),
+        map: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(pathValue) {
+            return { isTexture: true, path: pathValue };
+        }
+    });
+
+    assert.equal(material.map, null);
+    assert.equal(material.userData.standardTexturePaths, undefined);
+});
+
 test('applyShaderGraphMaterialState applies scene-loaded graph without editor state', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const texture = { isTexture: true, path: 'textures/albedo.png' };
@@ -175,6 +211,28 @@ test('MaterialShaderGraph infers map property from Material Output input socket'
     assert.deepEqual(mod.getMaterialShaderGraphTexturePaths(graph), {
         roughnessMap: 'textures/rough.png'
     });
+});
+
+test('MaterialShaderGraph separates native texture paths from GPU-only mapped textures', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        nodes: [
+            { id: 'uv', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [2, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'image', type: 'imageTexture', path: 'textures/stage/grass.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] }
+        ],
+        links: [
+            { from: 'uv', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+            { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+
+    assert.deepEqual(mod.getMaterialShaderGraphTexturePaths(graph), {
+        map: 'textures/stage/grass.png'
+    });
+    assert.deepEqual(mod.getMaterialShaderGraphNativeTexturePaths(graph), {});
 });
 
 test('MaterialShaderGraph applies RGB node to material base color', async () => {
@@ -4600,6 +4658,106 @@ test('Material save serializes detached clone without mutating live runtime stat
     assert.match(savedContent, /textures\/albedo\.png/);
     assert.doesNotMatch(savedContent, /shouldNotPersistRuntimeMap/);
     assert.doesNotMatch(savedContent, /_shaderGraphGpuBackend/);
+});
+
+test('Material save preserves shader graph repeat wrapping for GPU image samplers', async () => {
+    const controllerUrl = `${pathToFileURL(path.resolve(REPO_ROOT, 'engine/editor/inspector/MaterialPersistenceController.js')).href}?test=${Date.now()}`;
+    const { createMaterialPersistenceController } = await import(controllerUrl);
+    const managedTextureLoadCalls = [];
+    const material = {
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Surface'] },
+                    { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+                    { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [2, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+                    { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] }
+                ],
+                links: [
+                    { from: 'uvmap', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+                    { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+                    { from: 'image', fromSocket: 'Color', to: 'material-output', toSocket: 'Surface' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        vertexColors: false,
+        side: 0,
+        opacity: 1,
+        transparent: false,
+        clone() {
+            return {
+                type: this.type,
+                isMeshStandardMaterial: this.isMeshStandardMaterial,
+                userData: JSON.parse(JSON.stringify(this.userData)),
+                color: makeTestColor(),
+                emissive: makeTestColor(),
+                roughness: this.roughness,
+                metalness: this.metalness,
+                vertexColors: this.vertexColors,
+                side: this.side,
+                opacity: this.opacity,
+                transparent: this.transparent,
+                map: null,
+                normalMap: null,
+                roughnessMap: null,
+                metalnessMap: null,
+                emissiveMap: null,
+                aoMap: null,
+                alphaMap: null,
+                lightMap: null,
+                bumpMap: null,
+                toJSON() {
+                    return {
+                        userData: JSON.parse(JSON.stringify(this.userData || {}))
+                    };
+                }
+            };
+        }
+    };
+    const engine = {
+        materialCache: new Map(),
+        absolutizePath(pathValue) {
+            return `abs/${String(pathValue || '').replace(/\\/g, '/')}`;
+        },
+        loadManagedTextureAsset(pathValue, options = {}) {
+            managedTextureLoadCalls.push({ pathValue, options });
+            return {
+                isTexture: true,
+                image: { width: 1, height: 1, complete: true },
+                wrapS: 0,
+                wrapT: 0,
+                offset: { set() {} },
+                repeat: { set() {} }
+            };
+        }
+    };
+    engine.materialCache.set('abs/materials/test.mat', material);
+    const windowRef = {
+        engineRef: engine,
+        THREE: {},
+        fetch: async (_url, options) => {
+            const body = JSON.parse(options.body);
+            return { ok: true, status: 200, body };
+        }
+    };
+
+    const controller = createMaterialPersistenceController({ windowRef });
+    await controller.saveMaterial('materials/test.mat', material, true, {
+        skipPreviewRefresh: true,
+        suppressAssetHotReload: true
+    });
+
+    assert.equal(
+        managedTextureLoadCalls.some((entry) => entry.pathValue === 'textures/albedo.png' && entry.options.repeatWrapping === true),
+        true
+    );
 });
 
 test('MaterialShaderGraph clears serialized GPU runtime userData before load/apply', async () => {

@@ -13,6 +13,8 @@ const stubs = `
 const THREE = {
     RepeatWrapping: 1000,
     NearestFilter: 1001,
+    SRGBColorSpace: 'srgb',
+    sRGBEncoding: 'srgb-encoding',
     MeshBasicMaterial: class {
         constructor() {
             this.userData = {};
@@ -39,7 +41,41 @@ const THREE = {
             if (typeof onLoad === 'function') texture._loaderOnLoad = onLoad;
             return texture;
         }
-    }
+    },
+    MaterialLoader: class {
+        constructor() {
+            this._textures = {};
+        }
+        setTextures(textures) {
+            this._textures = textures || {};
+        }
+        parse(json) {
+            globalThis.__EDGE_LAST_PARSED_MATERIAL_JSON = JSON.parse(JSON.stringify(json));
+            return {
+                type: json.type || 'MeshStandardMaterial',
+                name: json.name || 'Material',
+                userData: JSON.parse(JSON.stringify(json.userData || {})),
+                color: { setRGB() {}, set() {} },
+                emissive: { setRGB() {}, set() {} },
+                roughness: Number.isFinite(Number(json.roughness)) ? Number(json.roughness) : 1,
+                metalness: Number.isFinite(Number(json.metalness)) ? Number(json.metalness) : 0,
+                opacity: 1,
+                transparent: false,
+                side: json.side || 0,
+                defines: {},
+                map: null,
+                normalMap: null,
+                roughnessMap: null,
+                metalnessMap: null,
+                emissiveMap: null,
+                aoMap: null,
+                alphaMap: null,
+                lightMap: null,
+                bumpMap: null
+            };
+        }
+    },
+    LoadingManager: class {}
 };
 function createFakeManagedTextureImage() {
     const listeners = new Map();
@@ -64,6 +100,13 @@ function normalizeTextureLayerTree(nodes) { return JSON.parse(JSON.stringify(Arr
 function applyShaderGraphMaterialState(material, options = {}) {
     material.userData = material.userData || {};
     material.userData.shaderGraph = options.graph || material.userData.shaderGraph || null;
+    const graph = material.userData.shaderGraph || null;
+    if (graph && graph.__loadGraphTexturePath && typeof options.loadTexture === 'function') {
+        options.loadTexture(graph.__loadGraphTexturePath, 'map', {
+            repeatWrapping: graph.__repeatWrapping === true,
+            onLoad: () => {}
+        });
+    }
     material.needsUpdate = true;
     material.uniformsNeedUpdate = true;
     material.__shaderGraphCapturedOnBeforeCompile = material.onBeforeCompile || null;
@@ -87,6 +130,9 @@ function clearMaterialShaderGraphRuntimeUserData(target) {
     return true;
 }
 function getMaterialShaderGraphTexturePaths() { return {}; }
+function getMaterialShaderGraphNativeTexturePaths(source) {
+    return source && source.__nativeTexturePaths ? source.__nativeTexturePaths : {};
+}
 function shouldRefreshMaterialShaderGraphGpuBackend() { return false; }
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
@@ -232,6 +278,125 @@ test('Engine invalidates managed texture cache when asset version changes', asyn
     assert.notEqual(second, first);
     assert.equal(engine.managedTextureAssetCache.size, 1);
     assert.ok(second.url.includes('&v=2'));
+});
+
+test('Engine loadMaterial forwards repeat wrapping for shader graph texture loads', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.materialCache = new Map();
+    engine.pendingMaterials = new Map();
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value || '').replace(/^\/+/, '').replace(/\\/g, '/')}`;
+    engine._applyLayeredTextures = () => {};
+    engine.applyMaterialRenderPriority = () => {};
+    engine._primeManagedTextureOnGPU = () => {};
+    engine._notifyWhenManagedTextureReady = (_texture, callback) => {
+        if (typeof callback === 'function') callback(_texture);
+    };
+
+    const loadCalls = [];
+    engine.loadManagedTextureAsset = (texturePath, options = {}) => {
+        loadCalls.push({ texturePath, options });
+        return {
+            isTexture: true,
+            image: { complete: true, naturalWidth: 4, naturalHeight: 4 },
+            userData: {},
+            wrapS: null,
+            wrapT: null
+        };
+    };
+
+    const previousFetch = global.fetch;
+    try {
+        global.fetch = async () => ({
+            ok: true,
+            async json() {
+                return {
+                    type: 'MeshStandardMaterial',
+                    name: 'TestMaterial',
+                    color: 16777215,
+                    roughness: 1,
+                    metalness: 0,
+                    userData: {
+                        shaderGraph: {
+                            version: 1,
+                            __loadGraphTexturePath: 'textures/graph.png',
+                            __repeatWrapping: true,
+                            nodes: [],
+                            links: []
+                        }
+                    }
+                };
+            }
+        });
+
+        await engine.loadMaterial('materials/test.mat');
+
+        assert.equal(
+            loadCalls.some((entry) => entry.texturePath === 'textures/graph.png' && entry.options.repeatWrapping === true),
+            true
+        );
+    } finally {
+        global.fetch = previousFetch;
+    }
+});
+
+test('Engine loadMaterial drops stale standard texture paths for GPU-only shader graphs', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.useMipmaps = true;
+    engine.materialCache = new Map();
+    engine.pendingMaterials = new Map();
+    engine.managedTextureVersionByPath = new Map();
+    engine.managedTextureAssetCache = new Map();
+    engine.absolutizePath = (value) => `C:/project/${String(value || '').replace(/^\/+/, '').replace(/\\/g, '/')}`;
+    engine._applyLayeredTextures = () => {};
+    engine.applyMaterialRenderPriority = () => {};
+    engine._primeManagedTextureOnGPU = () => {};
+    engine._notifyWhenManagedTextureReady = (_texture, callback) => {
+        if (typeof callback === 'function') callback(_texture);
+    };
+    engine.loadManagedTextureAsset = () => ({
+        isTexture: true,
+        image: { complete: true, naturalWidth: 4, naturalHeight: 4 },
+        userData: {}
+    });
+
+    const previousFetch = global.fetch;
+    try {
+        global.fetch = async () => ({
+            ok: true,
+            async json() {
+                return {
+                    type: 'MeshStandardMaterial',
+                    name: 'MappedMaterial',
+                    color: 16777215,
+                    roughness: 1,
+                    metalness: 0,
+                    map: 'textures/stale-grass.png',
+                    userData: {
+                        standardTexturePaths: { map: 'textures/stale-grass.png' },
+                        shaderGraph: {
+                            version: 1,
+                            __nativeTexturePaths: {},
+                            nodes: [],
+                            links: []
+                        }
+                    }
+                };
+            }
+        });
+
+        const material = await engine.loadMaterial('materials/mapped.mat');
+        const parsedJson = global.__EDGE_LAST_PARSED_MATERIAL_JSON;
+
+        assert.equal(parsedJson.map, undefined);
+        assert.equal(material.userData.standardTexturePaths, undefined);
+    } finally {
+        global.fetch = previousFetch;
+    }
 });
 
 test('Engine syncs live runtime material instances from material asset preview updates', async () => {

@@ -506,10 +506,42 @@ export function getMaterialShaderGraphTexturePaths(source) {
     return analyzeMaterialShaderGraph(source).texturePaths;
 }
 
+function getMaterialShaderGraphOutputKeyForMapProp(mapProp) {
+    if (mapProp === 'map') return 'baseColor';
+    if (mapProp === 'roughnessMap') return 'roughness';
+    if (mapProp === 'metalnessMap') return 'metalness';
+    if (mapProp === 'emissiveMap') return 'emissive';
+    if (mapProp === 'aoMap') return 'ao';
+    if (mapProp === 'alphaMap') return 'alpha';
+    if (mapProp === 'normalMap' || mapProp === 'bumpMap') return 'normal';
+    return null;
+}
+
+function resolveMaterialShaderGraphNativeTexturePaths(compiledGraph) {
+    const outputValues = compiledGraph && compiledGraph.outputValues;
+    if (!compiledGraph || !compiledGraph.graph || !outputValues) return {};
+
+    const texturePaths = {};
+    Object.keys(MATERIAL_MAP_NODE_SPECS).forEach((mapProp) => {
+        const outputKey = getMaterialShaderGraphOutputKeyForMapProp(mapProp);
+        if (!outputKey) return;
+        const outputValue = getMaterialShaderGraphOutputValueForMapProp(outputValues, mapProp);
+        if (!isTextureOutputValue(outputValue)) return;
+        if (!canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputKey)) return;
+        const path = normalizeTexturePath(outputValue.value);
+        if (path) texturePaths[mapProp] = path;
+    });
+    return texturePaths;
+}
+
+export function getMaterialShaderGraphNativeTexturePaths(source) {
+    return resolveMaterialShaderGraphNativeTexturePaths(analyzeMaterialShaderGraph(source));
+}
+
 export function syncMaterialTexturePathsFromShaderGraph(material) {
     if (!material) return {};
     material.userData = material.userData || {};
-    const texturePaths = getMaterialShaderGraphTexturePaths(material);
+    const texturePaths = getMaterialShaderGraphNativeTexturePaths(material);
     assignMaterialTexturePaths(material, texturePaths);
     return texturePaths;
 }
@@ -518,6 +550,9 @@ function assignMaterialTexturePaths(material, texturePaths) {
     if (!material) return {};
     material.userData = material.userData || {};
     texturePaths = texturePaths || {};
+    if (material.userData.shaderGraph) {
+        texturePaths = getMaterialShaderGraphNativeTexturePaths(material);
+    }
     const nextPaths = {};
     Object.keys(MATERIAL_MAP_NODE_SPECS).forEach((mapProp) => {
         if (texturePaths[mapProp]) nextPaths[mapProp] = texturePaths[mapProp];

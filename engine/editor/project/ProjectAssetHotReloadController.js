@@ -177,6 +177,16 @@ export function createProjectAssetHotReloadController(options = {}) {
             }
         }
 
+        const shaderGraph = material.userData && material.userData.shaderGraph;
+        if (shaderGraph && Array.isArray(shaderGraph.nodes)) {
+            for (let i = 0; i < shaderGraph.nodes.length; i++) {
+                const node = shaderGraph.nodes[i];
+                if (!node || typeof node !== 'object') continue;
+                if (String(node.type || '').trim() !== 'imageTexture') continue;
+                if (compareAssetPath(node.path)) return true;
+            }
+        }
+
         const visitLayerTree = (nodes) => {
             if (!Array.isArray(nodes)) return false;
             for (let i = 0; i < nodes.length; i++) {
