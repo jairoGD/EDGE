@@ -546,6 +546,7 @@ export class Engine {
         if (options.repeatWrapping === true) {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
         }
 
         if (!this.useMipmaps) {
@@ -11403,6 +11404,72 @@ export class Engine {
         });
     }
 
+    getMaterialGeometryAttributeOptions(materialRef) {
+        const material = this._resolveManagedMaterialReference(materialRef) || materialRef;
+        const optionMap = new Map();
+        const normalizeName = (value) => {
+            const raw = typeof value === 'string' ? value.trim() : '';
+            if (!raw) return '';
+            return /^[A-Za-z_][A-Za-z0-9_]*$/.test(raw) ? raw : '';
+        };
+        const buildLabel = (name, itemSize = 0) => {
+            const size = Number.isFinite(Number(itemSize)) ? Math.max(1, Math.floor(Number(itemSize))) : 0;
+            if (name === 'position') return size > 0 ? `position (vec${size})` : 'position';
+            if (name === 'normal') return size > 0 ? `normal (vec${size})` : 'normal';
+            if (name === 'tangent') return size > 0 ? `tangent (vec${size})` : 'tangent';
+            if (name === 'uv') return size > 0 ? `uv (vec${size})` : 'uv';
+            if (name === 'uv1') return size > 0 ? `uv1 (vec${size})` : 'uv1';
+            if (name === 'uv2') return size > 0 ? `uv2 (vec${size})` : 'uv2';
+            if (name === 'uv3') return size > 0 ? `uv3 (vec${size})` : 'uv3';
+            if (name === 'color') return size > 0 ? `color (vec${size})` : 'color';
+            return size > 0 ? `${name} (vec${size})` : name;
+        };
+        const registerOption = (name, itemSize = 0) => {
+            const normalizedName = normalizeName(name);
+            if (!normalizedName) return;
+            const existing = optionMap.get(normalizedName);
+            const safeItemSize = Number.isFinite(Number(itemSize)) ? Math.max(1, Math.floor(Number(itemSize))) : 0;
+            if (!existing || safeItemSize > existing.itemSize) {
+                optionMap.set(normalizedName, {
+                    name: normalizedName,
+                    itemSize: safeItemSize,
+                    label: buildLabel(normalizedName, safeItemSize)
+                });
+            }
+        };
+
+        if (this.scene && material) {
+            this.scene.traverse((node) => {
+                if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material || !node.geometry || !node.geometry.attributes) return;
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                if (!mats.includes(material)) return;
+                const attributes = node.geometry.attributes;
+                Object.keys(attributes).forEach((key) => {
+                    const attribute = attributes[key];
+                    registerOption(key, attribute && attribute.itemSize);
+                });
+            });
+        }
+
+        if (!optionMap.has('color')) {
+            optionMap.set('color', { name: 'color', itemSize: 4, label: 'color (vec4)' });
+        }
+
+        const preferredOrder = ['color', 'position', 'normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3'];
+        const sortKey = (entry) => {
+            const preferredIndex = preferredOrder.indexOf(entry.name);
+            return [preferredIndex >= 0 ? 0 : 1, preferredIndex >= 0 ? preferredIndex : 999, entry.name];
+        };
+
+        return Array.from(optionMap.values()).sort((a, b) => {
+            const keyA = sortKey(a);
+            const keyB = sortKey(b);
+            if (keyA[0] !== keyB[0]) return keyA[0] - keyB[0];
+            if (keyA[1] !== keyB[1]) return keyA[1] - keyB[1];
+            return String(keyA[2]).localeCompare(String(keyB[2]));
+        });
+    }
+
     _getMaterialLayerAnimationContext(materialRef, layerIndex) {
         const material = this._resolveManagedMaterialReference(materialRef);
         if (!material || !material.userData) return null;
@@ -14889,6 +14956,7 @@ export class Engine {
             return this.loadManagedTextureAsset(texturePath, {
                 flipY: textureFlipY,
                 textureRole,
+                repeatWrapping: textureOptions.repeatWrapping === true,
                 onLoad: textureOptions.onLoad
             });
         };
@@ -14965,6 +15033,7 @@ export class Engine {
             return this.loadManagedTextureAsset(texturePath, {
                 flipY: textureFlipY,
                 textureRole: mapProp,
+                repeatWrapping: textureOptions.repeatWrapping === true,
                 onLoad: textureOptions.onLoad
             });
         };

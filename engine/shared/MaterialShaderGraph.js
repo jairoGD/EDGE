@@ -26,14 +26,15 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 5;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 7;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
     '_shaderGraphGpuProgram',
     '_compiledShaderGraphGpuShader',
     '_shaderGraphGpuAddedUseUv',
-    '_shaderGraphGpuSuppressedMap'
+    '_shaderGraphGpuSuppressedMap',
+    '_shaderGraphGpuSuppressedVertexColors'
 ]);
 
 const MATERIAL_SHADER_GRAPH_APPLY_REVISION_USERDATA_KEY = '_shaderGraphApplyRevision';
@@ -1456,7 +1457,17 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'mapping' && socket === 'Vector') {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Location', makeFloatResult(0, 0));
+            getLinkedInputState(context, node, 'Rotation', makeFloatResult(0, 0));
+            getLinkedInputState(context, node, 'Scale', makeFloatResult(1, 1));
+        }
+
         if (!result && type === 'imageTexture' && (socket === 'Color' || socket === 'Alpha')) {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Tiling', makeFloatResult(1, 1));
+            getLinkedInputState(context, node, 'Offset', makeFloatResult(0, 0));
             const path = normalizeTexturePath(node.path);
             if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
         }
@@ -1957,6 +1968,7 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
         const material = options.material || null;
         const applyRevision = Number(options.applyRevision) || 0;
         return loadTexture(path, 'map', {
+            repeatWrapping: uniform.repeatWrapping === true,
             onLoad: (texture) => {
                 if (material && !isMaterialShaderGraphApplyRevisionCurrent(material, applyRevision)) return;
                 const shader = material && material.userData && material.userData._compiledShaderGraphGpuShader;
@@ -2030,6 +2042,12 @@ function createShaderGraphUvExpression() {
     };
 }
 
+function normalizeShaderGraphAttributeType(value, fallback = 'vec4') {
+    const type = String(value || '').trim();
+    if (type === 'float' || type === 'vec2' || type === 'vec3' || type === 'vec4') return type;
+    return fallback;
+}
+
 function createShaderGraphGeometryDataExpression(glslType, code) {
     return {
         glslType,
@@ -2066,6 +2084,51 @@ function createShaderGraphSyntheticUniformExpression(node, key, uniformType, gls
     };
 }
 
+function normalizeShaderGraphAttributeName(value) {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) return 'color';
+    if (raw.toLowerCase() === 'color') return 'color';
+    const normalized = raw
+        .replace(/[^A-Za-z0-9_]/g, '_')
+        .replace(/^[^A-Za-z_]+/, '');
+    return normalized || 'color';
+}
+
+function createShaderGraphAttributeBinding(node, attributeName, options = {}) {
+    const normalizedAttributeName = normalizeShaderGraphAttributeName(attributeName);
+    return {
+        nodeId: String(node && node.id || ''),
+        attributeName: normalizedAttributeName,
+        attributeType: normalizeShaderGraphAttributeType(options.attributeType, 'vec4'),
+        varyingType: normalizeShaderGraphAttributeType(options.varyingType, options.attributeType || 'vec4'),
+        sourceExpression: typeof options.sourceExpression === 'string' && options.sourceExpression.trim()
+            ? options.sourceExpression.trim()
+            : normalizedAttributeName,
+        varyingName: `vShaderGraphAttr_${sanitizeUniformToken(node && node.id || normalizedAttributeName)}_${sanitizeUniformToken(normalizedAttributeName)}`
+    };
+}
+
+function createShaderGraphUvChannelExpression(node, uvChannel) {
+    const normalizedChannel = String(uvChannel || 'UV0').trim().toUpperCase();
+    if (normalizedChannel === 'UV0') return createShaderGraphUvExpression();
+    const attributeName = normalizedChannel === 'UV1'
+        ? 'uv1'
+        : normalizedChannel === 'UV2'
+            ? 'uv2'
+            : 'uv3';
+    const binding = createShaderGraphAttributeBinding(node, attributeName, {
+        attributeType: 'vec2',
+        varyingType: 'vec2'
+    });
+    return {
+        glslType: 'vec2',
+        code: binding.varyingName,
+        uniforms: [],
+        attributes: [binding],
+        usesUv: true
+    };
+}
+
 function mergeShaderGraphGpuUniforms(...expressions) {
     const uniforms = new Map();
     expressions.forEach((expression) => {
@@ -2096,6 +2159,22 @@ function mergeShaderGraphGpuHelperDeclarations(...expressions) {
     return [...declarations.values()].sort();
 }
 
+function mergeShaderGraphGpuAttributes(...expressions) {
+    const bindings = new Map();
+    expressions.forEach((expression) => {
+        (expression && Array.isArray(expression.attributes) ? expression.attributes : [])
+            .forEach((binding) => {
+                if (!binding || !binding.attributeName || !binding.varyingName) return;
+                bindings.set(`${binding.attributeName}:${binding.varyingName}`, binding);
+            });
+    });
+    return [...bindings.values()].sort((a, b) => {
+        const keyA = `${a.attributeName}:${a.varyingName}`;
+        const keyB = `${b.attributeName}:${b.varyingName}`;
+        return keyA.localeCompare(keyB);
+    });
+}
+
 function shaderGraphGpuProgramUsesHelper(program, helperName) {
     return !!(Array.isArray(program && program.helpers) && program.helpers.includes(String(helperName || '').trim()));
 }
@@ -2110,6 +2189,16 @@ function createShaderGraphGpuGeometryVaryingDeclarations(program) {
         'varying vec3 vShaderGraphWorldNormal;',
         'varying vec3 vShaderGraphWorldTangent;'
     ].join('\n');
+}
+
+function createShaderGraphGpuAttributeDeclarations(program) {
+    const attributeBindings = Array.isArray(program && program.attributeBindings) ? program.attributeBindings : [];
+    if (attributeBindings.length === 0) return { vertex: '', fragment: '', assignments: '' };
+    return {
+        vertex: attributeBindings.map((binding) => `attribute ${normalizeShaderGraphAttributeType(binding.attributeType, 'vec4')} ${binding.attributeName};\nvarying ${normalizeShaderGraphAttributeType(binding.varyingType, binding.attributeType || 'vec4')} ${binding.varyingName};`).join('\n'),
+        fragment: attributeBindings.map((binding) => `varying ${normalizeShaderGraphAttributeType(binding.varyingType, binding.attributeType || 'vec4')} ${binding.varyingName};`).join('\n'),
+        assignments: attributeBindings.map((binding) => `${binding.varyingName} = ${binding.sourceExpression || binding.attributeName};`).join('\n')
+    };
 }
 
 function shaderGraphGpuExpressionUsesUv(expression) {
@@ -2131,6 +2220,13 @@ function coerceShaderGraphGpuExpression(expression, glslType) {
             ...expression,
             glslType: 'vec3',
             code: `vec3( ${expression.code}, 0.0 )`
+        };
+    }
+    if (expression.glslType === 'float' && glslType === 'vec2') {
+        return {
+            ...expression,
+            glslType: 'vec2',
+            code: `vec2( ${expression.code} )`
         };
     }
     if (expression.glslType === 'vec3' && glslType === 'vec2') {
@@ -2177,6 +2273,21 @@ function getShaderGraphGpuVectorInputExpression(context, node, inputSocket) {
         return null;
     }
     return createShaderGraphUvExpression();
+}
+
+function getShaderGraphGpuVector3InputExpression(context, node, inputSocket, fallbackExpression = null) {
+    const link = getShaderGraphInputLink(context, node, inputSocket);
+    if (link) {
+        const linkedExpression = createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket);
+        const coerced = coerceShaderGraphGpuExpression(linkedExpression, 'vec3');
+        if (coerced) return coerced;
+        return null;
+    }
+    if (fallbackExpression) {
+        const coercedFallback = coerceShaderGraphGpuExpression(fallbackExpression, 'vec3');
+        if (coercedFallback) return coercedFallback;
+    }
+    return createShaderGraphUniformExpression(context, node, inputSocket, 'vec3');
 }
 
 function createShaderGraphMathExpressionCode(operation, valueA, valueB, valueC) {
@@ -2258,6 +2369,38 @@ function createShaderGraphVoronoiDistanceCode(vector, scale, randomness, smoothn
 
 function createShaderGraphBrickFactorCode(vector, scale, mortarSize) {
     return `shaderGraphBrickFactor( ${vector.code} * max( ${scale.code}, 0.000001 ), clamp( ${mortarSize.code}, 0.0, 0.49 ) )`;
+}
+
+function createShaderGraphMappingExpressionCode(vector, location, rotation, scale) {
+    return `shaderGraphMapping( ${vector.code}, ${location.code}, ${rotation.code}, ${scale.code} )`;
+}
+
+function createShaderGraphMappingHelperDeclaration() {
+    return `
+vec3 shaderGraphRotateEulerXYZ( vec3 value, vec3 rotation ) {
+    vec3 c = cos( rotation );
+    vec3 s = sin( rotation );
+    mat3 rotX = mat3(
+        1.0, 0.0, 0.0,
+        0.0, c.x, -s.x,
+        0.0, s.x, c.x
+    );
+    mat3 rotY = mat3(
+        c.y, 0.0, s.y,
+        0.0, 1.0, 0.0,
+        -s.y, 0.0, c.y
+    );
+    mat3 rotZ = mat3(
+        c.z, -s.z, 0.0,
+        s.z, c.z, 0.0,
+        0.0, 0.0, 1.0
+    );
+    return rotZ * rotY * rotX * value;
+}
+
+vec3 shaderGraphMapping( vec3 vector, vec3 location, vec3 rotation, vec3 scale ) {
+    return shaderGraphRotateEulerXYZ( vector * scale, rotation ) + location;
+}`.trim();
 }
 
 function formatGlslFloat(value, fallback = 0) {
@@ -2410,6 +2553,55 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             expression = createShaderGraphUniformExpression(context, node, 'color', 'vec3');
         } else if (type === 'value' && socket === 'Value') {
             expression = createShaderGraphUniformExpression(context, node, 'value', 'float');
+        } else if (type === 'attribute' || type === 'vertexColor') {
+            const binding = createShaderGraphAttributeBinding(
+                node,
+                type === 'vertexColor' ? 'color' : node.attributeName
+            );
+            const sourceCode = binding.varyingName;
+            if (socket === 'Color') {
+                expression = {
+                    glslType: 'vec3',
+                    code: `${sourceCode}.rgb`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            } else if (socket === 'Vector') {
+                expression = {
+                    glslType: 'vec3',
+                    code: `${sourceCode}.xyz`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            } else if (socket === 'Factor' || socket === 'R') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sourceCode}.x`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            } else if (socket === 'Alpha') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sourceCode}.w`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            } else if (socket === 'G') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sourceCode}.y`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            } else if (socket === 'B') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sourceCode}.z`,
+                    uniforms: [],
+                    attributes: [binding]
+                };
+            }
         } else if (type === 'cameraData') {
             if (socket === 'View Vector') {
                 expression = createShaderGraphGeometryDataExpression(
@@ -2501,6 +2693,29 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     'vec3',
                     'reflect( normalize( vShaderGraphWorldPosition - cameraPosition ), normalize( vShaderGraphWorldNormal ) )'
                 );
+            }
+        } else if (type === 'uvMap' && socket === 'UV') {
+            expression = createShaderGraphUvChannelExpression(node, node.uvChannel);
+        } else if (type === 'mapping' && socket === 'Vector') {
+            const vector = getShaderGraphGpuVector3InputExpression(context, node, 'Vector', createShaderGraphUvExpression());
+            const location = getShaderGraphGpuInputExpression(context, node, 'Location', 'location', 'vec3');
+            const rotation = getShaderGraphGpuInputExpression(context, node, 'Rotation', 'rotation', 'vec3');
+            const scale = getShaderGraphGpuInputExpression(context, node, 'Scale', 'scale', 'vec3');
+            if (vector && location && rotation && scale) {
+                expression = {
+                    glslType: 'vec3',
+                    code: createShaderGraphMappingExpressionCode(vector, location, rotation, scale),
+                    uniforms: mergeShaderGraphGpuUniforms(vector, location, rotation, scale),
+                    helpers: mergeShaderGraphGpuHelpers(vector, location, rotation, scale),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        vector,
+                        location,
+                        rotation,
+                        scale,
+                        { helperDeclarations: [createShaderGraphMappingHelperDeclaration()] }
+                    ),
+                    usesUv: mergeShaderGraphGpuUsesUv(vector, location, rotation, scale)
+                };
             }
         } else if (type === 'geometry') {
             if (socket === 'Position') {
@@ -3042,6 +3257,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const uniformsByName = new Map();
     const helpersByName = new Set();
     const helperDeclarationsBySource = new Map();
+    const attributeBindingsByKey = new Map();
     Object.values(expressions).forEach((expression) => {
         expression.uniforms.forEach((uniform) => uniformsByName.set(uniform.name, uniform));
         (Array.isArray(expression.helpers) ? expression.helpers : [])
@@ -3051,15 +3267,31 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
                 const text = String(declaration || '').trim();
                 if (text) helperDeclarationsBySource.set(text, text);
             });
+        (Array.isArray(expression.attributes) ? expression.attributes : [])
+            .forEach((binding) => {
+                if (!binding || !binding.attributeName || !binding.varyingName) return;
+                attributeBindingsByKey.set(`${binding.attributeName}:${binding.varyingName}`, binding);
+            });
     });
     const uniforms = [...uniformsByName.values()].sort((a, b) => a.name.localeCompare(b.name));
     const helpers = [...helpersByName].filter(Boolean).sort();
     const helperDeclarations = [...helperDeclarationsBySource.values()].sort();
+    const attributeBindings = [...attributeBindingsByKey.values()].sort((a, b) => {
+        const keyA = `${a.attributeName}:${a.varyingName}`;
+        const keyB = `${b.attributeName}:${b.varyingName}`;
+        return keyA.localeCompare(keyB);
+    });
     const usesUv = uniforms.some((uniform) => uniform.type === 'sampler2D')
         || Object.values(expressions).some(shaderGraphGpuExpressionUsesUv);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
         uniforms: uniforms.map((uniform) => [uniform.name, uniform.type]),
+        attributeBindings: attributeBindings.map((binding) => [
+            binding.attributeName,
+            binding.attributeType || 'vec4',
+            binding.varyingName,
+            binding.varyingType || binding.attributeType || 'vec4'
+        ]),
         helpers,
         helperDeclarations,
         usesUv,
@@ -3071,6 +3303,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         signature,
         expressions,
         uniforms,
+        attributeBindings,
         helpers,
         helperDeclarations,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
@@ -3287,6 +3520,26 @@ vShaderGraphWorldTangent = shaderGraphFallbackTangent;
     return true;
 }
 
+function injectMaterialShaderGraphGpuAttributeProgram(shader, program) {
+    if (!shader || !shader.vertexShader || !shader.fragmentShader) return false;
+    const declarations = createShaderGraphGpuAttributeDeclarations(program);
+    if (!declarations.vertex && !declarations.fragment && !declarations.assignments) return false;
+    if (declarations.vertex && !shader.vertexShader.includes('__MATERIAL_SHADER_GRAPH_GPU_ATTRIBUTES__')) {
+        shader.vertexShader = `#define __MATERIAL_SHADER_GRAPH_GPU_ATTRIBUTES__\n${declarations.vertex}\n${shader.vertexShader}`;
+    }
+    if (declarations.fragment && !shader.fragmentShader.includes('__MATERIAL_SHADER_GRAPH_GPU_ATTRIBUTES__')) {
+        shader.fragmentShader = `#define __MATERIAL_SHADER_GRAPH_GPU_ATTRIBUTES__\n${declarations.fragment}\n${shader.fragmentShader}`;
+    }
+    if (declarations.assignments) {
+        shader.vertexShader = injectAfterInclude(
+            shader.vertexShader,
+            'begin_vertex',
+            declarations.assignments
+        );
+    }
+    return true;
+}
+
 function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, options = {}) {
     if (!shader || !program || !program.supported) return false;
     shader.uniforms = shader.uniforms || {};
@@ -3304,6 +3557,7 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
         shader.fragmentShader = `#define __MATERIAL_SHADER_GRAPH_GPU__\n${declarations}\n${shader.fragmentShader}`;
     }
     injectMaterialShaderGraphGpuGeometryProgram(shader, program);
+    injectMaterialShaderGraphGpuAttributeProgram(shader, program);
 
     const baseColor = program.expressions.baseColor;
     if (baseColor && baseColor.glslType === 'vec3') {
@@ -3554,6 +3808,21 @@ function preventStandardMapDoubleSampleForShaderGraph(material, graphProgram) {
     }
 }
 
+function preventStandardVertexColorConflictForShaderGraph(material, graphProgram) {
+    if (!material) return;
+    const usesColorAttribute = !!(
+        Array.isArray(graphProgram && graphProgram.attributeBindings)
+        && graphProgram.attributeBindings.some((binding) => binding && binding.attributeName === 'color')
+    );
+    if (usesColorAttribute && material.vertexColors) {
+        material.userData._shaderGraphGpuSuppressedVertexColors = true;
+        material.vertexColors = false;
+    } else if (!usesColorAttribute && material.userData._shaderGraphGpuSuppressedVertexColors) {
+        material.vertexColors = true;
+        delete material.userData._shaderGraphGpuSuppressedVertexColors;
+    }
+}
+
 export function clearMaterialShaderGraphGpuBackend(material) {
     if (!material || !material.userData || !material.userData._shaderGraphGpuBackend) return false;
     const backend = material.userData._shaderGraphGpuBackend;
@@ -3566,6 +3835,10 @@ export function clearMaterialShaderGraphGpuBackend(material) {
         material.map = material.userData._shaderGraphGpuSuppressedMap;
     }
     delete material.userData._shaderGraphGpuSuppressedMap;
+    if (material.userData._shaderGraphGpuSuppressedVertexColors) {
+        material.vertexColors = true;
+    }
+    delete material.userData._shaderGraphGpuSuppressedVertexColors;
     if (material.userData._shaderGraphGpuAddedUseUv && material.defines && Object.prototype.hasOwnProperty.call(material.defines, 'USE_UV')) {
         delete material.defines.USE_UV;
     }
@@ -3608,6 +3881,7 @@ export function applyMaterialShaderGraphGpuBackend(material, compiledGraph, opti
     }
     updateMaterialShaderGraphGpuDefines(material, graphProgram);
     preventStandardMapDoubleSampleForShaderGraph(material, graphProgram);
+    preventStandardVertexColorConflictForShaderGraph(material, graphProgram);
 
     const existing = material.userData._shaderGraphGpuBackend || null;
     const baseOnBeforeCompile = existing
@@ -3914,13 +4188,46 @@ function createUniformName(nodeId, key, usedNames) {
     return name;
 }
 
-function createUniformEntry(node, key, type, value, usedNames) {
+function normalizeShaderGraphVectorUniformValue(value, size, fallback = []) {
+    const targetSize = Math.max(1, Number(size) || 0);
+    const fallbackValues = Array.isArray(fallback) ? fallback : [];
+    const scalarValue = Number(value);
+    if (Number.isFinite(scalarValue)) {
+        return Array.from({ length: targetSize }, () => scalarValue);
+    }
+    if (Array.isArray(value)) {
+        const next = [];
+        for (let index = 0; index < targetSize; index += 1) {
+            const component = Number(value[index]);
+            const fallbackComponent = Number(fallbackValues[index]);
+            next.push(Number.isFinite(component) ? component : (Number.isFinite(fallbackComponent) ? fallbackComponent : 0));
+        }
+        return next;
+    }
+    if (value && typeof value === 'object') {
+        const keys = ['x', 'y', 'z', 'w'];
+        const next = [];
+        for (let index = 0; index < targetSize; index += 1) {
+            const component = Number(value[keys[index]]);
+            const fallbackComponent = Number(fallbackValues[index]);
+            next.push(Number.isFinite(component) ? component : (Number.isFinite(fallbackComponent) ? fallbackComponent : 0));
+        }
+        return next;
+    }
+    return Array.from({ length: targetSize }, (_entry, index) => {
+        const fallbackComponent = Number(fallbackValues[index]);
+        return Number.isFinite(fallbackComponent) ? fallbackComponent : 0;
+    });
+}
+
+function createUniformEntry(node, key, type, value, usedNames, spec = {}) {
     return {
         name: createUniformName(node.id, key, usedNames),
         nodeId: String(node.id || ''),
         key,
         type,
-        value: JSON.parse(JSON.stringify(value))
+        value: JSON.parse(JSON.stringify(value)),
+        repeatWrapping: spec.repeatWrapping === true
     };
 }
 
@@ -3941,9 +4248,16 @@ function getNodeUniformSpecs(node) {
     if (type === 'value') return [{ key: 'value', type: 'float', value: Number.isFinite(Number(node.value)) ? Number(node.value) : 0 }];
     if (type === 'imageTexture') {
         return [
-            { key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) },
-            { key: 'tiling', type: 'vec2', value: Array.isArray(node.tiling) ? node.tiling.slice(0, 2) : [1, 1] },
-            { key: 'offset', type: 'vec2', value: Array.isArray(node.offset) ? node.offset.slice(0, 2) : [0, 0] }
+            { key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path), repeatWrapping: true },
+            { key: 'tiling', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.tiling, 2, [1, 1]) },
+            { key: 'offset', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.offset, 2, [0, 0]) }
+        ];
+    }
+    if (type === 'mapping') {
+        return [
+            { key: 'location', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.location, 3, [0, 0, 0]) },
+            { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) },
+            { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) }
         ];
     }
     if (type === 'environmentTexture') return [{ key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) }];
@@ -4046,7 +4360,7 @@ export function buildMaterialShaderGraphUniformLayout(graph, outputDependencies 
             getNodeUniformSpecs(node)
                 .filter((spec) => spec && spec.key)
                 .forEach((spec) => {
-                    uniforms.push(createUniformEntry(node, spec.key, spec.type, spec.value, usedNames));
+                    uniforms.push(createUniformEntry(node, spec.key, spec.type, spec.value, usedNames, spec));
                 });
         });
 
@@ -4176,6 +4490,18 @@ function outputValuesUseGeneratedTexture(outputValues) {
     return Object.values(outputValues || {}).some((entry) => entry && entry.kind === 'colorRampTexture');
 }
 
+function outputValuesRequireFullMaterialApply(outputValues) {
+    return Object.values(outputValues || {}).some((entry) => (
+        entry
+        && (
+            entry.kind === 'texture'
+            || entry.kind === 'colorRampTexture'
+            || entry.kind === 'normalTexture'
+            || entry.kind === 'bumpTexture'
+        )
+    ));
+}
+
 const materialGraphRuntimeCache = typeof WeakMap === 'function' ? new WeakMap() : null;
 
 export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
@@ -4184,7 +4510,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const markNeedsUpdate = options.markNeedsUpdate !== false;
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
     const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
-    if (outputValuesUseGeneratedTexture(outputValues)) return false;
+    if (outputValuesRequireFullMaterialApply(outputValues)) return false;
 
     setMaterialGraphDefaults(material, THREERef);
 

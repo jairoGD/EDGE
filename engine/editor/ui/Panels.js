@@ -3144,6 +3144,27 @@ function createShaderEditorPanelContent(container, panel) {
         return rows;
     }
 
+    function getShaderGeometryAttributeOptions(node, control) {
+        const currentValueRaw = node && control ? (node[control.key] ?? control.value ?? 'color') : 'color';
+        const currentValue = String(currentValueRaw || 'color').trim() || 'color';
+        const engine = window.engineRef;
+        let options = [];
+        if (engine && typeof engine.getMaterialGeometryAttributeOptions === 'function' && currentMaterial) {
+            const result = engine.getMaterialGeometryAttributeOptions(currentMaterial);
+            if (Array.isArray(result)) options = result;
+        }
+        if (!Array.isArray(options) || options.length === 0) {
+            options = [{ name: currentValue, label: currentValue, itemSize: 4 }];
+        }
+        if (!options.some((option) => String(option && option.name || '').trim() === currentValue)) {
+            options = [{ name: currentValue, label: currentValue, itemSize: 4 }, ...options];
+        }
+        return options.map((option) => ({
+            value: String(option && option.name || currentValue).trim() || currentValue,
+            label: String(option && option.label || option && option.name || currentValue).trim() || currentValue
+        }));
+    }
+
     function getNodeControlsHeight(node) {
         return getShaderNodeBodyRows(node)
             .reduce((height, row) => height + getShaderNodeBodyRowHeight(row), 0);
@@ -3462,15 +3483,22 @@ function createShaderEditorPanelContent(container, panel) {
                     return engine.loadManagedTextureAsset(texturePath, {
                         flipY: !!currentMaterial.userData.textureFlipY,
                         textureRole: _mapProp,
+                        repeatWrapping: textureOptions.repeatWrapping === true,
                         onLoad: textureOptions.onLoad
                     });
                 }
                 const THREERef = window.THREE || globalThis.THREE;
                 if (!THREERef || !THREERef.TextureLoader || !engine || typeof engine.absolutizePath !== 'function') return null;
-                return new THREERef.TextureLoader().load(
+                const texture = new THREERef.TextureLoader().load(
                     `/fs/read?path=${encodeURIComponent(engine.absolutizePath(texturePath))}`,
                     textureOptions.onLoad
                 );
+                if (textureOptions.repeatWrapping === true && THREERef.RepeatWrapping !== undefined) {
+                    texture.wrapS = THREERef.RepeatWrapping;
+                    texture.wrapT = THREERef.RepeatWrapping;
+                    texture.needsUpdate = true;
+                }
+                return texture;
             }
         };
         const canPatchIncrementally = !fullGraph && Array.isArray(patches) && patches.length > 0;
@@ -4378,6 +4406,38 @@ function createShaderEditorPanelContent(container, panel) {
         const commit = (value, beforeGraph = null) => setShaderNodeControlValue(node, control, value, beforeGraph);
         let beforeEdit = null;
 
+        if (control.uiWidget === 'geometryAttributeSelect') {
+            const selectEl = document.createElement('select');
+            Object.assign(selectEl.style, {
+                background: '#181818',
+                color: '#eee',
+                border: '1px solid #333',
+                fontSize: '11px',
+                borderRadius: '3px',
+                height: '24px',
+                outline: 'none',
+                width: '100%',
+                minWidth: '0',
+                boxSizing: 'border-box'
+            });
+            selectEl.disabled = disabled;
+            getShaderGeometryAttributeOptions(node, control).forEach((option) => {
+                const optionEl = document.createElement('option');
+                optionEl.value = option.value;
+                optionEl.textContent = option.label;
+                selectEl.appendChild(optionEl);
+            });
+            selectEl.value = String(node[control.key] ?? control.value ?? 'color');
+            selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
+            selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
+            selectEl.onchange = () => {
+                commit(selectEl.value, beforeEdit || snapshotGraph());
+                beforeEdit = null;
+            };
+            root.appendChild(selectEl);
+            return root;
+        }
+
         if (control.kind === 'select') {
             const selectEl = document.createElement('select');
             Object.assign(selectEl.style, {
@@ -4395,8 +4455,13 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.disabled = disabled;
             (control.options || []).forEach((option) => {
                 const optionEl = document.createElement('option');
-                optionEl.value = option;
-                optionEl.textContent = option;
+                if (option && typeof option === 'object') {
+                    optionEl.value = option.value;
+                    optionEl.textContent = option.label ?? option.value;
+                } else {
+                    optionEl.value = option;
+                    optionEl.textContent = option;
+                }
                 selectEl.appendChild(optionEl);
             });
             selectEl.value = node[control.key] ?? control.value ?? '';
@@ -4507,9 +4572,10 @@ function createShaderEditorPanelContent(container, panel) {
 
     function createShaderCompactControlField(node, control) {
         const root = document.createElement('div');
+        const labelWidth = Number(control && control.labelWidth);
         Object.assign(root.style, {
             display: 'grid',
-            gridTemplateColumns: '72px minmax(0, 1fr)',
+            gridTemplateColumns: `${Number.isFinite(labelWidth) && labelWidth > 0 ? labelWidth : 72}px minmax(0, 1fr)`,
             gap: '6px',
             alignItems: 'center',
             height: '30px',
@@ -5035,6 +5101,7 @@ function createShaderEditorPanelContent(container, panel) {
                     return engineRef.loadManagedTextureAsset(texturePath, {
                         flipY: !!currentMaterial.userData.textureFlipY,
                         textureRole: _mapProp,
+                        repeatWrapping: textureOptions.repeatWrapping === true,
                         onLoad: textureOptions.onLoad
                     });
                 }

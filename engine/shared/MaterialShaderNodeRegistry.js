@@ -4,9 +4,9 @@ const number = (key, label, value = 0, options = {}) => Object.freeze({ key, lab
 const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kind: 'color', value });
 const vector = (key, label, value = [0, 0, 0]) => Object.freeze({ key, label, kind: 'vector3', value });
 const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind: 'vector2', value });
-const select = (key, label, value, options) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]) });
+const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
 const checkbox = (key, label, value = false) => Object.freeze({ key, label, kind: 'checkbox', value });
-const text = (key, label, value = '') => Object.freeze({ key, label, kind: 'text', value });
+const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
 const ramp = (key = 'colorRamp', label = 'Color Ramp') => Object.freeze({
     key,
     label,
@@ -119,8 +119,8 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('geometry', 'Input', 'Geometry', 'Read surface geometry information.', [], ['Position', 'Normal', 'Tangent', 'True Normal', 'Incoming', 'Backfacing']),
     node('objectInfo', 'Input', 'Object Info', 'Read data from the object using this material.', [], ['Location', 'Color', 'Object Index', 'Material Index', 'Random']),
     node('attribute', 'Input', 'Attribute', 'Read mesh attributes such as vertex colors or custom data.', [], ['Color', 'Vector', 'Factor', 'Alpha'], [
-        text('attributeName', 'Attribute Name', 'Color')
-    ]),
+        text('attributeName', 'Attribute Name', 'color', { labelWidth: 108, uiWidget: 'geometryAttributeSelect' })
+    ], { width: 250 }),
     node('cameraData', 'Input', 'Camera Data', 'Read data related to the active camera.', [], ['View Vector', 'View Z Depth', 'View Distance']),
 
     node('mixColor', 'Color', 'Mix Color', 'Blend two colors with common blend modes.', ['Factor', 'Color A', 'Color B'], ['Color'], [
@@ -184,7 +184,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),
         vector('scale', 'Scale', [1, 1, 1])
-    ]),
+    ], { width: 300 }),
     node('vectorMath', 'Vector', 'Vector Math', 'Perform vector operations.', ['Vector A', 'Vector B', 'Scale'], ['Vector', 'Value'], [
         select('operation', 'Operation', 'Add', ['Add', 'Subtract', 'Multiply', 'Divide', 'Normalize', 'Dot Product', 'Cross Product', 'Distance', 'Length', 'Scale', 'Reflect', 'Refract', 'Project', 'Absolute', 'Minimum', 'Maximum']),
         number('scale', 'Scale', 1, { step: 0.01 })

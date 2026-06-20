@@ -1189,6 +1189,43 @@ test('MaterialGraphRuntime marks uniform dirty when connected texture uniform la
     );
 });
 
+test('applyMaterialShaderGraphUniformPatch refuses texture-driven outputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [2, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'image', type: 'imageTexture', path: 'textures/albedo.png', tiling: [1, 1], offset: [0, 0], inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+            { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+
+    const patched = mod.applyMaterialShaderGraphUniformPatch(material, {
+        outputValues: compiled.outputValues,
+        texturePaths: compiled.texturePaths,
+        materialPatch: compiled.materialPatch
+    });
+
+    assert.equal(patched, false);
+});
+
 test('MaterialShaderGraph keeps direct RGB and Value outputs native', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const material = {
@@ -2599,6 +2636,308 @@ test('MaterialShaderGraph compiles Texture Coordinate Camera through Image Textu
     assert.match(shader.fragmentShader, /vShaderGraphViewPosition/);
 });
 
+test('MaterialShaderGraph compiles UV Map UV2 as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV2' }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-uvmap-uv2-surface',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'uv2'), true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeType === 'vec2'), true);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphAttr_uvmap_uv2/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /attribute vec2 uv2;/);
+    assert.match(shader.vertexShader, /varying vec2 vShaderGraphAttr_uvmap_uv2;/);
+    assert.match(shader.fragmentShader, /varying vec2 vShaderGraphAttr_uvmap_uv2;/);
+});
+
+test('MaterialShaderGraph compiles UV Map UV1 through Image Texture on Principled BSDF', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: mod.PRINCIPLED_BSDF_NODE_ID, type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'], baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1 },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV1' },
+            { id: 'image', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/test.png', tiling: [1, 1], offset: [0, 0] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-uvmap-uv1-image-principled',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.equal(program.usesUv, true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'uv1'), true);
+    assert.match(program.expressions.baseColor.code, /texture2D/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphAttr_uvmap_uv1/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /attribute vec2 uv1;/);
+    assert.match(shader.fragmentShader, /texture2D/);
+    assert.match(shader.fragmentShader, /vShaderGraphAttr_uvmap_uv1/);
+});
+
+test('MaterialShaderGraph compiles Mapping as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0.25, 0.1, 0], rotation: [0, 0, 0.5], scale: [2, 1.5, 1] }
+        ],
+        links: [
+            { from: 'mapping', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-mapping-surface',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphMapping/);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'location' && uniform.type === 'vec3'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'rotation' && uniform.type === 'vec3'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'scale' && uniform.type === 'vec3'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.fragmentShader, /vec3 shaderGraphMapping/);
+    assert.match(shader.fragmentShader, /u_mapping_location/);
+    assert.match(shader.fragmentShader, /u_mapping_rotation/);
+    assert.match(shader.fragmentShader, /u_mapping_scale/);
+});
+
+test('MaterialShaderGraph compiles Mapping through Image Texture on Principled BSDF', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: mod.PRINCIPLED_BSDF_NODE_ID, type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'], baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1 },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV2' },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0.1, 0.2, 0], rotation: [0, 0, 0.25], scale: [3, 2, 1] },
+            { id: 'image', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/test.png', tiling: [1, 1], offset: [0, 0] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+            { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-mapping-image-principled',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'uv2'), true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphMapping/);
+    assert.match(program.expressions.baseColor.code, /texture2D/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /attribute vec2 uv2;/);
+    assert.match(shader.fragmentShader, /vec3 shaderGraphMapping/);
+    assert.match(shader.fragmentShader, /texture2D/);
+});
+
+test('MaterialShaderGraph lets Mapping accept scalar Value inputs as broadcast vectors', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'vectorValue', type: 'value', value: 0.5, outputs: ['Value'] },
+            { id: 'locationValue', type: 'value', value: 2, outputs: ['Value'] },
+            { id: 'scaleValue', type: 'value', value: 3, outputs: ['Value'] },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: 0, rotation: 0, scale: 1 }
+        ],
+        links: [
+            { from: 'vectorValue', fromSocket: 'Value', to: 'mapping', toSocket: 'Vector' },
+            { from: 'locationValue', fromSocket: 'Value', to: 'mapping', toSocket: 'Location' },
+            { from: 'scaleValue', fromSocket: 'Value', to: 'mapping', toSocket: 'Scale' },
+            { from: 'mapping', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphMapping/);
+    assert.match(program.expressions.baseColor.code, /vec3\( u_vector_value_value \)/);
+    assert.match(program.expressions.baseColor.code, /vec3\( u_location_value_value \)/);
+    assert.match(program.expressions.baseColor.code, /vec3\( u_scale_value_value \)/);
+});
+
+test('MaterialShaderGraph tracks Mapping dependencies through Image Texture for incremental updates', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', outputs: ['UV'], uvChannel: 'UV0' },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'image', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/test.png', tiling: [1, 1], offset: [0, 0] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'mapping', toSocket: 'Vector' },
+            { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    assert.deepEqual(compiled.outputDependencies.baseColor.includes('image'), true);
+    assert.deepEqual(compiled.outputDependencies.baseColor.includes('mapping'), true);
+    assert.deepEqual(compiled.outputDependencies.baseColor.includes('uvmap'), true);
+    assert.equal(compiled.uniformLayout.uniforms.some((uniform) => uniform.nodeId === 'mapping' && uniform.key === 'location'), true);
+    assert.equal(compiled.uniformLayout.uniforms.some((uniform) => uniform.nodeId === 'mapping' && uniform.key === 'rotation'), true);
+    assert.equal(compiled.uniformLayout.uniforms.some((uniform) => uniform.nodeId === 'mapping' && uniform.key === 'scale'), true);
+
+    const patched = mod.patchCompiledMaterialShaderGraphNodeValue(compiled, 'mapping', 'location', [0.5, 0.25, 0]);
+    assert.notEqual(patched.uniformLayoutSignature, compiled.uniformLayoutSignature);
+    const patchedLocationUniform = patched.uniformLayout.uniforms.find((uniform) => uniform.nodeId === 'mapping' && uniform.key === 'location');
+    assert.deepEqual(patchedLocationUniform.value, [0.5, 0.25, 0]);
+});
+
+test('MaterialShaderGraph loads GPU Image Texture samplers with repeat wrapping enabled', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'mapping', type: 'mapping', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0.1, 0.2, 0], rotation: [0, 0, 0.25], scale: [2, 2, 1] },
+            { id: 'image', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/test.png', tiling: [1, 1], offset: [0, 0] }
+        ],
+        links: [
+            { from: 'mapping', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const material = {
+        uuid: 'mat-gpu-image-repeat-wrap',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+    const loadCalls = [];
+    const fakeTexture = { isTexture: true };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(texturePath, mapProp, textureOptions = {}) {
+            loadCalls.push({ texturePath, mapProp, textureOptions });
+            return fakeTexture;
+        }
+    });
+    material.onBeforeCompile(shader, {});
+
+    assert.equal(loadCalls.length > 0, true);
+    assert.equal(loadCalls.some((entry) => entry.texturePath === '/textures/test.png' && entry.textureOptions.repeatWrapping === true), true);
+});
+
 test('MaterialShaderGraph compiles Camera Data View Vector as unlit GPU preview', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -2741,6 +3080,118 @@ test('MaterialShaderGraph uses Camera Data View Distance as normalized ColorRamp
     assert.match(program.expressions.baseColor.code, /length\( vShaderGraphViewPosition \)/);
     assert.match(program.expressions.baseColor.code, /u_camera_near/);
     assert.match(program.expressions.baseColor.code, /u_camera_far/);
+});
+
+test('MaterialShaderGraph compiles Attribute Color as unlit GPU preview', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'attr', type: 'attribute', attributeName: 'Color', outputs: ['Color', 'Vector', 'Factor', 'Alpha'] }
+        ],
+        links: [
+            { from: 'attr', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-attribute-color',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        vertexColors: true
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphAttr_attr_color\.rgb/);
+    assert.equal(Array.isArray(program.attributeBindings), true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'color'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.equal(material.vertexColors, false);
+    assert.match(shader.vertexShader, /attribute vec4 color;/);
+    assert.match(shader.vertexShader, /varying vec4 vShaderGraphAttr_attr_color;/);
+    assert.match(shader.vertexShader, /vShaderGraphAttr_attr_color = color;/);
+    assert.match(shader.fragmentShader, /varying vec4 vShaderGraphAttr_attr_color;/);
+    assert.match(shader.fragmentShader, /vShaderGraphAttr_attr_color\.rgb/);
+});
+
+test('MaterialShaderGraph uses Attribute Factor as ColorRamp factor', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'attr', type: 'attribute', attributeName: 'weights', outputs: ['Color', 'Vector', 'Factor', 'Alpha'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    hueInterpolation: 'Near',
+                    min: 0,
+                    max: 1,
+                    selectedIndex: 0,
+                    selectedStopId: 'stop-a',
+                    stops: [
+                        { id: 'stop-a', position: 0, color: '#000000', alpha: 1 },
+                        { id: 'stop-b', position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'attr', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'weights'), true);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphAttr_attr_weights\.x/);
+});
+
+test('MaterialShaderGraph compiles Vertex Color node through the Attribute path', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'vertex-color', type: 'vertexColor', outputs: ['Color', 'Alpha', 'R', 'G', 'B'] }
+        ],
+        links: [
+            { from: 'vertex-color', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.supported, true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'color'), true);
+    assert.match(program.expressions.baseColor.code, /rgb/);
 });
 
 test('MaterialShaderGraph evaluates color adjustment nodes natively for constant colors', async () => {
