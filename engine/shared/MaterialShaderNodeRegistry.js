@@ -62,7 +62,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with blend modes and a factor control.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })
-    ], { width: 310 }),
+    ], { width: 250 }),
     node('imageTexture', 'Texture', 'Image Texture', 'Sample an image texture and output color, alpha, and channels.', ['Vector', 'Tiling', 'Offset'], ['Color', 'Alpha', 'R', 'G', 'B'], [
         texture('path', 'Image'),
         vector2('tiling', 'Tiling', [1, 1]),
@@ -120,7 +120,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 }),
         color('colorA', 'Color A', '#ffffff'),
         color('colorB', 'Color B', '#000000')
-    ], { width: 310 }),
+    ], { width: 250 }),
     node('colorRamp', 'Color', 'ColorRamp', 'Remap a grayscale factor into colors or alpha.', ['Factor'], ['Color', 'Alpha'], [
         ramp('colorRamp', 'Color Ramp')
     ], { width: 260 }),
@@ -129,7 +129,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('saturation', 'Saturation', 1, { min: 0, step: 0.01 }),
         number('value', 'Value', 1, { min: 0, step: 0.01 }),
         number('factor', 'Factor', 1, { min: 0, max: 1, step: 0.01 })
-    ]),
+    ], { width: 250 }),
     node('brightnessContrast', 'Color', 'Brightness/Contrast', 'Adjust brightness and contrast.', ['Color', 'Brightness', 'Contrast'], ['Color'], [
         number('brightness', 'Brightness', 0, { step: 0.01 }),
         number('contrast', 'Contrast', 0, { step: 0.01 })
@@ -139,7 +139,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ]),
     node('invertColor', 'Color', 'Invert Color', 'Invert a color by factor.', ['Color', 'Factor'], ['Color'], [
         number('factor', 'Factor', 1, { min: 0, max: 1, step: 0.01 })
-    ]),
+    ], { width: 240 }),
 
     node('math', 'Converter', 'Math', 'Perform scalar math operations.', ['Value A', 'Value B', 'Value C'], ['Value'], [
         select('operation', 'Operation', 'Add', ['Add', 'Subtract', 'Multiply', 'Divide', 'Power', 'Square Root', 'Absolute', 'Minimum', 'Maximum', 'Less Than', 'Greater Than', 'Round', 'Floor', 'Ceil', 'Fraction', 'Modulo', 'Sine', 'Cosine', 'Ping Pong', 'Wrap', 'Snap']),
