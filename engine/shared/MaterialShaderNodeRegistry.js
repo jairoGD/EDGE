@@ -63,8 +63,6 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })
     ], { width: 310 }),
-    node('addShader', 'Shader', 'Add Shader', 'Add two shader branches together.', ['Shader A', 'Shader B'], ['Shader']),
-
     node('imageTexture', 'Texture', 'Image Texture', 'Sample an image texture and output color, alpha, and channels.', ['Vector', 'Tiling', 'Offset'], ['Color', 'Alpha', 'R', 'G', 'B'], [
         texture('path', 'Image'),
         vector2('tiling', 'Tiling', [1, 1]),
@@ -119,10 +117,10 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
 
     node('mixColor', 'Color', 'Mix Color', 'Blend two colors with common blend modes.', ['Factor', 'Color A', 'Color B'], ['Color'], [
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
-        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01 }),
+        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 }),
         color('colorA', 'Color A', '#ffffff'),
         color('colorB', 'Color B', '#000000')
-    ]),
+    ], { width: 310 }),
     node('colorRamp', 'Color', 'ColorRamp', 'Remap a grayscale factor into colors or alpha.', ['Factor'], ['Color', 'Alpha'], [
         ramp('colorRamp', 'Color Ramp')
     ], { width: 260 }),
@@ -172,23 +170,11 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('combineColor', 'Converter', 'Combine Color', 'Build a color from separate channels.', ['Red/Hue', 'Green/Saturation', 'Blue/Value'], ['Color'], [
         select('mode', 'Mode', 'RGB', ['RGB', 'HSV', 'HSL'])
     ]),
-    node('separateXyz', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z.', ['Vector'], ['X', 'Y', 'Z']),
-    node('combineXyz', 'Converter', 'Combine XYZ', 'Build a vector from X, Y, and Z.', ['X', 'Y', 'Z'], ['Vector']),
-
     node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Location', 'Rotation', 'Scale'], ['Vector'], [
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),
         vector('scale', 'Scale', [1, 1, 1])
     ], { width: 300 }),
-    node('vectorMath', 'Vector', 'Vector Math', 'Perform vector operations.', ['Vector A', 'Vector B', 'Scale'], ['Vector', 'Value'], [
-        select('operation', 'Operation', 'Add', ['Add', 'Subtract', 'Multiply', 'Divide', 'Normalize', 'Dot Product', 'Cross Product', 'Distance', 'Length', 'Scale', 'Reflect', 'Refract', 'Project', 'Absolute', 'Minimum', 'Maximum']),
-        number('scale', 'Scale', 1, { step: 0.01 })
-    ]),
-    node('vectorRotate', 'Vector', 'Vector Rotate', 'Rotate a vector or texture coordinate.', ['Vector', 'Center', 'Angle', 'Rotation'], ['Vector'], [
-        select('axis', 'Axis', 'Z', ['X', 'Y', 'Z', 'Euler']),
-        number('angle', 'Angle', 0, { step: 0.01 }),
-        vector('rotation', 'Rotation', [0, 0, 0])
-    ]),
     node('normalMap', 'Vector', 'Normal Map', 'Convert normal map color into usable normals.', ['Color', 'Strength'], ['Normal'], [
         number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
         select('space', 'Space', 'Tangent', ['Tangent', 'Object', 'World'])
@@ -196,10 +182,6 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('bump', 'Vector', 'Bump', 'Create fake surface relief from a grayscale height.', ['Height', 'Strength', 'Distance', 'Normal'], ['Normal'], [
         number('strength', 'Strength', 0.1, { min: 0, step: 0.01 }),
         number('distance', 'Distance', 0.1, { min: 0, step: 0.01 })
-    ]),
-    node('displacement', 'Vector', 'Displacement', 'Convert height into displacement data.', ['Height', 'Midlevel', 'Scale'], ['Displacement'], [
-        number('midlevel', 'Midlevel', 0.5, { min: 0, max: 1, step: 0.01 }),
-        number('scale', 'Scale', 1, { step: 0.01 })
     ]),
 
     node('time', 'Game Nodes', 'Time', 'Provide time values for animated shaders.', [], ['Time', 'Sine Time', 'Cos Time', 'Delta Time']),
@@ -221,33 +203,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('strength', 'Strength', 1, { step: 0.01 }),
         color('color', 'Color', '#ffffff')
     ]),
-    node('dissolve', 'Game Nodes', 'Dissolve', 'Create alpha and edge masks for dissolve effects.', ['Mask', 'Amount', 'Edge Width', 'Edge Color', 'Edge Strength'], ['Alpha', 'Edge Color', 'Edge Mask'], [
-        number('amount', 'Amount', 0, { min: 0, max: 1, step: 0.01 }),
-        number('edgeWidth', 'Edge Width', 0.05, { min: 0, max: 1, step: 0.01 }),
-        color('edgeColor', 'Edge Color', '#ff8a00'),
-        number('edgeStrength', 'Edge Strength', 1, { min: 0, step: 0.01 })
-    ]),
-    node('hitFlash', 'Game Nodes', 'Hit Flash', 'Mix base color with a flash color.', ['Base Color', 'Flash Color', 'Amount'], ['Color'], [
-        color('flashColor', 'Flash Color', '#ffffff'),
-        number('amount', 'Amount', 0, { min: 0, max: 1, step: 0.01 })
-    ]),
-    node('alphaClip', 'Game Nodes', 'Alpha Clip', 'Hard-cut alpha using a threshold.', ['Alpha', 'Threshold'], ['Alpha', 'Mask'], [
-        number('threshold', 'Threshold', 0.5, { min: 0, max: 1, step: 0.01 })
-    ]),
-    node('objectColor', 'Game Nodes', 'Object Color', 'Read the color assigned to the object.', [], ['Color']),
-    node('objectRandom', 'Game Nodes', 'Object Random', 'Generate a stable random value per object.', [], ['Random']),
-    node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B']),
-    node('worldPositionMask', 'Game Nodes', 'World Position Mask', 'Create a mask from world position.', ['Min', 'Max', 'Smoothness'], ['Mask'], [
-        select('axis', 'Axis', 'Y', ['X', 'Y', 'Z']),
-        number('min', 'Min', 0, { step: 0.01 }),
-        number('max', 'Max', 1, { step: 0.01 }),
-        number('smoothness', 'Smoothness', 0, { min: 0, max: 1, step: 0.01 })
-    ]),
-    node('slopeMask', 'Game Nodes', 'Slope Mask', 'Create a mask based on surface slope.', ['Sharpness', 'Smoothness'], ['Mask'], [
-        select('direction', 'Direction', 'Up', ['Up', 'Down', 'X', 'Y', 'Z']),
-        number('sharpness', 'Sharpness', 1, { min: 0, step: 0.01 }),
-        number('smoothness', 'Smoothness', 0, { min: 0, max: 1, step: 0.01 })
-    ])
+    node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'])
 ]);
 
 const DEFINITIONS_BY_TYPE = new Map(MATERIAL_SHADER_NODE_DEFINITIONS.map((definition) => [definition.type, definition]));

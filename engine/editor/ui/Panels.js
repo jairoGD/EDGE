@@ -4405,6 +4405,17 @@ function createShaderEditorPanelContent(container, panel) {
         });
         const commit = (value, beforeGraph = null) => setShaderNodeControlValue(node, control, value, beforeGraph);
         let beforeEdit = null;
+        const shouldUseSlider = !!(
+            control
+            && control.kind === 'number'
+            && (
+                control.uiWidget === 'slider'
+                || (
+                    Number(control.min) === 0
+                    && Number(control.max) === 1
+                )
+            )
+        );
 
         if (control.uiWidget === 'geometryAttributeSelect') {
             const selectEl = document.createElement('select');
@@ -4545,7 +4556,7 @@ function createShaderEditorPanelContent(container, panel) {
             return root;
         }
 
-        if (control.kind === 'number' && control.uiWidget === 'slider') {
+        if (shouldUseSlider) {
             const row = document.createElement('div');
             Object.assign(row.style, {
                 display: 'grid',

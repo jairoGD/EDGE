@@ -734,7 +734,7 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "8275644e-5d0f-4658-ad67-86e2b3497068"
+        "509b9ca2-12ed-449c-a19d-4a876ce6eb24"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
@@ -807,12 +807,14 @@
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        null
+        "/materials/testeMat.mat"
       ],
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "509b9ca2-12ed-449c-a19d-4a876ce6eb24"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {

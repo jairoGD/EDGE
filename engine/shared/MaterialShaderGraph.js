@@ -1264,6 +1264,29 @@ function coerceShaderGraphResultToMaskFloat(result) {
     return mask && mask.kind === 'float' ? mask : null;
 }
 
+function coerceShaderGraphResultToScalarChannel(result, surfaceKey = 'roughness') {
+    if (!result) return null;
+    const textureLike = normalizeShaderGraphTextureLikeResult(result);
+    if (textureLike) return textureLike;
+    if (result.kind === 'surface' && result.value) {
+        const explicit = result.value[surfaceKey] || null;
+        if (explicit) {
+            if (surfaceKey === 'alpha') {
+                const explicitAlpha = coerceShaderGraphResultToAlphaMask(explicit);
+                if (explicitAlpha) return explicitAlpha;
+            } else {
+                const explicitScalar = coerceShaderGraphResultToScalarChannel(explicit, surfaceKey);
+                if (explicitScalar) return explicitScalar;
+            }
+        }
+        return coerceShaderGraphResultToScalarChannel(
+            coerceShaderGraphSurfacePreviewResult(result),
+            surfaceKey
+        );
+    }
+    return coerceShaderGraphResult(result, 'float');
+}
+
 function coerceShaderGraphSurfacePreviewResult(result) {
     if (!result) return null;
     if (
@@ -1518,14 +1541,14 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     'color'
                 );
             } else if (socket === 'Metallic') {
-                result = coerceShaderGraphResult(
+                result = coerceShaderGraphResultToScalarChannel(
                     getLinkedInputValue(context, node, 'Metallic', makeFloatResult(node.metallic, 0)),
-                    'float'
+                    'metalness'
                 );
             } else if (socket === 'Roughness') {
-                result = coerceShaderGraphResult(
+                result = coerceShaderGraphResultToScalarChannel(
                     getLinkedInputValue(context, node, 'Roughness', makeFloatResult(node.roughness, 1)),
-                    'float'
+                    'roughness'
                 );
             } else if (socket === 'Normal') {
                 result = getLinkedInputValue(context, node, 'Normal', null);
@@ -1539,9 +1562,9 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1))
                 );
             } else if (socket === 'AO') {
-                result = coerceShaderGraphResult(
+                result = coerceShaderGraphResultToScalarChannel(
                     getLinkedInputValue(context, node, 'AO', makeFloatResult(node.ao, 1)),
-                    'float'
+                    'ao'
                 );
             } else if (socket === 'IOR') {
                 result = makeFloatResult(node.ior, 1.5);
@@ -1940,6 +1963,9 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
     if (directLink) {
         let result = evaluateShaderNodeOutput(evaluationContext, directLink.from, directLink.fromSocket);
         if (outputKey === 'alpha') result = coerceShaderGraphResultToAlphaMask(result);
+        else if (outputKey === 'roughness' || outputKey === 'metalness' || outputKey === 'ao') {
+            result = coerceShaderGraphResultToScalarChannel(result, outputKey);
+        }
         assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, directLink);
         return result;
     }
@@ -2414,7 +2440,7 @@ function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, 
     if (!link) return createShaderGraphDefaultOutputExpression(outputKey);
     const sourceNode = context.nodesById.get(link.from);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-    if (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader') {
+    if (sourceType === 'principledBsdf' || sourceType === 'mixShader') {
         if (outputKey === 'alpha') return createShaderGraphGpuSurfaceAlphaMaskExpression(context, link.from);
         if (outputKey === 'baseColor') {
             return createShaderGraphGpuSurfacePreviewExpression(context, link.from)
@@ -3271,6 +3297,33 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             } else if (socket === 'Delta Time') {
                 expression = deltaTime;
             }
+        } else if (type === 'fresnel') {
+            const power = getShaderGraphGpuInputExpression(context, node, 'Power', 'power', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.power, 5), uniforms: [] };
+            const bias = getShaderGraphGpuInputExpression(context, node, 'Bias', 'bias', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.bias, 0), uniforms: [] };
+            const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.strength, 1), uniforms: [] };
+            const color = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3')
+                || { glslType: 'vec3', code: formatGlslVec3(parseColorValue(node.color, '#ffffff')), uniforms: [] };
+            const factorCode = `clamp( ${bias.code} + ${strength.code} * pow( clamp( 1.0 - abs( dot( normalize( vShaderGraphWorldNormal ), normalize( cameraPosition - vShaderGraphWorldPosition ) ) ), 0.0, 1.0 ), max( ${power.code}, 0.0001 ) ), 0.0, 1.0 )`;
+            if (socket === 'Factor') {
+                expression = {
+                    glslType: 'float',
+                    code: factorCode,
+                    uniforms: mergeShaderGraphGpuUniforms(power, bias, strength),
+                    helpers: mergeShaderGraphGpuHelpers(power, bias, strength),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(power, bias, strength)
+                };
+            } else if (socket === 'Color') {
+                expression = {
+                    glslType: 'vec3',
+                    code: `( ${color.code} * ${factorCode} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(power, bias, strength, color),
+                    helpers: mergeShaderGraphGpuHelpers(power, bias, strength, color),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(power, bias, strength, color)
+                };
+            }
         } else if (type === 'panner' && socket === 'UV') {
             const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
             const speedX = getShaderGraphGpuInputExpression(context, node, 'Speed X', 'speedX', 'float');
@@ -3631,7 +3684,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             if (link) {
                 const sourceNode = context.nodesById.get(link.from);
                 const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
                     expression = socket === 'Value'
                         ? createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id)
                         : createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
@@ -3877,7 +3930,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
             const rampSourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
             if (rampSourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, rampSourceNode)) return null;
         }
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -3891,7 +3944,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -3905,6 +3958,8 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         }
     }
     if (!expression) return null;
+    const expectedType = getMaterialSurfaceOutputGlslType(outputKey);
+    if (expectedType) expression = coerceShaderGraphGpuExpression(expression, expectedType) || expression;
     return { ...expression, outputKey };
 }
 
@@ -4963,6 +5018,14 @@ function getNodeUniformSpecs(node) {
             { key: 'speed', type: 'float', value: Number.isFinite(Number(node.speed)) ? Number(node.speed) : 12 },
             { key: 'frame', type: 'float', value: Number.isFinite(Number(node.frame)) ? Number(node.frame) : 0 },
             { key: 'loop', type: 'float', value: node.loop === false ? 0 : 1 }
+        ];
+    }
+    if (type === 'fresnel') {
+        return [
+            { key: 'power', type: 'float', value: Number.isFinite(Number(node.power)) ? Number(node.power) : 5 },
+            { key: 'bias', type: 'float', value: Number.isFinite(Number(node.bias)) ? Number(node.bias) : 0 },
+            { key: 'strength', type: 'float', value: Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1 },
+            { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }
         ];
     }
     if (type === 'environmentTexture') return [{ key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) }];
