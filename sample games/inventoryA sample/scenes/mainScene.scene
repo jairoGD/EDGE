@@ -734,14 +734,14 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "56134345-283b-4a46-af7f-9be9b8e73287"
+        "8275644e-5d0f-4658-ad67-86e2b3497068"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
           "x": -2.5632626896660895,
-          "y": 0.5547429456801187,
+          "y": 2.086918023378539,
           "z": -0.9375999663047854
         },
         "rotation": {

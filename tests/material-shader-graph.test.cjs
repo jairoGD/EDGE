@@ -1681,6 +1681,125 @@ test('MaterialShaderGraph compiles converter nodes to GPU when texture-driven', 
     assert.match(program.expressions.baseColor.code, /shaderGraphRgbToHsv/);
 });
 
+test('MaterialShaderGraph coerces RGB connected to Principled Alpha into an alpha mask', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: mod.PRINCIPLED_BSDF_NODE_ID, type: 'principledBsdf', baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'mask', type: 'rgb', color: '#00ff00', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'mask', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Alpha' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.equal(compiled.outputValues.alpha.kind, 'float');
+    assert.ok(Math.abs(compiled.outputValues.alpha.value - 0.7152) < 0.0001);
+
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    mod.applyMaterialShaderGraphToMaterial(material);
+    assert.ok(Math.abs(material.opacity - 0.7152) < 0.0001);
+    assert.equal(material.transparent, true);
+});
+
+test('MaterialShaderGraph coerces shader branches connected to Alpha into an alpha mask', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: mod.PRINCIPLED_BSDF_NODE_ID, type: 'principledBsdf', baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'maskShader', type: 'principledBsdf', baseColor: '#808080', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] }
+        ],
+        links: [
+            { from: 'maskShader', fromSocket: 'BSDF', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Alpha' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.equal(compiled.outputValues.alpha.kind, 'float');
+    assert.ok(Math.abs(compiled.outputValues.alpha.value - 0.5019607843137255) < 0.000001);
+});
+
+test('MaterialShaderGraph converts shader surfaces through Shader to RGB', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'shader', type: 'principledBsdf', baseColor: '#336699', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'toRgb', type: 'shaderToRgb', inputs: ['Shader'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'shader', fromSocket: 'BSDF', to: 'toRgb', toSocket: 'Shader' },
+            { from: 'toRgb', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.equal(compiled.outputValues.baseColor.kind, 'color');
+    assert.equal(compiled.outputValues.baseColor.value.hex, '#336699');
+});
+
+test('MaterialShaderGraph exposes shader mask through Shader to RGB Value output', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'shader', type: 'principledBsdf', baseColor: '#ffffff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 0.35, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'toRgb', type: 'shaderToRgb', inputs: ['Shader'], outputs: ['Color', 'Value'] }
+        ],
+        links: [
+            { from: 'shader', fromSocket: 'BSDF', to: 'toRgb', toSocket: 'Shader' },
+            { from: 'toRgb', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(compiled.outputValues.alpha.kind, 'float');
+    assert.ok(Math.abs(compiled.outputValues.alpha.value - 0.35) < 0.000001);
+    assert.equal(program.supported, false);
+});
+
+test('MaterialShaderGraph compiles color texture alpha masks on GPU instead of native alpha map', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/mask.png', tiling: [1, 1], offset: [0, 0], inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.deepEqual(mod.getMaterialShaderGraphNativeTexturePaths(graph), {});
+    assert.equal(compiled.outputValues.alpha.kind, 'texture');
+    assert.equal(program.supported, true);
+    assert.equal(program.expressions.alpha.glslType, 'float');
+    assert.match(program.expressions.alpha.code, /dot\(/);
+    assert.match(program.expressions.alpha.code, /texture2D/);
+});
+
 test('MaterialShaderGraph compiles Gradient Texture to GPU and enables UVs', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

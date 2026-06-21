@@ -165,6 +165,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         text('curve', 'Curve', '0,0;1,1')
     ]),
     node('rgbToBw', 'Converter', 'RGB to BW', 'Convert color to grayscale value.', ['Color'], ['Value']),
+    node('shaderToRgb', 'Converter', 'Shader to RGB', 'Convert a shader or surface branch into RGB color or a scalar mask value.', ['Shader'], ['Color', 'Value']),
     node('separateColor', 'Converter', 'Separate Color', 'Split a color into channels.', ['Color'], ['Red / Hue', 'Green / Saturation', 'Blue / Value'], [
         select('mode', 'Mode', 'RGB', ['RGB', 'HSV', 'HSL'])
     ]),

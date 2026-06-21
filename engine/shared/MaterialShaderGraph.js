@@ -26,7 +26,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 7;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 8;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -1221,6 +1221,49 @@ function coerceShaderGraphResult(result, targetKind) {
     return null;
 }
 
+function normalizeShaderGraphTextureLikeResult(result) {
+    if (!result) return null;
+    if (result.kind === 'texture' || result.kind === 'colorRampTexture') return result;
+    if (result.kind === 'normalTexture' || result.kind === 'bumpTexture') {
+        const path = normalizeTexturePath(result.value);
+        if (!path) return null;
+        return {
+            kind: 'texture',
+            value: path,
+            channel: result.channel || 'Color',
+            nodeId: result.sourceNodeId || result.nodeId || '',
+            mapProp: result.sourceMapProp || result.mapProp || ''
+        };
+    }
+    return null;
+}
+
+function hasExplicitSurfaceAlphaMask(result) {
+    if (!result) return false;
+    if (result.kind === 'float') return Math.abs(getFloatResultValue(result, 1) - 1) > 0.000001;
+    return true;
+}
+
+function coerceShaderGraphResultToAlphaMask(result) {
+    if (!result) return null;
+    const textureLike = normalizeShaderGraphTextureLikeResult(result);
+    if (textureLike) return textureLike;
+    if (result.kind === 'surface' && result.value) {
+        const surfaceAlpha = result.value.alpha || null;
+        if (hasExplicitSurfaceAlphaMask(surfaceAlpha)) {
+            const explicitAlpha = coerceShaderGraphResultToAlphaMask(surfaceAlpha);
+            if (explicitAlpha) return explicitAlpha;
+        }
+        return coerceShaderGraphResultToAlphaMask(coerceShaderGraphSurfacePreviewResult(result));
+    }
+    return coerceShaderGraphResult(result, 'float');
+}
+
+function coerceShaderGraphResultToMaskFloat(result) {
+    const mask = coerceShaderGraphResultToAlphaMask(result);
+    return mask && mask.kind === 'float' ? mask : null;
+}
+
 function coerceShaderGraphSurfacePreviewResult(result) {
     if (!result) return null;
     if (
@@ -1492,9 +1535,8 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     'color'
                 );
             } else if (socket === 'Alpha') {
-                result = coerceShaderGraphResult(
-                    getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1)),
-                    'float'
+                result = coerceShaderGraphResultToAlphaMask(
+                    getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1))
                 );
             } else if (socket === 'AO') {
                 result = coerceShaderGraphResult(
@@ -1714,6 +1756,16 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             if (color.value && color.value.kind === 'color') result = makeFloatResult(colorToLuminance(color.value.value), 0);
         }
 
+        if (!result && type === 'shaderToRgb' && socket === 'Color') {
+            const shader = getLinkedInputValue(context, node, 'Shader', null);
+            result = coerceShaderGraphSurfacePreviewResult(shader);
+        }
+
+        if (!result && type === 'shaderToRgb' && socket === 'Value') {
+            const shader = getLinkedInputValue(context, node, 'Shader', null);
+            result = coerceShaderGraphResultToMaskFloat(shader);
+        }
+
         if (!result && type === 'separateColor') {
             const color = getLinkedInputState(context, node, 'Color', makeColorResult('#ffffff'));
             if (color.value && color.value.kind === 'color') {
@@ -1886,7 +1938,8 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
     const evaluationContext = context || createGraphEvaluationContext(graph);
     const directLink = findMaterialOutputLink(evaluationContext.graph, socketName);
     if (directLink) {
-        const result = evaluateShaderNodeOutput(evaluationContext, directLink.from, directLink.fromSocket);
+        let result = evaluateShaderNodeOutput(evaluationContext, directLink.from, directLink.fromSocket);
+        if (outputKey === 'alpha') result = coerceShaderGraphResultToAlphaMask(result);
         assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, directLink);
         return result;
     }
@@ -2362,10 +2415,19 @@ function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, 
     const sourceNode = context.nodesById.get(link.from);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
     if (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader') {
+        if (outputKey === 'alpha') return createShaderGraphGpuSurfaceAlphaMaskExpression(context, link.from);
+        if (outputKey === 'baseColor') {
+            return createShaderGraphGpuSurfacePreviewExpression(context, link.from)
+                || createShaderGraphDefaultOutputExpression(outputKey);
+        }
         return createShaderGraphGpuSurfaceComponentExpression(context, link.from, outputKey);
     }
     if (outputKey === 'baseColor') {
         return coerceShaderGraphGpuExpression(createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket), 'vec3')
+            || createShaderGraphDefaultOutputExpression(outputKey);
+    }
+    if (outputKey === 'alpha') {
+        return coerceShaderGraphGpuExpression(createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket), 'float')
             || createShaderGraphDefaultOutputExpression(outputKey);
     }
     return createShaderGraphDefaultOutputExpression(outputKey);
@@ -2653,6 +2715,35 @@ function coerceShaderGraphGpuExpression(expression, glslType) {
         };
     }
     return null;
+}
+
+function createShaderGraphGpuSurfacePreviewExpression(context, nodeId) {
+    return (
+        createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'baseColor')
+        || createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'emissive')
+        || coerceShaderGraphGpuExpression(createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'alpha'), 'vec3')
+        || coerceShaderGraphGpuExpression(createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'ao'), 'vec3')
+        || coerceShaderGraphGpuExpression(createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'roughness'), 'vec3')
+        || coerceShaderGraphGpuExpression(createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'metalness'), 'vec3')
+        || coerceShaderGraphGpuExpression(createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'normal'), 'vec3')
+    );
+}
+
+function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
+    const node = context && context.nodesById ? context.nodesById.get(nodeId) : null;
+    const type = normalizeShaderNodeType(node && node.type);
+    if (node && type === 'principledBsdf') {
+        const alphaLink = getShaderGraphInputLink(context, node, 'Alpha');
+        const nodeAlpha = Number(node.alpha);
+        if (alphaLink || (Number.isFinite(nodeAlpha) && Math.abs(nodeAlpha - 1) > 0.000001)) {
+            const explicitAlpha = createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'alpha');
+            if (explicitAlpha) return explicitAlpha;
+        }
+    }
+    return (
+        coerceShaderGraphGpuExpression(createShaderGraphGpuSurfacePreviewExpression(context, nodeId), 'float')
+        || createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'alpha')
+    );
 }
 
 function getShaderGraphGpuInputExpression(context, node, inputSocket, fallbackKey, glslType) {
@@ -3535,6 +3626,22 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 helperDeclarations: mergeShaderGraphGpuHelperDeclarations(color),
                 usesUv: mergeShaderGraphGpuUsesUv(color)
             };
+        } else if (type === 'shaderToRgb' && (socket === 'Color' || socket === 'Value')) {
+            const link = getShaderGraphInputLink(context, node, 'Shader');
+            if (link) {
+                const sourceNode = context.nodesById.get(link.from);
+                const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
+                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+                    expression = socket === 'Value'
+                        ? createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id)
+                        : createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
+                } else {
+                    expression = coerceShaderGraphGpuExpression(
+                        createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket),
+                        socket === 'Value' ? 'float' : 'vec3'
+                    );
+                }
+            }
         } else if (type === 'separateColor') {
             const color = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3') || { glslType: 'vec3', code: 'vec3( 1.0 )', uniforms: [] };
             const mode = String(node.mode || 'RGB');
@@ -3707,6 +3814,7 @@ function canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputK
     if (!graph || !outputValue) return false;
 
     if (outputValue.kind === 'texture') {
+        if (outputKey === 'alpha' && String(outputValue.channel || 'Color') !== 'Alpha') return false;
         const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
         const sourceNode = getShaderGraphLinkSourceNode(graph, sourceLink);
         return !!(sourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, sourceNode));
@@ -3760,22 +3868,33 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
 
     const directLink = findMaterialShaderGraphOutputLink(graph, outputKey);
     if (directLink) {
+        const sourceNode = getShaderGraphLinkSourceNode(graph, directLink);
+        const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
         if (isDirectImageTextureOutputLink(graph, directLink)) {
-            const sourceNode = getShaderGraphLinkSourceNode(graph, directLink);
             if (sourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, sourceNode)) return null;
         }
         if (isImageTextureDrivenColorRampOutputLink(graph, directLink)) {
-            const sourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
-            if (sourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, sourceNode)) return null;
+            const rampSourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
+            if (rampSourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, rampSourceNode)) return null;
         }
-        expression = createShaderGraphGpuNodeExpression(context, directLink.from, directLink.fromSocket);
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
+            if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
+            else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
+            else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
+        } else {
+            expression = createShaderGraphGpuNodeExpression(context, directLink.from, directLink.fromSocket);
+            if (outputKey === 'alpha') expression = coerceShaderGraphGpuExpression(expression, 'float');
+            if (outputKey === 'baseColor') expression = coerceShaderGraphGpuExpression(expression, 'vec3') || expression;
+        }
     } else {
         const surfaceLink = findMaterialOutputLink(graph, 'Surface');
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
         if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader' || sourceType === 'addShader')) {
-            expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
+            if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
+            else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
+            else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
         } else if (supportsDirectSurfaceUnlitGpu && outputKey === 'baseColor') {
             expression = coerceShaderGraphGpuExpression(
                 createShaderGraphGpuNodeExpression(context, surfaceLink.from, surfaceLink.fromSocket),
