@@ -7163,6 +7163,43 @@ function outputValuesRequireFullMaterialApply(outputValues) {
     ));
 }
 
+function isShaderGraphAlphaTextureLikeValue(alphaValue) {
+    return !!(
+        alphaValue
+        && (
+            alphaValue.kind === 'texture'
+            || alphaValue.kind === 'colorRampTexture'
+        )
+    );
+}
+
+function shaderGraphGpuProgramHandlesAlpha(graphProgram) {
+    return !!(
+        graphProgram
+        && graphProgram.expressions
+        && graphProgram.expressions.alpha
+        && graphProgram.expressions.alpha.glslType === 'float'
+    );
+}
+
+function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram = null) {
+    if (!material || !('opacity' in material)) return;
+    const alphaValue = outputValues && outputValues.alpha ? outputValues.alpha : null;
+    if ('opacity' in materialPatch.scalars && alphaValue && alphaValue.kind === 'float') {
+        material.opacity = clamp01(materialPatch.scalars.opacity, material.opacity);
+        material.transparent = material.opacity < 1;
+        return;
+    }
+    if (
+        isShaderGraphAlphaTextureLikeValue(alphaValue)
+        || shaderGraphGpuProgramHandlesAlpha(graphProgram)
+        || material.alphaMap
+    ) {
+        material.opacity = 1;
+        material.transparent = true;
+    }
+}
+
 const materialGraphRuntimeCache = typeof WeakMap === 'function' ? new WeakMap() : null;
 
 export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
@@ -7172,6 +7209,9 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
     const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
     if (outputValuesRequireFullMaterialApply(outputValues)) return false;
+    const graphProgram = options.gpuProgram !== undefined
+        ? options.gpuProgram
+        : getMaterialShaderGraphGpuProgramForMaterial(material, options.compiledGraph || null, options);
     let requiresUniformRefresh = false;
 
     setMaterialGraphDefaults(material, THREERef);
@@ -7197,16 +7237,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
         requiresUniformRefresh = true;
         material.bumpScale = Math.max(0, Number(materialPatch.scalars.bumpScale) || 0);
     }
-    if ('opacity' in materialPatch.scalars && outputValues.alpha && outputValues.alpha.kind === 'float' && 'opacity' in material) {
-        material.opacity = clamp01(materialPatch.scalars.opacity, material.opacity);
-        material.transparent = material.opacity < 1;
-    } else if (outputValues.alpha && outputValues.alpha.kind === 'texture') {
-        material.opacity = 1;
-        material.transparent = true;
-    } else if (material.alphaMap) {
-        material.opacity = 1;
-        material.transparent = true;
-    }
+    applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram);
 
     if (materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit') {
         applyNativeUnlitMaterialSurface(material, outputValues.baseColor || null, THREERef);
@@ -7631,16 +7662,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
         requiresMaterialProgramUpdate = true;
     }
     const previousTransparent = material.transparent;
-    if ('opacity' in materialPatch.scalars && outputValues.alpha && outputValues.alpha.kind === 'float' && 'opacity' in material) {
-        material.opacity = clamp01(materialPatch.scalars.opacity, material.opacity);
-        material.transparent = material.opacity < 1;
-    } else if (outputValues.alpha && outputValues.alpha.kind === 'texture') {
-        material.opacity = 1;
-        material.transparent = true;
-    } else if (material.alphaMap) {
-        material.opacity = 1;
-        material.transparent = true;
-    }
+    applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, gpuProgram);
     if (surfaceMode === 'unlit' && !gpuHandledOutputs.has('baseColor')) {
         const unlitApplied = applyNativeUnlitMaterialSurface(material, outputValues.baseColor || compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.baseColor || null, THREERef);
         if (unlitApplied && material.emissiveMap && material.emissiveMap !== material.map) {
