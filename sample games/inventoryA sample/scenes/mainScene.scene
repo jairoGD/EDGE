@@ -716,85 +716,6 @@
       "prefabPath": "/prefabs/player.prefab"
     },
     {
-      "name": "ground.001",
-      "uuid": "23639a11-2ee7-4442-930b-2eebaeee227f",
-      "type": "GameObject",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Plane.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "/materials/testeMat.mat"
-      ],
-      "materialSlotNames": [
-        "DefaultMaterial"
-      ],
-      "materialUUIDs": [
-        "509b9ca2-12ed-449c-a19d-4a876ce6eb24"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -2.5632626896660895,
-          "y": 2.086918023378539,
-          "z": -0.9375999663047854
-        },
-        "rotation": {
-          "x": -1.5707963267948972,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 15.297736512228983,
-          "y": 15.297736512228983,
-          "z": 15.297736512228983
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
       "name": "New Sphere",
       "uuid": "b5aabbda-50d3-4d13-b40e-ab953ccb721e",
       "type": "GameObject",
@@ -813,15 +734,15 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "509b9ca2-12ed-449c-a19d-4a876ce6eb24"
+        "fa9c38ff-ff3f-4e83-ab03-0e9ea48afc7c"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 0.7319049487778977,
-          "y": 1.3212409489534762,
-          "z": -1.0221505850188626
+          "x": 1.2529109103733607,
+          "y": 0.4336933930900493,
+          "z": -1.189664316439286
         },
         "rotation": {
           "x": 0,

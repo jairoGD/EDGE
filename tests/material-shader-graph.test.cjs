@@ -5322,3 +5322,127 @@ test('MaterialShaderGraph clears serialized GPU runtime userData before load/app
     assert.equal(userData._shaderGraphGpuAddedUseUv, undefined);
     assert.equal(userData._shaderGraphGpuSuppressedMap, undefined);
 });
+
+test('MaterialShaderGraph Get Var reads object float variables into output values', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'read-speed', type: 'getVar', scope: 'Object', varName: 'speed', defaultValue: 0, defaultColor: '#ffffff', defaultVector: [0, 0, 0], defaultAlpha: 1, outputs: ['Value', 'Color', 'Vector', 'Alpha'] }
+        ],
+        links: [
+            { from: 'read-speed', fromSocket: 'Value', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Alpha' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const gameObject = {
+        name: 'Cube',
+        vars: [
+            { name: 'speed', type: 'Float', value: 0.75, saveEnabled: false, debugEnabled: false }
+        ]
+    };
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const changed = mod.updateMaterialShaderGraphVariableUniforms(
+        material,
+        { userData: { gameObject } },
+        null,
+        null,
+        null,
+        null,
+        { engine: { globalLogicHost: { vars: [] } } }
+    );
+
+    const logicVarUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    assert.ok(logicVarUniform);
+    assert.equal(changed, true);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[logicVarUniform.name].value, 0.75);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialShaderGraph Get Var keeps GPU runtime updates through scalar node chains', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'read-speed', type: 'getVar', scope: 'Object', varName: 'speed', defaultValue: 0, defaultColor: '#ffffff', defaultVector: [0, 0, 0], defaultAlpha: 1, outputs: ['Value', 'Color', 'Vector', 'Alpha'] },
+            {
+                id: 'remap',
+                type: 'mapRange',
+                mode: 'Linear',
+                clamp: true,
+                fromMin: 0,
+                fromMax: 1,
+                toMin: 0.2,
+                toMax: 0.9,
+                inputs: ['Value', 'From Min', 'From Max', 'To Min', 'To Max'],
+                outputs: ['Result']
+            },
+            {
+                id: 'bsdf',
+                type: 'principledBsdf',
+                baseColor: '#ffffff',
+                metallic: 0,
+                roughness: 1,
+                emission: '#000000',
+                alpha: 1,
+                ao: 1,
+                ior: 1.5,
+                inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO', 'IOR'],
+                outputs: ['BSDF']
+            }
+        ],
+        links: [
+            { from: 'read-speed', fromSocket: 'Value', to: 'remap', toSocket: 'Value' },
+            { from: 'remap', fromSocket: 'Result', to: 'bsdf', toSocket: 'Roughness' },
+            { from: 'bsdf', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    assert.equal(program.supported, true);
+    assert.ok(program.expressions.roughness);
+
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const changed = mod.updateMaterialShaderGraphVariableUniforms(
+        material,
+        { userData: { gameObject: { vars: [{ name: 'speed', type: 'Float', value: 0.75 }] } } },
+        null,
+        null,
+        null,
+        null,
+        { engine: { globalLogicHost: { vars: [] } } }
+    );
+
+    const logicVarUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    assert.ok(logicVarUniform);
+    assert.equal(changed, true);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[logicVarUniform.name].value, 0.75);
+    assert.equal(material.uniformsNeedUpdate, true);
+});

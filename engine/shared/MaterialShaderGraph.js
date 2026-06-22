@@ -1040,6 +1040,20 @@ function makeFloatResult(value, fallback = 0) {
     return { kind: 'float', value: Number.isFinite(numberValue) ? numberValue : fallback };
 }
 
+function makeVectorResult(value, fallback = [0, 0, 0]) {
+    const source = Array.isArray(value)
+        ? value
+        : [value && value.x, value && value.y, value && value.z];
+    const nextValue = [0, 1, 2].map((index) => {
+        const component = Number(source[index]);
+        const fallbackComponent = Number(fallback[index]);
+        return Number.isFinite(component)
+            ? component
+            : (Number.isFinite(fallbackComponent) ? fallbackComponent : 0);
+    });
+    return { kind: 'vector', value: nextValue };
+}
+
 function makeSurfaceResult(value = {}) {
     return { kind: 'surface', value };
 }
@@ -1205,11 +1219,22 @@ function getColorResultValue(result, fallback = '#ffffff') {
     return parseColorValue(fallback);
 }
 
+function getVectorResultValue(result, fallback = [0, 0, 0]) {
+    if (result && result.kind === 'vector' && Array.isArray(result.value)) {
+        return [0, 1, 2].map((index) => Number(result.value[index]) || 0);
+    }
+    return [0, 1, 2].map((index) => Number(fallback[index]) || 0);
+}
+
 function coerceShaderGraphResult(result, targetKind) {
     if (!result || !targetKind) return null;
     if (result.kind === targetKind) return result;
     if (targetKind === 'float' && result.kind === 'color') {
         return makeFloatResult(colorToLuminance(result.value), 0);
+    }
+    if (targetKind === 'float' && result.kind === 'vector') {
+        const vector = getVectorResultValue(result, [0, 0, 0]);
+        return makeFloatResult((vector[0] + vector[1] + vector[2]) / 3, 0);
     }
     if (targetKind === 'color' && result.kind === 'float') {
         const value = getFloatResultValue(result, 0);
@@ -1217,6 +1242,20 @@ function coerceShaderGraphResult(result, targetKind) {
             kind: 'color',
             value: clampColorValue({ r: value, g: value, b: value })
         };
+    }
+    if (targetKind === 'color' && result.kind === 'vector') {
+        const vector = getVectorResultValue(result, [0, 0, 0]);
+        return {
+            kind: 'color',
+            value: clampColorValue({ r: vector[0], g: vector[1], b: vector[2] })
+        };
+    }
+    if (targetKind === 'vector' && result.kind === 'float') {
+        const value = getFloatResultValue(result, 0);
+        return makeVectorResult([value, value, value], [0, 0, 0]);
+    }
+    if (targetKind === 'vector' && result.kind === 'color') {
+        return makeVectorResult([result.value.r, result.value.g, result.value.b], [0, 0, 0]);
     }
     return null;
 }
@@ -1489,6 +1528,154 @@ function makeColorFromComponents(a = 0, b = 0, c = 0, mode = 'RGB') {
     return clampColorValue({ r: first, g: second, b: third });
 }
 
+function normalizeShaderGraphVariableScope(value) {
+    return String(value || 'Object').trim().toLowerCase() === 'global' ? 'global' : 'object';
+}
+
+function resolveShaderGraphRuntimeGameObject(target) {
+    if (!target || typeof target !== 'object') return null;
+    if (Array.isArray(target.vars)) return target;
+    if (target.userData && target.userData.gameObject && Array.isArray(target.userData.gameObject.vars)) {
+        return target.userData.gameObject;
+    }
+    return null;
+}
+
+function getShaderGraphRuntimeGlobalVariables(runtimeContext = null) {
+    const engine = runtimeContext && runtimeContext.engine;
+    if (engine && typeof engine._getCurrentGlobalLogicVariables === 'function') {
+        const variables = engine._getCurrentGlobalLogicVariables();
+        return Array.isArray(variables) ? variables : [];
+    }
+    if (engine && engine.globalLogicHost && Array.isArray(engine.globalLogicHost.vars)) {
+        return engine.globalLogicHost.vars;
+    }
+    return [];
+}
+
+function getShaderGraphRuntimeObjectVariables(runtimeContext = null) {
+    const target = resolveShaderGraphRuntimeGameObject(runtimeContext && runtimeContext.object);
+    return target && Array.isArray(target.vars) ? target.vars : [];
+}
+
+function findShaderGraphRuntimeVariable(node, runtimeContext = null) {
+    const scope = normalizeShaderGraphVariableScope(node && node.scope);
+    const varName = String(node && node.varName || '').trim();
+    if (!varName) return null;
+    const variables = scope === 'global'
+        ? getShaderGraphRuntimeGlobalVariables(runtimeContext)
+        : getShaderGraphRuntimeObjectVariables(runtimeContext);
+    return Array.isArray(variables)
+        ? (variables.find((entry) => entry && String(entry.name || '').trim() === varName) || null)
+        : null;
+}
+
+function coerceShaderGraphVariableToColor(value, fallback = '#ffffff') {
+    const parsed = parseColorValue(value, null);
+    if (parsed) return parsed;
+    if (Array.isArray(value)) {
+        return clampColorValue({
+            r: Number(value[0]) || 0,
+            g: Number(value[1]) || 0,
+            b: Number(value[2]) || 0
+        });
+    }
+    if (value && typeof value === 'object') {
+        if ('r' in value || 'g' in value || 'b' in value) {
+            return clampColorValue({
+                r: Number(value.r) || 0,
+                g: Number(value.g) || 0,
+                b: Number(value.b) || 0
+            });
+        }
+        if ('x' in value || 'y' in value || 'z' in value) {
+            return clampColorValue({
+                r: Number(value.x) || 0,
+                g: Number(value.y) || 0,
+                b: Number(value.z) || 0
+            });
+        }
+    }
+    return parseColorValue(fallback, '#ffffff');
+}
+
+function coerceShaderGraphVariableToVector(value, fallback = [0, 0, 0]) {
+    if (Array.isArray(value)) return [0, 1, 2].map((index) => Number(value[index]) || 0);
+    if (value && typeof value === 'object') {
+        if ('x' in value || 'y' in value || 'z' in value) {
+            return [
+                Number(value.x) || 0,
+                Number(value.y) || 0,
+                Number(value.z) || 0
+            ];
+        }
+        if ('r' in value || 'g' in value || 'b' in value) {
+            return [
+                Number(value.r) || 0,
+                Number(value.g) || 0,
+                Number(value.b) || 0
+            ];
+        }
+    }
+    return [0, 1, 2].map((index) => Number(fallback[index]) || 0);
+}
+
+function coerceShaderGraphVariableToFloat(value, fallback = 0) {
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (typeof value === 'string') {
+        const numeric = Number(value);
+        if (Number.isFinite(numeric)) return numeric;
+        const color = parseColorValue(value, null);
+        if (color) return colorToLuminance(color);
+        return fallback;
+    }
+    if (Array.isArray(value)) {
+        const vector = coerceShaderGraphVariableToVector(value, [fallback, fallback, fallback]);
+        return (vector[0] + vector[1] + vector[2]) / 3;
+    }
+    if (value && typeof value === 'object') {
+        const color = parseColorValue(value, null);
+        if (color) return colorToLuminance(color);
+        if ('x' in value || 'y' in value || 'z' in value) {
+            const vector = coerceShaderGraphVariableToVector(value, [fallback, fallback, fallback]);
+            return (vector[0] + vector[1] + vector[2]) / 3;
+        }
+    }
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+function evaluateShaderGraphGetVarNode(node, socket, runtimeContext = null) {
+    const variable = findShaderGraphRuntimeVariable(node, runtimeContext);
+    const rawValue = variable ? variable.value : undefined;
+    if (socket === 'Color') {
+        return makeColorResult(
+            variable ? coerceShaderGraphVariableToColor(rawValue, node.defaultColor || '#ffffff') : (node.defaultColor || '#ffffff'),
+            node.defaultColor || '#ffffff'
+        );
+    }
+    if (socket === 'Vector') {
+        return makeVectorResult(
+            variable ? coerceShaderGraphVariableToVector(rawValue, node.defaultVector || [0, 0, 0]) : (node.defaultVector || [0, 0, 0]),
+            node.defaultVector || [0, 0, 0]
+        );
+    }
+    if (socket === 'Alpha') {
+        return makeFloatResult(
+            variable ? coerceShaderGraphVariableToFloat(rawValue, Number(node.defaultAlpha) || 1) : (Number(node.defaultAlpha) || 1),
+            Number(node.defaultAlpha) || 1
+        );
+    }
+    if (socket === 'Value') {
+        return makeFloatResult(
+            variable ? coerceShaderGraphVariableToFloat(rawValue, Number(node.defaultValue) || 0) : (Number(node.defaultValue) || 0),
+            Number(node.defaultValue) || 0
+        );
+    }
+    return null;
+}
+
+
 function getColorComponentSocketIndex(socketName) {
     const normalized = String(socketName || '').toLowerCase();
     if (normalized.includes('green') || normalized.includes('saturation')) return 1;
@@ -1522,6 +1709,10 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
 
         if (!result && type === 'value' && socket === 'Value') {
             result = makeFloatResult(node.value, 0);
+        }
+
+        if (!result && type === 'getVar') {
+            result = evaluateShaderGraphGetVarNode(node, socket, context.runtimeContext);
         }
 
         if (!result && type === 'principledBsdf') {
@@ -1575,14 +1766,64 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             const factor = getLinkedInputValue(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
             const shaderA = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader A', null));
             const shaderB = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader B', null));
-            result = makeSurfaceResult(
-                mixShaderSurfaceValues(
-                    shaderA,
-                    shaderB,
-                    getFloatResultValue(factor, Number(node.factor) || 0.5),
+                result = makeSurfaceResult(
+                    mixShaderSurfaceValues(
+                        shaderA,
+                        shaderB,
+                        getFloatResultValue(factor, Number(node.factor) || 0.5),
                     normalizeShaderBlendMode(node.mode)
                 )
             );
+        }
+
+        if (!result && type === 'time') {
+            const runtimeContext = context.runtimeContext || null;
+            const runtimeElapsedTime = runtimeContext ? runtimeContext.elapsedTime : undefined;
+            const runtimeDeltaTime = runtimeContext ? runtimeContext.deltaTime : undefined;
+            const elapsedTime = Number.isFinite(Number(runtimeElapsedTime))
+                ? Number(runtimeElapsedTime)
+                : 0;
+            const deltaTime = Number.isFinite(Number(runtimeDeltaTime))
+                ? Number(runtimeDeltaTime)
+                : (1 / 60);
+            if (socket === 'Time') result = makeFloatResult(elapsedTime, 0);
+            else if (socket === 'Sine Time') result = makeFloatResult(Math.sin(elapsedTime), 0);
+            else if (socket === 'Cos Time') result = makeFloatResult(Math.cos(elapsedTime), 1);
+            else if (socket === 'Delta Time') result = makeFloatResult(deltaTime, 1 / 60);
+        }
+
+        if (!result && type === 'cameraData') {
+            const runtimeCamera = context.runtimeContext && context.runtimeContext.camera;
+            const runtimeNear = runtimeCamera ? runtimeCamera.near : undefined;
+            const runtimeFar = runtimeCamera ? runtimeCamera.far : undefined;
+            const near = Number.isFinite(Number(runtimeNear)) ? Number(runtimeNear) : 0.1;
+            const far = Number.isFinite(Number(runtimeFar)) ? Number(runtimeFar) : 1000;
+            if (socket === 'View Vector') {
+                result = makeVectorResult([0, 0, -1], [0, 0, -1]);
+            } else if (socket === 'View Z Depth') {
+                result = makeFloatResult(near / Math.max(far, 0.0001), 0);
+            } else if (socket === 'View Distance') {
+                result = makeFloatResult(near / Math.max(far, 0.0001), 0);
+            }
+        }
+
+        if (!result && type === 'objectInfo') {
+            const runtimeObject = context.runtimeContext && context.runtimeContext.object;
+            const runtimeGameObject = resolveShaderGraphRuntimeGameObject(runtimeObject);
+            if (socket === 'Location') {
+                const position = runtimeGameObject && runtimeGameObject.position
+                    ? runtimeGameObject.position
+                    : (runtimeObject && runtimeObject.position ? runtimeObject.position : { x: 0, y: 0, z: 0 });
+                result = makeVectorResult([Number(position.x) || 0, Number(position.y) || 0, Number(position.z) || 0], [0, 0, 0]);
+            } else if (socket === 'Color') {
+                result = makeColorResult(resolveShaderGraphObjectInfoColor(runtimeObject), '#ffffff');
+            } else if (socket === 'Object Index' || socket === 'Random') {
+                result = makeFloatResult(hashShaderGraphStringToUnitFloat(resolveShaderGraphObjectInfoContextId(runtimeObject) || 'object'), 0);
+            } else if (socket === 'Material Index') {
+                const group = context.runtimeContext && context.runtimeContext.group;
+                const materialIndex = Number(group && group.materialIndex);
+                result = makeFloatResult(Number.isFinite(materialIndex) ? materialIndex : 0, 0);
+            }
         }
 
         if (!result && type === 'mixColor' && socket === 'Color') {
@@ -2123,7 +2364,7 @@ function normalizeSignatureLink(link) {
     };
 }
 
-function createGraphEvaluationContext(graph) {
+function createGraphEvaluationContext(graph, runtimeContext = null) {
     const clonedGraph = cloneMaterialShaderGraph(graph);
     return {
         graph: clonedGraph,
@@ -2134,7 +2375,10 @@ function createGraphEvaluationContext(graph) {
         dependenciesByKey: new Map(),
         dependencyFrames: [],
         outputDependencies: {},
-        diagnostics: validateMaterialShaderGraphStructure(clonedGraph)
+        diagnostics: validateMaterialShaderGraphStructure(clonedGraph),
+        runtimeContext: runtimeContext && typeof runtimeContext === 'object'
+            ? { ...runtimeContext }
+            : null
     };
 }
 
@@ -2547,7 +2791,10 @@ function createShaderGraphSyntheticUniform(node, key, type, value, options = {})
         key,
         type,
         value: JSON.parse(JSON.stringify(value)),
-        shaderGraphSource: options.shaderGraphSource || 'synthetic'
+        shaderGraphSource: options.shaderGraphSource || 'synthetic',
+        shaderGraphScope: options.shaderGraphScope,
+        shaderGraphVarName: options.shaderGraphVarName,
+        shaderGraphSocket: options.shaderGraphSocket
     };
 }
 
@@ -2571,6 +2818,20 @@ function createShaderGraphTimeExpression(node, key = 'time', fallback = 0) {
         'float',
         fallback,
         { shaderGraphSource: 'time' }
+    );
+}
+
+function createShaderGraphVariableExpression(node, key, uniformType, glslType, value, options = {}) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        key,
+        uniformType,
+        glslType,
+        value,
+        {
+            ...options,
+            shaderGraphSource: 'logicVar'
+        }
     );
 }
 
@@ -3134,6 +3395,46 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             expression = createShaderGraphUniformExpression(context, node, 'color', 'vec3');
         } else if (type === 'value' && socket === 'Value') {
             expression = createShaderGraphUniformExpression(context, node, 'value', 'float');
+        } else if (type === 'getVar') {
+            const scope = normalizeShaderGraphVariableScope(node.scope);
+            const varName = String(node.varName || '').trim();
+            if (socket === 'Value') {
+                expression = createShaderGraphVariableExpression(
+                    node,
+                    'defaultValue',
+                    'float',
+                    'float',
+                    Number.isFinite(Number(node.defaultValue)) ? Number(node.defaultValue) : 0,
+                    { shaderGraphScope: scope, shaderGraphVarName: varName, shaderGraphSocket: 'Value' }
+                );
+            } else if (socket === 'Color') {
+                expression = createShaderGraphVariableExpression(
+                    node,
+                    'defaultColor',
+                    'color3',
+                    'vec3',
+                    parseColorValue(node.defaultColor, '#ffffff') || parseColorValue('#ffffff'),
+                    { shaderGraphScope: scope, shaderGraphVarName: varName, shaderGraphSocket: 'Color' }
+                );
+            } else if (socket === 'Vector') {
+                expression = createShaderGraphVariableExpression(
+                    node,
+                    'defaultVector',
+                    'vec3',
+                    'vec3',
+                    normalizeShaderGraphVectorUniformValue(node.defaultVector, 3, [0, 0, 0]),
+                    { shaderGraphScope: scope, shaderGraphVarName: varName, shaderGraphSocket: 'Vector' }
+                );
+            } else if (socket === 'Alpha') {
+                expression = createShaderGraphVariableExpression(
+                    node,
+                    'defaultAlpha',
+                    'float',
+                    'float',
+                    Number.isFinite(Number(node.defaultAlpha)) ? Number(node.defaultAlpha) : 1,
+                    { shaderGraphScope: scope, shaderGraphVarName: varName, shaderGraphSocket: 'Alpha' }
+                );
+            }
         } else if (type === 'attribute' || type === 'vertexColor') {
             const binding = createShaderGraphAttributeBinding(
                 node,
@@ -3892,17 +4193,85 @@ function isImageTextureDrivenColorRampOutputLink(graph, link) {
     return !!getImageTextureDrivenColorRampSourceNode(graph, link);
 }
 
+function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, visited = null) {
+    if (!graph || !nodeId || !socketName) return false;
+    const socketKey = `${nodeId}:${socketName}`;
+    const seen = visited || new Set();
+    if (seen.has(socketKey)) return false;
+    seen.add(socketKey);
+
+    const node = getShaderGraphNodeById(graph, nodeId);
+    if (!node) return false;
+
+    const type = normalizeShaderNodeType(node.type);
+    const socket = String(socketName || '');
+
+    if (type === 'rgb' && socket === 'Color') return true;
+    if (type === 'value' && socket === 'Value') return true;
+
+    if (type === 'imageTexture') {
+        if (!isShaderGraphImageTextureNodeNativeCompatible(graph, node)) return false;
+        return socket === 'Color' || socket === 'Alpha' || socket === 'R' || socket === 'G' || socket === 'B';
+    }
+
+    if (type === 'colorRamp' && (socket === 'Color' || socket === 'Alpha')) {
+        const factorLink = findShaderGraphInputLinkInGraph(graph, node.id, 'Factor');
+        const factorNode = getShaderGraphLinkSourceNode(graph, factorLink);
+        return !!(
+            factorNode
+            && normalizeShaderNodeType(factorNode.type) === 'imageTexture'
+            && isShaderGraphImageTextureNodeNativeCompatible(graph, factorNode)
+        );
+    }
+
+    if (type === 'principledBsdf') {
+        if (socket === 'Normal' || socket === 'BSDF') return false;
+        const inputLink = findShaderGraphInputLinkInGraph(graph, node.id, socket);
+        if (!inputLink) {
+            return (
+                socket === 'Base Color'
+                || socket === 'Metallic'
+                || socket === 'Roughness'
+                || socket === 'Emission'
+                || socket === 'Alpha'
+                || socket === 'AO'
+                || socket === 'IOR'
+            );
+        }
+        return isShaderGraphSocketNativelyRepresentable(graph, inputLink.from, inputLink.fromSocket, seen);
+    }
+
+    return false;
+}
+
 function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey) {
+    const graph = compiledGraph && compiledGraph.graph;
     const outputValue = compiledGraph && compiledGraph.outputValues && compiledGraph.outputValues[outputKey];
-    if (!outputValue) return false;
-    return (
-        outputValue.kind === 'color'
-        || outputValue.kind === 'float'
-        || (
-            (outputValue.kind === 'texture' || outputValue.kind === 'colorRampTexture')
-            && canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputKey)
-        )
-    );
+    if (!graph || !outputValue) return false;
+
+    if (
+        (outputValue.kind === 'texture' || outputValue.kind === 'colorRampTexture')
+        && canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputKey)
+    ) {
+        return true;
+    }
+
+    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
+    if (!sourceLink) return false;
+
+    const sourceNode = getShaderGraphLinkSourceNode(graph, sourceLink);
+    const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
+    if (
+        sourceNode
+        && sourceType === 'principledBsdf'
+        && sourceLink.to === MATERIAL_OUTPUT_NODE_ID
+        && sourceLink.toSocket === 'Surface'
+    ) {
+        const principledSpec = getPrincipledOutputSpec(outputKey);
+        return !!(principledSpec && isShaderGraphSocketNativelyRepresentable(graph, sourceNode.id, principledSpec.socket));
+    }
+
+    return isShaderGraphSocketNativelyRepresentable(graph, sourceLink.from, sourceLink.fromSocket);
 }
 
 function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
@@ -4477,9 +4846,11 @@ export function updateMaterialShaderGraphCameraDataUniforms(material, camera = n
     if (cameraDataUniforms.length === 0) return false;
 
     const shader = material.userData._compiledShaderGraphGpuShader || null;
-    const near = Math.max(0, Number(camera && camera.near));
+    const cameraNear = camera ? camera.near : undefined;
+    const cameraFar = camera ? camera.far : undefined;
+    const near = Math.max(0, Number.isFinite(Number(cameraNear)) ? Number(cameraNear) : 0.1);
     const far = Math.max(
-        Number.isFinite(Number(camera && camera.far)) ? Number(camera.far) : 1000,
+        Number.isFinite(Number(cameraFar)) ? Number(cameraFar) : 1000,
         (Number.isFinite(near) ? near : 0) + 0.0001
     );
     const valuesByKey = {
@@ -4519,6 +4890,53 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
         setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+function readShaderGraphRuntimeVariableValue(uniform, runtimeContext = {}) {
+    if (!uniform) return undefined;
+    const node = {
+        scope: uniform.shaderGraphScope === 'global' ? 'Global' : 'Object',
+        varName: uniform.shaderGraphVarName,
+        defaultValue: uniform.type === 'float' ? uniform.value : 0,
+        defaultColor: uniform.type === 'color3' ? uniform.value : '#ffffff',
+        defaultVector: uniform.type === 'vec3' ? uniform.value : [0, 0, 0],
+        defaultAlpha: uniform.type === 'float' ? uniform.value : 1
+    };
+    const result = evaluateShaderGraphGetVarNode(node, uniform.shaderGraphSocket, runtimeContext);
+    if (!result) return undefined;
+    if (uniform.shaderGraphSocket === 'Color') return coerceShaderGraphVariableToColor(result.value, '#ffffff');
+    if (uniform.shaderGraphSocket === 'Vector') return coerceShaderGraphVariableToVector(result.value, [0, 0, 0]);
+    return getFloatResultValue(result, Number(uniform.value) || 0);
+}
+
+export function updateMaterialShaderGraphVariableUniforms(material, object = null, camera = null, group = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const variableUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    if (variableUniforms.length === 0) return false;
+
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const runtimeContext = {
+        ...options,
+        material,
+        object,
+        camera,
+        group
+    };
+
+    variableUniforms.forEach((uniform) => {
+        const nextValue = readShaderGraphRuntimeVariableValue(uniform, runtimeContext);
+        if (nextValue === undefined) return;
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, createShaderGraphGpuUniformValue({
+            ...uniform,
+            value: nextValue
+        }, options.THREE || null, { ...options, material }), renderer, programHandle);
     });
 
     material.uniformsNeedUpdate = true;

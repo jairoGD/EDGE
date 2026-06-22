@@ -203,6 +203,14 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('strength', 'Strength', 1, { step: 0.01 }),
         color('color', 'Color', '#ffffff')
     ]),
+    node('getVar', 'Game Nodes', 'Get Var', 'Read an object or global variable and expose it to the shader graph.', [], ['Value', 'Color', 'Vector', 'Alpha'], [
+        select('scope', 'Scope', 'Object', ['Object', 'Global']),
+        text('varName', 'Var Name', 'myVar'),
+        number('defaultValue', 'Default Value', 0, { step: 0.01 }),
+        color('defaultColor', 'Default Color', '#ffffff'),
+        vector('defaultVector', 'Default Vector', [0, 0, 0]),
+        number('defaultAlpha', 'Default Alpha', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 280 }),
     node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'])
 ]);
 

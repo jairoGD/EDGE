@@ -17,6 +17,13 @@
       "type": "Array",
       "value": [],
       "saveEnabled": false,
+      "debugEnabled": false
+    },
+    {
+      "name": "shaderTest",
+      "type": "Float",
+      "value": 0.1,
+      "saveEnabled": false,
       "debugEnabled": true
     }
   ],
