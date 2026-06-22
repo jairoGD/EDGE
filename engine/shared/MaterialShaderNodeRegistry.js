@@ -170,6 +170,8 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('combineColor', 'Converter', 'Combine Color', 'Build a color from separate channels.', ['Red/Hue', 'Green/Saturation', 'Blue/Value'], ['Color'], [
         select('mode', 'Mode', 'RGB', ['RGB', 'HSV', 'HSL'])
     ]),
+    node('separateXYZ', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z components.', ['Vector'], ['X', 'Y', 'Z']),
+    node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
     node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Location', 'Rotation', 'Scale'], ['Vector'], [
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),

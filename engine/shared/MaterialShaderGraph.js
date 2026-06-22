@@ -1683,6 +1683,13 @@ function getColorComponentSocketIndex(socketName) {
     return 0;
 }
 
+function getVectorComponentSocketIndex(socketName) {
+    const normalized = String(socketName || '').trim().toLowerCase();
+    if (normalized === 'y') return 1;
+    if (normalized === 'z') return 2;
+    return 0;
+}
+
 function evaluateShaderNodeOutput(context, nodeId, socketName) {
     const key = `${nodeId}:${socketName}`;
     if (context.cache && context.cache.has(key)) return context.cache.get(key);
@@ -2049,6 +2056,28 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     blue.value.value,
                     String(node.mode || 'RGB')
                 ));
+            }
+        }
+
+        if (!result && type === 'separateXYZ') {
+            const vector = getLinkedInputState(context, node, 'Vector', makeVectorResult([0, 0, 0], [0, 0, 0]));
+            const vectorValue = coerceShaderGraphResult(getResolvedInputStateValue(vector), 'vector');
+            if (vectorValue && vectorValue.kind === 'vector') {
+                const components = getVectorResultValue(vectorValue, [0, 0, 0]);
+                result = makeFloatResult(components[getVectorComponentSocketIndex(socket)] || 0, 0);
+            }
+        }
+
+        if (!result && type === 'combineXYZ' && socket === 'Vector') {
+            const x = coerceShaderGraphResult(getLinkedInputValue(context, node, 'X', makeFloatResult(0, 0)), 'float');
+            const y = coerceShaderGraphResult(getLinkedInputValue(context, node, 'Y', makeFloatResult(0, 0)), 'float');
+            const z = coerceShaderGraphResult(getLinkedInputValue(context, node, 'Z', makeFloatResult(0, 0)), 'float');
+            if (x && y && z) {
+                result = makeVectorResult([
+                    getFloatResultValue(x, 0),
+                    getFloatResultValue(y, 0),
+                    getFloatResultValue(z, 0)
+                ], [0, 0, 0]);
             }
         }
 
@@ -3140,6 +3169,15 @@ function createShaderGraphCombineColorExpressionCode(a, b, c, mode = 'RGB') {
     return `clamp( ${components}, 0.0, 1.0 )`;
 }
 
+function createShaderGraphSeparateVectorExpressionCode(vector, socketName = '') {
+    const component = ['x', 'y', 'z'][getVectorComponentSocketIndex(socketName)] || 'x';
+    return `( ${vector.code} ).${component}`;
+}
+
+function createShaderGraphCombineVectorExpressionCode(x, y, z) {
+    return `vec3( ${x.code}, ${y.code}, ${z.code} )`;
+}
+
 function createShaderGraphGradientFactorCode(vector, gradientType = 'Linear') {
     const uv = vector.code;
     if (gradientType === 'Radial') return `clamp( length( ${uv} - vec2( 0.5 ) ) * 2.0, 0.0, 1.0 )`;
@@ -4019,6 +4057,35 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 helpers: mergeShaderGraphGpuHelpers(red, green, blue, { helpers: mode === 'HSV' ? ['hsv'] : (mode === 'HSL' ? ['hsl'] : []) }),
                 helperDeclarations: mergeShaderGraphGpuHelperDeclarations(red, green, blue),
                 usesUv: mergeShaderGraphGpuUsesUv(red, green, blue)
+            };
+        } else if (type === 'separateXYZ' && (socket === 'X' || socket === 'Y' || socket === 'Z')) {
+            const vector = getShaderGraphGpuVector3InputExpression(
+                context,
+                node,
+                'Vector',
+                { glslType: 'vec3', code: 'vec3( 0.0 )', uniforms: [] }
+            );
+            if (vector) {
+                expression = {
+                    glslType: 'float',
+                    code: createShaderGraphSeparateVectorExpressionCode(vector, socket),
+                    uniforms: mergeShaderGraphGpuUniforms(vector),
+                    helpers: mergeShaderGraphGpuHelpers(vector),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector),
+                    usesUv: mergeShaderGraphGpuUsesUv(vector)
+                };
+            }
+        } else if (type === 'combineXYZ' && socket === 'Vector') {
+            const x = getShaderGraphGpuInputExpression(context, node, 'X', 'x', 'float') || { glslType: 'float', code: '0.0', uniforms: [] };
+            const y = getShaderGraphGpuInputExpression(context, node, 'Y', 'y', 'float') || { glslType: 'float', code: '0.0', uniforms: [] };
+            const z = getShaderGraphGpuInputExpression(context, node, 'Z', 'z', 'float') || { glslType: 'float', code: '0.0', uniforms: [] };
+            expression = {
+                glslType: 'vec3',
+                code: createShaderGraphCombineVectorExpressionCode(x, y, z),
+                uniforms: mergeShaderGraphGpuUniforms(x, y, z),
+                helpers: mergeShaderGraphGpuHelpers(x, y, z),
+                helperDeclarations: mergeShaderGraphGpuHelperDeclarations(x, y, z),
+                usesUv: mergeShaderGraphGpuUsesUv(x, y, z)
             };
         } else if (type === 'mixColor' && socket === 'Color') {
             const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float');

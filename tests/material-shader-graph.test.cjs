@@ -1681,6 +1681,78 @@ test('MaterialShaderGraph compiles converter nodes to GPU when texture-driven', 
     assert.match(program.expressions.baseColor.code, /shaderGraphRgbToHsv/);
 });
 
+test('MaterialShaderGraph evaluates Separate XYZ and Combine XYZ natively for constant inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'x', type: 'value', value: 0.15, outputs: ['Value'] },
+            { id: 'y', type: 'value', value: 0.35, outputs: ['Value'] },
+            { id: 'z', type: 'value', value: 0.65, outputs: ['Value'] },
+            { id: 'combineXYZ', type: 'combineXYZ', outputs: ['Vector'] },
+            { id: 'separateXYZ', type: 'separateXYZ', outputs: ['X', 'Y', 'Z'] }
+        ],
+        links: [
+            { from: 'x', fromSocket: 'Value', to: 'combineXYZ', toSocket: 'X' },
+            { from: 'y', fromSocket: 'Value', to: 'combineXYZ', toSocket: 'Y' },
+            { from: 'z', fromSocket: 'Value', to: 'combineXYZ', toSocket: 'Z' },
+            { from: 'combineXYZ', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' },
+            { from: 'combineXYZ', fromSocket: 'Vector', to: 'separateXYZ', toSocket: 'Vector' },
+            { from: 'separateXYZ', fromSocket: 'Y', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'separateXYZ', fromSocket: 'Z', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' }
+        ]
+    };
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+
+    assertColorApprox(material.color, { r: 0.15, g: 0.35, b: 0.65 });
+    assert.ok(Math.abs(material.roughness - 0.35) < 0.000001);
+    assert.ok(Math.abs(material.metalness - 0.65) < 0.000001);
+    assert.equal(!!(material.userData._shaderGraphGpuBackend && material.userData._shaderGraphGpuBackend.program), true);
+});
+
+test('MaterialShaderGraph compiles Separate XYZ and Combine XYZ to GPU for vector-driven inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', uvChannel: 'UV0', outputs: ['UV'] },
+            { id: 'separateXYZ', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+            { id: 'combineXYZ', type: 'combineXYZ', inputs: ['X', 'Y', 'Z'], outputs: ['Vector'] },
+            { id: 'half', type: 'value', value: 0.5, outputs: ['Value'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'separateXYZ', toSocket: 'Vector' },
+            { from: 'separateXYZ', fromSocket: 'Y', to: 'combineXYZ', toSocket: 'X' },
+            { from: 'separateXYZ', fromSocket: 'X', to: 'combineXYZ', toSocket: 'Y' },
+            { from: 'half', fromSocket: 'Value', to: 'combineXYZ', toSocket: 'Z' },
+            { from: 'combineXYZ', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.ok(program.expressions.baseColor);
+    assert.match(program.expressions.baseColor.code, /vec3\(/);
+    assert.match(program.expressions.baseColor.code, /\.y/);
+    assert.match(program.expressions.baseColor.code, /\.x/);
+    assert.match(program.expressions.baseColor.code, /u_half_value/);
+});
+
 test('MaterialShaderGraph coerces RGB connected to Principled Alpha into an alpha mask', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
