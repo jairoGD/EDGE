@@ -173,10 +173,24 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('separateXYZ', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z components.', ['Vector'], ['X', 'Y', 'Z']),
     node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
     node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Location', 'Rotation', 'Scale'], ['Vector'], [
+        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space']),
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),
         vector('scale', 'Scale', [1, 1, 1])
     ], { width: 300 }),
+    node('vectorTransform', 'Vector', 'Vector Transform', 'Convert a vector, point, or normal between object, world, and camera spaces.', ['Vector'], ['Vector'], [
+        select('vectorType', 'Type', 'Vector', ['Vector', 'Point', 'Normal']),
+        select('convertFrom', 'Convert From', 'Object', ['World', 'Object', 'Camera']),
+        select('convertTo', 'Convert To', 'World', ['World', 'Object', 'Camera'])
+    ], { width: 300 }),
+    node('vectorRotate', 'Vector', 'Vector Rotate', 'Rotate a vector around a pivot using Blender-style axis, axis-angle, or Euler modes.', ['Vector', 'Center', 'Axis', 'Angle', 'Rotation'], ['Vector'], [
+        select('mode', 'Mode', 'Axis Angle', ['Axis Angle', 'X Axis', 'Y Axis', 'Z Axis', 'Euler']),
+        checkbox('invert', 'Invert', false),
+        vector('center', 'Center', [0, 0, 0]),
+        vector('axis', 'Axis', [0, 0, 1]),
+        number('angle', 'Angle', 0, { step: 0.01 }),
+        vector('rotation', 'Rotation', [0, 0, 0])
+    ], { width: 320 }),
     node('normalMap', 'Vector', 'Normal Map', 'Convert normal map color into usable normals.', ['Color', 'Strength'], ['Normal'], [
         number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
         select('space', 'Space', 'Tangent', ['Tangent', 'Object', 'World'])

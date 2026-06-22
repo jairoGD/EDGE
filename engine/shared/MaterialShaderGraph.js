@@ -1528,6 +1528,337 @@ function makeColorFromComponents(a = 0, b = 0, c = 0, mode = 'RGB') {
     return clampColorValue({ r: first, g: second, b: third });
 }
 
+function normalizeVectorTransformSpace(value) {
+    const normalized = String(value || 'Object').trim().toLowerCase();
+    if (normalized === 'world') return 'World';
+    if (normalized === 'camera') return 'Camera';
+    return 'Object';
+}
+
+function normalizeVectorTransformType(value) {
+    const normalized = String(value || 'Vector').trim().toLowerCase();
+    if (normalized === 'point') return 'Point';
+    if (normalized === 'normal') return 'Normal';
+    return 'Vector';
+}
+
+function normalizeVectorRotateMode(value) {
+    const normalized = String(value || 'Axis Angle').trim().toLowerCase();
+    if (normalized === 'x axis') return 'X Axis';
+    if (normalized === 'y axis') return 'Y Axis';
+    if (normalized === 'z axis') return 'Z Axis';
+    if (normalized === 'euler') return 'Euler';
+    return 'Axis Angle';
+}
+
+function normalizeShaderGraphMappingType(value) {
+    const normalized = String(value || 'Linear / UV').trim().toLowerCase();
+    if (normalized === 'matcap') return 'Matcap';
+    if (normalized === 'triplanar') return 'Triplanar';
+    if (normalized === 'box / cubic' || normalized === 'box' || normalized === 'cubic') return 'Box / Cubic';
+    if (normalized === 'cylindrical') return 'Cylindrical';
+    if (normalized === 'spherical') return 'Spherical';
+    if (normalized === 'screen-space' || normalized === 'screen space') return 'Screen-space';
+    if (normalized === 'view projection' || normalized === 'view-projection') return 'View projection';
+    if (normalized === 'world-space mapping' || normalized === 'world-space' || normalized === 'world space') return 'World-space';
+    if (normalized === 'object-space mapping' || normalized === 'object-space' || normalized === 'object space') return 'Object-space';
+    return 'Linear / UV';
+}
+
+function createIdentityMatrix4Elements() {
+    return [
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+    ];
+}
+
+function createIdentityMatrix3Elements() {
+    return [
+        1, 0, 0,
+        0, 1, 0,
+        0, 0, 1
+    ];
+}
+
+function cloneMatrixElements(elements, size) {
+    const targetSize = size === 9 ? 9 : 16;
+    const fallback = targetSize === 9 ? createIdentityMatrix3Elements() : createIdentityMatrix4Elements();
+    if (!Array.isArray(elements) && !(elements && typeof elements.length === 'number')) return fallback;
+    const next = [];
+    for (let index = 0; index < targetSize; index += 1) {
+        const component = Number(elements[index]);
+        next.push(Number.isFinite(component) ? component : fallback[index]);
+    }
+    return next;
+}
+
+function getMatrixElementsFromValue(value, size = 16) {
+    if (value && Array.isArray(value.elements)) return cloneMatrixElements(value.elements, size);
+    if (Array.isArray(value)) return cloneMatrixElements(value, size);
+    return size === 9 ? createIdentityMatrix3Elements() : createIdentityMatrix4Elements();
+}
+
+function multiplyMatrix4Elements(a, b) {
+    const left = getMatrixElementsFromValue(a, 16);
+    const right = getMatrixElementsFromValue(b, 16);
+    const out = new Array(16).fill(0);
+    for (let column = 0; column < 4; column += 1) {
+        for (let row = 0; row < 4; row += 1) {
+            out[column * 4 + row] =
+                left[0 * 4 + row] * right[column * 4 + 0] +
+                left[1 * 4 + row] * right[column * 4 + 1] +
+                left[2 * 4 + row] * right[column * 4 + 2] +
+                left[3 * 4 + row] * right[column * 4 + 3];
+        }
+    }
+    return out;
+}
+
+function multiplyMatrix3Elements(a, b) {
+    const left = getMatrixElementsFromValue(a, 9);
+    const right = getMatrixElementsFromValue(b, 9);
+    const out = new Array(9).fill(0);
+    for (let column = 0; column < 3; column += 1) {
+        for (let row = 0; row < 3; row += 1) {
+            out[column * 3 + row] =
+                left[0 * 3 + row] * right[column * 3 + 0] +
+                left[1 * 3 + row] * right[column * 3 + 1] +
+                left[2 * 3 + row] * right[column * 3 + 2];
+        }
+    }
+    return out;
+}
+
+function transformVectorByMatrix4(elements, vector, w = 0) {
+    const matrix = getMatrixElementsFromValue(elements, 16);
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    return [
+        matrix[0] * source[0] + matrix[4] * source[1] + matrix[8] * source[2] + matrix[12] * w,
+        matrix[1] * source[0] + matrix[5] * source[1] + matrix[9] * source[2] + matrix[13] * w,
+        matrix[2] * source[0] + matrix[6] * source[1] + matrix[10] * source[2] + matrix[14] * w
+    ];
+}
+
+function transformVectorByMatrix3(elements, vector) {
+    const matrix = getMatrixElementsFromValue(elements, 9);
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    return [
+        matrix[0] * source[0] + matrix[3] * source[1] + matrix[6] * source[2],
+        matrix[1] * source[0] + matrix[4] * source[1] + matrix[7] * source[2],
+        matrix[2] * source[0] + matrix[5] * source[1] + matrix[8] * source[2]
+    ];
+}
+
+function transposeMatrix3Elements(elements) {
+    const matrix = getMatrixElementsFromValue(elements, 9);
+    return [
+        matrix[0], matrix[3], matrix[6],
+        matrix[1], matrix[4], matrix[7],
+        matrix[2], matrix[5], matrix[8]
+    ];
+}
+
+function extractMatrix3FromMatrix4(elements) {
+    const matrix = getMatrixElementsFromValue(elements, 16);
+    return [
+        matrix[0], matrix[1], matrix[2],
+        matrix[4], matrix[5], matrix[6],
+        matrix[8], matrix[9], matrix[10]
+    ];
+}
+
+function invertMatrix4Elements(elements) {
+    const m = getMatrixElementsFromValue(elements, 16);
+    const inv = new Array(16);
+
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+
+    let det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (Math.abs(det) < 0.0000001) return createIdentityMatrix4Elements();
+    det = 1 / det;
+    for (let index = 0; index < 16; index += 1) inv[index] *= det;
+    return inv;
+}
+
+function normalizeVector3Length(vector, fallback = [0, 0, 1]) {
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, fallback);
+    const length = Math.hypot(source[0], source[1], source[2]);
+    if (length <= 0.000001) return normalizeShaderGraphVectorUniformValue(fallback, 3, [0, 0, 1]);
+    return [source[0] / length, source[1] / length, source[2] / length];
+}
+
+function addVector3(a, b) {
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+function subtractVector3(a, b) {
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function scaleVector3(vector, scalar) {
+    return [vector[0] * scalar, vector[1] * scalar, vector[2] * scalar];
+}
+
+function dotVector3(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function crossVector3(a, b) {
+    return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0]
+    ];
+}
+
+function rotateVectorAroundAxis(vector, axis, angle) {
+    const normalizedAxis = normalizeVector3Length(axis, [0, 0, 1]);
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    const safeAngle = Number.isFinite(Number(angle)) ? Number(angle) : 0;
+    const cos = Math.cos(safeAngle);
+    const sin = Math.sin(safeAngle);
+    return addVector3(
+        addVector3(
+            scaleVector3(source, cos),
+            scaleVector3(crossVector3(normalizedAxis, source), sin)
+        ),
+        scaleVector3(normalizedAxis, dotVector3(normalizedAxis, source) * (1 - cos))
+    );
+}
+
+function rotateVectorEulerXYZ(vector, rotation) {
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    const euler = normalizeShaderGraphVectorUniformValue(rotation, 3, [0, 0, 0]);
+    const [x, y, z] = euler;
+    const cosX = Math.cos(x);
+    const sinX = Math.sin(x);
+    const cosY = Math.cos(y);
+    const sinY = Math.sin(y);
+    const cosZ = Math.cos(z);
+    const sinZ = Math.sin(z);
+    const rotX = [
+        source[0],
+        source[1] * cosX - source[2] * sinX,
+        source[1] * sinX + source[2] * cosX
+    ];
+    const rotY = [
+        rotX[0] * cosY + rotX[2] * sinY,
+        rotX[1],
+        -rotX[0] * sinY + rotX[2] * cosY
+    ];
+    return [
+        rotY[0] * cosZ - rotY[1] * sinZ,
+        rotY[0] * sinZ + rotY[1] * cosZ,
+        rotY[2]
+    ];
+}
+
+function evaluateVectorRotateValue(vector, center, axis, angle, rotation, mode, invert = false) {
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    const pivot = normalizeShaderGraphVectorUniformValue(center, 3, [0, 0, 0]);
+    const normalizedMode = normalizeVectorRotateMode(mode);
+    if (normalizedMode === 'Euler') {
+        const euler = normalizeShaderGraphVectorUniformValue(rotation, 3, [0, 0, 0]);
+        const effectiveEuler = invert ? euler.map((component) => -component) : euler;
+        return addVector3(rotateVectorEulerXYZ(subtractVector3(source, pivot), effectiveEuler), pivot);
+    }
+    const safeAngle = invert ? -(Number(angle) || 0) : (Number(angle) || 0);
+    const effectiveAxis = normalizedMode === 'X Axis'
+        ? [1, 0, 0]
+        : normalizedMode === 'Y Axis'
+            ? [0, 1, 0]
+            : normalizedMode === 'Z Axis'
+                ? [0, 0, 1]
+                : axis;
+    return addVector3(rotateVectorAroundAxis(subtractVector3(source, pivot), effectiveAxis, safeAngle), pivot);
+}
+
+function getShaderGraphRuntimeObjectMatrixElements(runtimeContext = null) {
+    const object = runtimeContext && runtimeContext.object;
+    return object && object.matrixWorld ? getMatrixElementsFromValue(object.matrixWorld, 16) : createIdentityMatrix4Elements();
+}
+
+function getShaderGraphRuntimeCameraWorldMatrixElements(runtimeContext = null) {
+    const camera = runtimeContext && runtimeContext.camera;
+    return camera && camera.matrixWorld ? getMatrixElementsFromValue(camera.matrixWorld, 16) : createIdentityMatrix4Elements();
+}
+
+function getShaderGraphRuntimeCameraViewMatrixElements(runtimeContext = null) {
+    const camera = runtimeContext && runtimeContext.camera;
+    if (camera && camera.matrixWorldInverse) return getMatrixElementsFromValue(camera.matrixWorldInverse, 16);
+    const cameraWorld = getShaderGraphRuntimeCameraWorldMatrixElements(runtimeContext);
+    return invertMatrix4Elements(cameraWorld);
+}
+
+function getVectorTransformPointMatrixToWorld(space, runtimeContext = null) {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (normalizedSpace === 'World') return createIdentityMatrix4Elements();
+    if (normalizedSpace === 'Camera') return getShaderGraphRuntimeCameraWorldMatrixElements(runtimeContext);
+    return getShaderGraphRuntimeObjectMatrixElements(runtimeContext);
+}
+
+function getVectorTransformPointMatrixFromWorld(space, runtimeContext = null) {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (normalizedSpace === 'World') return createIdentityMatrix4Elements();
+    if (normalizedSpace === 'Camera') return getShaderGraphRuntimeCameraViewMatrixElements(runtimeContext);
+    return invertMatrix4Elements(getShaderGraphRuntimeObjectMatrixElements(runtimeContext));
+}
+
+function getVectorTransformNormalMatrixToWorld(space, runtimeContext = null) {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (normalizedSpace === 'World') return createIdentityMatrix3Elements();
+    if (normalizedSpace === 'Camera') {
+        return transposeMatrix3Elements(extractMatrix3FromMatrix4(getShaderGraphRuntimeCameraViewMatrixElements(runtimeContext)));
+    }
+    return transposeMatrix3Elements(extractMatrix3FromMatrix4(invertMatrix4Elements(getShaderGraphRuntimeObjectMatrixElements(runtimeContext))));
+}
+
+function getVectorTransformNormalMatrixFromWorld(space, runtimeContext = null) {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (normalizedSpace === 'World') return createIdentityMatrix3Elements();
+    if (normalizedSpace === 'Camera') {
+        return transposeMatrix3Elements(extractMatrix3FromMatrix4(getShaderGraphRuntimeCameraWorldMatrixElements(runtimeContext)));
+    }
+    return transposeMatrix3Elements(extractMatrix3FromMatrix4(getShaderGraphRuntimeObjectMatrixElements(runtimeContext)));
+}
+
+function evaluateVectorTransformValue(vector, vectorType, convertFrom, convertTo, runtimeContext = null) {
+    const source = normalizeShaderGraphVectorUniformValue(vector, 3, [0, 0, 0]);
+    const normalizedType = normalizeVectorTransformType(vectorType);
+    const fromSpace = normalizeVectorTransformSpace(convertFrom);
+    const toSpace = normalizeVectorTransformSpace(convertTo);
+    if (fromSpace === toSpace) return source;
+    if (normalizedType === 'Normal') {
+        const toWorld = getVectorTransformNormalMatrixToWorld(fromSpace, runtimeContext);
+        const fromWorld = getVectorTransformNormalMatrixFromWorld(toSpace, runtimeContext);
+        return normalizeVector3Length(
+            transformVectorByMatrix3(fromWorld, transformVectorByMatrix3(toWorld, source)),
+            [0, 0, 1]
+        );
+    }
+    const toWorld = getVectorTransformPointMatrixToWorld(fromSpace, runtimeContext);
+    const fromWorld = getVectorTransformPointMatrixFromWorld(toSpace, runtimeContext);
+    const weight = normalizedType === 'Point' ? 1 : 0;
+    return transformVectorByMatrix4(fromWorld, transformVectorByMatrix4(toWorld, source, weight), weight);
+}
+
 function normalizeShaderGraphVariableScope(value) {
     return String(value || 'Object').trim().toLowerCase() === 'global' ? 'global' : 'object';
 }
@@ -2081,6 +2412,62 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'vectorTransform' && socket === 'Vector') {
+            const vector = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Vector', makeVectorResult([0, 0, 0], [0, 0, 0])),
+                'vector'
+            );
+            if (vector && vector.kind === 'vector') {
+                result = makeVectorResult(
+                    evaluateVectorTransformValue(
+                        vector.value,
+                        node.vectorType || 'Vector',
+                        node.convertFrom || 'Object',
+                        node.convertTo || 'World',
+                        context.runtimeContext || null
+                    ),
+                    [0, 0, 0]
+                );
+            }
+        }
+
+        if (!result && type === 'vectorRotate' && socket === 'Vector') {
+            const vector = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Vector', makeVectorResult([0, 0, 0], [0, 0, 0])),
+                'vector'
+            );
+            const center = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Center', makeVectorResult(node.center || [0, 0, 0], [0, 0, 0])),
+                'vector'
+            );
+            const axis = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Axis', makeVectorResult(node.axis || [0, 0, 1], [0, 0, 1])),
+                'vector'
+            );
+            const angle = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Angle', makeFloatResult(node.angle, 0)),
+                'float'
+            );
+            const rotation = coerceShaderGraphResult(
+                getLinkedInputValue(context, node, 'Rotation', makeVectorResult(node.rotation || [0, 0, 0], [0, 0, 0])),
+                'vector'
+            );
+            if (vector && center && axis && angle && rotation) {
+                result = makeVectorResult(
+                    evaluateVectorRotateValue(
+                        vector.value,
+                        center.value,
+                        axis.value,
+                        angle.value,
+                        rotation.value,
+                        node.mode || 'Axis Angle',
+                        node.invert === true
+                    ),
+                    [0, 0, 0]
+                );
+            }
+        }
+
         if (!result && type === 'mapping' && socket === 'Vector') {
             getLinkedInputState(context, node, 'Vector', null);
             getLinkedInputState(context, node, 'Location', makeFloatResult(0, 0));
@@ -2370,6 +2757,16 @@ function normalizeSignatureNode(node) {
             .map((point) => [Number(point.x.toFixed(6)), Number(point.y.toFixed(6))]);
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
+    if (type === 'mapping') signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+    if (type === 'vectorRotate') {
+        signature.mode = String(node.mode || 'Axis Angle');
+        signature.invert = node.invert === true;
+    }
+    if (type === 'vectorTransform') {
+        signature.vectorType = String(node.vectorType || 'Vector');
+        signature.convertFrom = String(node.convertFrom || 'Object');
+        signature.convertTo = String(node.convertTo || 'World');
+    }
     if (type === 'gradientTexture') signature.gradientType = String(node.gradientType || 'Linear');
     if (type === 'colorRamp') {
         const ramp = normalizeColorRampData(node.colorRamp);
@@ -2604,6 +3001,15 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
         const value = Array.isArray(uniform.value) ? uniform.value : [0, 0];
         if (THREERef && typeof THREERef.Vector2 === 'function') return new THREERef.Vector2(Number(value[0]) || 0, Number(value[1]) || 0);
         return { x: Number(value[0]) || 0, y: Number(value[1]) || 0 };
+    }
+    if (uniform.type === 'mat4') {
+        const value = getMatrixElementsFromValue(uniform.value, 16);
+        if (THREERef && typeof THREERef.Matrix4 === 'function') {
+            const matrix = new THREERef.Matrix4();
+            matrix.fromArray(value);
+            return matrix;
+        }
+        return [...value];
     }
     if (uniform.type === 'float') return Number.isFinite(Number(uniform.value)) ? Number(uniform.value) : 0;
     if (uniform.type === 'sampler2D') {
@@ -2966,7 +3372,9 @@ function createShaderGraphGpuGeometryVaryingDeclarations(program) {
         'varying vec3 vShaderGraphWorldPosition;',
         'varying vec3 vShaderGraphViewPosition;',
         'varying vec4 vShaderGraphClipPosition;',
+        'varying vec3 vShaderGraphLocalNormal;',
         'varying vec3 vShaderGraphWorldNormal;',
+        'varying vec3 vShaderGraphViewNormal;',
         'varying vec3 vShaderGraphWorldTangent;'
     ].join('\n');
 }
@@ -3178,6 +3586,63 @@ function createShaderGraphCombineVectorExpressionCode(x, y, z) {
     return `vec3( ${x.code}, ${y.code}, ${z.code} )`;
 }
 
+function createShaderGraphVectorRotateExpressionCode(vector, center, axis, angle, rotation, mode = 'Axis Angle', invert = false) {
+    const normalizedMode = normalizeVectorRotateMode(mode);
+    if (normalizedMode === 'Euler') {
+        const rotationCode = invert === true ? `-( ${rotation.code} )` : rotation.code;
+        return `shaderGraphVectorRotateEuler( ${vector.code}, ${center.code}, ${rotationCode} )`;
+    }
+    const axisCode = normalizedMode === 'X Axis'
+        ? 'vec3( 1.0, 0.0, 0.0 )'
+        : normalizedMode === 'Y Axis'
+            ? 'vec3( 0.0, 1.0, 0.0 )'
+            : normalizedMode === 'Z Axis'
+                ? 'vec3( 0.0, 0.0, 1.0 )'
+                : axis.code;
+    const angleCode = invert === true ? `-( ${angle.code} )` : angle.code;
+    return `shaderGraphVectorRotateAxisAngle( ${vector.code}, ${center.code}, ${axisCode}, ${angleCode} )`;
+}
+
+function createShaderGraphVectorTransformPointMatrixCode(space, objectInverseCode, viewInverseCode, direction = 'toWorld') {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (direction === 'toWorld') {
+        if (normalizedSpace === 'World') return 'mat4( 1.0 )';
+        if (normalizedSpace === 'Camera') return viewInverseCode;
+        return 'modelMatrix';
+    }
+    if (normalizedSpace === 'World') return 'mat4( 1.0 )';
+    if (normalizedSpace === 'Camera') return 'viewMatrix';
+    return objectInverseCode;
+}
+
+function createShaderGraphVectorTransformNormalMatrixCode(space, objectInverseCode, viewInverseCode, direction = 'toWorld') {
+    const normalizedSpace = normalizeVectorTransformSpace(space);
+    if (direction === 'toWorld') {
+        if (normalizedSpace === 'World') return 'mat3( 1.0 )';
+        if (normalizedSpace === 'Camera') return `transpose( mat3( viewMatrix ) )`;
+        return `transpose( mat3( ${objectInverseCode} ) )`;
+    }
+    if (normalizedSpace === 'World') return 'mat3( 1.0 )';
+    if (normalizedSpace === 'Camera') return `transpose( mat3( ${viewInverseCode} ) )`;
+    return `transpose( mat3( modelMatrix ) )`;
+}
+
+function createShaderGraphVectorTransformExpressionCode(vector, vectorType, convertFrom, convertTo, objectInverseCode, viewInverseCode) {
+    const normalizedType = normalizeVectorTransformType(vectorType);
+    const fromSpace = normalizeVectorTransformSpace(convertFrom);
+    const toSpace = normalizeVectorTransformSpace(convertTo);
+    if (fromSpace === toSpace) return vector.code;
+    if (normalizedType === 'Normal') {
+        const toWorldNormal = createShaderGraphVectorTransformNormalMatrixCode(fromSpace, objectInverseCode, viewInverseCode, 'toWorld');
+        const fromWorldNormal = createShaderGraphVectorTransformNormalMatrixCode(toSpace, objectInverseCode, viewInverseCode, 'fromWorld');
+        return `normalize( ${fromWorldNormal} * normalize( ${toWorldNormal} * ${vector.code} ) )`;
+    }
+    const toWorldPoint = createShaderGraphVectorTransformPointMatrixCode(fromSpace, objectInverseCode, viewInverseCode, 'toWorld');
+    const fromWorldPoint = createShaderGraphVectorTransformPointMatrixCode(toSpace, objectInverseCode, viewInverseCode, 'fromWorld');
+    const weight = normalizedType === 'Point' ? '1.0' : '0.0';
+    return `( ${fromWorldPoint} * vec4( ( ${toWorldPoint} * vec4( ${vector.code}, ${weight} ) ).xyz, ${weight} ) ).xyz`;
+}
+
 function createShaderGraphGradientFactorCode(vector, gradientType = 'Linear') {
     const uv = vector.code;
     if (gradientType === 'Radial') return `clamp( length( ${uv} - vec2( 0.5 ) ) * 2.0, 0.0, 1.0 )`;
@@ -3208,6 +3673,26 @@ function createShaderGraphMappingExpressionCode(vector, location, rotation, scal
     return `shaderGraphMapping( ${vector.code}, ${location.code}, ${rotation.code}, ${scale.code} )`;
 }
 
+function createShaderGraphMatcapExpressionCode() {
+    return `vec3( shaderGraphMatcapUv( vShaderGraphViewPosition, vShaderGraphViewNormal ), 0.0 )`;
+}
+
+function createShaderGraphScreenSpaceExpressionCode() {
+    return `vec3( shaderGraphScreenSpaceUv( vShaderGraphClipPosition ), 0.0 )`;
+}
+
+function createShaderGraphViewProjectionExpressionCode() {
+    return `vec3( shaderGraphViewProjectionUv( vShaderGraphViewPosition ), 0.0 )`;
+}
+
+function createShaderGraphCylindricalExpressionCode(vectorCode) {
+    return `vec3( shaderGraphCylindricalUv( ${vectorCode} ), 0.0 )`;
+}
+
+function createShaderGraphSphericalExpressionCode(vectorCode) {
+    return `vec3( shaderGraphSphericalUv( ${vectorCode} ), 0.0 )`;
+}
+
 function createShaderGraphMappingHelperDeclaration() {
     return `
 vec3 shaderGraphRotateEulerXYZ( vec3 value, vec3 rotation ) {
@@ -3233,7 +3718,107 @@ vec3 shaderGraphRotateEulerXYZ( vec3 value, vec3 rotation ) {
 
 vec3 shaderGraphMapping( vec3 vector, vec3 location, vec3 rotation, vec3 scale ) {
     return shaderGraphRotateEulerXYZ( vector * scale, rotation ) + location;
+}
+
+vec2 shaderGraphScreenSpaceUv( vec4 clipPosition ) {
+    float safeW = abs( clipPosition.w ) > 0.000001 ? clipPosition.w : 1.0;
+    return ( clipPosition.xy / safeW ) * 0.5 + 0.5;
+}
+
+vec2 shaderGraphViewProjectionUv( vec3 viewPosition ) {
+    float safeZ = max( abs( viewPosition.z ), 0.000001 );
+    return vec2( viewPosition.x / safeZ, viewPosition.y / safeZ ) * 0.5 + 0.5;
+}
+
+vec2 shaderGraphMatcapUv( vec3 viewPosition, vec3 viewNormal ) {
+    vec3 safeViewDir = normalize( length( viewPosition ) > 0.000001 ? -viewPosition : vec3( 0.0, 0.0, 1.0 ) );
+    vec3 xAxis = vec3( safeViewDir.z, 0.0, -safeViewDir.x );
+    vec3 x = normalize( length( xAxis ) > 0.000001 ? xAxis : vec3( 1.0, 0.0, 0.0 ) );
+    vec3 y = cross( safeViewDir, x );
+    vec3 safeNormal = normalize( length( viewNormal ) > 0.000001 ? viewNormal : vec3( 0.0, 0.0, 1.0 ) );
+    return vec2( dot( x, safeNormal ), dot( y, safeNormal ) ) * 0.495 + 0.5;
+}
+
+vec2 shaderGraphCylindricalUv( vec3 vector ) {
+    const float SHADER_GRAPH_TWO_PI = 6.28318530718;
+    float u = atan( vector.x, vector.z ) / SHADER_GRAPH_TWO_PI + 0.5;
+    return vec2( u, vector.y );
+}
+
+vec2 shaderGraphSphericalUv( vec3 vector ) {
+    const float SHADER_GRAPH_PI = 3.14159265359;
+    const float SHADER_GRAPH_TWO_PI = 6.28318530718;
+    vec3 safeVector = length( vector ) > 0.000001 ? normalize( vector ) : vec3( 0.0, 0.0, 1.0 );
+    float u = atan( safeVector.x, safeVector.z ) / SHADER_GRAPH_TWO_PI + 0.5;
+    float v = acos( clamp( safeVector.y, -1.0, 1.0 ) ) / SHADER_GRAPH_PI;
+    return vec2( u, v );
+}
+
+vec2 shaderGraphBoxUvX( vec3 vector, vec3 normal ) {
+    return vec2( normal.x < 0.0 ? -vector.z : vector.z, vector.y );
+}
+
+vec2 shaderGraphBoxUvY( vec3 vector, vec3 normal ) {
+    return vec2( vector.x, normal.y < 0.0 ? -vector.z : vector.z );
+}
+
+vec2 shaderGraphBoxUvZ( vec3 vector, vec3 normal ) {
+    return vec2( normal.z < 0.0 ? -vector.x : vector.x, vector.y );
+}
+
+vec3 shaderGraphTriplanarWeights( vec3 normal ) {
+    vec3 weights = abs( normal );
+    float total = max( weights.x + weights.y + weights.z, 0.000001 );
+    return weights / total;
 }`.trim();
+}
+
+function createShaderGraphVectorRotateHelperDeclaration() {
+    return `
+vec3 shaderGraphVectorRotateAxisAngle( vec3 vector, vec3 center, vec3 axis, float angle ) {
+    vec3 pivoted = vector - center;
+    vec3 safeAxis = normalize( length( axis ) > 0.000001 ? axis : vec3( 0.0, 0.0, 1.0 ) );
+    float c = cos( angle );
+    float s = sin( angle );
+    vec3 rotated = pivoted * c + cross( safeAxis, pivoted ) * s + safeAxis * dot( safeAxis, pivoted ) * ( 1.0 - c );
+    return rotated + center;
+}
+
+vec3 shaderGraphVectorRotateEuler( vec3 vector, vec3 center, vec3 rotation ) {
+    return shaderGraphRotateEulerXYZ( vector - center, rotation ) + center;
+}`.trim();
+}
+
+function getShaderGraphGpuLinkedVector3InputExpression(context, node, inputSocket) {
+    const link = getShaderGraphInputLink(context, node, inputSocket);
+    if (!link) return null;
+    const linkedExpression = createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket);
+    return coerceShaderGraphGpuExpression(linkedExpression, 'vec3');
+}
+
+function getShaderGraphGpuMappingBaseExpression(context, node, mappingType) {
+    const linkedVector = getShaderGraphGpuLinkedVector3InputExpression(context, node, 'Vector');
+    if (mappingType === 'World-space') return createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphWorldPosition');
+    if (mappingType === 'Object-space') return createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphLocalPosition');
+    if (linkedVector) return linkedVector;
+    return createShaderGraphGeometryDataExpression('vec3', 'vShaderGraphLocalPosition');
+}
+
+function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerCode, vectorCode, normalCode, tilingCode, offsetCode) {
+    const uvX = `( shaderGraphBoxUvX( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
+    const uvY = `( shaderGraphBoxUvY( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
+    const uvZ = `( shaderGraphBoxUvZ( ${vectorCode}, ${normalCode} ) * ${tilingCode} + ${offsetCode} )`;
+    if (mappingType === 'Box / Cubic') {
+        return `( abs( ${normalCode} ).x >= abs( ${normalCode} ).y && abs( ${normalCode} ).x >= abs( ${normalCode} ).z
+            ? texture2D( ${samplerCode}, ${uvX} )
+            : ( abs( ${normalCode} ).y >= abs( ${normalCode} ).z
+                ? texture2D( ${samplerCode}, ${uvY} )
+                : texture2D( ${samplerCode}, ${uvZ} ) ) )`;
+    }
+    const weights = `shaderGraphTriplanarWeights( ${normalCode} )`;
+    return `( texture2D( ${samplerCode}, ${uvX} ) * ${weights}.x
+        + texture2D( ${samplerCode}, ${uvY} ) * ${weights}.y
+        + texture2D( ${samplerCode}, ${uvZ} ) * ${weights}.z )`;
 }
 
 function formatGlslFloat(value, fallback = 0) {
@@ -3679,22 +4264,64 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 };
             }
         } else if (type === 'mapping' && socket === 'Vector') {
-            const vector = getShaderGraphGpuVector3InputExpression(context, node, 'Vector', createShaderGraphUvExpression());
+            const mappingType = normalizeShaderGraphMappingType(node.mappingType);
             const location = getShaderGraphGpuInputExpression(context, node, 'Location', 'location', 'vec3');
             const rotation = getShaderGraphGpuInputExpression(context, node, 'Rotation', 'rotation', 'vec3');
             const scale = getShaderGraphGpuInputExpression(context, node, 'Scale', 'scale', 'vec3');
-            if (vector && location && rotation && scale) {
+            let vector = null;
+            let code = '';
+            let extraHelpers = [];
+            if (mappingType === 'Linear / UV') {
+                vector = getShaderGraphGpuVector3InputExpression(context, node, 'Vector', createShaderGraphUvExpression());
+                if (vector) code = createShaderGraphMappingExpressionCode(vector, location, rotation, scale);
+            } else if (mappingType === 'Matcap') {
+                code = createShaderGraphMappingExpressionCode(
+                    { glslType: 'vec3', code: createShaderGraphMatcapExpressionCode(), uniforms: [], helpers: ['geometryData'] },
+                    location,
+                    rotation,
+                    scale
+                );
+                extraHelpers = ['geometryData'];
+            } else if (mappingType === 'Screen-space') {
+                code = createShaderGraphMappingExpressionCode(
+                    { glslType: 'vec3', code: createShaderGraphScreenSpaceExpressionCode(), uniforms: [], helpers: ['geometryData'] },
+                    location,
+                    rotation,
+                    scale
+                );
+                extraHelpers = ['geometryData'];
+            } else if (mappingType === 'View projection') {
+                code = createShaderGraphMappingExpressionCode(
+                    { glslType: 'vec3', code: createShaderGraphViewProjectionExpressionCode(), uniforms: [], helpers: ['geometryData'] },
+                    location,
+                    rotation,
+                    scale
+                );
+                extraHelpers = ['geometryData'];
+            } else {
+                vector = getShaderGraphGpuMappingBaseExpression(context, node, mappingType);
+                if (vector) {
+                    const mappedCode = createShaderGraphMappingExpressionCode(vector, location, rotation, scale);
+                    if (mappingType === 'Cylindrical') code = createShaderGraphCylindricalExpressionCode(mappedCode);
+                    else if (mappingType === 'Spherical') code = createShaderGraphSphericalExpressionCode(mappedCode);
+                    else code = mappedCode;
+                    if (mappingType === 'Object-space' || mappingType === 'World-space' || mappingType === 'Triplanar' || mappingType === 'Box / Cubic' || mappingType === 'Cylindrical' || mappingType === 'Spherical') {
+                        extraHelpers = ['geometryData'];
+                    }
+                }
+            }
+            if (code && location && rotation && scale) {
                 expression = {
                     glslType: 'vec3',
-                    code: createShaderGraphMappingExpressionCode(vector, location, rotation, scale),
+                    code,
                     uniforms: mergeShaderGraphGpuUniforms(vector, location, rotation, scale),
-                    helpers: mergeShaderGraphGpuHelpers(vector, location, rotation, scale),
+                    helpers: mergeShaderGraphGpuHelpers(vector, location, rotation, scale, { helpers: extraHelpers }),
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
                         vector,
                         location,
                         rotation,
                         scale,
-                        { helperDeclarations: [createShaderGraphMappingHelperDeclaration()] }
+                            { helperDeclarations: [createShaderGraphMappingHelperDeclaration()] }
                     ),
                     usesUv: mergeShaderGraphGpuUsesUv(vector, location, rotation, scale)
                 };
@@ -3764,17 +4391,42 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             }
         } else if (type === 'imageTexture' && (socket === 'Color' || socket === 'Alpha')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
-            const vector = getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
+            const vectorLink = getShaderGraphInputLink(context, node, 'Vector');
+            const vectorSourceNode = vectorLink ? context.nodesById.get(vectorLink.from) : null;
+            const vectorSourceType = normalizeShaderNodeType(vectorSourceNode && vectorSourceNode.type);
+            const vectorSourceMappingType = vectorSourceType === 'mapping'
+                ? normalizeShaderGraphMappingType(vectorSourceNode.mappingType)
+                : 'Linear / UV';
+            const projectionMapping = vectorSourceType === 'mapping'
+                && (vectorSourceMappingType === 'Box / Cubic' || vectorSourceMappingType === 'Triplanar');
+            const vector = projectionMapping
+                ? getShaderGraphGpuVector3InputExpression(context, node, 'Vector')
+                : getShaderGraphGpuVectorInputExpression(context, node, 'Vector');
             const tiling = getShaderGraphGpuInputExpression(context, node, 'Tiling', 'tiling', 'vec2');
             const offset = getShaderGraphGpuInputExpression(context, node, 'Offset', 'offset', 'vec2');
             if (sampler && vector && tiling && offset) {
-                const sampleCode = `texture2D( ${sampler.code}, ( ( ${vector.code} ) * ${tiling.code} ) + ${offset.code} )`;
+                const normalCode = `normalize( vShaderGraphLocalNormal )`;
+                const sampleCode = projectionMapping
+                    ? createShaderGraphImageTextureProjectionSampleCode(
+                        vectorSourceMappingType,
+                        sampler.code,
+                        vector.code,
+                        normalCode,
+                        tiling.code,
+                        offset.code
+                    )
+                    : `texture2D( ${sampler.code}, ( ( ${vector.code} ) * ${tiling.code} ) + ${offset.code} )`;
                 expression = {
                     glslType: socket === 'Alpha' ? 'float' : 'vec3',
                     code: socket === 'Alpha' ? `${sampleCode}.a` : `${sampleCode}.rgb`,
                     uniforms: mergeShaderGraphGpuUniforms(sampler, vector, tiling, offset),
-                    helpers: mergeShaderGraphGpuHelpers(vector, tiling, offset),
-                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector, tiling, offset),
+                    helpers: mergeShaderGraphGpuHelpers(vector, tiling, offset, projectionMapping ? { helpers: ['geometryData'] } : null),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        vector,
+                        tiling,
+                        offset,
+                        projectionMapping ? { helperDeclarations: [createShaderGraphMappingHelperDeclaration()] } : null
+                    ),
                     usesUv: mergeShaderGraphGpuUsesUv(vector, tiling, offset)
                 };
             }
@@ -4087,6 +4739,80 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 helperDeclarations: mergeShaderGraphGpuHelperDeclarations(x, y, z),
                 usesUv: mergeShaderGraphGpuUsesUv(x, y, z)
             };
+        } else if (type === 'vectorTransform' && socket === 'Vector') {
+            const vector = getShaderGraphGpuVector3InputExpression(
+                context,
+                node,
+                'Vector',
+                { glslType: 'vec3', code: 'vec3( 0.0 )', uniforms: [] }
+            );
+            if (vector) {
+                const objectInverseUniform = createShaderGraphSyntheticUniform(
+                    node,
+                    'objectInverseMatrix',
+                    'mat4',
+                    createIdentityMatrix4Elements(),
+                    { shaderGraphSource: 'vectorTransform' }
+                );
+                const viewInverseUniform = createShaderGraphSyntheticUniform(
+                    node,
+                    'viewInverseMatrix',
+                    'mat4',
+                    createIdentityMatrix4Elements(),
+                    { shaderGraphSource: 'vectorTransform' }
+                );
+                expression = {
+                    glslType: 'vec3',
+                    code: createShaderGraphVectorTransformExpressionCode(
+                        vector,
+                        node.vectorType || 'Vector',
+                        node.convertFrom || 'Object',
+                        node.convertTo || 'World',
+                        objectInverseUniform.name,
+                        viewInverseUniform.name
+                    ),
+                    uniforms: mergeShaderGraphGpuUniforms(vector, { uniforms: [objectInverseUniform, viewInverseUniform] }),
+                    helpers: mergeShaderGraphGpuHelpers(vector),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(vector),
+                    usesUv: mergeShaderGraphGpuUsesUv(vector)
+                };
+            }
+        } else if (type === 'vectorRotate' && socket === 'Vector') {
+            const vector = getShaderGraphGpuVector3InputExpression(
+                context,
+                node,
+                'Vector',
+                { glslType: 'vec3', code: 'vec3( 0.0 )', uniforms: [] }
+            );
+            const center = getShaderGraphGpuVector3InputExpression(context, node, 'Center') || createShaderGraphUniformExpression(context, node, 'center', 'vec3');
+            const axis = getShaderGraphGpuVector3InputExpression(context, node, 'Axis') || createShaderGraphUniformExpression(context, node, 'axis', 'vec3');
+            const angle = getShaderGraphGpuInputExpression(context, node, 'Angle', 'angle', 'float');
+            const rotation = getShaderGraphGpuVector3InputExpression(context, node, 'Rotation') || createShaderGraphUniformExpression(context, node, 'rotation', 'vec3');
+            if (vector && center && axis && angle && rotation) {
+                expression = {
+                    glslType: 'vec3',
+                    code: createShaderGraphVectorRotateExpressionCode(
+                        vector,
+                        center,
+                        axis,
+                        angle,
+                        rotation,
+                        node.mode || 'Axis Angle',
+                        node.invert === true
+                    ),
+                    uniforms: mergeShaderGraphGpuUniforms(vector, center, axis, angle, rotation),
+                    helpers: mergeShaderGraphGpuHelpers(vector, center, axis, angle, rotation),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        vector,
+                        center,
+                        axis,
+                        angle,
+                        rotation,
+                        { helperDeclarations: [createShaderGraphVectorRotateHelperDeclaration(), createShaderGraphMappingHelperDeclaration()] }
+                    ),
+                    usesUv: mergeShaderGraphGpuUsesUv(vector, center, axis, angle, rotation)
+                };
+            }
         } else if (type === 'mixColor' && socket === 'Color') {
             const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float');
             const colorA = getShaderGraphGpuInputExpression(context, node, 'Color A', 'colorA', 'vec3');
@@ -4466,11 +5192,12 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
 
 function createShaderGraphGpuUniformDeclarations(program) {
     return (program.uniforms || [])
-        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'sampler2D')
+        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'mat4' || uniform.type === 'sampler2D')
         .map((uniform) => {
             if (uniform.type === 'color3') return `uniform vec3 ${uniform.name};`;
             if (uniform.type === 'vec2') return `uniform vec2 ${uniform.name};`;
             if (uniform.type === 'vec3') return `uniform vec3 ${uniform.name};`;
+            if (uniform.type === 'mat4') return `uniform mat4 ${uniform.name};`;
             if (uniform.type === 'sampler2D') return `uniform sampler2D ${uniform.name};`;
             return `uniform float ${uniform.name};`;
         })
@@ -4657,7 +5384,9 @@ vShaderGraphClipPosition = projectionMatrix * shaderGraphViewPosition;`
     shader.vertexShader = injectAfterInclude(
         shader.vertexShader,
         'beginnormal_vertex',
-        `vShaderGraphWorldNormal = normalize( mat3( modelMatrix ) * objectNormal );
+        `vShaderGraphLocalNormal = normalize( objectNormal );
+vShaderGraphWorldNormal = normalize( mat3( modelMatrix ) * objectNormal );
+vShaderGraphViewNormal = normalize( normalMatrix * objectNormal );
 #ifdef USE_TANGENT
 vShaderGraphWorldTangent = normalize( mat3( modelMatrix ) * objectTangent.xyz );
 #else
@@ -4929,6 +5658,38 @@ export function updateMaterialShaderGraphCameraDataUniforms(material, camera = n
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
         setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+export function updateMaterialShaderGraphVectorTransformUniforms(material, object = null, camera = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const vectorTransformUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'vectorTransform');
+    if (vectorTransformUniforms.length === 0) return false;
+
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const runtimeContext = { object, camera };
+    const valuesByKey = {
+        objectInverseMatrix: invertMatrix4Elements(getShaderGraphRuntimeObjectMatrixElements(runtimeContext)),
+        viewInverseMatrix: getShaderGraphRuntimeCameraWorldMatrixElements(runtimeContext)
+    };
+
+    vectorTransformUniforms.forEach((uniform) => {
+        const nextValue = valuesByKey[uniform.key];
+        if (nextValue === undefined) return;
+        setShaderGraphProgramUniformValue(
+            material,
+            shader,
+            uniform.name,
+            createShaderGraphGpuUniformValue({ ...uniform, value: nextValue }, options.THREE || null, { ...options, material }),
+            renderer,
+            programHandle
+        );
     });
 
     material.uniformsNeedUpdate = true;
@@ -5487,6 +6248,14 @@ function getNodeUniformSpecs(node) {
             { key: 'location', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.location, 3, [0, 0, 0]) },
             { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) },
             { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) }
+        ];
+    }
+    if (type === 'vectorRotate') {
+        return [
+            { key: 'center', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.center, 3, [0, 0, 0]) },
+            { key: 'axis', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.axis, 3, [0, 0, 1]) },
+            { key: 'angle', type: 'float', value: Number.isFinite(Number(node.angle)) ? Number(node.angle) : 0 },
+            { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) }
         ];
     }
     if (type === 'panner') {

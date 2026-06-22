@@ -1753,6 +1753,173 @@ test('MaterialShaderGraph compiles Separate XYZ and Combine XYZ to GPU for vecto
     assert.match(program.expressions.baseColor.code, /u_half_value/);
 });
 
+test('MaterialShaderGraph evaluates Vector Rotate for constant inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'vector', type: 'combineXYZ', outputs: ['Vector'] },
+            { id: 'x', type: 'value', value: 1, outputs: ['Value'] },
+            { id: 'y', type: 'value', value: 0, outputs: ['Value'] },
+            { id: 'z', type: 'value', value: 0, outputs: ['Value'] },
+            { id: 'rotate', type: 'vectorRotate', mode: 'Z Axis', angle: Math.PI * 0.5, center: [0, 0, 0], axis: [0, 0, 1], rotation: [0, 0, 0], outputs: ['Vector'] },
+            { id: 'separate', type: 'separateXYZ', outputs: ['X', 'Y', 'Z'] }
+        ],
+        links: [
+            { from: 'x', fromSocket: 'Value', to: 'vector', toSocket: 'X' },
+            { from: 'y', fromSocket: 'Value', to: 'vector', toSocket: 'Y' },
+            { from: 'z', fromSocket: 'Value', to: 'vector', toSocket: 'Z' },
+            { from: 'vector', fromSocket: 'Vector', to: 'rotate', toSocket: 'Vector' },
+            { from: 'rotate', fromSocket: 'Vector', to: 'separate', toSocket: 'Vector' },
+            { from: 'separate', fromSocket: 'X', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'separate', fromSocket: 'Y', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' },
+            { from: 'rotate', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.ok(Math.abs(compiled.outputValues.roughness.value) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.metalness.value - 1) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.r) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.g - 1) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.b) < 0.000001);
+});
+
+test('MaterialShaderGraph compiles Vector Rotate to GPU for vector-driven inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', uvChannel: 'UV0', outputs: ['UV'] },
+            { id: 'rotate', type: 'vectorRotate', mode: 'Euler', center: [0.5, 0.5, 0], axis: [0, 0, 1], angle: 0, rotation: [0, 0, Math.PI * 0.5], inputs: ['Vector', 'Center', 'Axis', 'Angle', 'Rotation'], outputs: ['Vector'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'rotate', toSocket: 'Vector' },
+            { from: 'rotate', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.match(program.expressions.baseColor.code, /shaderGraphVectorRotateEuler/);
+    assert.match(program.expressions.baseColor.code, /u_rotate_center/);
+    assert.match(program.expressions.baseColor.code, /u_rotate_rotation/);
+});
+
+test('MaterialShaderGraph evaluates Vector Transform pass-through for same-space conversion', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'vector', type: 'combineXYZ', outputs: ['Vector'] },
+            { id: 'x', type: 'value', value: 0.25, outputs: ['Value'] },
+            { id: 'y', type: 'value', value: 0.5, outputs: ['Value'] },
+            { id: 'z', type: 'value', value: 0.75, outputs: ['Value'] },
+            { id: 'transform', type: 'vectorTransform', vectorType: 'Vector', convertFrom: 'World', convertTo: 'World', outputs: ['Vector'] },
+            { id: 'separate', type: 'separateXYZ', outputs: ['X', 'Y', 'Z'] }
+        ],
+        links: [
+            { from: 'x', fromSocket: 'Value', to: 'vector', toSocket: 'X' },
+            { from: 'y', fromSocket: 'Value', to: 'vector', toSocket: 'Y' },
+            { from: 'z', fromSocket: 'Value', to: 'vector', toSocket: 'Z' },
+            { from: 'vector', fromSocket: 'Vector', to: 'transform', toSocket: 'Vector' },
+            { from: 'transform', fromSocket: 'Vector', to: 'separate', toSocket: 'Vector' },
+            { from: 'separate', fromSocket: 'X', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Roughness' },
+            { from: 'separate', fromSocket: 'Y', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Metalness' },
+            { from: 'transform', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+
+    assert.ok(Math.abs(compiled.outputValues.roughness.value - 0.25) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.metalness.value - 0.5) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.b - 0.75) < 0.000001);
+});
+
+test('MaterialShaderGraph compiles Vector Transform to GPU and updates runtime matrix uniforms', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'vector', type: 'combineXYZ', outputs: ['Vector'] },
+            { id: 'x', type: 'value', value: 1, outputs: ['Value'] },
+            { id: 'y', type: 'value', value: 2, outputs: ['Value'] },
+            { id: 'z', type: 'value', value: 3, outputs: ['Value'] },
+            { id: 'transform', type: 'vectorTransform', vectorType: 'Point', convertFrom: 'Camera', convertTo: 'World', outputs: ['Vector'] }
+        ],
+        links: [
+            { from: 'x', fromSocket: 'Value', to: 'vector', toSocket: 'X' },
+            { from: 'y', fromSocket: 'Value', to: 'vector', toSocket: 'Y' },
+            { from: 'z', fromSocket: 'Value', to: 'vector', toSocket: 'Z' },
+            { from: 'vector', fromSocket: 'Vector', to: 'transform', toSocket: 'Vector' },
+            { from: 'transform', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const identityMatrix = {
+        elements: [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1
+        ]
+    };
+    const cameraWorld = {
+        elements: [
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            3, 4, 5, 1
+        ]
+    };
+
+    const changed = mod.updateMaterialShaderGraphVectorTransformUniforms(
+        material,
+        { matrixWorld: identityMatrix },
+        { matrixWorld: cameraWorld },
+        null,
+        null,
+        {}
+    );
+
+    const viewInverseUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'vectorTransform' && uniform.key === 'viewInverseMatrix');
+    const objectInverseUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'vectorTransform' && uniform.key === 'objectInverseMatrix');
+
+    assert.equal(program.supported, true);
+    assert.ok(viewInverseUniform);
+    assert.ok(objectInverseUniform);
+    assert.match(program.expressions.baseColor.code, /u_transform_view_inverse_matrix/);
+    assert.match(program.expressions.baseColor.code, /vec4\( vec3\( u_x_value, u_y_value, u_z_value \), 1\.0 \)/);
+    assert.equal(changed, true);
+    assert.deepEqual(material.userData._compiledShaderGraphGpuShader.uniforms[viewInverseUniform.name].value, cameraWorld.elements);
+    assert.deepEqual(material.userData._compiledShaderGraphGpuShader.uniforms[objectInverseUniform.name].value, identityMatrix.elements);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
 test('MaterialShaderGraph coerces RGB connected to Principled Alpha into an alpha mask', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -2000,7 +2167,8 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(allNodeTypes.includes('separateXyz'), false);
     assert.equal(allNodeTypes.includes('combineXyz'), false);
     assert.equal(allNodeTypes.includes('vectorMath'), false);
-    assert.equal(allNodeTypes.includes('vectorRotate'), false);
+    assert.equal(allNodeTypes.includes('vectorRotate'), true);
+    assert.equal(allNodeTypes.includes('vectorTransform'), true);
     assert.equal(allNodeTypes.includes('displacement'), false);
 });
 
@@ -3281,6 +3449,70 @@ test('MaterialShaderGraph compiles Mapping as unlit GPU preview', async () => {
     assert.match(shader.fragmentShader, /u_mapping_scale/);
 });
 
+test('MaterialShaderGraph compiles Mapping presets for geometry-driven projection', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'matcap', type: 'mapping', mappingType: 'Matcap', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'screen', type: 'mapping', mappingType: 'Screen-space', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'world', type: 'mapping', mappingType: 'World-space', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'object', type: 'mapping', mappingType: 'Object-space', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'spherical', type: 'mapping', mappingType: 'Spherical', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'mixA', type: 'mixColor', factor: 0.5, colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] },
+            { id: 'mixB', type: 'mixColor', factor: 0.5, colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] },
+            { id: 'mixC', type: 'mixColor', factor: 0.5, colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] },
+            { id: 'mixD', type: 'mixColor', factor: 0.5, colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'matcap', fromSocket: 'Vector', to: 'mixA', toSocket: 'Color A' },
+            { from: 'screen', fromSocket: 'Vector', to: 'mixA', toSocket: 'Color B' },
+            { from: 'world', fromSocket: 'Vector', to: 'mixB', toSocket: 'Color A' },
+            { from: 'object', fromSocket: 'Vector', to: 'mixB', toSocket: 'Color B' },
+            { from: 'mixA', fromSocket: 'Color', to: 'mixC', toSocket: 'Color A' },
+            { from: 'mixB', fromSocket: 'Color', to: 'mixC', toSocket: 'Color B' },
+            { from: 'spherical', fromSocket: 'Vector', to: 'mixD', toSocket: 'Color A' },
+            { from: 'mixC', fromSocket: 'Color', to: 'mixD', toSocket: 'Color B' },
+            { from: 'mixD', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-mapping-presets',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphMatcapUv/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphScreenSpaceUv/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphWorldPosition/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphLocalPosition/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphSphericalUv/);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.vertexShader, /vShaderGraphLocalNormal/);
+    assert.match(shader.fragmentShader, /vShaderGraphViewNormal/);
+    assert.match(shader.fragmentShader, /shaderGraphMatcapUv/);
+});
+
 test('MaterialShaderGraph compiles Float Curve as unlit GPU preview', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -3502,6 +3734,36 @@ test('MaterialShaderGraph compiles Mapping through Image Texture on Principled B
     assert.match(shader.vertexShader, /attribute vec2 uv2;/);
     assert.match(shader.fragmentShader, /vec3 shaderGraphMapping/);
     assert.match(shader.fragmentShader, /texture2D/);
+});
+
+test('MaterialShaderGraph compiles Box and Triplanar mapping through Image Texture', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'boxMap', type: 'mapping', mappingType: 'Box / Cubic', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'triMap', type: 'mapping', mappingType: 'Triplanar', inputs: ['Vector', 'Location', 'Rotation', 'Scale'], outputs: ['Vector'], location: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+            { id: 'boxImage', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/box.png', tiling: [1, 1], offset: [0, 0] },
+            { id: 'triImage', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/tri.png', tiling: [1, 1], offset: [0, 0] },
+            { id: 'mix', type: 'mixColor', factor: 0.5, colorA: '#ffffff', colorB: '#000000', inputs: ['Factor', 'Color A', 'Color B'], outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'boxMap', fromSocket: 'Vector', to: 'boxImage', toSocket: 'Vector' },
+            { from: 'triMap', fromSocket: 'Vector', to: 'triImage', toSocket: 'Vector' },
+            { from: 'boxImage', fromSocket: 'Color', to: 'mix', toSocket: 'Color A' },
+            { from: 'triImage', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphBoxUvX/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphTriplanarWeights/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphLocalNormal/);
 });
 
 test('MaterialShaderGraph lets Mapping accept scalar Value inputs as broadcast vectors', async () => {
