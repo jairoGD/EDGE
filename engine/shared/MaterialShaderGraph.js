@@ -7355,6 +7355,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
         if (path && loadTexture) {
             const sourceImageTextureNode = getSourceImageTextureNodeForMapProp(compiledGraph, mapProp, outputValue);
             const texture = loadTexture(path, mapProp, {
+                repeatWrapping: !!sourceImageTextureNode,
                 onLoad: (loadedTexture = null) => {
                     if (!isMaterialShaderGraphApplyRevisionCurrent(material, applyRevision)) return;
                     const readyTexture = loadedTexture || material[mapProp] || null;
@@ -7445,6 +7446,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
             }
         };
         sourceTexture = loadTexture(outputValues.baseColor.value, 'map', {
+            repeatWrapping: true,
             onLoad: handleSourceTextureLoaded
         });
         applyImageTextureNodeTransform(sourceTexture, colorRampSourceNode);

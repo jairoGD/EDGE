@@ -37,6 +37,7 @@ function assertColorApprox(color, expected, epsilon = 0.01) {
 
 test('MaterialShaderGraph applies connected texture links and clears disconnected maps', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const loadCalls = [];
     const material = {
         userData: {
             shaderGraph: {
@@ -84,7 +85,8 @@ test('MaterialShaderGraph applies connected texture links and clears disconnecte
 
     const loadedTextures = new Map();
     const paths = mod.applyMaterialShaderGraphToMaterial(material, {
-        loadTexture(path) {
+        loadTexture(path, mapProp, options) {
+            loadCalls.push({ path, mapProp, options });
             const texture = { isTexture: true, path };
             loadedTextures.set(path, texture);
             return texture;
@@ -100,6 +102,7 @@ test('MaterialShaderGraph applies connected texture links and clears disconnecte
     assert.deepEqual(material.userData.standardTexturePaths, { map: 'textures/albedo.png' });
     assert.equal(material.needsUpdate, true);
     assert.equal(material.uniformsNeedUpdate, true);
+    assert.equal(loadCalls.find((entry) => entry.path === 'textures/albedo.png').options.repeatWrapping, true);
 });
 
 test('MaterialShaderGraph keeps standardTexturePaths empty for GPU-only mapped textures', async () => {
