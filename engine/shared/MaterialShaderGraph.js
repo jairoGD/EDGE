@@ -1208,6 +1208,26 @@ function getLinkedInputValue(context, node, inputSocket, fallbackResult) {
     return state.value || null;
 }
 
+function trackShaderNodeOutputDependencies(context, nodeId, socketName) {
+    const currentFrame = context && context.dependencyFrames
+        ? context.dependencyFrames[context.dependencyFrames.length - 1]
+        : null;
+    if (!currentFrame) return;
+    const dependencyKey = `${nodeId}:${socketName}`;
+    const linkedDependencies = context.dependenciesByKey && context.dependenciesByKey.get(dependencyKey);
+    if (linkedDependencies) {
+        linkedDependencies.forEach((dependencyNodeId) => currentFrame.nodeIds.add(dependencyNodeId));
+    } else if (nodeId) {
+        currentFrame.nodeIds.add(String(nodeId));
+    }
+}
+
+function evaluateShaderNodeOutputTracked(context, nodeId, socketName) {
+    const result = evaluateShaderNodeOutput(context, nodeId, socketName);
+    trackShaderNodeOutputDependencies(context, nodeId, socketName);
+    return result;
+}
+
 function getResolvedInputStateValue(state) {
     return state && state.value ? state.value : null;
 }
@@ -2132,13 +2152,13 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         if (!result && type === 'principledBsdf') {
             if (socket === 'BSDF') {
                 result = makeSurfaceResult({
-                    baseColor: evaluateShaderNodeOutput(context, node.id, 'Base Color'),
-                    normal: evaluateShaderNodeOutput(context, node.id, 'Normal'),
-                    ao: evaluateShaderNodeOutput(context, node.id, 'AO'),
-                    roughness: evaluateShaderNodeOutput(context, node.id, 'Roughness'),
-                    metalness: evaluateShaderNodeOutput(context, node.id, 'Metallic'),
-                    emissive: evaluateShaderNodeOutput(context, node.id, 'Emission'),
-                    alpha: evaluateShaderNodeOutput(context, node.id, 'Alpha')
+                    baseColor: evaluateShaderNodeOutputTracked(context, node.id, 'Base Color'),
+                    normal: evaluateShaderNodeOutputTracked(context, node.id, 'Normal'),
+                    ao: evaluateShaderNodeOutputTracked(context, node.id, 'AO'),
+                    roughness: evaluateShaderNodeOutputTracked(context, node.id, 'Roughness'),
+                    metalness: evaluateShaderNodeOutputTracked(context, node.id, 'Metallic'),
+                    emissive: evaluateShaderNodeOutputTracked(context, node.id, 'Emission'),
+                    alpha: evaluateShaderNodeOutputTracked(context, node.id, 'Alpha')
                 });
             } else if (socket === 'Base Color') {
                 result = coerceShaderGraphResult(
@@ -2178,15 +2198,24 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
 
         if (!result && type === 'opticsBsdf') {
             if (socket === 'BSDF') {
+                const opticsBaseColor = evaluateShaderNodeOutputTracked(context, node.id, 'Base Color');
+                const opticsNormal = evaluateShaderNodeOutputTracked(context, node.id, 'Normal');
+                const opticsAo = evaluateShaderNodeOutputTracked(context, node.id, 'AO');
+                const opticsRoughness = evaluateShaderNodeOutputTracked(context, node.id, 'Roughness');
+                const opticsAlpha = evaluateShaderNodeOutputTracked(context, node.id, 'Alpha');
+                evaluateShaderNodeOutputTracked(context, node.id, 'Reflection Tint');
+                evaluateShaderNodeOutputTracked(context, node.id, 'Refraction Tint');
+                evaluateShaderNodeOutputTracked(context, node.id, 'Reflection');
+                evaluateShaderNodeOutputTracked(context, node.id, 'Refraction');
                 result = makeSurfaceResult({
                     mode: 'lit',
-                    baseColor: evaluateShaderNodeOutput(context, node.id, 'Base Color'),
-                    normal: evaluateShaderNodeOutput(context, node.id, 'Normal'),
-                    ao: evaluateShaderNodeOutput(context, node.id, 'AO'),
-                    roughness: evaluateShaderNodeOutput(context, node.id, 'Roughness'),
+                    baseColor: opticsBaseColor,
+                    normal: opticsNormal,
+                    ao: opticsAo,
+                    roughness: opticsRoughness,
                     metalness: makeFloatResult(0, 0),
                     emissive: makeColorResult('#000000', '#000000'),
-                    alpha: evaluateShaderNodeOutput(context, node.id, 'Alpha')
+                    alpha: opticsAlpha
                 });
             } else if (socket === 'Base Color') {
                 result = coerceShaderGraphResult(
@@ -2204,13 +2233,19 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     'color'
                 );
             } else if (socket === 'Reflection') {
-                result = coerceShaderGraphResultToScalarChannel(
-                    getLinkedInputValue(context, node, 'Reflection', makeFloatResult(node.reflection, 0.5)),
+                result = getLinkedMaskModulatedScalarInputValue(
+                    context,
+                    node,
+                    'Reflection',
+                    makeFloatResult(node.reflection, 0.5),
                     'roughness'
                 );
             } else if (socket === 'Refraction') {
-                result = coerceShaderGraphResultToScalarChannel(
-                    getLinkedInputValue(context, node, 'Refraction', makeFloatResult(node.refraction, 0)),
+                result = getLinkedMaskModulatedScalarInputValue(
+                    context,
+                    node,
+                    'Refraction',
+                    makeFloatResult(node.refraction, 0),
                     'roughness'
                 );
             } else if (socket === 'Roughness') {
@@ -3646,6 +3681,28 @@ function getShaderGraphGpuInputExpression(context, node, inputSocket, fallbackKe
     return createShaderGraphUniformExpression(context, node, fallbackKey, glslType);
 }
 
+function getShaderGraphGpuMaskedScalarInputExpression(context, node, inputSocket, fallbackKey, fallbackValue = 0) {
+    const fallbackExpression = createShaderGraphUniformExpression(context, node, fallbackKey, 'float')
+        || {
+            glslType: 'float',
+            code: formatGlslFloat(node && node[fallbackKey], fallbackValue),
+            uniforms: []
+        };
+    const link = getShaderGraphInputLink(context, node, inputSocket);
+    if (!link) return fallbackExpression;
+    const linkedExpression = createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket);
+    const maskExpression = coerceShaderGraphGpuExpression(linkedExpression, 'float');
+    if (!maskExpression) return fallbackExpression;
+    return {
+        glslType: 'float',
+        code: `clamp( ( ${maskExpression.code} ) * ( ${fallbackExpression.code} ), 0.0, 1.0 )`,
+        uniforms: mergeShaderGraphGpuUniforms(maskExpression, fallbackExpression),
+        helpers: mergeShaderGraphGpuHelpers(maskExpression, fallbackExpression),
+        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(maskExpression, fallbackExpression),
+        usesUv: mergeShaderGraphGpuUsesUv(maskExpression, fallbackExpression)
+    };
+}
+
 function getShaderGraphGpuVectorInputExpression(context, node, inputSocket) {
     const link = getShaderGraphInputLink(context, node, inputSocket);
     if (link) {
@@ -3670,6 +3727,17 @@ function getShaderGraphGpuVector3InputExpression(context, node, inputSocket, fal
         if (coercedFallback) return coercedFallback;
     }
     return createShaderGraphUniformExpression(context, node, inputSocket, 'vec3');
+}
+
+function getLinkedMaskModulatedScalarInputValue(context, node, inputSocket, fallbackResult, surfaceKey = 'roughness') {
+    const state = getLinkedInputState(context, node, inputSocket, fallbackResult);
+    if (!state.linked) return state.value || fallbackResult;
+    const mask = coerceShaderGraphResultToScalarChannel(state.value, surfaceKey);
+    if (!mask) return fallbackResult;
+    if (mask.kind !== 'float') return mask;
+    const maskValue = clamp01(getFloatResultValue(mask, 0), 0);
+    const baseValue = clamp01(getFloatResultValue(fallbackResult, 0), 0);
+    return makeFloatResult(maskValue * baseValue, baseValue);
 }
 
 function createShaderGraphMathExpressionCode(operation, valueA, valueB, valueC) {
@@ -4062,8 +4130,8 @@ function createShaderGraphOpticsBaseColorExpression(context, node) {
     const baseColor = getShaderGraphGpuInputExpression(context, node, 'Base Color', 'baseColor', 'vec3');
     const reflectionTint = getShaderGraphGpuInputExpression(context, node, 'Reflection Tint', 'reflectionTint', 'vec3');
     const refractionTint = getShaderGraphGpuInputExpression(context, node, 'Refraction Tint', 'refractionTint', 'vec3');
-    const reflection = getShaderGraphGpuInputExpression(context, node, 'Reflection', 'reflection', 'float');
-    const refraction = getShaderGraphGpuInputExpression(context, node, 'Refraction', 'refraction', 'float');
+    const reflection = getShaderGraphGpuMaskedScalarInputExpression(context, node, 'Reflection', 'reflection', 0.5);
+    const refraction = getShaderGraphGpuMaskedScalarInputExpression(context, node, 'Refraction', 'refraction', 0);
     const roughness = getShaderGraphGpuInputExpression(context, node, 'Roughness', 'roughness', 'float');
     const linkedNormal = getShaderGraphGpuInputExpression(context, node, 'Normal', null, 'vec3');
     const ior = createShaderGraphUniformExpression(context, node, 'ior', 'float');
@@ -4079,6 +4147,7 @@ function createShaderGraphOpticsBaseColorExpression(context, node) {
     const sceneColor = createShaderGraphOpticsUniformExpression(node, 'sceneColor', 'sampler2D', 'sampler2D', null);
     const sceneColorAvailable = createShaderGraphOpticsUniformExpression(node, 'sceneColorAvailable', 'float', 'float', 0);
     const sceneColorSize = createShaderGraphOpticsUniformExpression(node, 'sceneColorSize', 'vec2', 'vec2', [1, 1]);
+    const captureResolutionCode = formatGlslFloat(normalizeOpticsSceneResolution(node.sceneResolution), 128);
     if (!baseColor || !reflectionTint || !refractionTint || !reflection || !refraction || !roughness || !ior || !fresnelHardness) return null;
 
     const source = normalizeOpticsSourceMode(node.source);
@@ -4107,7 +4176,8 @@ function createShaderGraphOpticsBaseColorExpression(context, node) {
             ${planarReflectionMatrix.code},
             ${sceneColor.code},
             ${sceneColorAvailable.code},
-            ${sceneColorSize.code}
+            ${sceneColorSize.code},
+            ${captureResolutionCode}
         )
     `.replace(/\s+/g, ' ').trim();
     const helperDeclaration = `
@@ -4131,7 +4201,8 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
     mat4 planarReflectionMatrix,
     sampler2D sceneColorMap,
     float sceneColorAvailable,
-    vec2 sceneColorSize
+    vec2 sceneColorSize,
+    float captureResolution
 ) {
     vec3 layerResult = baseColor;
     float reflectionStrengthInputClamped = clamp( reflectionStrengthInput, 0.0, 1.0 );
@@ -4168,8 +4239,11 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
         if ( length( refractionDir ) < 0.0001 ) refractionDir = -opticsViewDir;
         float sceneMask = 0.0;
         float refractionOffsetAmount = mix( 0.01, 0.08, clamp( ( safeIor - 1.0 ) / 3.0, 0.0, 1.0 ) ) * refractionStrengthInputClamped;
+        float captureScale = min( 1.0, captureResolution / max( max( sceneColorSize.x, sceneColorSize.y ), 1.0 ) );
+        vec2 refractionSampleSize = max( floor( sceneColorSize * captureScale + 0.5 ), vec2( 1.0 ) );
         vec2 sceneUv = gl_FragCoord.xy / max( sceneColorSize, vec2( 1.0 ) );
-        vec3 sceneColor = shaderGraphOpticsSceneColor( sceneColorMap, sceneColorAvailable, sceneColorSize, sceneUv + opticsWorldNormal.xy * refractionOffsetAmount, sceneMask );
+        sceneUv = ( floor( ( sceneUv + opticsWorldNormal.xy * refractionOffsetAmount ) * refractionSampleSize ) + 0.5 ) / refractionSampleSize;
+        vec3 sceneColor = shaderGraphOpticsSceneColor( sceneColorMap, sceneColorAvailable, sceneColorSize, sceneUv, sceneMask );
         vec3 refractionColor = mix(
             ${source === 'Scene Capture'
                 ? 'shaderGraphOpticsSceneCaptureColor( environmentMap, environmentAvailable, environmentFallback, sceneCaptureMap, sceneCaptureAvailable, refractionDir )'
@@ -4233,6 +4307,22 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
             { helperDeclarations: [createShaderGraphOpticsHelperDeclaration(), helperDeclaration] }
         ),
         usesUv: mergeShaderGraphGpuUsesUv(baseColor, reflectionTint, refractionTint, reflection, refraction, roughness, linkedNormal, sceneColor, sceneColorSize)
+    };
+}
+
+function createShaderGraphOpticsLightingBlendExpression(context, node) {
+    const reflection = getShaderGraphGpuMaskedScalarInputExpression(context, node, 'Reflection', 'reflection', 0.5);
+    const refraction = getShaderGraphGpuMaskedScalarInputExpression(context, node, 'Refraction', 'refraction', 0);
+    if (!reflection && !refraction) return null;
+    const reflectionCode = reflection ? reflection.code : '0.0';
+    const refractionCode = refraction ? refraction.code : '0.0';
+    return {
+        glslType: 'float',
+        code: `clamp( max( ${reflectionCode}, ${refractionCode} ), 0.0, 1.0 )`,
+        uniforms: mergeShaderGraphGpuUniforms(reflection, refraction),
+        helpers: mergeShaderGraphGpuHelpers(reflection, refraction),
+        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(reflection, refraction),
+        usesUv: mergeShaderGraphGpuUsesUv(reflection, refraction)
     };
 }
 
@@ -5542,16 +5632,35 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
 
 export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const expressions = {};
-    ['baseColor', 'roughness', 'metalness', 'emissive', 'alpha'].forEach((outputKey) => {
+    ['baseColor', 'roughness', 'metalness', 'emissive', 'alpha', 'ao'].forEach((outputKey) => {
         const expression = createMaterialShaderGraphGpuExpression(compiledGraph, outputKey);
         if (expression) expressions[outputKey] = expression;
     });
+    let opticsLighting = null;
+    const surfaceInfo = compiledGraph && compiledGraph.surfaceInfo;
+    const surfaceNodeId = surfaceInfo && surfaceInfo.sourceNodeId ? surfaceInfo.sourceNodeId : '';
+    const surfaceNode = compiledGraph && compiledGraph.graph && Array.isArray(compiledGraph.graph.nodes)
+        ? compiledGraph.graph.nodes.find((node) => node && node.id === surfaceNodeId)
+        : null;
+    if (surfaceNode && normalizeShaderNodeType(surfaceNode.type) === 'opticsBsdf') {
+        const opticsContext = createShaderGraphGpuExpressionContext(compiledGraph);
+        const opticsNode = opticsContext.nodesById.get(surfaceNodeId);
+        const color = createShaderGraphOpticsBaseColorExpression(opticsContext, opticsNode);
+        const lightingMix = createShaderGraphOpticsLightingBlendExpression(opticsContext, opticsNode);
+        if (color && lightingMix) {
+            opticsLighting = { color, lightingMix };
+        }
+    }
 
     const uniformsByName = new Map();
     const helpersByName = new Set();
     const helperDeclarationsBySource = new Map();
     const attributeBindingsByKey = new Map();
-    Object.values(expressions).forEach((expression) => {
+    const allExpressions = [
+        ...Object.values(expressions),
+        ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : [])
+    ].filter(Boolean);
+    allExpressions.forEach((expression) => {
         expression.uniforms.forEach((uniform) => uniformsByName.set(uniform.name, uniform));
         (Array.isArray(expression.helpers) ? expression.helpers : [])
             .forEach((helper) => helpersByName.add(String(helper || '').trim()));
@@ -5575,9 +5684,15 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         return keyA.localeCompare(keyB);
     });
     const usesUv = uniforms.some((uniform) => uniform.type === 'sampler2D')
-        || Object.values(expressions).some(shaderGraphGpuExpressionUsesUv);
+        || allExpressions.some(shaderGraphGpuExpressionUsesUv);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
+        opticsLighting: opticsLighting
+            ? {
+                color: [opticsLighting.color.glslType, opticsLighting.color.code],
+                lightingMix: [opticsLighting.lightingMix.glslType, opticsLighting.lightingMix.code]
+            }
+            : null,
         uniforms: uniforms.map((uniform) => [uniform.name, uniform.type]),
         attributeBindings: attributeBindings.map((binding) => [
             binding.attributeName,
@@ -5599,6 +5714,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         attributeBindings,
         helpers,
         helperDeclarations,
+        opticsLighting,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
         usesUv,
         surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit'
@@ -5905,6 +6021,40 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
             'alphamap_fragment',
             `diffuseColor.a = clamp( ${alpha.code}, 0.0, 1.0 );`
         );
+    }
+
+    const ao = program.expressions.ao;
+    if (ao && ao.glslType === 'float') {
+        shader.fragmentShader = injectAfterInclude(
+            shader.fragmentShader,
+            'aomap_fragment',
+            `float shaderGraphAoFactor = clamp( ${ao.code}, 0.0, 1.0 );
+reflectedLight.indirectDiffuse *= shaderGraphAoFactor;
+reflectedLight.indirectSpecular *= shaderGraphAoFactor;`
+        );
+    }
+
+    const opticsLighting = program.opticsLighting;
+    if (
+        opticsLighting
+        && opticsLighting.color && opticsLighting.color.glslType === 'vec3'
+        && opticsLighting.lightingMix && opticsLighting.lightingMix.glslType === 'float'
+    ) {
+        const opticsLightingCode = `float shaderGraphOpticsLightingMix = clamp( ${opticsLighting.lightingMix.code}, 0.0, 1.0 );
+outgoingLight = mix( outgoingLight, ${opticsLighting.color.code}, shaderGraphOpticsLightingMix );`;
+        if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `${opticsLightingCode}
+#include <opaque_fragment>`
+            );
+        } else if (shader.fragmentShader.includes('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+                `${opticsLightingCode}
+gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
+            );
+        }
     }
 
     if (program.surfaceMode === 'unlit') {
