@@ -662,6 +662,15 @@ function normalizeShaderNodeType(type) {
     return normalized;
 }
 
+function isShaderGraphSurfaceNodeType(type) {
+    const normalized = normalizeShaderNodeType(type);
+    return normalized === 'principledBsdf'
+        || normalized === 'opticsBsdf'
+        || normalized === 'mixShader'
+        || normalized === 'unlit'
+        || normalized === 'additive';
+}
+
 function clamp01(value, fallback = 0) {
     const numberValue = Number(value);
     if (!Number.isFinite(numberValue)) return fallback;
@@ -1127,6 +1136,7 @@ function coerceShaderGraphResultToSurfaceValue(result) {
     if (!preview) return null;
     return {
         mode: 'unlit',
+        blendMode: 'normal',
         baseColor: preview
     };
 }
@@ -1166,7 +1176,11 @@ function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
         mode: (
             String(surfaceValueA.mode || 'lit') === 'unlit'
             && String(surfaceValueB.mode || 'lit') === 'unlit'
-        ) ? 'unlit' : 'lit'
+        ) ? 'unlit' : 'lit',
+        blendMode: (
+            String(surfaceValueA.blendMode || 'normal') === 'additive'
+            && String(surfaceValueB.blendMode || 'normal') === 'additive'
+        ) ? 'additive' : 'normal'
     };
     MATERIAL_SURFACE_OUTPUT_KEYS.forEach((outputKey) => {
         const mixedValue = mixSurfaceChannelResults(
@@ -2152,6 +2166,8 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         if (!result && type === 'principledBsdf') {
             if (socket === 'BSDF') {
                 result = makeSurfaceResult({
+                    mode: 'lit',
+                    blendMode: 'normal',
                     baseColor: evaluateShaderNodeOutputTracked(context, node.id, 'Base Color'),
                     normal: evaluateShaderNodeOutputTracked(context, node.id, 'Normal'),
                     ao: evaluateShaderNodeOutputTracked(context, node.id, 'AO'),
@@ -2209,6 +2225,7 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                 evaluateShaderNodeOutputTracked(context, node.id, 'Refraction');
                 result = makeSurfaceResult({
                     mode: 'lit',
+                    blendMode: 'normal',
                     baseColor: opticsBaseColor,
                     normal: opticsNormal,
                     ao: opticsAo,
@@ -2266,6 +2283,40 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                 result = getLinkedInputValue(context, node, 'Normal', null);
             } else if (socket === 'IOR') {
                 result = makeFloatResult(node.ior, 1.45);
+            }
+        }
+
+        if (!result && type === 'unlit') {
+            if (socket === 'Shader' || socket === 'BSDF') {
+                const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
+                const alphaInput = getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1));
+                result = makeSurfaceResult({
+                    mode: 'unlit',
+                    blendMode: 'normal',
+                    baseColor: normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphSurfacePreviewResult(colorInput) || makeColorResult(node.color, '#ffffff'),
+                    alpha: coerceShaderGraphResultToAlphaMask(alphaInput)
+                });
+            } else if (socket === 'Color') {
+                const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
+                result = normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphSurfacePreviewResult(colorInput);
+            } else if (socket === 'Alpha') {
+                result = coerceShaderGraphResultToAlphaMask(
+                    getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1))
+                );
+            }
+        }
+
+        if (!result && type === 'additive') {
+            if (socket === 'Shader' || socket === 'BSDF') {
+                const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
+                result = makeSurfaceResult({
+                    mode: 'unlit',
+                    blendMode: 'additive',
+                    baseColor: normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphSurfacePreviewResult(colorInput) || makeColorResult(node.color, '#ffffff')
+                });
+            } else if (socket === 'Color') {
+                const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
+                result = normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphSurfacePreviewResult(colorInput);
             }
         }
 
@@ -2750,6 +2801,7 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
     if (surfaceResult.kind === 'surface') {
         return {
             mode: surfaceResult.value && surfaceResult.value.mode === 'unlit' ? 'unlit' : 'lit',
+            blendMode: surfaceResult.value && surfaceResult.value.blendMode === 'additive' ? 'additive' : 'normal',
             link: surfaceLink,
             sourceNodeId: surfaceLink.from,
             result: surfaceResult
@@ -2898,6 +2950,16 @@ function setMaterialGraphDefaults(material, THREERef) {
     if ('metalness' in material) material.metalness = MATERIAL_OUTPUT_DEFAULTS.metalness.value;
     if ('opacity' in material) material.opacity = MATERIAL_OUTPUT_DEFAULTS.alpha.value;
     if ('transparent' in material) material.transparent = false;
+    if ('depthWrite' in material) material.depthWrite = true;
+    if (THREERef) {
+        if ('blending' in material && THREERef.NormalBlending !== undefined) material.blending = THREERef.NormalBlending;
+        if ('blendSrc' in material && THREERef.SrcAlphaFactor !== undefined) material.blendSrc = THREERef.SrcAlphaFactor;
+        if ('blendDst' in material && THREERef.OneMinusSrcAlphaFactor !== undefined) material.blendDst = THREERef.OneMinusSrcAlphaFactor;
+        if ('blendEquation' in material && THREERef.AddEquation !== undefined) material.blendEquation = THREERef.AddEquation;
+        if ('blendSrcAlpha' in material && THREERef.OneFactor !== undefined) material.blendSrcAlpha = THREERef.OneFactor;
+        if ('blendDstAlpha' in material && THREERef.OneMinusSrcAlphaFactor !== undefined) material.blendDstAlpha = THREERef.OneMinusSrcAlphaFactor;
+        if ('blendEquationAlpha' in material && THREERef.AddEquation !== undefined) material.blendEquationAlpha = THREERef.AddEquation;
+    }
 }
 
 export function getMaterialShaderGraphOutputValues(source) {
@@ -3295,7 +3357,7 @@ function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, 
     if (!link) return createShaderGraphDefaultOutputExpression(outputKey);
     const sourceNode = context.nodesById.get(link.from);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-    if (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader') {
+    if (isShaderGraphSurfaceNodeType(sourceType)) {
         if (outputKey === 'alpha') return createShaderGraphGpuSurfaceAlphaMaskExpression(context, link.from);
         if (outputKey === 'baseColor') {
             return createShaderGraphGpuSurfacePreviewExpression(context, link.from)
@@ -3377,6 +3439,20 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
                     helperDeclarations: mergeShaderGraphGpuHelperDeclarations(shaderA, shaderB, factor),
                     usesUv: mergeShaderGraphGpuUsesUv(shaderA, shaderB, factor)
                 };
+            }
+        } else if (type === 'unlit') {
+            if (outputKey === 'baseColor') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3');
+            } else if (outputKey === 'alpha') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Alpha', 'alpha', 'float');
+            } else {
+                expression = createShaderGraphDefaultOutputExpression(outputKey);
+            }
+        } else if (type === 'additive') {
+            if (outputKey === 'baseColor') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Color', 'color', 'vec3');
+            } else {
+                expression = createShaderGraphDefaultOutputExpression(outputKey);
             }
         }
         if (context.surfaceCache) context.surfaceCache.set(cacheKey, expression);
@@ -3651,7 +3727,7 @@ function createShaderGraphGpuSurfacePreviewExpression(context, nodeId) {
 function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
     const node = context && context.nodesById ? context.nodesById.get(nodeId) : null;
     const type = normalizeShaderNodeType(node && node.type);
-    if (node && (type === 'principledBsdf' || type === 'opticsBsdf')) {
+    if (node && (type === 'principledBsdf' || type === 'opticsBsdf' || type === 'unlit')) {
         const alphaLink = getShaderGraphInputLink(context, node, 'Alpha');
         const nodeAlpha = Number(node.alpha);
         if (alphaLink || (Number.isFinite(nodeAlpha) && Math.abs(nodeAlpha - 1) > 0.000001)) {
@@ -5180,7 +5256,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             if (link) {
                 const sourceNode = context.nodesById.get(link.from);
                 const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
+                if (sourceNode && isShaderGraphSurfaceNodeType(sourceType)) {
                     expression = socket === 'Value'
                         ? createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id)
                         : createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
@@ -5597,7 +5673,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
             const rampSourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
             if (rampSourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, rampSourceNode)) return null;
         }
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
+        if (sourceNode && isShaderGraphSurfaceNodeType(sourceType)) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -5611,7 +5687,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
+        if (sourceNode && isShaderGraphSurfaceNodeType(sourceType)) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -5703,7 +5779,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         helpers,
         helperDeclarations,
         usesUv,
-        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit'
+        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit',
+        surfaceBlendMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.blendMode) || 'normal'
     });
 
     return {
@@ -5717,7 +5794,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         opticsLighting,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
         usesUv,
-        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit'
+        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit',
+        surfaceBlendMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.blendMode) || 'normal'
     };
 }
 
@@ -6749,7 +6827,8 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
         texturePaths: { ...(texturePaths || {}) },
         generatedTextures: {},
         renderState: {
-            surfaceMode: surfaceInfo && surfaceInfo.mode === 'unlit' ? 'unlit' : 'lit'
+            surfaceMode: surfaceInfo && surfaceInfo.mode === 'unlit' ? 'unlit' : 'lit',
+            blendMode: surfaceInfo && surfaceInfo.blendMode === 'additive' ? 'additive' : 'normal'
         }
     };
     if (values.baseColor && values.baseColor.kind === 'color') patch.colors.color = values.baseColor.value;
@@ -6866,6 +6945,17 @@ function getNodeUniformSpecs(node) {
             { key: 'fresnelHardness', type: 'float', value: Number.isFinite(Number(node.fresnelHardness)) ? Number(node.fresnelHardness) : 0.2 },
             { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
             { key: 'ao', type: 'float', value: Number.isFinite(Number(node.ao)) ? Number(node.ao) : 1 }
+        ];
+    }
+    if (type === 'unlit') {
+        return [
+            { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') },
+            { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 }
+        ];
+    }
+    if (type === 'additive') {
+        return [
+            { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }
         ];
     }
     if (type === 'rgb') return [{ key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }];
@@ -7182,16 +7272,45 @@ function shaderGraphGpuProgramHandlesAlpha(graphProgram) {
     );
 }
 
+function applyMaterialShaderGraphBlendState(material, renderState, THREERef = null) {
+    if (!material) return;
+    const blendMode = renderState && renderState.blendMode === 'additive' ? 'additive' : 'normal';
+    if ('depthWrite' in material) material.depthWrite = blendMode === 'additive' ? false : true;
+    if (!THREERef) {
+        if ('blending' in material) material.blending = blendMode;
+        return;
+    }
+    if (blendMode === 'additive') {
+        if ('blending' in material && THREERef.CustomBlending !== undefined) material.blending = THREERef.CustomBlending;
+        if ('blendEquation' in material && THREERef.AddEquation !== undefined) material.blendEquation = THREERef.AddEquation;
+        if ('blendSrc' in material && THREERef.OneFactor !== undefined) material.blendSrc = THREERef.OneFactor;
+        if ('blendDst' in material && THREERef.OneFactor !== undefined) material.blendDst = THREERef.OneFactor;
+        if ('blendEquationAlpha' in material && THREERef.AddEquation !== undefined) material.blendEquationAlpha = THREERef.AddEquation;
+        if ('blendSrcAlpha' in material && THREERef.OneFactor !== undefined) material.blendSrcAlpha = THREERef.OneFactor;
+        if ('blendDstAlpha' in material && THREERef.OneFactor !== undefined) material.blendDstAlpha = THREERef.OneFactor;
+        return;
+    }
+    if ('blending' in material && THREERef.NormalBlending !== undefined) material.blending = THREERef.NormalBlending;
+    if ('blendSrc' in material && THREERef.SrcAlphaFactor !== undefined) material.blendSrc = THREERef.SrcAlphaFactor;
+    if ('blendDst' in material && THREERef.OneMinusSrcAlphaFactor !== undefined) material.blendDst = THREERef.OneMinusSrcAlphaFactor;
+    if ('blendEquation' in material && THREERef.AddEquation !== undefined) material.blendEquation = THREERef.AddEquation;
+    if ('blendSrcAlpha' in material && THREERef.OneFactor !== undefined) material.blendSrcAlpha = THREERef.OneFactor;
+    if ('blendDstAlpha' in material && THREERef.OneMinusSrcAlphaFactor !== undefined) material.blendDstAlpha = THREERef.OneMinusSrcAlphaFactor;
+    if ('blendEquationAlpha' in material && THREERef.AddEquation !== undefined) material.blendEquationAlpha = THREERef.AddEquation;
+}
+
 function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram = null) {
     if (!material || !('opacity' in material)) return;
+    const forceTransparent = !!(materialPatch && materialPatch.renderState && materialPatch.renderState.blendMode === 'additive');
     const alphaValue = outputValues && outputValues.alpha ? outputValues.alpha : null;
     if ('opacity' in materialPatch.scalars && alphaValue && alphaValue.kind === 'float') {
         material.opacity = clamp01(materialPatch.scalars.opacity, material.opacity);
-        material.transparent = material.opacity < 1;
+        material.transparent = forceTransparent || material.opacity < 1;
         return;
     }
     if (
-        isShaderGraphAlphaTextureLikeValue(alphaValue)
+        forceTransparent
+        || isShaderGraphAlphaTextureLikeValue(alphaValue)
         || shaderGraphGpuProgramHandlesAlpha(graphProgram)
         || material.alphaMap
     ) {
@@ -7237,6 +7356,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
         requiresUniformRefresh = true;
         material.bumpScale = Math.max(0, Number(materialPatch.scalars.bumpScale) || 0);
     }
+    applyMaterialShaderGraphBlendState(material, materialPatch.renderState, THREERef);
     applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram);
 
     if (materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit') {
@@ -7662,6 +7782,9 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
         requiresMaterialProgramUpdate = true;
     }
     const previousTransparent = material.transparent;
+    const previousBlending = material.blending;
+    const previousDepthWrite = material.depthWrite;
+    applyMaterialShaderGraphBlendState(material, materialPatch.renderState, THREERef);
     applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, gpuProgram);
     if (surfaceMode === 'unlit' && !gpuHandledOutputs.has('baseColor')) {
         const unlitApplied = applyNativeUnlitMaterialSurface(material, outputValues.baseColor || compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.baseColor || null, THREERef);
@@ -7670,6 +7793,8 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
         }
     }
     if (previousTransparent !== material.transparent) requiresMaterialProgramUpdate = true;
+    if (previousBlending !== material.blending) requiresMaterialProgramUpdate = true;
+    if (previousDepthWrite !== material.depthWrite) requiresMaterialProgramUpdate = true;
 
     material.uniformsNeedUpdate = true;
     if (requiresMaterialProgramUpdate) material.needsUpdate = true;

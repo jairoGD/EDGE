@@ -2253,6 +2253,8 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(allNodeTypes.includes('vectorRotate'), true);
     assert.equal(allNodeTypes.includes('vectorTransform'), true);
     assert.equal(allNodeTypes.includes('displacement'), false);
+    assert.equal(allNodeTypes.includes('unlit'), true);
+    assert.equal(allNodeTypes.includes('additive'), true);
 });
 
 test('MaterialShaderGraph compiles color texture alpha masks on GPU instead of native alpha map', async () => {
@@ -2984,6 +2986,102 @@ test('MaterialShaderGraph compiles direct Surface procedural color as unlit GPU 
     mod.applyMaterialShaderGraphToMaterial(material);
     material.onBeforeCompile(shader, {});
     assert.match(shader.fragmentShader, /gl_FragColor = vec4\( diffuseColor\.rgb \+ totalEmissiveRadiance, diffuseColor\.a \);/);
+});
+
+test('MaterialShaderGraph applies Unlit shader node as unlit surface with alpha control', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'unlit', type: 'unlit', color: '#44aaee', alpha: 0.25, inputs: ['Color', 'Alpha'], outputs: ['Shader'] }
+        ],
+        links: [
+            { from: 'unlit', fromSocket: 'Shader', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-surface-unlit-node',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        emissive: makeTestColor(0, 0, 0),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, { compiledGraph: compiled });
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(compiled.outputValues.alpha.kind, 'float');
+    assert.equal(material.transparent, true);
+    assert.ok(Math.abs(material.opacity - 0.25) < 0.000001);
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 0x44 / 255, g: 0xaa / 255, b: 0xee / 255 });
+});
+
+test('MaterialShaderGraph applies Additive shader node with additive blending render state', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'additive', type: 'additive', color: '#ff8844', inputs: ['Color'], outputs: ['Shader'] }
+        ],
+        links: [
+            { from: 'additive', fromSocket: 'Shader', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const THREERef = {
+        NormalBlending: 1,
+        CustomBlending: 2,
+        SrcAlphaFactor: 3,
+        OneMinusSrcAlphaFactor: 4,
+        AddEquation: 5,
+        OneFactor: 6
+    };
+    const material = {
+        uuid: 'mat-surface-additive-node',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        emissive: makeTestColor(0, 0, 0),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        depthWrite: true,
+        blending: THREERef.NormalBlending,
+        blendSrc: THREERef.SrcAlphaFactor,
+        blendDst: THREERef.OneMinusSrcAlphaFactor,
+        blendEquation: THREERef.AddEquation,
+        blendSrcAlpha: THREERef.OneFactor,
+        blendDstAlpha: THREERef.OneMinusSrcAlphaFactor,
+        blendEquationAlpha: THREERef.AddEquation
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, { compiledGraph: compiled, THREE: THREERef });
+
+    assert.equal(compiled.surfaceInfo.mode, 'unlit');
+    assert.equal(compiled.surfaceInfo.blendMode, 'additive');
+    assert.equal(program.surfaceMode, 'unlit');
+    assert.equal(program.surfaceBlendMode, 'additive');
+    assert.equal(material.transparent, true);
+    assert.equal(material.depthWrite, false);
+    assert.equal(material.blending, THREERef.CustomBlending);
+    assert.equal(material.blendSrc, THREERef.OneFactor);
+    assert.equal(material.blendDst, THREERef.OneFactor);
+    assertColorApprox(material.color, { r: 0, g: 0, b: 0 });
+    assertColorApprox(material.emissive, { r: 1, g: 0x88 / 255, b: 0x44 / 255 });
 });
 
 test('MaterialShaderGraph treats direct Surface Value input as grayscale unlit preview', async () => {
