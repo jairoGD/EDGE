@@ -59,6 +59,22 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
         number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 260, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('opticsBsdf', 'Shader', 'Optics BSDF', 'Legacy-style reflection and refraction shader with environment, scene capture, and planar reflection support.', ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'], ['BSDF'], [
+        color('baseColor', 'Base Color', '#ffffff'),
+        color('reflectionTint', 'Reflection Tint', '#ffffff'),
+        color('refractionTint', 'Refraction Tint', '#ffffff'),
+        number('reflection', 'Reflection', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('refraction', 'Refraction', 0, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('roughness', 'Roughness', 0.1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('ior', 'IOR', 1.45, { min: 1, max: 4, step: 0.01 }),
+        number('fresnelHardness', 'Fresnel', 0.2, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        select('source', 'Source', 'Background', ['Background', 'Scene Capture']),
+        select('reflectionMode', 'Reflect As', 'Local', ['Local', 'Planar']),
+        select('sceneResolution', 'Quality', '128', ['64', '128', '256', '512']),
+        select('sceneUpdateMode', 'Update', 'Realtime', ['Realtime', 'On Move'])
+    ], { width: 320, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with blend modes and a factor control.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
         select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
         number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })

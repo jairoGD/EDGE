@@ -69,6 +69,16 @@ const PRINCIPLED_BSDF_OUTPUT_SPECS = Object.freeze({
     alpha: Object.freeze({ socket: 'Alpha', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'alpha', glslType: 'float' })
 });
 
+const OPTICS_BSDF_OUTPUT_SPECS = Object.freeze({
+    baseColor: Object.freeze({ socket: 'Base Color', fallbackKind: 'color', fallbackValue: '#ffffff', uniformKey: 'baseColor', glslType: 'vec3' }),
+    normal: Object.freeze({ socket: 'Normal', fallbackKind: null, fallbackValue: null, uniformKey: null, glslType: null }),
+    ao: Object.freeze({ socket: 'AO', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'ao', glslType: 'float' }),
+    roughness: Object.freeze({ socket: 'Roughness', fallbackKind: 'float', fallbackValue: 0.1, uniformKey: 'roughness', glslType: 'float' }),
+    metalness: Object.freeze({ socket: 'Metallic', fallbackKind: 'float', fallbackValue: 0, uniformKey: null, glslType: 'float' }),
+    emissive: Object.freeze({ socket: 'Emission', fallbackKind: 'color', fallbackValue: '#000000', uniformKey: null, glslType: 'vec3' }),
+    alpha: Object.freeze({ socket: 'Alpha', fallbackKind: 'float', fallbackValue: 1, uniformKey: 'alpha', glslType: 'float' })
+});
+
 export const MATERIAL_MAP_NODE_SPECS = Object.freeze({
     map: Object.freeze({ label: 'Albedo', inputSocket: 'Base Color', principledInputSocket: 'Base Color', outputSocket: 'Color', x: 260, y: 120 }),
     normalMap: Object.freeze({ label: 'Normal', inputSocket: 'Normal', principledInputSocket: 'Normal', outputSocket: 'Color', x: 260, y: 230 }),
@@ -172,6 +182,44 @@ export function ensureMaterialShaderGraph(material) {
     return material.userData.shaderGraph;
 }
 
+export function getMaterialShaderGraphOpticsCaptureSettings(graph) {
+    const clonedGraph = cloneMaterialShaderGraph(graph);
+    const settings = {
+        usesSceneCapture: false,
+        usesCubeCapture: false,
+        usesPlanarCapture: false,
+        usesRefraction: false,
+        resolution: 128,
+        updateMode: 1
+    };
+
+    const nodes = Array.isArray(clonedGraph.nodes) ? clonedGraph.nodes : [];
+    nodes.forEach((node) => {
+        if (!node || normalizeShaderNodeType(node.type) !== 'opticsBsdf') return;
+        const reflectionLinked = isShaderGraphNodeInputLinked(clonedGraph, node.id, 'Reflection');
+        const refractionLinked = isShaderGraphNodeInputLinked(clonedGraph, node.id, 'Refraction');
+        const reflectionStrength = reflectionLinked ? 1 : clamp01(node.reflection, 0);
+        const refractionStrength = refractionLinked ? 1 : clamp01(node.refraction, 0);
+        if (refractionStrength > 0.0001) settings.usesRefraction = true;
+        if (Math.max(reflectionStrength, refractionStrength) <= 0.0001) return;
+
+        const source = normalizeOpticsSourceMode(node.source);
+        if (source !== 'Scene Capture') return;
+
+        settings.usesSceneCapture = true;
+        if (refractionStrength > 0.0001 || (reflectionStrength > 0.0001 && normalizeOpticsReflectionMode(node.reflectionMode) === 'Local')) {
+            settings.usesCubeCapture = true;
+        }
+        if (reflectionStrength > 0.0001 && normalizeOpticsReflectionMode(node.reflectionMode) === 'Planar') {
+            settings.usesPlanarCapture = true;
+        }
+        settings.resolution = Math.max(settings.resolution, normalizeOpticsSceneResolution(node.sceneResolution));
+        settings.updateMode = Math.min(settings.updateMode, normalizeOpticsSceneUpdateModeValue(node.sceneUpdateMode));
+    });
+
+    return settings;
+}
+
 export function getMaterialImageTextureNodeId(mapProp) {
     return `image-texture-${String(mapProp || '').trim()}`;
 }
@@ -194,6 +242,10 @@ function getMaterialValueNodeSpec(outputKey) {
 
 function getPrincipledOutputSpec(outputKey) {
     return PRINCIPLED_BSDF_OUTPUT_SPECS[String(outputKey || '').trim()] || null;
+}
+
+function getOpticsBsdfOutputSpec(outputKey) {
+    return OPTICS_BSDF_OUTPUT_SPECS[String(outputKey || '').trim()] || null;
 }
 
 function createPrincipledBsdfNode() {
@@ -1565,6 +1617,30 @@ function normalizeShaderGraphMappingType(value) {
     return 'Linear / UV';
 }
 
+function normalizeOpticsSourceMode(value) {
+    return String(value || 'Background').trim().toLowerCase() === 'scene capture' ? 'Scene Capture' : 'Background';
+}
+
+function normalizeOpticsReflectionMode(value) {
+    return String(value || 'Local').trim().toLowerCase() === 'planar' ? 'Planar' : 'Local';
+}
+
+function normalizeOpticsSceneResolution(value) {
+    const numeric = Math.floor(Number(value) || 128);
+    if (numeric <= 64) return 64;
+    if (numeric <= 128) return 128;
+    if (numeric <= 256) return 256;
+    return 512;
+}
+
+function normalizeOpticsSceneUpdateMode(value) {
+    return String(value || 'Realtime').trim().toLowerCase() === 'on move' ? 'On Move' : 'Realtime';
+}
+
+function normalizeOpticsSceneUpdateModeValue(value) {
+    return normalizeOpticsSceneUpdateMode(value) === 'Realtime' ? 0 : 1;
+}
+
 function createIdentityMatrix4Elements() {
     return [
         1, 0, 0, 0,
@@ -2100,6 +2176,64 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'opticsBsdf') {
+            if (socket === 'BSDF') {
+                result = makeSurfaceResult({
+                    mode: 'lit',
+                    baseColor: evaluateShaderNodeOutput(context, node.id, 'Base Color'),
+                    normal: evaluateShaderNodeOutput(context, node.id, 'Normal'),
+                    ao: evaluateShaderNodeOutput(context, node.id, 'AO'),
+                    roughness: evaluateShaderNodeOutput(context, node.id, 'Roughness'),
+                    metalness: makeFloatResult(0, 0),
+                    emissive: makeColorResult('#000000', '#000000'),
+                    alpha: evaluateShaderNodeOutput(context, node.id, 'Alpha')
+                });
+            } else if (socket === 'Base Color') {
+                result = coerceShaderGraphResult(
+                    getLinkedInputValue(context, node, 'Base Color', makeColorResult(node.baseColor, '#ffffff')),
+                    'color'
+                );
+            } else if (socket === 'Reflection Tint') {
+                result = coerceShaderGraphResult(
+                    getLinkedInputValue(context, node, 'Reflection Tint', makeColorResult(node.reflectionTint, '#ffffff')),
+                    'color'
+                );
+            } else if (socket === 'Refraction Tint') {
+                result = coerceShaderGraphResult(
+                    getLinkedInputValue(context, node, 'Refraction Tint', makeColorResult(node.refractionTint, '#ffffff')),
+                    'color'
+                );
+            } else if (socket === 'Reflection') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Reflection', makeFloatResult(node.reflection, 0.5)),
+                    'roughness'
+                );
+            } else if (socket === 'Refraction') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Refraction', makeFloatResult(node.refraction, 0)),
+                    'roughness'
+                );
+            } else if (socket === 'Roughness') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Roughness', makeFloatResult(node.roughness, 0.1)),
+                    'roughness'
+                );
+            } else if (socket === 'Alpha') {
+                result = coerceShaderGraphResultToAlphaMask(
+                    getLinkedInputValue(context, node, 'Alpha', makeFloatResult(node.alpha, 1))
+                );
+            } else if (socket === 'AO') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'AO', makeFloatResult(node.ao, 1)),
+                    'ao'
+                );
+            } else if (socket === 'Normal') {
+                result = getLinkedInputValue(context, node, 'Normal', null);
+            } else if (socket === 'IOR') {
+                result = makeFloatResult(node.ior, 1.45);
+            }
+        }
+
         if (!result && type === 'mixShader' && socket === 'Shader') {
             const factor = getLinkedInputValue(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
             const shaderA = coerceShaderGraphResultToSurfaceValue(getLinkedInputValue(context, node, 'Shader A', null));
@@ -2561,7 +2695,7 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
     const surfaceLink = findMaterialOutputLink(evaluationContext.graph, 'Surface');
     if (!surfaceLink) return null;
     const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
-    if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf') {
+    if (sourceNode && (normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' || normalizeShaderNodeType(sourceNode.type) === 'opticsBsdf')) {
         return {
             mode: 'lit',
             link: surfaceLink,
@@ -2758,6 +2892,12 @@ function normalizeSignatureNode(node) {
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
     if (type === 'mapping') signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+    if (type === 'opticsBsdf') {
+        signature.source = normalizeOpticsSourceMode(node.source);
+        signature.reflectionMode = normalizeOpticsReflectionMode(node.reflectionMode);
+        signature.sceneResolution = normalizeOpticsSceneResolution(node.sceneResolution);
+        signature.sceneUpdateMode = normalizeOpticsSceneUpdateMode(node.sceneUpdateMode);
+    }
     if (type === 'vectorRotate') {
         signature.mode = String(node.mode || 'Axis Angle');
         signature.invert = node.invert === true;
@@ -3012,11 +3152,12 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
         return [...value];
     }
     if (uniform.type === 'float') return Number.isFinite(Number(uniform.value)) ? Number(uniform.value) : 0;
+    if (uniform.type === 'samplerCube') return uniform.value || null;
     if (uniform.type === 'sampler2D') {
         const path = normalizeTexturePath(uniform.value);
         const loadTexture = typeof options.loadTexture === 'function' ? options.loadTexture : null;
         const onAsyncTextureLoaded = typeof options.onAsyncTextureLoaded === 'function' ? options.onAsyncTextureLoaded : null;
-        if (!path || !loadTexture) return null;
+        if (!path || !loadTexture) return uniform.value || null;
         const material = options.material || null;
         const applyRevision = Number(options.applyRevision) || 0;
         return loadTexture(path, 'map', {
@@ -3119,7 +3260,7 @@ function createShaderGraphGpuSurfaceInputExpression(context, node, inputSocket, 
     if (!link) return createShaderGraphDefaultOutputExpression(outputKey);
     const sourceNode = context.nodesById.get(link.from);
     const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-    if (sourceType === 'principledBsdf' || sourceType === 'mixShader') {
+    if (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader') {
         if (outputKey === 'alpha') return createShaderGraphGpuSurfaceAlphaMaskExpression(context, link.from);
         if (outputKey === 'baseColor') {
             return createShaderGraphGpuSurfacePreviewExpression(context, link.from)
@@ -3158,6 +3299,25 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
                 spec.uniformKey,
                 spec.glslType
             );
+        } else if (type === 'opticsBsdf') {
+            if (outputKey === 'baseColor') {
+                expression = createShaderGraphOpticsBaseColorExpression(context, node);
+            } else if (outputKey === 'roughness' || outputKey === 'ao' || outputKey === 'alpha') {
+                const spec = getOpticsBsdfOutputSpec(outputKey);
+                if (spec && spec.uniformKey && spec.glslType) {
+                    expression = getShaderGraphGpuInputExpression(
+                        context,
+                        node,
+                        spec.socket,
+                        spec.uniformKey,
+                        spec.glslType
+                    );
+                }
+            } else if (outputKey === 'normal') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Normal', null, 'vec3');
+            } else {
+                expression = createShaderGraphDefaultOutputExpression(outputKey);
+            }
         } else if (type === 'mixShader') {
             const glslType = getMaterialSurfaceOutputGlslType(outputKey);
             const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float')
@@ -3456,7 +3616,7 @@ function createShaderGraphGpuSurfacePreviewExpression(context, nodeId) {
 function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
     const node = context && context.nodesById ? context.nodesById.get(nodeId) : null;
     const type = normalizeShaderNodeType(node && node.type);
-    if (node && type === 'principledBsdf') {
+    if (node && (type === 'principledBsdf' || type === 'opticsBsdf')) {
         const alphaLink = getShaderGraphInputLink(context, node, 'Alpha');
         const nodeAlpha = Number(node.alpha);
         if (alphaLink || (Number.isFinite(nodeAlpha) && Math.abs(nodeAlpha - 1) > 0.000001)) {
@@ -3819,6 +3979,257 @@ function createShaderGraphImageTextureProjectionSampleCode(mappingType, samplerC
     return `( texture2D( ${samplerCode}, ${uvX} ) * ${weights}.x
         + texture2D( ${samplerCode}, ${uvY} ) * ${weights}.y
         + texture2D( ${samplerCode}, ${uvZ} ) * ${weights}.z )`;
+}
+
+function createShaderGraphOpticsHelperDeclaration() {
+    return `
+float shaderGraphOpticsFresnel( float ior, float hardness, vec3 worldNormal, vec3 viewDir ) {
+    vec3 safeWorldNormal = normalize( length( worldNormal ) > 0.000001 ? worldNormal : vec3( 0.0, 1.0, 0.0 ) );
+    vec3 safeViewDir = normalize( length( viewDir ) > 0.000001 ? viewDir : vec3( 0.0, 0.0, 1.0 ) );
+    float cosTheta = clamp( abs( dot( safeWorldNormal, safeViewDir ) ), 0.0, 1.0 );
+    float safeIor = max( ior, 1.0 );
+    float r0 = pow( ( 1.0 - safeIor ) / ( 1.0 + safeIor ), 2.0 );
+    float factor = r0 + ( 1.0 - r0 ) * pow( 1.0 - cosTheta, 5.0 );
+    float hardnessPower = mix( 0.75, 4.0, clamp( hardness, 0.0, 1.0 ) );
+    return pow( clamp( factor, 0.0, 1.0 ), hardnessPower );
+}
+
+vec2 shaderGraphOpticsDirectionToEquirectUv( vec3 dir ) {
+    vec3 safeDir = normalize( length( dir ) > 0.000001 ? dir : vec3( 0.0, 0.0, 1.0 ) );
+    vec2 uv = vec2( atan( safeDir.z, safeDir.x ), asin( clamp( safeDir.y, -1.0, 1.0 ) ) );
+    uv *= vec2( 0.15915494309, 0.31830988618 );
+    uv += 0.5;
+    uv.y = 1.0 - uv.y;
+    return uv;
+}
+
+vec3 shaderGraphOpticsEnvironmentColor( sampler2D envMap, float envAvailable, vec3 envFallback, vec3 dir ) {
+    if ( envAvailable < 0.5 ) return envFallback;
+    return texture2D( envMap, shaderGraphOpticsDirectionToEquirectUv( dir ) ).rgb;
+}
+
+vec3 shaderGraphOpticsSceneCaptureColor( sampler2D envMap, float envAvailable, vec3 envFallback, samplerCube sceneCaptureMap, float sceneCaptureAvailable, vec3 dir ) {
+    vec3 sampledDir = normalize( length( dir ) > 0.000001 ? dir : vec3( 0.0, 0.0, 1.0 ) );
+    vec3 sampledColor = shaderGraphOpticsEnvironmentColor( envMap, envAvailable, envFallback, sampledDir );
+    if ( sceneCaptureAvailable > 0.5 ) {
+        sampledColor = textureCube( sceneCaptureMap, sampledDir ).rgb;
+    }
+    return sampledColor;
+}
+
+vec3 shaderGraphOpticsPlanarColor( sampler2D planarMap, float planarAvailable, mat4 planarMatrix, vec3 worldPos, vec2 uvOffset, out float planarMask ) {
+    if ( planarAvailable < 0.5 ) {
+        planarMask = 0.0;
+        return vec3( 0.0 );
+    }
+    vec4 projected = planarMatrix * vec4( worldPos, 1.0 );
+    if ( projected.w <= 0.0001 ) {
+        planarMask = 0.0;
+        return vec3( 0.0 );
+    }
+    vec2 uv = projected.xy / projected.w + uvOffset;
+    planarMask = step( 0.0, uv.x ) * step( 0.0, uv.y ) * step( uv.x, 1.0 ) * step( uv.y, 1.0 );
+    if ( planarMask <= 0.0 ) return vec3( 0.0 );
+    return texture2D( planarMap, uv ).rgb;
+}
+
+vec3 shaderGraphOpticsSceneColor( sampler2D sceneColorMap, float sceneColorAvailable, vec2 sceneColorSize, vec2 uv, out float sceneMask ) {
+    sceneMask = 0.0;
+    if ( sceneColorAvailable < 0.5 ) return vec3( 0.0 );
+    vec2 safeUv = clamp( uv, vec2( 0.001 ), vec2( 0.999 ) );
+    sceneMask = step( 0.0, safeUv.x ) * step( 0.0, safeUv.y ) * step( safeUv.x, 1.0 ) * step( safeUv.y, 1.0 );
+    return texture2D( sceneColorMap, safeUv ).rgb;
+}`.trim();
+}
+
+function createShaderGraphOpticsUniformExpression(node, key, type, glslType, value = null) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        key,
+        type,
+        glslType,
+        value,
+        { shaderGraphSource: 'optics' }
+    );
+}
+
+function createShaderGraphOpticsBaseColorExpression(context, node) {
+    const baseColor = getShaderGraphGpuInputExpression(context, node, 'Base Color', 'baseColor', 'vec3');
+    const reflectionTint = getShaderGraphGpuInputExpression(context, node, 'Reflection Tint', 'reflectionTint', 'vec3');
+    const refractionTint = getShaderGraphGpuInputExpression(context, node, 'Refraction Tint', 'refractionTint', 'vec3');
+    const reflection = getShaderGraphGpuInputExpression(context, node, 'Reflection', 'reflection', 'float');
+    const refraction = getShaderGraphGpuInputExpression(context, node, 'Refraction', 'refraction', 'float');
+    const roughness = getShaderGraphGpuInputExpression(context, node, 'Roughness', 'roughness', 'float');
+    const linkedNormal = getShaderGraphGpuInputExpression(context, node, 'Normal', null, 'vec3');
+    const ior = createShaderGraphUniformExpression(context, node, 'ior', 'float');
+    const fresnelHardness = createShaderGraphUniformExpression(context, node, 'fresnelHardness', 'float');
+    const environmentMap = createShaderGraphOpticsUniformExpression(node, 'environmentMap', 'sampler2D', 'sampler2D', null);
+    const environmentAvailable = createShaderGraphOpticsUniformExpression(node, 'environmentAvailable', 'float', 'float', 0);
+    const environmentFallback = createShaderGraphOpticsUniformExpression(node, 'environmentFallback', 'color3', 'vec3', { r: 0.2, g: 0.2, b: 0.2 });
+    const sceneCaptureMap = createShaderGraphOpticsUniformExpression(node, 'sceneCaptureMap', 'samplerCube', 'samplerCube', null);
+    const sceneCaptureAvailable = createShaderGraphOpticsUniformExpression(node, 'sceneCaptureAvailable', 'float', 'float', 0);
+    const planarReflectionMap = createShaderGraphOpticsUniformExpression(node, 'planarReflectionMap', 'sampler2D', 'sampler2D', null);
+    const planarReflectionAvailable = createShaderGraphOpticsUniformExpression(node, 'planarReflectionAvailable', 'float', 'float', 0);
+    const planarReflectionMatrix = createShaderGraphOpticsUniformExpression(node, 'planarReflectionMatrix', 'mat4', 'mat4', createIdentityMatrix4Elements());
+    const sceneColor = createShaderGraphOpticsUniformExpression(node, 'sceneColor', 'sampler2D', 'sampler2D', null);
+    const sceneColorAvailable = createShaderGraphOpticsUniformExpression(node, 'sceneColorAvailable', 'float', 'float', 0);
+    const sceneColorSize = createShaderGraphOpticsUniformExpression(node, 'sceneColorSize', 'vec2', 'vec2', [1, 1]);
+    if (!baseColor || !reflectionTint || !refractionTint || !reflection || !refraction || !roughness || !ior || !fresnelHardness) return null;
+
+    const source = normalizeOpticsSourceMode(node.source);
+    const reflectionMode = normalizeOpticsReflectionMode(node.reflectionMode);
+    const worldNormalCode = linkedNormal
+        ? `normalize( ${linkedNormal.code} )`
+        : 'normalize( vShaderGraphWorldNormal )';
+    const code = `
+        shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
+            ${baseColor.code},
+            ${reflectionTint.code},
+            ${refractionTint.code},
+            ${reflection.code},
+            ${refraction.code},
+            ${roughness.code},
+            ${ior.code},
+            ${fresnelHardness.code},
+            ${worldNormalCode},
+            ${environmentMap.code},
+            ${environmentAvailable.code},
+            ${environmentFallback.code},
+            ${sceneCaptureMap.code},
+            ${sceneCaptureAvailable.code},
+            ${planarReflectionMap.code},
+            ${planarReflectionAvailable.code},
+            ${planarReflectionMatrix.code},
+            ${sceneColor.code},
+            ${sceneColorAvailable.code},
+            ${sceneColorSize.code}
+        )
+    `.replace(/\s+/g, ' ').trim();
+    const helperDeclaration = `
+vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
+    vec3 baseColor,
+    vec3 reflectionTint,
+    vec3 refractionTint,
+    float reflectionStrengthInput,
+    float refractionStrengthInput,
+    float roughness,
+    float ior,
+    float fresnelHardness,
+    vec3 worldNormalInput,
+    sampler2D environmentMap,
+    float environmentAvailable,
+    vec3 environmentFallback,
+    samplerCube sceneCaptureMap,
+    float sceneCaptureAvailable,
+    sampler2D planarReflectionMap,
+    float planarReflectionAvailable,
+    mat4 planarReflectionMatrix,
+    sampler2D sceneColorMap,
+    float sceneColorAvailable,
+    vec2 sceneColorSize
+) {
+    vec3 layerResult = baseColor;
+    float reflectionStrengthInputClamped = clamp( reflectionStrengthInput, 0.0, 1.0 );
+    float refractionStrengthInputClamped = clamp( refractionStrengthInput, 0.0, 1.0 );
+    float roughnessClamped = clamp( roughness, 0.0, 1.0 );
+    vec3 opticsWorldNormal = normalize( length( worldNormalInput ) > 0.000001 ? worldNormalInput : vShaderGraphWorldNormal );
+    vec3 opticsViewDir = normalize( cameraPosition - vShaderGraphWorldPosition );
+    float opticsFresnel = shaderGraphOpticsFresnel( ior, fresnelHardness, opticsWorldNormal, opticsViewDir );
+
+    if ( reflectionStrengthInputClamped > 0.0001 ) {
+        if ( ${source === 'Scene Capture' && reflectionMode === 'Planar' ? 'true' : 'false'} ) {
+            float planarMask = 0.0;
+            float planarDistortion = mix( 0.0, 0.08, reflectionStrengthInputClamped ) * mix( 1.0, 0.35, roughnessClamped );
+            vec2 planarOffset = opticsWorldNormal.xy * planarDistortion;
+            vec3 planarColor = shaderGraphOpticsPlanarColor( planarReflectionMap, planarReflectionAvailable, planarReflectionMatrix, vShaderGraphWorldPosition, planarOffset, planarMask );
+            if ( planarMask > 0.0 ) {
+                float reflectionCenterBias = mix( 0.45, 0.85, reflectionStrengthInputClamped );
+                float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ) * planarMask * mix( 1.0, 0.4, roughnessClamped ), 0.0, 1.0 );
+                layerResult = mix( layerResult, planarColor * reflectionTint, reflectionStrength );
+            }
+        } else {
+            vec3 reflectionDir = reflect( -opticsViewDir, opticsWorldNormal );
+            vec3 reflectionColor = ${source === 'Scene Capture'
+                ? 'shaderGraphOpticsSceneCaptureColor( environmentMap, environmentAvailable, environmentFallback, sceneCaptureMap, sceneCaptureAvailable, reflectionDir )'
+                : 'shaderGraphOpticsEnvironmentColor( environmentMap, environmentAvailable, environmentFallback, reflectionDir )'} * reflectionTint;
+            float reflectionCenterBias = mix( 0.28, 0.58, reflectionStrengthInputClamped );
+            float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ) * mix( 1.0, 0.4, roughnessClamped ), 0.0, 1.0 );
+            layerResult = mix( layerResult, reflectionColor, reflectionStrength );
+        }
+    }
+
+    if ( refractionStrengthInputClamped > 0.0001 ) {
+        float safeIor = max( ior, 1.0001 );
+        vec3 refractionDir = refract( -opticsViewDir, opticsWorldNormal, 1.0 / safeIor );
+        if ( length( refractionDir ) < 0.0001 ) refractionDir = -opticsViewDir;
+        float sceneMask = 0.0;
+        float refractionOffsetAmount = mix( 0.01, 0.08, clamp( ( safeIor - 1.0 ) / 3.0, 0.0, 1.0 ) ) * refractionStrengthInputClamped * mix( 0.7, 1.15, roughnessClamped );
+        vec2 sceneUv = gl_FragCoord.xy / max( sceneColorSize, vec2( 1.0 ) );
+        vec3 sceneColor = shaderGraphOpticsSceneColor( sceneColorMap, sceneColorAvailable, sceneColorSize, sceneUv + opticsWorldNormal.xy * refractionOffsetAmount, sceneMask );
+        vec3 refractionColor = mix(
+            ${source === 'Scene Capture'
+                ? 'shaderGraphOpticsSceneCaptureColor( environmentMap, environmentAvailable, environmentFallback, sceneCaptureMap, sceneCaptureAvailable, refractionDir )'
+                : 'shaderGraphOpticsEnvironmentColor( environmentMap, environmentAvailable, environmentFallback, refractionDir )'},
+            sceneColor,
+            sceneMask
+        ) * refractionTint;
+        layerResult = mix( layerResult, refractionColor, refractionStrengthInputClamped );
+    }
+
+    return layerResult;
+}`.trim();
+
+    return {
+        glslType: 'vec3',
+        code,
+        uniforms: mergeShaderGraphGpuUniforms(
+            baseColor,
+            reflectionTint,
+            refractionTint,
+            reflection,
+            refraction,
+            roughness,
+            linkedNormal,
+            ior,
+            fresnelHardness,
+            environmentMap,
+            environmentAvailable,
+            environmentFallback,
+            sceneCaptureMap,
+            sceneCaptureAvailable,
+            planarReflectionMap,
+            planarReflectionAvailable,
+            planarReflectionMatrix,
+            sceneColor,
+            sceneColorAvailable,
+            sceneColorSize
+        ),
+        helpers: mergeShaderGraphGpuHelpers(
+            baseColor,
+            reflectionTint,
+            refractionTint,
+            reflection,
+            refraction,
+            roughness,
+            linkedNormal,
+            ior,
+            fresnelHardness,
+            { helpers: ['geometryData'] }
+        ),
+        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+            baseColor,
+            reflectionTint,
+            refractionTint,
+            reflection,
+            refraction,
+            roughness,
+            linkedNormal,
+            ior,
+            fresnelHardness,
+            { helperDeclarations: [createShaderGraphOpticsHelperDeclaration(), helperDeclaration] }
+        ),
+        usesUv: mergeShaderGraphGpuUsesUv(baseColor, reflectionTint, refractionTint, reflection, refraction, roughness, linkedNormal, sceneColor, sceneColorSize)
+    };
 }
 
 function formatGlslFloat(value, fallback = 0) {
@@ -4675,7 +5086,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             if (link) {
                 const sourceNode = context.nodesById.get(link.from);
                 const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
+                if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
                     expression = socket === 'Value'
                         ? createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id)
                         : createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
@@ -5092,7 +5503,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
             const rampSourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
             if (rampSourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, rampSourceNode)) return null;
         }
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -5106,7 +5517,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         if (!surfaceLink) return null;
         const sourceNode = context.nodesById.get(surfaceLink.from);
         const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
-        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'mixShader')) {
+        if (sourceNode && (sourceType === 'principledBsdf' || sourceType === 'opticsBsdf' || sourceType === 'mixShader')) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
             else if (outputKey === 'baseColor') expression = createShaderGraphGpuSurfacePreviewExpression(context, sourceNode.id);
             else expression = createShaderGraphGpuSurfaceComponentExpression(context, sourceNode.id, outputKey);
@@ -5192,12 +5603,13 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
 
 function createShaderGraphGpuUniformDeclarations(program) {
     return (program.uniforms || [])
-        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'mat4' || uniform.type === 'sampler2D')
+        .filter((uniform) => uniform.type === 'float' || uniform.type === 'color3' || uniform.type === 'vec2' || uniform.type === 'vec3' || uniform.type === 'mat4' || uniform.type === 'sampler2D' || uniform.type === 'samplerCube')
         .map((uniform) => {
             if (uniform.type === 'color3') return `uniform vec3 ${uniform.name};`;
             if (uniform.type === 'vec2') return `uniform vec2 ${uniform.name};`;
             if (uniform.type === 'vec3') return `uniform vec3 ${uniform.name};`;
             if (uniform.type === 'mat4') return `uniform mat4 ${uniform.name};`;
+            if (uniform.type === 'samplerCube') return `uniform samplerCube ${uniform.name};`;
             if (uniform.type === 'sampler2D') return `uniform sampler2D ${uniform.name};`;
             return `uniform float ${uniform.name};`;
         })
@@ -5573,13 +5985,17 @@ function resolveShaderGraphObjectInfoColor(object) {
     return parseColorValue('#ffffff');
 }
 
-function setShaderGraphProgramUniformValue(material, shader, uniformName, nextValue, renderer = null, programHandle = null) {
+function setShaderGraphProgramUniformValue(material, shader, uniformName, nextValue, renderer = null, programHandle = null, uniformType = '') {
     if (shader && shader.uniforms) {
         if (!shader.uniforms[uniformName]) shader.uniforms[uniformName] = { value: nextValue };
         else shader.uniforms[uniformName].value = nextValue;
     }
     if (renderer && typeof renderer.getContext === 'function' && programHandle && typeof programHandle.getUniforms === 'function') {
-        programHandle.getUniforms().setValue(renderer.getContext(), uniformName, nextValue);
+        const textures = renderer.textures || renderer._textures || null;
+        const isSamplerUniform = uniformType === 'sampler2D' || uniformType === 'samplerCube';
+        if (!isSamplerUniform || textures) {
+            programHandle.getUniforms().setValue(renderer.getContext(), uniformName, nextValue, textures || undefined);
+        }
     } else if (renderer && renderer.properties && typeof renderer.properties.get === 'function') {
         const materialProperties = renderer.properties.get(material);
         if (materialProperties && materialProperties.uniforms) {
@@ -5626,7 +6042,7 @@ export function updateMaterialShaderGraphObjectInfoUniforms(material, object = n
     objectInfoUniforms.forEach((uniform) => {
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
-        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
     });
 
     material.uniformsNeedUpdate = true;
@@ -5657,7 +6073,7 @@ export function updateMaterialShaderGraphCameraDataUniforms(material, camera = n
     cameraDataUniforms.forEach((uniform) => {
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
-        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
     });
 
     material.uniformsNeedUpdate = true;
@@ -5688,8 +6104,50 @@ export function updateMaterialShaderGraphVectorTransformUniforms(material, objec
             uniform.name,
             createShaderGraphGpuUniformValue({ ...uniform, value: nextValue }, options.THREE || null, { ...options, material }),
             renderer,
-            programHandle
+            programHandle,
+            uniform.type
         );
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+export function updateMaterialShaderGraphOpticsUniforms(material, object = null, camera = null, group = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const opticsUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'optics');
+    if (opticsUniforms.length === 0) return false;
+
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const engine = options.engine || null;
+    const globalUniforms = engine && engine.globalUniforms ? engine.globalUniforms : null;
+    const sceneCaptureRuntime = object && object.userData ? object.userData._layerOpticsSceneCaptureRuntime : null;
+    const planarRuntime = object && object.userData ? object.userData._layerOpticsPlanarCaptureRuntime : null;
+    const valuesByKey = {
+        environmentMap: engine && typeof engine._getLayerEnvironmentTexture === 'function'
+            ? engine._getLayerEnvironmentTexture()
+            : null,
+        environmentAvailable: engine && typeof engine._getLayerEnvironmentTexture === 'function' && engine._getLayerEnvironmentTexture() ? 1 : 0,
+        environmentFallback: engine && typeof engine._getLayerEnvironmentFallbackColor === 'function'
+            ? engine._getLayerEnvironmentFallbackColor()
+            : (options.THREE && typeof options.THREE.Color === 'function' ? new options.THREE.Color(0.2, 0.2, 0.2) : { r: 0.2, g: 0.2, b: 0.2 }),
+        sceneCaptureMap: sceneCaptureRuntime ? sceneCaptureRuntime.renderTarget && sceneCaptureRuntime.renderTarget.texture : null,
+        sceneCaptureAvailable: sceneCaptureRuntime && sceneCaptureRuntime.hasCapture ? 1 : 0,
+        planarReflectionMap: planarRuntime ? planarRuntime.renderTarget && planarRuntime.renderTarget.texture : null,
+        planarReflectionAvailable: planarRuntime && planarRuntime.hasCapture ? 1 : 0,
+        planarReflectionMatrix: planarRuntime ? planarRuntime.textureMatrix : (options.THREE && typeof options.THREE.Matrix4 === 'function' ? new options.THREE.Matrix4() : createIdentityMatrix4Elements()),
+        sceneColor: globalUniforms && globalUniforms.uLayerSceneColor ? globalUniforms.uLayerSceneColor.value : null,
+        sceneColorAvailable: globalUniforms && globalUniforms.uLayerSceneColorAvailable ? Number(globalUniforms.uLayerSceneColorAvailable.value) || 0 : 0,
+        sceneColorSize: globalUniforms && globalUniforms.uLayerSceneColorSize ? globalUniforms.uLayerSceneColorSize.value : (options.THREE && typeof options.THREE.Vector2 === 'function' ? new options.THREE.Vector2(1, 1) : { x: 1, y: 1 })
+    };
+
+    opticsUniforms.forEach((uniform) => {
+        const nextValue = valuesByKey[uniform.key];
+        if (nextValue === undefined) return;
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
     });
 
     material.uniformsNeedUpdate = true;
@@ -5717,7 +6175,7 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
     timeUniforms.forEach((uniform) => {
         const nextValue = valuesByKey[uniform.key];
         if (nextValue === undefined) return;
-        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle);
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
     });
 
     material.uniformsNeedUpdate = true;
@@ -5764,7 +6222,7 @@ export function updateMaterialShaderGraphVariableUniforms(material, object = nul
         setShaderGraphProgramUniformValue(material, shader, uniform.name, createShaderGraphGpuUniformValue({
             ...uniform,
             value: nextValue
-        }, options.THREE || null, { ...options, material }), renderer, programHandle);
+        }, options.THREE || null, { ...options, material }), renderer, programHandle, uniform.type);
     });
 
     material.uniformsNeedUpdate = true;
@@ -6230,6 +6688,20 @@ function getNodeUniformSpecs(node) {
             { key: 'roughness', type: 'float', value: Number.isFinite(Number(node.roughness)) ? Number(node.roughness) : 1 },
             { key: 'ior', type: 'float', value: Number.isFinite(Number(node.ior)) ? Number(node.ior) : 1.5 },
             { key: 'emission', type: 'color3', value: parseColorValue(node.emission, '#000000') },
+            { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
+            { key: 'ao', type: 'float', value: Number.isFinite(Number(node.ao)) ? Number(node.ao) : 1 }
+        ];
+    }
+    if (type === 'opticsBsdf') {
+        return [
+            { key: 'baseColor', type: 'color3', value: parseColorValue(node.baseColor, '#ffffff') },
+            { key: 'reflectionTint', type: 'color3', value: parseColorValue(node.reflectionTint, '#ffffff') },
+            { key: 'refractionTint', type: 'color3', value: parseColorValue(node.refractionTint, '#ffffff') },
+            { key: 'reflection', type: 'float', value: Number.isFinite(Number(node.reflection)) ? Number(node.reflection) : 0.5 },
+            { key: 'refraction', type: 'float', value: Number.isFinite(Number(node.refraction)) ? Number(node.refraction) : 0 },
+            { key: 'roughness', type: 'float', value: Number.isFinite(Number(node.roughness)) ? Number(node.roughness) : 0.1 },
+            { key: 'ior', type: 'float', value: Number.isFinite(Number(node.ior)) ? Number(node.ior) : 1.45 },
+            { key: 'fresnelHardness', type: 'float', value: Number.isFinite(Number(node.fresnelHardness)) ? Number(node.fresnelHardness) : 0.2 },
             { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
             { key: 'ao', type: 'float', value: Number.isFinite(Number(node.ao)) ? Number(node.ao) : 1 }
         ];
@@ -6848,6 +7320,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     const outputValues = compiledGraph.outputValues || {};
     const materialPatch = compiledGraph.materialPatch || buildMaterialPatch(outputValues, texturePaths, compiledGraph.surfaceInfo);
     const surfaceMode = materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit' ? 'unlit' : 'lit';
+    const opticsCaptureSettings = getMaterialShaderGraphOpticsCaptureSettings(compiledGraph.graph);
     const gpuProgram = getMaterialShaderGraphGpuProgramForMaterial(material, compiledGraph, options);
     const gpuHandledOutputs = getMaterialShaderGraphGpuHandledOutputKeys(gpuProgram);
     const gpuHandledMapProps = getMaterialShaderGraphGpuHandledMapProps(gpuProgram);
@@ -7009,6 +7482,8 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
 
     material.uniformsNeedUpdate = true;
     if (requiresMaterialProgramUpdate) material.needsUpdate = true;
+    material.userData._hasOpticsSceneCapture = !!opticsCaptureSettings.usesSceneCapture;
+    material.userData._hasOpticsRefraction = !!opticsCaptureSettings.usesRefraction;
     if (gpuProgram) applyMaterialShaderGraphGpuBackend(material, compiledGraph, { ...options, applyRevision });
     else clearMaterialShaderGraphGpuBackend(material);
     return texturePaths;

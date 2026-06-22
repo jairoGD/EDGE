@@ -47,9 +47,11 @@ import {
     clearMaterialShaderGraphGpuBackend,
     clearMaterialShaderGraphRuntimeUserData,
     createMaterialShaderGraphFromTexturePaths,
+    getMaterialShaderGraphOpticsCaptureSettings,
     getMaterialShaderGraphNativeTexturePaths,
     updateMaterialShaderGraphCameraDataUniforms,
     updateMaterialShaderGraphObjectInfoUniforms,
+    updateMaterialShaderGraphOpticsUniforms,
     updateMaterialShaderGraphTimeUniforms,
     updateMaterialShaderGraphVectorTransformUniforms,
     updateMaterialShaderGraphVariableUniforms,
@@ -111,6 +113,38 @@ function flattenLegacyTextureLayerNodes(nodes, out = []) {
             flattenLegacyTextureLayerNodes(node.children, out);
         }
     });
+    return out;
+}
+
+function flattenTextureLayerTree(nodes, options = {}, out = [], parentPathArray = []) {
+    if (!Array.isArray(nodes)) return out;
+    const includeFolders = options.includeFolders !== false;
+    const includeLayers = options.includeLayers !== false;
+    const includeCollapsedChildren = options.includeCollapsedChildren === true;
+
+    nodes.forEach((node, index) => {
+        if (!node || typeof node !== 'object') return;
+        const pathArray = [...parentPathArray, index];
+        const path = pathArray.join('.');
+        const isFolder = !!(node.isFolder || Array.isArray(node.children));
+        if ((isFolder && includeFolders) || (!isFolder && includeLayers)) {
+            out.push({
+                node,
+                path,
+                pathArray,
+                parentPath: parentPathArray.join('.'),
+                parentPathArray: [...parentPathArray],
+                depth: parentPathArray.length,
+                isFolder
+            });
+        }
+        const children = Array.isArray(node.children) ? node.children : [];
+        const isCollapsed = node.collapsed === true;
+        if (children.length > 0 && (!isCollapsed || includeCollapsedChildren)) {
+            flattenTextureLayerTree(children, options, out, pathArray);
+        }
+    });
+
     return out;
 }
 
@@ -3832,7 +3866,7 @@ export class Engine {
     }
 
     _getMaterialLayerOpticsSceneCaptureSettings(material) {
-        return {
+        const settings = {
             usesSceneCapture: false,
             usesCubeCapture: false,
             usesPlanarCapture: false,
@@ -3868,8 +3902,23 @@ export class Engine {
             resolution = Math.max(resolution, this._getLayerOpticsSceneResolution(layer));
             updateMode = Math.min(updateMode, this._getLayerOpticsSceneUpdateMode(layer));
         }
+        settings.usesSceneCapture = usesSceneCapture;
+        settings.usesCubeCapture = usesCubeCapture;
+        settings.usesPlanarCapture = usesPlanarCapture;
+        settings.resolution = resolution;
+        settings.updateMode = updateMode;
 
-        return { usesSceneCapture, usesCubeCapture, usesPlanarCapture, resolution, updateMode };
+        const shaderGraph = material && material.userData ? material.userData.shaderGraph : null;
+        if (shaderGraph) {
+            const shaderGraphSettings = getMaterialShaderGraphOpticsCaptureSettings(shaderGraph);
+            settings.usesSceneCapture = settings.usesSceneCapture || shaderGraphSettings.usesSceneCapture;
+            settings.usesCubeCapture = settings.usesCubeCapture || shaderGraphSettings.usesCubeCapture;
+            settings.usesPlanarCapture = settings.usesPlanarCapture || shaderGraphSettings.usesPlanarCapture;
+            settings.resolution = Math.max(settings.resolution, shaderGraphSettings.resolution || 128);
+            settings.updateMode = Math.min(settings.updateMode, Number.isFinite(shaderGraphSettings.updateMode) ? shaderGraphSettings.updateMode : 1);
+        }
+
+        return settings;
     }
 
     _ensureLayerOpticsSceneCaptureBinding(node) {
@@ -6297,6 +6346,9 @@ export class Engine {
 
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
+        this._updateLayerDepthFactorUniformsForFrame();
+        this._updateLayerSceneColorUniformsForFrame();
+        this._updateLayerOpticsSceneCaptureUniformsForFrame();
         this.renderer.clear();
         this._renderMainScene();
 
@@ -10791,6 +10843,7 @@ export class Engine {
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
             updateMaterialShaderGraphVectorTransformUniforms(material, node, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphOpticsUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
             updateMaterialShaderGraphVariableUniforms(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             if (previousOnBeforeMaterialDraw) {
                 previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);

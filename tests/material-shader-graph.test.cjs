@@ -3638,6 +3638,246 @@ test('MaterialShaderGraph compiles Mix Shader overlay mode into GPU expressions'
     assert.match(program.expressions.roughness.code, /step\( 0\.5,/);
 });
 
+test('MaterialShaderGraph compiles Optics BSDF with scene capture, planar reflection, and refraction', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'optics',
+                type: 'opticsBsdf',
+                inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'],
+                outputs: ['BSDF'],
+                baseColor: '#808080',
+                reflectionTint: '#ffffff',
+                refractionTint: '#88ccff',
+                reflection: 0.7,
+                refraction: 0.4,
+                roughness: 0.2,
+                ior: 1.45,
+                fresnelHardness: 0.3,
+                alpha: 1,
+                ao: 1,
+                source: 'Scene Capture',
+                reflectionMode: 'Planar',
+                sceneResolution: '256',
+                sceneUpdateMode: 'Realtime'
+            }
+        ],
+        links: [
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.equal(program.surfaceMode, 'lit');
+    assert.match(program.expressions.baseColor.code, /shaderGraphOpticsBaseColor_optics/);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'sceneCaptureMap' && uniform.shaderGraphSource === 'optics'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'planarReflectionMatrix' && uniform.shaderGraphSource === 'optics'), true);
+    assert.equal(program.helperDeclarations.some((declaration) => /shaderGraphOpticsSceneCaptureColor/.test(declaration)), true);
+    assert.equal(program.helperDeclarations.some((declaration) => /shaderGraphOpticsPlanarColor/.test(declaration)), true);
+});
+
+test('MaterialShaderGraph reports optics capture requirements from optics shader nodes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'optics',
+                type: 'opticsBsdf',
+                inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'],
+                outputs: ['BSDF'],
+                reflection: 0.8,
+                refraction: 0.5,
+                source: 'Scene Capture',
+                reflectionMode: 'Local',
+                sceneResolution: '512',
+                sceneUpdateMode: 'On Move'
+            }
+        ],
+        links: [
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const settings = mod.getMaterialShaderGraphOpticsCaptureSettings(graph);
+
+    assert.deepEqual(settings, {
+        usesSceneCapture: true,
+        usesCubeCapture: true,
+        usesPlanarCapture: false,
+        usesRefraction: true,
+        resolution: 512,
+        updateMode: 1
+    });
+});
+
+test('MaterialShaderGraph updates optics runtime uniforms from engine captures', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'optics',
+                type: 'opticsBsdf',
+                inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'],
+                outputs: ['BSDF'],
+                reflection: 0.8,
+                refraction: 0.5,
+                source: 'Scene Capture',
+                reflectionMode: 'Planar'
+            }
+        ],
+        links: [
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const planarMatrix = { elements: [
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+    ] };
+    const object = {
+        userData: {
+            _layerOpticsSceneCaptureRuntime: { renderTarget: { texture: { id: 'cubeTex' } }, hasCapture: true },
+            _layerOpticsPlanarCaptureRuntime: { renderTarget: { texture: { id: 'planarTex' } }, textureMatrix: planarMatrix, hasCapture: true }
+        }
+    };
+    const engine = {
+        globalUniforms: {
+            uLayerSceneColor: { value: { id: 'sceneColorTex' } },
+            uLayerSceneColorAvailable: { value: 1 },
+            uLayerSceneColorSize: { value: { x: 640, y: 360 } }
+        },
+        _getLayerEnvironmentTexture: () => ({ id: 'envTex' }),
+        _getLayerEnvironmentFallbackColor: () => ({ r: 0.1, g: 0.2, b: 0.3 })
+    };
+
+    const changed = mod.updateMaterialShaderGraphOpticsUniforms(material, object, null, null, null, null, { engine });
+
+    const opticsUniforms = Object.fromEntries(program.uniforms.filter((uniform) => uniform.shaderGraphSource === 'optics').map((uniform) => [uniform.key, uniform.name]));
+    assert.equal(changed, true);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[opticsUniforms.environmentMap].value.id, 'envTex');
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[opticsUniforms.sceneCaptureMap].value.id, 'cubeTex');
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[opticsUniforms.planarReflectionMap].value.id, 'planarTex');
+    assert.deepEqual(material.userData._compiledShaderGraphGpuShader.uniforms[opticsUniforms.planarReflectionMatrix].value, planarMatrix);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms[opticsUniforms.sceneColor].value.id, 'sceneColorTex');
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialShaderGraph uploads optics sampler uniforms with renderer texture manager', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'optics',
+                type: 'opticsBsdf',
+                inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'],
+                outputs: ['BSDF'],
+                reflection: 1,
+                refraction: 0.35,
+                source: 'Scene Capture',
+                reflectionMode: 'Planar'
+            }
+        ],
+        links: [
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const rendererTextureManager = {
+        allocateTextureUnit() { return 0; },
+        setTexture2D() {},
+        setTextureCube() {},
+        isReversedDepthBuffer() { return false; }
+    };
+    const uniformCalls = [];
+    const renderer = {
+        textures: rendererTextureManager,
+        getContext() { return { SAMPLER_2D_SHADOW: 0 }; }
+    };
+    const programHandle = {
+        getUniforms() {
+            return {
+                setValue(gl, name, value, textures) {
+                    uniformCalls.push({ gl, name, value, textures });
+                }
+            };
+        }
+    };
+    const object = {
+        userData: {
+            _layerOpticsSceneCaptureRuntime: { renderTarget: { texture: { id: 'cubeTex', isCubeTexture: true } }, hasCapture: true },
+            _layerOpticsPlanarCaptureRuntime: { renderTarget: { texture: { id: 'planarTex', isTexture: true } }, textureMatrix: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }, hasCapture: true }
+        }
+    };
+    const engine = {
+        globalUniforms: {
+            uLayerSceneColor: { value: { id: 'sceneColorTex', isTexture: true } },
+            uLayerSceneColorAvailable: { value: 1 },
+            uLayerSceneColorSize: { value: { x: 320, y: 180 } }
+        },
+        _getLayerEnvironmentTexture: () => ({ id: 'envTex', isTexture: true }),
+        _getLayerEnvironmentFallbackColor: () => ({ r: 0.1, g: 0.2, b: 0.3 })
+    };
+
+    mod.updateMaterialShaderGraphOpticsUniforms(material, object, null, null, renderer, programHandle, { engine });
+
+    const opticsSamplerNames = new Set(
+        program.uniforms
+            .filter((uniform) => uniform.shaderGraphSource === 'optics' && (uniform.type === 'sampler2D' || uniform.type === 'samplerCube'))
+            .map((uniform) => uniform.name)
+    );
+
+    assert.ok(opticsSamplerNames.size > 0);
+    opticsSamplerNames.forEach((uniformName) => {
+        const call = uniformCalls.find((entry) => entry.name === uniformName);
+        assert.ok(call, `expected direct upload call for ${uniformName}`);
+        assert.equal(call.textures, rendererTextureManager);
+    });
+});
+
 test('MaterialShaderGraph compiles Flipbook with runtime time uniform updates', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
