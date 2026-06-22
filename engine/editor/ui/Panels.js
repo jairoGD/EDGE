@@ -3847,8 +3847,11 @@ function createShaderEditorPanelContent(container, panel) {
         if (beforeGraph) pushHistorySnapshot(`Shader: Edit ${control.label || control.key}`, beforeGraph);
         if (render) renderGraph();
         else renderLinks();
+        const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
+        const requiresFullGraphApply = normalizedNodeType === 'normalMap' || normalizedNodeType === 'bump';
         queueShaderGraphPreviewApply({
             autoSave: true,
+            fullGraph: requiresFullGraphApply,
             patch: { nodeId: node.id, key: control.key, value }
         });
         return true;

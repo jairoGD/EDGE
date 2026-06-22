@@ -7022,6 +7022,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
     const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
     if (outputValuesRequireFullMaterialApply(outputValues)) return false;
+    let requiresUniformRefresh = false;
 
     setMaterialGraphDefaults(material, THREERef);
 
@@ -7039,9 +7040,11 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
         material.metalness = clamp01(materialPatch.scalars.metalness, material.metalness);
     }
     if (materialPatch.vectors && materialPatch.vectors.normalScale && 'normalScale' in material) {
+        requiresUniformRefresh = true;
         setMaterialVector2Property(material, 'normalScale', materialPatch.vectors.normalScale[0], materialPatch.vectors.normalScale[1], THREERef);
     }
     if ('bumpScale' in materialPatch.scalars && 'bumpScale' in material) {
+        requiresUniformRefresh = true;
         material.bumpScale = Math.max(0, Number(materialPatch.scalars.bumpScale) || 0);
     }
     if ('opacity' in materialPatch.scalars && outputValues.alpha && outputValues.alpha.kind === 'float' && 'opacity' in material) {
@@ -7059,7 +7062,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
         applyNativeUnlitMaterialSurface(material, outputValues.baseColor || null, THREERef);
     }
 
-    if (markNeedsUpdate) material.needsUpdate = true;
+    if (markNeedsUpdate || requiresUniformRefresh) material.needsUpdate = true;
     material.uniformsNeedUpdate = true;
     return true;
 }
@@ -7471,9 +7474,11 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     }
     if (materialPatch.vectors && materialPatch.vectors.normalScale && 'normalScale' in material) {
         setMaterialVector2Property(material, 'normalScale', materialPatch.vectors.normalScale[0], materialPatch.vectors.normalScale[1], THREERef);
+        requiresMaterialProgramUpdate = true;
     }
     if ('bumpScale' in materialPatch.scalars && 'bumpScale' in material) {
         material.bumpScale = Math.max(0, Number(materialPatch.scalars.bumpScale) || 0);
+        requiresMaterialProgramUpdate = true;
     }
     const previousTransparent = material.transparent;
     if ('opacity' in materialPatch.scalars && outputValues.alpha && outputValues.alpha.kind === 'float' && 'opacity' in material) {

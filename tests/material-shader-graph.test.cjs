@@ -3970,6 +3970,63 @@ test('MaterialShaderGraph shader surfaces stay opaque by default without explici
     assert.equal(program.expressions.alpha.code, '1.0');
 });
 
+test('MaterialShaderGraph marks native normal strength changes for immediate refresh', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'image', type: 'imageTexture', path: 'textures/normal.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            { id: 'normalMap', type: 'normalMap', inputs: ['Color', 'Strength'], outputs: ['Normal'], strength: 0.25, space: 'Tangent' },
+            { id: 'bsdf', type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] }
+        ],
+        links: [
+            { from: 'image', fromSocket: 'Color', to: 'normalMap', toSocket: 'Color' },
+            { from: 'normalMap', fromSocket: 'Normal', to: 'bsdf', toSocket: 'Normal' },
+            { from: 'bsdf', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        normalScale: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } },
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+
+    const runtime = mod.getMaterialGraphRuntime(material, {
+        loadTexture(pathValue) {
+            return { isTexture: true, path: pathValue };
+        }
+    });
+
+    runtime.apply({
+        loadTexture(pathValue) {
+            return { isTexture: true, path: pathValue };
+        }
+    });
+
+    material.needsUpdate = false;
+    material.uniformsNeedUpdate = false;
+
+    runtime.patchNodeValue('normalMap', 'strength', 0.8);
+    runtime.apply({
+        loadTexture(pathValue) {
+            return { isTexture: true, path: pathValue };
+        }
+    });
+
+    assert.equal(material.normalScale.x, 0.8);
+    assert.equal(material.normalScale.y, 0.8);
+    assert.equal(material.needsUpdate, true);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
 test('MaterialShaderGraph compiles Flipbook with runtime time uniform updates', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
