@@ -3623,6 +3623,11 @@ function createShaderGraphGpuSurfaceAlphaMaskExpression(context, nodeId) {
             const explicitAlpha = createShaderGraphGpuSurfaceComponentExpression(context, nodeId, 'alpha');
             if (explicitAlpha) return explicitAlpha;
         }
+        return {
+            glslType: 'float',
+            code: '1.0',
+            uniforms: []
+        };
     }
     return (
         coerceShaderGraphGpuExpression(createShaderGraphGpuSurfacePreviewExpression(context, nodeId), 'float')
@@ -4080,7 +4085,7 @@ function createShaderGraphOpticsBaseColorExpression(context, node) {
     const reflectionMode = normalizeOpticsReflectionMode(node.reflectionMode);
     const worldNormalCode = linkedNormal
         ? `normalize( ${linkedNormal.code} )`
-        : 'normalize( vShaderGraphWorldNormal )';
+        : 'normalize( inverseTransformDirection( normal, viewMatrix ) )';
     const code = `
         shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
             ${baseColor.code},
@@ -4131,7 +4136,6 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
     vec3 layerResult = baseColor;
     float reflectionStrengthInputClamped = clamp( reflectionStrengthInput, 0.0, 1.0 );
     float refractionStrengthInputClamped = clamp( refractionStrengthInput, 0.0, 1.0 );
-    float roughnessClamped = clamp( roughness, 0.0, 1.0 );
     vec3 opticsWorldNormal = normalize( length( worldNormalInput ) > 0.000001 ? worldNormalInput : vShaderGraphWorldNormal );
     vec3 opticsViewDir = normalize( cameraPosition - vShaderGraphWorldPosition );
     float opticsFresnel = shaderGraphOpticsFresnel( ior, fresnelHardness, opticsWorldNormal, opticsViewDir );
@@ -4139,12 +4143,12 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
     if ( reflectionStrengthInputClamped > 0.0001 ) {
         if ( ${source === 'Scene Capture' && reflectionMode === 'Planar' ? 'true' : 'false'} ) {
             float planarMask = 0.0;
-            float planarDistortion = mix( 0.0, 0.08, reflectionStrengthInputClamped ) * mix( 1.0, 0.35, roughnessClamped );
+            float planarDistortion = mix( 0.0, 0.08, reflectionStrengthInputClamped );
             vec2 planarOffset = opticsWorldNormal.xy * planarDistortion;
             vec3 planarColor = shaderGraphOpticsPlanarColor( planarReflectionMap, planarReflectionAvailable, planarReflectionMatrix, vShaderGraphWorldPosition, planarOffset, planarMask );
             if ( planarMask > 0.0 ) {
                 float reflectionCenterBias = mix( 0.45, 0.85, reflectionStrengthInputClamped );
-                float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ) * planarMask * mix( 1.0, 0.4, roughnessClamped ), 0.0, 1.0 );
+                float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ) * planarMask, 0.0, 1.0 );
                 layerResult = mix( layerResult, planarColor * reflectionTint, reflectionStrength );
             }
         } else {
@@ -4153,7 +4157,7 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
                 ? 'shaderGraphOpticsSceneCaptureColor( environmentMap, environmentAvailable, environmentFallback, sceneCaptureMap, sceneCaptureAvailable, reflectionDir )'
                 : 'shaderGraphOpticsEnvironmentColor( environmentMap, environmentAvailable, environmentFallback, reflectionDir )'} * reflectionTint;
             float reflectionCenterBias = mix( 0.28, 0.58, reflectionStrengthInputClamped );
-            float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ) * mix( 1.0, 0.4, roughnessClamped ), 0.0, 1.0 );
+            float reflectionStrength = clamp( reflectionStrengthInputClamped * mix( reflectionCenterBias, 1.0, opticsFresnel ), 0.0, 1.0 );
             layerResult = mix( layerResult, reflectionColor, reflectionStrength );
         }
     }
@@ -4163,7 +4167,7 @@ vec3 shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
         vec3 refractionDir = refract( -opticsViewDir, opticsWorldNormal, 1.0 / safeIor );
         if ( length( refractionDir ) < 0.0001 ) refractionDir = -opticsViewDir;
         float sceneMask = 0.0;
-        float refractionOffsetAmount = mix( 0.01, 0.08, clamp( ( safeIor - 1.0 ) / 3.0, 0.0, 1.0 ) ) * refractionStrengthInputClamped * mix( 0.7, 1.15, roughnessClamped );
+        float refractionOffsetAmount = mix( 0.01, 0.08, clamp( ( safeIor - 1.0 ) / 3.0, 0.0, 1.0 ) ) * refractionStrengthInputClamped;
         vec2 sceneUv = gl_FragCoord.xy / max( sceneColorSize, vec2( 1.0 ) );
         vec3 sceneColor = shaderGraphOpticsSceneColor( sceneColorMap, sceneColorAvailable, sceneColorSize, sceneUv + opticsWorldNormal.xy * refractionOffsetAmount, sceneMask );
         vec3 refractionColor = mix(
@@ -5854,10 +5858,18 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
 
     const baseColor = program.expressions.baseColor;
     if (baseColor && baseColor.glslType === 'vec3') {
-        shader.fragmentShader = shader.fragmentShader.replace(
-            'vec4 diffuseColor = vec4( diffuse, opacity );',
-            `vec4 diffuseColor = vec4( ${baseColor.code}, opacity );`
-        );
+        if (shader.fragmentShader.includes('#include <normal_fragment_maps>')) {
+            shader.fragmentShader = injectAfterInclude(
+                shader.fragmentShader,
+                'normal_fragment_maps',
+                `diffuseColor.rgb = ${baseColor.code};`
+            );
+        } else {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'vec4 diffuseColor = vec4( diffuse, opacity );',
+                `vec4 diffuseColor = vec4( ${baseColor.code}, opacity );`
+            );
+        }
     }
 
     const roughness = program.expressions.roughness;

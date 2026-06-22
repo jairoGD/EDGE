@@ -3878,6 +3878,95 @@ test('MaterialShaderGraph uploads optics sampler uniforms with renderer texture 
     });
 });
 
+test('MaterialShaderGraph optics uses native normal pipeline and keeps reflection/refraction texture inputs on GPU', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'base', type: 'rgb', color: '#808080', outputs: ['Color'] },
+            { id: 'normal-image', type: 'imageTexture', path: 'textures/normal.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            { id: 'normal-map', type: 'normalMap', inputs: ['Color', 'Strength'], outputs: ['Normal'], strength: 0.75, space: 'Tangent' },
+            { id: 'reflection-image', type: 'imageTexture', path: 'textures/reflection-mask.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            { id: 'refraction-image', type: 'imageTexture', path: 'textures/refraction-mask.png', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            {
+                id: 'optics',
+                type: 'opticsBsdf',
+                inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'],
+                outputs: ['BSDF'],
+                reflection: 0.5,
+                refraction: 0.3,
+                source: 'Scene Capture',
+                reflectionMode: 'Planar'
+            }
+        ],
+        links: [
+            { from: 'base', fromSocket: 'Color', to: 'optics', toSocket: 'Base Color' },
+            { from: 'normal-image', fromSocket: 'Color', to: 'normal-map', toSocket: 'Color' },
+            { from: 'normal-map', fromSocket: 'Normal', to: 'optics', toSocket: 'Normal' },
+            { from: 'reflection-image', fromSocket: 'Color', to: 'optics', toSocket: 'Reflection' },
+            { from: 'refraction-image', fromSocket: 'Color', to: 'optics', toSocket: 'Refraction' },
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        userData: { shaderGraph: graph },
+        color: makeTestColor(1, 1, 1),
+        normalScale: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } },
+        normalMap: null,
+        bumpMap: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+
+    const loadedTextures = new Map();
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(pathValue) {
+            const texture = { isTexture: true, path: pathValue };
+            loadedTextures.set(pathValue, texture);
+            return texture;
+        }
+    });
+
+    const reflectionSampler = program.uniforms.find((uniform) => uniform.nodeId === 'reflection-image' && uniform.key === 'path');
+    const refractionSampler = program.uniforms.find((uniform) => uniform.nodeId === 'refraction-image' && uniform.key === 'path');
+
+    assert.equal(material.normalMap, loadedTextures.get('textures/normal.png'));
+    assert.equal(material.normalScale.x, 0.75);
+    assert.equal(material.normalScale.y, 0.75);
+    assert.match(program.expressions.baseColor.code, /inverseTransformDirection\( normal, viewMatrix \)/);
+    assert.ok(reflectionSampler);
+    assert.ok(refractionSampler);
+    assert.ok(program.expressions.baseColor.code.includes(reflectionSampler.name));
+    assert.ok(program.expressions.baseColor.code.includes(refractionSampler.name));
+    assert.equal(program.expressions.baseColor.usesUv, true);
+});
+
+test('MaterialShaderGraph shader surfaces stay opaque by default without explicit alpha', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'optics', type: 'opticsBsdf', inputs: ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'], outputs: ['BSDF'] }
+        ],
+        links: [
+            { from: 'optics', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.ok(program.expressions.alpha);
+    assert.equal(program.expressions.alpha.code, '1.0');
+});
+
 test('MaterialShaderGraph compiles Flipbook with runtime time uniform updates', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
