@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=35';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=36';
 
 import {
     createWidget,
@@ -14,13 +14,14 @@ import {
     getWidgetLocalRect,
     getWidgetLocalRectFromOffsetXY,
     getWidgetOffsetXY,
+    normalizeGUIScaleMode,
     normalizeWidgetAnchor,
     normalizeWidgetPivot,
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=35';
+} from '../shared/GUIAsset.js?v=36';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -908,6 +909,10 @@ export class GUIManager {
         };
     }
 
+    getViewportScaleMode() {
+        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'constant-pixel-size');
+    }
+
     getRuntimeContainerRect() {
         const canvasRect = this.getCanvasRect();
 
@@ -947,19 +952,38 @@ export class GUIManager {
 
     getRuntimeLayoutSpace(rect = null) {
         const runtimeRect = rect || this.getRuntimeContainerRect();
-        const viewport = this.getViewportSize();
-        const layoutWidth = Math.max(1, Number(viewport?.width) || Number(runtimeRect?.width) || 1);
-        const layoutHeight = Math.max(1, Number(viewport?.height) || Number(runtimeRect?.height) || 1);
         const runtimeWidth = Math.max(1, Number(runtimeRect?.width) || 1);
         const runtimeHeight = Math.max(1, Number(runtimeRect?.height) || 1);
-        const scaleX = runtimeWidth / layoutWidth;
-        const scaleY = runtimeHeight / layoutHeight;
+        const viewport = this.getViewportSize();
+        const viewportScaleMode = this.getViewportScaleMode();
+        if (viewportScaleMode === 'scale-with-screen') {
+            const referenceWidth = Math.max(1, Number(viewport?.width) || runtimeWidth || 1);
+            const referenceHeight = Math.max(1, Number(viewport?.height) || runtimeHeight || 1);
+            const uniformScale = Math.max(0.0001, Math.min(runtimeWidth / referenceWidth, runtimeHeight / referenceHeight));
+            const layoutWidth = Math.max(1, runtimeWidth / uniformScale);
+            const layoutHeight = Math.max(1, runtimeHeight / uniformScale);
+            return {
+                runtimeRect,
+                layoutWidth,
+                layoutHeight,
+                scaleX: uniformScale,
+                scaleY: uniformScale,
+                frameLeft: Number(runtimeRect?.left) || 0,
+                frameTop: Number(runtimeRect?.top) || 0,
+                contentOffsetX: 0,
+                contentOffsetY: 0
+            };
+        }
         return {
             runtimeRect,
-            layoutWidth,
-            layoutHeight,
-            scaleX: Number.isFinite(scaleX) && scaleX > 0 ? scaleX : 1,
-            scaleY: Number.isFinite(scaleY) && scaleY > 0 ? scaleY : 1
+            layoutWidth: runtimeWidth,
+            layoutHeight: runtimeHeight,
+            scaleX: 1,
+            scaleY: 1,
+            frameLeft: Number(runtimeRect?.left) || 0,
+            frameTop: Number(runtimeRect?.top) || 0,
+            contentOffsetX: 0,
+            contentOffsetY: 0
         };
     }
 
@@ -967,17 +991,24 @@ export class GUIManager {
         if (!this.viewportFrame) return;
         const rect = this.getRuntimeContainerRect();
         const layout = this.getRuntimeLayoutSpace(rect);
-        this.viewportFrame.style.left = `${rect.left}px`;
-        this.viewportFrame.style.top = `${rect.top}px`;
+        this.viewportFrame.style.left = `${layout.frameLeft}px`;
+        this.viewportFrame.style.top = `${layout.frameTop}px`;
         this.viewportFrame.style.width = `${layout.layoutWidth}px`;
         this.viewportFrame.style.height = `${layout.layoutHeight}px`;
         this.viewportFrame.style.transformOrigin = 'top left';
         const scaleX = layout.scaleX;
         const scaleY = layout.scaleY;
-        if (Math.abs(scaleX - 1) < 0.000001 && Math.abs(scaleY - 1) < 0.000001) {
+        const translateX = Number(layout.contentOffsetX) || 0;
+        const translateY = Number(layout.contentOffsetY) || 0;
+        const hasTranslate = Math.abs(translateX) > 0.000001 || Math.abs(translateY) > 0.000001;
+        const hasScale = Math.abs(scaleX - 1) >= 0.000001 || Math.abs(scaleY - 1) >= 0.000001;
+        if (!hasTranslate && !hasScale) {
             this.viewportFrame.style.transform = 'none';
         } else {
-            this.viewportFrame.style.transform = `scale(${scaleX}, ${scaleY})`;
+            const transformParts = [];
+            if (hasTranslate) transformParts.push(`translate(${translateX}px, ${translateY}px)`);
+            if (hasScale) transformParts.push(`scale(${scaleX}, ${scaleY})`);
+            this.viewportFrame.style.transform = transformParts.join(' ');
         }
         return rect;
     }

@@ -5,6 +5,7 @@ export const GUI_ASSET_VERSION = 1;
 
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
+const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
 const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
@@ -154,6 +155,16 @@ export function normalizeWidgetPivot(pivot, fallback = DEFAULT_WIDGET_PIVOT) {
 export function normalizeWidgetMargin(margin, fallback = DEFAULT_WIDGET_MARGIN) {
     const safeFallback = normalizeVec(fallback, 4, DEFAULT_WIDGET_MARGIN, (entry, index) => clampNumber(entry, DEFAULT_WIDGET_MARGIN[index]));
     return normalizeVec(margin, 4, safeFallback, (entry, index) => clampNumber(entry, safeFallback[index]));
+}
+
+export function normalizeGUIScaleMode(value, fallback = 'constant-pixel-size') {
+    const fallbackValue = GUI_SCALE_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'constant-pixel-size';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (raw === 'screen' || raw === 'scale' || raw === 'scale-with-screen') return 'scale-with-screen';
+    if (raw === 'constant' || raw === 'constant-pixel' || raw === 'constant-pixel-size') return 'constant-pixel-size';
+    return GUI_SCALE_MODES.has(raw) ? raw : fallbackValue;
 }
 
 function normalizeGridLayoutConstraint(value, fallback = 'fixed-columns') {
@@ -2625,6 +2636,7 @@ export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, vi
             version: GUI_ASSET_VERSION,
             viewportWidth: clampNumber(viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1),
             viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
+            viewportScaleMode: 'constant-pixel-size',
             widgetTemplates: []
         },
         interfaces: [createInterface({ name: 'Main Interface', layer: 0 })]
@@ -2637,6 +2649,7 @@ export function sanitizeGUIAsset(raw) {
         : {};
     const viewportWidth = clampNumber(metadata.viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1);
     const viewportHeight = clampNumber(metadata.viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1);
+    const viewportScaleMode = normalizeGUIScaleMode(metadata.viewportScaleMode, 'constant-pixel-size');
     const inputInterfaces = Array.isArray(raw?.interfaces) ? raw.interfaces : [];
     const interfaces = inputInterfaces.length > 0
         ? inputInterfaces.map((guiInterface, index) => sanitizeInterface(guiInterface, index))
@@ -2668,6 +2681,7 @@ export function sanitizeGUIAsset(raw) {
             version: GUI_ASSET_VERSION,
             viewportWidth,
             viewportHeight,
+            viewportScaleMode,
             widgetTemplates
         },
         interfaces: dedupedInterfaces

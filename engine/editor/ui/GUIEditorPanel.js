@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=34';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -14,7 +14,7 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=35';
+} from '../../shared/GUIAsset.js?v=36';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
 const GUI_EDITOR_VERSION = 'v56';
@@ -39,6 +39,10 @@ const GRID_LAYOUT_CONSTRAINT_OPTIONS = [
     { value: 'fixed-columns', label: 'Fixed Columns' },
     { value: 'fixed-rows', label: 'Fixed Rows' },
     { value: 'flexible', label: 'Flexible' }
+];
+const GUI_VIEWPORT_SCALE_MODE_OPTIONS = [
+    { value: 'constant-pixel-size', label: 'Constant Pixel Size' },
+    { value: 'scale-with-screen', label: 'Scale With Screen' }
 ];
 const GRID_LAYOUT_AXIS_OPTIONS = [
     { value: 'horizontal', label: 'Horizontal' },
@@ -1659,6 +1663,10 @@ class GUIEditorPanelController {
         const selectedWidget = this.editor.getSelectedWidget();
         const selectedWidgetIds = this.getSelectedWidgetIds();
         const viewport = this.editor.getViewportSize();
+        const viewportScaleMode = this.editor.getViewportScaleMode();
+        const viewportScaleModeLabel = viewportScaleMode === 'scale-with-screen'
+            ? 'Scale With Screen'
+            : 'Constant Pixel Size';
         this.stageHeaderLeft.innerHTML = '';
         this.stageHeaderRight.innerHTML = '';
 
@@ -1667,6 +1675,7 @@ class GUIEditorPanelController {
             ? `Widgets selected: ${selectedWidgetIds.length}`
             : (selectedWidget ? `Widget: ${selectedWidget.name}` : 'No widget selected')));
         this.stageHeaderRight.appendChild(createElement('div', {}, `Viewport ${viewport.width}x${viewport.height}`));
+        this.stageHeaderRight.appendChild(createElement('div', {}, viewportScaleModeLabel));
         this.stageHeaderRight.appendChild(createElement('div', {}, `${this.editor.asset.interfaces.length} interface(s)`));
     }
 
@@ -5401,6 +5410,27 @@ class GUIEditorPanelController {
             this.inspectorContent.appendChild(createElement('div', { color: '#71819a' }, 'Open a project to edit the GUI.'));
             return;
         }
+        this.inspectorContent.appendChild(this.createInspectorTitle('Project GUI'));
+        const projectSection = this.createInspectorSectionCard('Viewport And Scaling', 'project-gui-viewport');
+        const projectViewport = this.editor.getViewportSize();
+        projectSection.body.appendChild(this.createSelectField(
+            'Scale Mode',
+            this.editor.getViewportScaleMode(),
+            GUI_VIEWPORT_SCALE_MODE_OPTIONS,
+            (value) => {
+                this.recordEditorMutation('GUI: Change Viewport Scale Mode', () => {
+                    this.editor.setViewportScaleMode(value, true);
+                });
+                this.renderAll();
+            }
+        ));
+        projectSection.body.appendChild(createElement('div', {
+            color: '#8fa1bc',
+            fontSize: '11px',
+            lineHeight: '1.45',
+            marginTop: '2px'
+        }, `Reference viewport: ${projectViewport.width}x${projectViewport.height}. Constant Pixel Size keeps widget size fixed; Scale With Screen scales the whole GUI uniformly from this reference.`));
+        this.inspectorContent.appendChild(projectSection.section);
         this.inspectorContent.appendChild(this.createInspectorTitle('Interface'));
         this.inspectorContent.appendChild(this.createTextField('Name', guiInterface.name, (value) => {
             this.recordEditorMutation('GUI: Rename Interface', () => {

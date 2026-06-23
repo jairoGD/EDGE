@@ -4,6 +4,7 @@
     "version": 1,
     "viewportWidth": 1280,
     "viewportHeight": 720,
+    "viewportScaleMode": "scale-with-screen",
     "widgetTemplates": []
   },
   "interfaces": [
@@ -20,14 +21,14 @@
           "parentId": null,
           "name": "Inventory Panel",
           "x": 24,
-          "y": 500,
+          "y": -220,
           "width": 520,
           "height": 180,
           "anchor": [
             0,
+            1,
             0,
-            0,
-            0
+            1
           ],
           "pivot": [
             0,
@@ -35,9 +36,9 @@
           ],
           "margin": [
             24,
-            500,
+            -220,
             -544,
-            -680
+            40
           ],
           "text": "",
           "visible": true,
@@ -89,10 +90,10 @@
         {
           "id": "inventory_title",
           "type": "label",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Inventory Title",
-          "x": 42,
-          "y": 514,
+          "x": 18,
+          "y": 14,
           "width": 250,
           "height": 28,
           "anchor": [
@@ -106,10 +107,10 @@
             0
           ],
           "margin": [
-            42,
-            514,
-            -292,
-            -542
+            18,
+            14,
+            -268,
+            -42
           ],
           "text": "INVENTORY SAMPLE",
           "visible": true,
@@ -145,10 +146,10 @@
         {
           "id": "inventory_hint",
           "type": "label",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Inventory Hint",
-          "x": 35,
-          "y": 604,
+          "x": 11,
+          "y": 104,
           "width": 470,
           "height": 50,
           "anchor": [
@@ -162,10 +163,10 @@
             0
           ],
           "margin": [
-            35,
-            604,
-            -505,
-            -654
+            11,
+            104,
+            -481,
+            -154
           ],
           "text": "Global stacks inventoryItems[]; each slot widget redraws itself on variable change.",
           "visible": true,
@@ -201,10 +202,10 @@
         {
           "id": "slot_0",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 1",
-          "x": 42,
-          "y": 552,
+          "x": 18,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -218,10 +219,10 @@
             0
           ],
           "margin": [
-            42,
-            552,
-            -98,
-            -608
+            18,
+            52,
+            -74,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -406,10 +407,10 @@
         {
           "id": "slot_1",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 2",
-          "x": 111,
-          "y": 552,
+          "x": 87,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -423,10 +424,10 @@
             0
           ],
           "margin": [
-            111,
-            552,
-            -167,
-            -608
+            87,
+            52,
+            -143,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -611,10 +612,10 @@
         {
           "id": "slot_2",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 3",
-          "x": 180,
-          "y": 552,
+          "x": 156,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -628,10 +629,10 @@
             0
           ],
           "margin": [
-            180,
-            552,
-            -236,
-            -608
+            156,
+            52,
+            -212,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -816,10 +817,10 @@
         {
           "id": "slot_3",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 4",
-          "x": 249,
-          "y": 552,
+          "x": 225,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -833,10 +834,10 @@
             0
           ],
           "margin": [
-            249,
-            552,
-            -305,
-            -608
+            225,
+            52,
+            -281,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -1021,10 +1022,10 @@
         {
           "id": "slot_4",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 5",
-          "x": 318,
-          "y": 552,
+          "x": 294,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -1038,10 +1039,10 @@
             0
           ],
           "margin": [
-            318,
-            552,
-            -374,
-            -608
+            294,
+            52,
+            -350,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -1226,10 +1227,10 @@
         {
           "id": "slot_5",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 6",
-          "x": 387,
-          "y": 552,
+          "x": 363,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -1243,10 +1244,10 @@
             0
           ],
           "margin": [
-            387,
-            552,
-            -443,
-            -608
+            363,
+            52,
+            -419,
+            -108
           ],
           "text": "",
           "visible": true,
@@ -1431,10 +1432,10 @@
         {
           "id": "slot_6",
           "type": "panel",
-          "parentId": null,
+          "parentId": "inventory_panel",
           "name": "Slot 7",
-          "x": 456,
-          "y": 552,
+          "x": 432,
+          "y": 52,
           "width": 56,
           "height": 56,
           "anchor": [
@@ -1448,10 +1449,10 @@
             0
           ],
           "margin": [
-            456,
-            552,
-            -512,
-            -608
+            432,
+            52,
+            -488,
+            -108
           ],
           "text": "",
           "visible": true,
