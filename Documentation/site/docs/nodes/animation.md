@@ -1,6 +1,6 @@
 # Animation Nodes
 
-This page covers 3D animation and 2D material/sprite-sheet animation (Animation and 2D Animation).
+This page covers the available 3D animation nodes.
 
 Total on this page: **15** nodes.
 
@@ -115,122 +115,6 @@ Movement keeps running while attack layer plays.
 Use `ON ACTION FINISHED` filtered by attack action name to transition back to next logic state.
 
 This is cleaner than timing with hardcoded delays.
-
-## 2D Animation
-
-### `ANIMATION FPS` (`EDGE-set-2d-fps`)
-
-Sets or adjusts `ANIMATION FPS` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-- `FPS` (id: `fps`, type: `float`) (default: `8`; min: `-120`; step: `0.1`)
-
-Data outputs:
-
-- `FPS` (id: `fps`, type: `float`)
-
-### `FRAME RANGE` (`EDGE-set-2d-frame-range`)
-
-Sets or adjusts `FRAME RANGE` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-- `Start` (id: `startFrame`, type: `int`) (default: `1`; min: `1`; step: `1`)
-- `End` (id: `endFrame`, type: `int`) (default: `1`; min: `1`; step: `1`)
-
-Data outputs:
-
-- `Start` (id: `startFrame`, type: `int`)
-- `End` (id: `endFrame`, type: `int`)
-
-### `GET CURRENT FRAME` (`EDGE-get-2d-current-frame`)
-
-Reads `GET CURRENT FRAME` data/state and returns values through data outputs.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-
-Data outputs:
-
-- `Frame` (id: `frame`, type: `int`)
-
-### `PAUSE / RESUME` (`EDGE-set-2d-animation-playback`)
-
-Sets or adjusts `PAUSE / RESUME` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-- `Mode` (id: `mode`, type: `select`) (default: `Pause`; options: `Pause`, `Resume`)
-
-### `SET ANIMATION` (`EDGE-set-2d-animation`)
-
-Sets or adjusts `SET ANIMATION` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-
-### `SET FRAME` (`EDGE-set-2d-frame`)
-
-Sets or adjusts `SET FRAME` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-- `Frame` (id: `frame`, type: `int`) (default: `1`; min: `1`; step: `1`)
-
-Data outputs:
-
-- `Frame` (id: `frame`, type: `int`)
-
-### `SET LOOP` (`EDGE-set-2d-loop`)
-
-Sets or adjusts `SET LOOP` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
-- `Loop` (id: `loop`, type: `toggle`) (default: `true`)
-
-### `SPRITE FLIP` (`EDGE-set-2d-flip`)
-
-Sets or adjusts `SPRITE FLIP` state/configuration on the target.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Flip X` (id: `flipX`, type: `toggle`) (default: `false`)
-- `Flip Y` (id: `flipY`, type: `toggle`) (default: `false`)
-
-### `STOP ANIMATION` (`EDGE-stop-2d-animation`)
-
-Stops the `STOP ANIMATION` action using the provided parameters.
-
-Parameters:
-
-- `Object` (id: `targetName`, type: `object`) - Optional owner object. Use this when the material animation is unsynchronized.
-- `Material` (id: `materialName`, type: `material`)
-- `Animation` (id: `animationName`, type: `string`)
 
 ## See Also
 

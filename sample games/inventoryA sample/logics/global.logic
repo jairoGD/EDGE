@@ -268,8 +268,8 @@
     "activeStateId": "state_inventory_main",
     "startupStateId": "state_inventory_main",
     "transform": {
-        "x": -41.004802529316294,
-        "y": 405.288383281497,
-        "zoom": 0.9237010260104233
+        "x": 70.178961285262,
+        "y": 350.3402579124695,
+        "zoom": 0.6939902524496042
     }
 }

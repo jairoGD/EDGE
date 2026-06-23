@@ -324,15 +324,6 @@ export class ObjectQueryNodeExecutionService {
             return { handled: true, stop: false };
         }
 
-        if (node.type === 'EDGE-get-2d-current-frame') {
-            const materialName = runtime.resolveData(node, 'materialName');
-            const animationName = runtime.resolveData(node, 'animationName');
-            const ownerObject = runtime.resolve2DAnimationOwner(node);
-            const data = this._ensureNodeData(node);
-            data.frame = runtime.read2DAnimationCurrentFrame(materialName, animationName, 0, ownerObject);
-            return { handled: true, stop: false };
-        }
-
         if (node.type === 'EDGE-get-owner') {
             const owner = runtime.gameObject || null;
             const data = this._ensureNodeData(node);

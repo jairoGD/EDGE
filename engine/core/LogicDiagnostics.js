@@ -149,8 +149,4 @@ registerLogicDiagnosticMessages('en', {
     'logic.replaceMesh.missingSourceModel': 'REPLACE MESH requires a source model.',
     'logic.replaceMesh.missingTargetModel': 'REPLACE MESH target object has no .model (meshPath).',
     'logic.replaceMesh.reason': 'REPLACE MESH could not continue: {reason}.',
-    'logic.2dAnimation.materialNotFound': '2D Animation could not find material "{materialName}".',
-    'logic.2dAnimation.ownerMaterialMismatch': '2D Animation target "{objectName}" does not use material "{materialName}".',
-    'logic.2dAnimation.noAnimatedLayer': '2D Animation could not find an animated sprite layer in material "{materialName}".',
-    'logic.2dAnimation.animationNotFound': '2D Animation could not find animation "{animationName}" in material "{materialName}".'
 });

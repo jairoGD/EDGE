@@ -2163,13 +2163,6 @@ export class LogicRunner {
         if (!index) return null;
         const jitUnsupportedTypes = new Set([
             'EDGE-print',
-            'EDGE-set-2d-animation',
-            'EDGE-set-2d-frame',
-            'EDGE-set-2d-frame-range',
-            'EDGE-set-2d-fps',
-            'EDGE-set-2d-loop',
-            'EDGE-set-2d-flip',
-            'EDGE-get-2d-current-frame',
             'EDGE-get-owner',
             'EDGE-get-bone',
             'EDGE-set-camera',
@@ -2209,8 +2202,6 @@ export class LogicRunner {
             'EDGE-set-action-loop',
             'EDGE-set-action-playback',
             'EDGE-set-action-speed',
-            'EDGE-stop-2d-animation',
-            'EDGE-set-2d-animation-playback',
             'EDGE-gui-sprite',
             'EDGE-set-parent',
             'EDGE-clear-parent',
@@ -4855,10 +4846,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             getTargetObject3D: (target) => this._getTargetObject3D(target),
             getCurrentScenePathForLogic: () => this._getCurrentScenePathForLogic(),
             resolveAxisVector: (axisName, target) => this._resolveAxisVector(axisName, target),
-            resolve2DAnimationOwner: (sourceNode) => this._resolve2DAnimationOwner(sourceNode, logicData, index),
-            read2DAnimationCurrentFrame: (materialName, animationName, fallbackFrame = 0, ownerObject = null) => (
-                this._read2DAnimationCurrentFrame(materialName, animationName, fallbackFrame, ownerObject)
-            ),
             isGameObjectReferenceValid: (target) => this._isGameObjectReferenceValid(target),
             getWorldPositionVector: (target) => this._getWorldPositionVector(target),
             getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
@@ -5031,25 +5018,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this._composeAxisMaskedVector(target, axisMode, vectorValue, singleValue, valueType)
             ),
             applySetValue: (target, valueType, value, influence) => this._applySetValue(target, valueType, value, influence),
-            resolve2DAnimationTargetsWithDiagnostics: (sourceNode, materialName, animationName, ownerObject = null) => (
-                this._resolve2DAnimationTargetsWithDiagnostics(sourceNode, materialName, animationName, ownerObject)
-            ),
-            read2DAnimationCurrentFrame: (materialName, animationName, fallbackFrame = 0, ownerObject = null) => (
-                this._read2DAnimationCurrentFrame(materialName, animationName, fallbackFrame, ownerObject)
-            ),
-            apply2DAnimationPlaybackState: (sourceNode, materialName, animationName, ownerObject = null, options = {}) => (
-                this._apply2DAnimationPlaybackState(sourceNode, materialName, animationName, ownerObject, options)
-            ),
-            resolve2DAnimationOwner: (sourceNode) => this._resolve2DAnimationOwner(sourceNode, logicData, index),
-            apply2DAnimationMutation: (materialName, animationName, mutateFn, options = {}) => (
-                this._apply2DAnimationMutation(materialName, animationName, mutateFn, options)
-            ),
-            read2DAnimationValue: (materialName, animationName, readerFn, fallbackValue, ownerObject = null) => (
-                this._read2DAnimationValue(materialName, animationName, readerFn, fallbackValue, ownerObject)
-            ),
-            collect2DAnimationLayerTargets: (materialName, animationName = '', ownerObject = null) => (
-                this._collect2DAnimationLayerTargets(materialName, animationName, ownerObject)
-            ),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -5243,7 +5211,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
-                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-2d-current-frame', 'EDGE-get-owner',
+                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-owner',
                         'EDGE-gui-sprite',
                         'EDGE-gui-progress-bar',
                         'EDGE-gui-switch',
@@ -6720,12 +6688,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return null;
     }
 
-    _apply2DAnimationPlaybackState(node, materialName, animationName, ownerObject, options = {}) {
-        const targets = this._resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName, ownerObject);
-        if (targets.length === 0) return false;
-        return false;
-    }
-
     _setWorldPositionVector(target, worldPos) {
         const object3d = this._getTargetObject3D(target);
         if (!object3d || !worldPos) return;
@@ -7802,70 +7764,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return true;
     }
 
-    _resolveManagedMaterialsByName(materialName) {
-        return [];
-    }
-
-    _findTextureLayerAnimationIndex(layer, animationName) {
-        return -1;
-    }
-
-    _resolve2DAnimationOwner(node, logicData, index) {
-        if (!node) return null;
-        const targetValue = this.resolveData(node, 'targetName', logicData, null, index);
-        return this._resolveTargetFromInput(node, 'targetName', targetValue, index, false);
-    }
-
-    _resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName = '', ownerObject = null) {
-        const requestedMaterial = String(materialName || '').trim();
-        const requestedAnimation = String(animationName || '').trim();
-        const materialTargets = this._resolveManagedMaterialsByName(requestedMaterial);
-
-        if (materialTargets.length === 0) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.materialNotFound', {
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        if (ownerObject && this.engine && typeof this.engine._gameObjectUsesMaterial === 'function') {
-            const ownerMatches = materialTargets.some(({ material }) => this.engine._gameObjectUsesMaterial(ownerObject, material));
-            if (!ownerMatches) {
-                this._emitLogicDiagnostic('warn', 'logic.2dAnimation.ownerMaterialMismatch', {
-                    objectName: ownerObject && ownerObject.name ? ownerObject.name : '[unnamed]',
-                    materialName: requestedMaterial || '[empty]'
-                }, {
-                    nodeLabel: this._describeNode(node)
-                });
-                return [];
-            }
-        }
-
-        const targets = this._collect2DAnimationLayerTargets(requestedMaterial, requestedAnimation, ownerObject);
-        if (targets.length === 0) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.noAnimatedLayer', {
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        if (requestedAnimation && !targets.some((target) => Number(target.animationIndex) >= 0)) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.animationNotFound', {
-                animationName: requestedAnimation,
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        return targets;
-    }
-
     _normalizeAssetPath(value) {
         return String(value || '').trim().replace(/\\/g, '/');
     }
@@ -7942,22 +7840,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             throw new Error('EDGE.System.setScene is unavailable.');
         }
         return systemApi.setScene(scenePath, { activateInitialCamera: true });
-    }
-
-    _collect2DAnimationLayerTargets(materialName, animationName = '', ownerObject = null) {
-        return [];
-    }
-
-    _apply2DAnimationMutation(materialName, animationName, mutateLayer, options = {}) {
-        return false;
-    }
-
-    _read2DAnimationValue(materialName, animationName, reader, fallbackValue = 0, ownerObject = null) {
-        return fallbackValue;
-    }
-
-    _read2DAnimationCurrentFrame(materialName, animationName, fallbackValue = 0, ownerObject = null) {
-        return fallbackValue;
     }
 
     async _runReplaceMeshNode(node, targetObject, srcModelRef, srcMeshName, targetModelRef, targetMeshName) {
