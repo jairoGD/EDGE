@@ -87,9 +87,9 @@ export function createMaterialInspectorUIController(options = {}) {
             loadTexture: (texturePath, _mapProp = '', textureOptions = {}) => {
                 if (!texturePath || !engine || typeof engine.loadManagedTextureAsset !== 'function') return null;
                 return engine.loadManagedTextureAsset(texturePath, {
+                    ...textureOptions,
                     flipY: !!(material.userData && material.userData.textureFlipY),
-                    textureRole: _mapProp,
-                    onLoad: textureOptions.onLoad
+                    textureRole: _mapProp
                 });
             }
         };

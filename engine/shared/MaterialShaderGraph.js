@@ -662,6 +662,11 @@ function normalizeShaderNodeType(type) {
     return normalized;
 }
 
+function isShaderGraphTextureSampleNodeType(type) {
+    const normalized = normalizeShaderNodeType(type);
+    return normalized === 'imageTexture' || normalized === 'playVideo';
+}
+
 function isShaderGraphSurfaceNodeType(type) {
     const normalized = normalizeShaderNodeType(type);
     return normalized === 'principledBsdf'
@@ -2695,10 +2700,13 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             getLinkedInputState(context, node, 'Scale', makeFloatResult(1, 1));
         }
 
-        if (!result && type === 'imageTexture' && (socket === 'Color' || socket === 'Alpha')) {
+        if (!result && isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha')) {
             getLinkedInputState(context, node, 'Vector', null);
             getLinkedInputState(context, node, 'Tiling', makeFloatResult(1, 1));
             getLinkedInputState(context, node, 'Offset', makeFloatResult(0, 0));
+            if (type === 'playVideo') {
+                getLinkedInputState(context, node, 'Time', makeFloatResult(node.time, 0));
+            }
             const path = normalizeTexturePath(node.path);
             if (path) result = { kind: 'texture', value: path, channel: socket, nodeId: node.id, mapProp: node.mapProp || '' };
         }
@@ -3171,11 +3179,11 @@ export function validateMaterialShaderGraphStructure(source) {
             ));
         }
 
-        if (normalizeShaderNodeType(sourceNode.type) === 'imageTexture' && !String(sourceNode.path || '').trim()) {
+        if (isShaderGraphTextureSampleNodeType(sourceNode.type) && !String(sourceNode.path || '').trim()) {
             diagnostics.push(createGraphValidationDiagnostic(
                 'missing-texture-path',
                 'warning',
-                `Image Texture node "${fromNodeId}" is connected but has no texture path.`,
+                `Texture sample node "${fromNodeId}" is connected but has no media path.`,
                 { ...detail, nodeId: fromNodeId }
             ));
         }
@@ -3259,6 +3267,13 @@ function createShaderGraphGpuUniformValue(uniform, THREERef = null, options = {}
         const applyRevision = Number(options.applyRevision) || 0;
         return loadTexture(path, 'map', {
             repeatWrapping: uniform.repeatWrapping === true,
+            mediaType: uniform.mediaType || 'image',
+            autoplay: uniform.autoplay === true,
+            loop: uniform.loop !== false,
+            shaderGraphNodeId: uniform.nodeId || '',
+            mediaScope: material && material.uuid && uniform.nodeId
+                ? `${material.uuid}:${uniform.nodeId}`
+                : (uniform.nodeId || ''),
             onLoad: (texture) => {
                 if (material && !isMaterialShaderGraphApplyRevisionCurrent(material, applyRevision)) return;
                 const shader = material && material.userData && material.userData._compiledShaderGraphGpuShader;
@@ -4970,7 +4985,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     { shaderGraphSource: 'objectInfo' }
                 );
             }
-        } else if (type === 'imageTexture' && (socket === 'Color' || socket === 'Alpha')) {
+        } else if (isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
             const vectorLink = getShaderGraphInputLink(context, node, 'Vector');
             const vectorSourceNode = vectorLink ? context.nodesById.get(vectorLink.from) : null;
@@ -5502,12 +5517,18 @@ function isShaderGraphNodeInputLinked(graph, nodeId, inputSocket) {
 }
 
 function isShaderGraphImageTextureNodeNativeCompatible(graph, node) {
-    if (!graph || !node || normalizeShaderNodeType(node.type) !== 'imageTexture') return false;
+    if (!graph || !node || !isShaderGraphTextureSampleNodeType(node.type)) return false;
     return !(
         isShaderGraphNodeInputLinked(graph, node.id, 'Vector')
         || isShaderGraphNodeInputLinked(graph, node.id, 'Tiling')
         || isShaderGraphNodeInputLinked(graph, node.id, 'Offset')
     );
+}
+
+function isShaderGraphStaticImageNodeNativeCompatible(graph, node) {
+    if (!graph || !node) return false;
+    if (normalizeShaderNodeType(node.type) !== 'imageTexture') return false;
+    return isShaderGraphImageTextureNodeNativeCompatible(graph, node);
 }
 
 function getImageTextureDrivenColorRampSourceNode(graph, link) {
@@ -5517,7 +5538,7 @@ function getImageTextureDrivenColorRampSourceNode(graph, link) {
     const factorLink = findShaderGraphInputLinkInGraph(graph, rampNode.id, 'Factor');
     if (!factorLink) return null;
     const factorNode = getShaderGraphLinkSourceNode(graph, factorLink);
-    return factorNode && normalizeShaderNodeType(factorNode.type) === 'imageTexture' ? factorNode : null;
+    return factorNode && isShaderGraphTextureSampleNodeType(factorNode.type) ? factorNode : null;
 }
 
 function findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey) {
@@ -5551,7 +5572,7 @@ function canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputK
     if (outputValue.kind === 'colorRampTexture') {
         const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, outputKey);
         const sourceNode = getImageTextureDrivenColorRampSourceNode(graph, sourceLink);
-        return !!(sourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, sourceNode));
+        return !!(sourceNode && isShaderGraphStaticImageNodeNativeCompatible(graph, sourceNode));
     }
 
     return false;
@@ -5560,7 +5581,7 @@ function canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputK
 function isDirectImageTextureOutputLink(graph, link) {
     if (!graph || !link) return false;
     const node = getShaderGraphLinkSourceNode(graph, link);
-    return !!(node && normalizeShaderNodeType(node.type) === 'imageTexture');
+    return !!(node && isShaderGraphTextureSampleNodeType(node.type));
 }
 
 function isImageTextureDrivenColorRampOutputLink(graph, link) {
@@ -5583,7 +5604,7 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
     if (type === 'rgb' && socket === 'Color') return true;
     if (type === 'value' && socket === 'Value') return true;
 
-    if (type === 'imageTexture') {
+    if (isShaderGraphTextureSampleNodeType(type)) {
         if (!isShaderGraphImageTextureNodeNativeCompatible(graph, node)) return false;
         return socket === 'Color' || socket === 'Alpha' || socket === 'R' || socket === 'G' || socket === 'B';
     }
@@ -5593,8 +5614,8 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
         const factorNode = getShaderGraphLinkSourceNode(graph, factorLink);
         return !!(
             factorNode
-            && normalizeShaderNodeType(factorNode.type) === 'imageTexture'
-            && isShaderGraphImageTextureNodeNativeCompatible(graph, factorNode)
+            && isShaderGraphTextureSampleNodeType(factorNode.type)
+            && isShaderGraphStaticImageNodeNativeCompatible(graph, factorNode)
         );
     }
 
@@ -5671,7 +5692,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
         }
         if (isImageTextureDrivenColorRampOutputLink(graph, directLink)) {
             const rampSourceNode = getImageTextureDrivenColorRampSourceNode(graph, directLink);
-            if (rampSourceNode && isShaderGraphImageTextureNodeNativeCompatible(graph, rampSourceNode)) return null;
+            if (rampSourceNode && isShaderGraphStaticImageNodeNativeCompatible(graph, rampSourceNode)) return null;
         }
         if (sourceNode && isShaderGraphSurfaceNodeType(sourceType)) {
             if (outputKey === 'alpha') expression = createShaderGraphGpuSurfaceAlphaMaskExpression(context, sourceNode.id);
@@ -6422,6 +6443,160 @@ export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0,
     return true;
 }
 
+function collectMaterialShaderGraphVideoTextures(material) {
+    const textures = new Map();
+    if (!material) return textures;
+    const registerTexture = (texture) => {
+        if (!texture || texture.isTexture !== true) return;
+        const userData = texture.userData || {};
+        if (userData.isManagedVideoTexture !== true) return;
+        const nodeId = String(userData.shaderGraphNodeId || '').trim();
+        if (!nodeId) return;
+        const key = `${nodeId}:${userData.managedTextureCacheKey || texture.uuid || Math.random()}`;
+        if (!textures.has(key)) textures.set(key, { texture, nodeId });
+    };
+
+    Object.values(MATERIAL_MAP_NODE_SPECS).forEach((spec) => {
+        if (!spec) return;
+        const mapProp = findMaterialMapPropForOutputLink({ to: MATERIAL_OUTPUT_NODE_ID, toSocket: spec.inputSocket, fromSocket: spec.outputSocket }, null) || '';
+        if (mapProp && material[mapProp]) registerTexture(material[mapProp]);
+    });
+
+    ['map', 'normalMap', 'aoMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'bumpMap'].forEach((mapProp) => {
+        registerTexture(material[mapProp]);
+    });
+
+    const shader = material.userData && material.userData._compiledShaderGraphGpuShader;
+    const uniforms = shader && shader.uniforms ? Object.values(shader.uniforms) : [];
+    uniforms.forEach((uniform) => registerTexture(uniform && uniform.value));
+    return textures;
+}
+
+function updateManagedVideoTexturePlayback(texture, node, context, material) {
+    if (!texture || !node || !context) return false;
+    const userData = texture.userData || {};
+    const video = userData.sourceVideo || texture.image;
+    if (!video) return false;
+    const redrawVideoFrame = typeof userData.redrawVideoFrame === 'function'
+        ? userData.redrawVideoFrame
+        : null;
+    const markVideoTextureDirty = () => {
+        if (redrawVideoFrame) {
+            try {
+                redrawVideoFrame();
+            } catch (_error) {}
+        }
+        if (typeof texture.update === 'function') {
+            try {
+                texture.update();
+            } catch (_error) {}
+        }
+        texture.needsUpdate = true;
+        if (material) material.uniformsNeedUpdate = true;
+    };
+
+    const fallbackTime = Number.isFinite(Number(node.time)) ? Number(node.time) : 0;
+    const timeState = getLinkedInputState(context, node, 'Time', makeFloatResult(fallbackTime, fallbackTime));
+    const timeResult = coerceShaderGraphResult(getResolvedInputStateValue(timeState) || makeFloatResult(fallbackTime, fallbackTime), 'float');
+    const targetTime = Math.max(0, getFloatResultValue(timeResult, fallbackTime));
+    const autoplay = node.autoplay !== false;
+    const loop = node.loop !== false;
+    const manualTime = timeState.linked || !autoplay;
+
+    if ('loop' in video) video.loop = loop;
+    if ('muted' in video) video.muted = true;
+    if ('defaultMuted' in video) video.defaultMuted = true;
+    if ('volume' in video) video.volume = 0;
+    if ('playsInline' in video) video.playsInline = true;
+    if (typeof video.setAttribute === 'function') {
+        video.setAttribute('muted', '');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+    }
+
+    if (manualTime) {
+        if (typeof video.pause === 'function' && !video.paused) {
+            video.pause();
+        }
+        const currentTime = Number(video.currentTime);
+        if (Number.isFinite(targetTime) && (!Number.isFinite(currentTime) || Math.abs(currentTime - targetTime) > 0.016)) {
+            try {
+                video.currentTime = targetTime;
+            } catch (_error) {
+                return false;
+            }
+            userData.forceVideoRedraw = true;
+            markVideoTextureDirty();
+            return true;
+        }
+        if (userData.forceVideoRedraw === true && redrawVideoFrame) {
+            markVideoTextureDirty();
+            userData.forceVideoRedraw = false;
+            return true;
+        }
+        return false;
+    }
+
+    if (autoplay && typeof video.play === 'function') {
+        if (video.paused) {
+            try {
+                const playPromise = video.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {});
+                }
+            } catch (_error) {}
+            markVideoTextureDirty();
+            return true;
+        }
+    }
+
+    if (redrawVideoFrame && (userData.forceVideoRedraw === true || video.paused === false)) {
+        const currentTime = Number(video.currentTime);
+        const lastDrawnTime = Number(userData.lastDrawnVideoTime);
+        const hasFrameAdvance = Number.isFinite(currentTime)
+            && (!Number.isFinite(lastDrawnTime) || Math.abs(currentTime - lastDrawnTime) > 0.0005);
+        if (userData.forceVideoRedraw === true || hasFrameAdvance) {
+            markVideoTextureDirty();
+            userData.forceVideoRedraw = false;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+export function updateMaterialShaderGraphVideoTextures(material, object = null, camera = null, group = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData || !material.userData.shaderGraph) return false;
+    const graph = material.userData.shaderGraph;
+    const textureEntries = collectMaterialShaderGraphVideoTextures(material);
+    if (textureEntries.size === 0) return false;
+
+    const runtimeContext = {
+        ...options,
+        material,
+        object,
+        camera,
+        group,
+        renderer,
+        programHandle,
+        elapsedTime: Number(options.elapsedTime) || 0,
+        deltaTime: Number(options.deltaTime) || (1 / 60)
+    };
+    const context = createGraphEvaluationContext(graph, runtimeContext);
+    let changed = false;
+
+    textureEntries.forEach(({ texture, nodeId }) => {
+        const node = context.nodesById.get(nodeId);
+        if (!node || normalizeShaderNodeType(node.type) !== 'playVideo') return;
+        if (updateManagedVideoTexturePlayback(texture, node, context, material)) {
+            changed = true;
+        }
+    });
+
+    if (changed) material.uniformsNeedUpdate = true;
+    return changed;
+}
+
 function readShaderGraphRuntimeVariableValue(uniform, runtimeContext = {}) {
     if (!uniform) return undefined;
     const node = {
@@ -6665,7 +6840,7 @@ function getDirectImageTextureNodeForMapProp(compiledGraph, mapProp) {
     ));
     if (!link) return null;
     const node = graph.nodes.find((entry) => entry && entry.id === link.from);
-    return node && normalizeShaderNodeType(node.type) === 'imageTexture' ? node : null;
+    return node && isShaderGraphTextureSampleNodeType(node.type) ? node : null;
 }
 
 function getColorRampSourceImageTextureNodeForMapProp(compiledGraph, mapProp) {
@@ -6688,17 +6863,20 @@ function getColorRampSourceImageTextureNodeForMapProp(compiledGraph, mapProp) {
     ));
     if (!factorLink) return null;
     const sourceNode = nodesById.get(factorLink.from);
-    return sourceNode && normalizeShaderNodeType(sourceNode.type) === 'imageTexture' ? sourceNode : null;
+    return sourceNode && isShaderGraphTextureSampleNodeType(sourceNode.type) ? sourceNode : null;
 }
 
 function getSourceImageTextureNodeForMapProp(compiledGraph, mapProp, outputValue = null) {
     const directNode = getDirectImageTextureNodeForMapProp(compiledGraph, mapProp);
     if (directNode) return directNode;
     const graph = compiledGraph && compiledGraph.graph;
-    const sourceNodeId = outputValue && outputValue.sourceNodeId;
+    const sourceNodeId = outputValue && (
+        outputValue.sourceNodeId
+        || outputValue.nodeId
+    );
     if (!graph || !sourceNodeId) return null;
     const sourceNode = graph.nodes.find((entry) => entry && entry.id === sourceNodeId);
-    return sourceNode && normalizeShaderNodeType(sourceNode.type) === 'imageTexture' ? sourceNode : null;
+    return sourceNode && isShaderGraphTextureSampleNodeType(sourceNode.type) ? sourceNode : null;
 }
 
 function applyImageTextureNodeTransform(texture, node) {
@@ -6720,6 +6898,22 @@ function applyImageTextureNodeTransform(texture, node) {
         texture.offset.y = offsetY;
     }
     texture.needsUpdate = true;
+}
+
+function createShaderGraphTextureLoadOptions(node, material = null, extra = {}) {
+    const type = normalizeShaderNodeType(node && node.type);
+    const isVideo = type === 'playVideo';
+    const mediaScope = material && material.uuid && node && node.id
+        ? `${material.uuid}:${node.id}`
+        : String((node && node.id) || '');
+    return {
+        mediaType: isVideo ? 'video' : 'image',
+        autoplay: isVideo ? node.autoplay !== false : false,
+        loop: isVideo ? node.loop !== false : false,
+        shaderGraphNodeId: String((node && node.id) || ''),
+        mediaScope,
+        ...extra
+    };
 }
 
 function createGraphSignatureObject(graph) {
@@ -6808,7 +7002,7 @@ function resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues) {
     clonedGraph.links.forEach((link) => {
         if (!link || link.to !== MATERIAL_OUTPUT_NODE_ID) return;
         const sourceNode = nodesById.get(link.from);
-        if (!sourceNode || normalizeShaderNodeType(sourceNode.type) !== 'imageTexture') return;
+        if (!sourceNode || !isShaderGraphTextureSampleNodeType(sourceNode.type)) return;
         const mapProp = findMaterialMapPropForOutputLink(link, sourceNode);
         if (!mapProp) return;
         const path = normalizeTexturePath(sourceNode.path);
@@ -6916,7 +7110,10 @@ function createUniformEntry(node, key, type, value, usedNames, spec = {}) {
         key,
         type,
         value: JSON.parse(JSON.stringify(value)),
-        repeatWrapping: spec.repeatWrapping === true
+        repeatWrapping: spec.repeatWrapping === true,
+        mediaType: spec.mediaType || '',
+        autoplay: spec.autoplay === true,
+        loop: spec.loop !== false
     };
 }
 
@@ -6960,9 +7157,18 @@ function getNodeUniformSpecs(node) {
     }
     if (type === 'rgb') return [{ key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }];
     if (type === 'value') return [{ key: 'value', type: 'float', value: Number.isFinite(Number(node.value)) ? Number(node.value) : 0 }];
-    if (type === 'imageTexture') {
+    if (isShaderGraphTextureSampleNodeType(type)) {
+        const isVideo = type === 'playVideo';
         return [
-            { key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path), repeatWrapping: true },
+            {
+                key: 'path',
+                type: 'sampler2D',
+                value: normalizeTexturePath(node.path),
+                repeatWrapping: true,
+                mediaType: isVideo ? 'video' : 'image',
+                autoplay: isVideo ? node.autoplay !== false : false,
+                loop: isVideo ? node.loop !== false : false
+            },
             { key: 'tiling', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.tiling, 2, [1, 1]) },
             { key: 'offset', type: 'vec2', value: normalizeShaderGraphVectorUniformValue(node.offset, 2, [0, 0]) }
         ];
@@ -7658,7 +7864,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
         }
         if (path && loadTexture) {
             const sourceImageTextureNode = getSourceImageTextureNodeForMapProp(compiledGraph, mapProp, outputValue);
-            const texture = loadTexture(path, mapProp, {
+            const texture = loadTexture(path, mapProp, createShaderGraphTextureLoadOptions(sourceImageTextureNode, material, {
                 repeatWrapping: !!sourceImageTextureNode,
                 onLoad: (loadedTexture = null) => {
                     if (!isMaterialShaderGraphApplyRevisionCurrent(material, applyRevision)) return;
@@ -7675,7 +7881,7 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
                         });
                     }
                 }
-            });
+            }));
             if (texture) {
                 applyImageTextureNodeTransform(texture, sourceImageTextureNode);
                 texture.name = texture.name || path.split('/').pop();
@@ -7749,10 +7955,10 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
                 });
             }
         };
-        sourceTexture = loadTexture(outputValues.baseColor.value, 'map', {
+        sourceTexture = loadTexture(outputValues.baseColor.value, 'map', createShaderGraphTextureLoadOptions(colorRampSourceNode, material, {
             repeatWrapping: true,
             onLoad: handleSourceTextureLoaded
-        });
+        }));
         applyImageTextureNodeTransform(sourceTexture, colorRampSourceNode);
         applyColorRampTextureToMaterial(
             material,

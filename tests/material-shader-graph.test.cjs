@@ -2237,6 +2237,7 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(gameNodeTypes.includes('time'), true);
     assert.equal(gameNodeTypes.includes('panner'), true);
     assert.equal(gameNodeTypes.includes('flipbook'), true);
+    assert.equal(gameNodeTypes.includes('playVideo'), true);
     assert.equal(gameNodeTypes.includes('fresnel'), true);
     assert.equal(gameNodeTypes.includes('vertexColor'), true);
     assert.equal(gameNodeTypes.includes('dissolve'), false);
@@ -2255,6 +2256,409 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(allNodeTypes.includes('displacement'), false);
     assert.equal(allNodeTypes.includes('unlit'), true);
     assert.equal(allNodeTypes.includes('additive'), true);
+});
+
+test('MaterialShaderGraph treats Play Video as a native texture sample with video load options', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const loadCalls = [];
+    const material = {
+        uuid: 'mat-play-video-native',
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    {
+                        id: 'video',
+                        type: 'playVideo',
+                        path: 'others/cutscene.mp4',
+                        tiling: [1, 1],
+                        offset: [0, 0],
+                        autoplay: true,
+                        loop: false,
+                        inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                        outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+                    }
+                ],
+                links: [
+                    { from: 'video', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        map: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+
+    const texturePaths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp, options) {
+            loadCalls.push({ path, mapProp, options });
+            return { isTexture: true, userData: {}, repeat: { set() {} }, offset: { set() {} } };
+        }
+    });
+
+    assert.deepEqual(texturePaths, { map: 'others/cutscene.mp4' });
+    assert.equal(loadCalls.length > 0, true);
+    assert.equal(loadCalls[0].path, 'others/cutscene.mp4');
+    assert.equal(loadCalls[0].options.mediaType, 'video');
+    assert.equal(loadCalls[0].options.autoplay, true);
+    assert.equal(loadCalls[0].options.loop, false);
+    assert.equal(loadCalls[0].options.shaderGraphNodeId, 'video');
+});
+
+test('MaterialShaderGraph keeps Play Video load options when linked directly to Surface', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const loadCalls = [];
+    const material = {
+        uuid: 'mat-play-video-surface',
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    {
+                        id: 'timeNode',
+                        type: 'time',
+                        inputs: [],
+                        outputs: ['Time', 'Sine Time', 'Cos Time', 'Delta Time']
+                    },
+                    {
+                        id: 'video',
+                        type: 'playVideo',
+                        path: 'others/cutscene.mp4',
+                        tiling: [1, 1],
+                        offset: [0, 0],
+                        autoplay: true,
+                        loop: true,
+                        time: 0,
+                        inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                        outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+                    }
+                ],
+                links: [
+                    { from: 'video', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' },
+                    { from: 'timeNode', fromSocket: 'Time', to: 'video', toSocket: 'Time' }
+                ]
+            }
+        },
+        color: makeTestColor(),
+        emissive: makeTestColor('#000000'),
+        map: null,
+        emissiveMap: null,
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {}
+    };
+
+    const texturePaths = mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp, options) {
+            loadCalls.push({ path, mapProp, options });
+            return { isTexture: true, userData: {}, repeat: { set() {} }, offset: { set() {} } };
+        }
+    });
+
+    assert.deepEqual(texturePaths, { map: 'others/cutscene.mp4' });
+    assert.equal(loadCalls.length > 0, true);
+    assert.equal(loadCalls[0].path, 'others/cutscene.mp4');
+    assert.equal(loadCalls[0].mapProp, 'map');
+    assert.equal(loadCalls[0].options.mediaType, 'video');
+    assert.equal(loadCalls[0].options.autoplay, true);
+    assert.equal(loadCalls[0].options.loop, true);
+    assert.equal(loadCalls[0].options.shaderGraphNodeId, 'video');
+});
+
+test('MaterialShaderGraph compiles Play Video through ColorRamp on Principled BSDF with GPU backend', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: mod.PRINCIPLED_BSDF_NODE_ID,
+                type: 'principledBsdf',
+                baseColor: '#ffffff',
+                metallic: 0,
+                roughness: 1,
+                ior: 1.5,
+                emission: '#000000',
+                alpha: 1,
+                ao: 1,
+                inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'],
+                outputs: ['BSDF']
+            },
+            {
+                id: 'video',
+                type: 'playVideo',
+                path: 'others/cutscene.mp4',
+                tiling: [1, 1],
+                offset: [0, 0],
+                autoplay: true,
+                loop: true,
+                time: 0,
+                inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+            },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0.5,
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'video', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.PRINCIPLED_BSDF_NODE_ID, toSocket: 'Base Color' },
+            { from: mod.PRINCIPLED_BSDF_NODE_ID, fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-play-video-ramp-gpu',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+    const loadCalls = [];
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture(path, mapProp, options = {}) {
+            loadCalls.push({ path, mapProp, options });
+            return {
+                isTexture: true,
+                userData: {}
+            };
+        }
+    });
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color/);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'video' && uniform.key === 'path' && uniform.type === 'sampler2D'), true);
+    assert.equal(loadCalls.length, 0);
+    assert.equal(!!material.userData._shaderGraphGpuBackend, true);
+});
+
+test('MaterialShaderGraph updates Play Video currentTime from Time input without recompiling', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const fakeVideo = {
+        currentTime: 0,
+        paused: true,
+        loop: false,
+        muted: false,
+        playsInline: false,
+        pause() {
+            this.paused = true;
+        },
+        play() {
+            this.paused = false;
+            return { catch() {} };
+        }
+    };
+    const fakeTexture = {
+        isTexture: true,
+        needsUpdate: false,
+        userData: {
+            isManagedVideoTexture: true,
+            shaderGraphNodeId: 'video'
+        },
+        image: fakeVideo
+    };
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'timeValue', type: 'value', value: 1.75, outputs: ['Value'] },
+                    {
+                        id: 'video',
+                        type: 'playVideo',
+                        path: 'others/cutscene.mp4',
+                        autoplay: false,
+                        loop: true,
+                        time: 0,
+                        inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                        outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+                    }
+                ],
+                links: [
+                    { from: 'video', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'timeValue', fromSocket: 'Value', to: 'video', toSocket: 'Time' }
+                ]
+            }
+        },
+        map: fakeTexture,
+        uniformsNeedUpdate: false
+    };
+
+    const changed = mod.updateMaterialShaderGraphVideoTextures(material, null, null, null, null, null, {});
+
+    assert.equal(changed, true);
+    assert.equal(fakeVideo.currentTime, 1.75);
+    assert.equal(fakeVideo.loop, true);
+    assert.equal(fakeVideo.muted, true);
+    assert.equal(fakeTexture.needsUpdate, true);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialShaderGraph requests playback for autoplay Play Video nodes', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    let playCalls = 0;
+    const fakeVideo = {
+        currentTime: 0,
+        paused: true,
+        readyState: 3,
+        loop: false,
+        muted: false,
+        defaultMuted: false,
+        volume: 1,
+        playsInline: false,
+        setAttribute() {},
+        pause() {
+            this.paused = true;
+        },
+        play() {
+            playCalls += 1;
+            this.paused = false;
+            return { catch() {} };
+        }
+    };
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    {
+                        id: 'video',
+                        type: 'playVideo',
+                        path: 'others/cutscene.mp4',
+                        autoplay: true,
+                        loop: true,
+                        time: 0,
+                        inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                        outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+                    }
+                ],
+                links: [
+                    { from: 'video', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+                ]
+            }
+        },
+        map: {
+            isTexture: true,
+            needsUpdate: false,
+            userData: {
+                isManagedVideoTexture: true,
+                shaderGraphNodeId: 'video'
+            },
+            image: fakeVideo
+        },
+        uniformsNeedUpdate: false
+    };
+
+    const changed = mod.updateMaterialShaderGraphVideoTextures(material, null, null, null, null, null, {});
+
+    assert.equal(changed, true);
+    assert.equal(playCalls >= 1, true);
+    assert.equal(fakeVideo.paused, false);
+    assert.equal(material.uniformsNeedUpdate, true);
+});
+
+test('MaterialShaderGraph updates Play Video using sourceVideo when texture image is canvas-backed', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const fakeVideo = {
+        currentTime: 0,
+        paused: true,
+        loop: false,
+        muted: false,
+        defaultMuted: false,
+        volume: 1,
+        playsInline: false,
+        setAttribute() {},
+        pause() {
+            this.paused = true;
+        },
+        play() {
+            this.paused = false;
+            return { catch() {} };
+        }
+    };
+    let redrawCalls = 0;
+    const fakeTexture = {
+        isTexture: true,
+        needsUpdate: false,
+        userData: {
+            isManagedVideoTexture: true,
+            shaderGraphNodeId: 'video',
+            sourceVideo: fakeVideo,
+            redrawVideoFrame() {
+                redrawCalls += 1;
+                return true;
+            }
+        },
+        image: { width: 1, height: 1 }
+    };
+    const material = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+                    { id: 'timeValue', type: 'value', value: 2.25, outputs: ['Value'] },
+                    {
+                        id: 'video',
+                        type: 'playVideo',
+                        path: 'others/cutscene.mp4',
+                        autoplay: false,
+                        loop: true,
+                        time: 0,
+                        inputs: ['Vector', 'Tiling', 'Offset', 'Time'],
+                        outputs: ['Color', 'Alpha', 'R', 'G', 'B']
+                    }
+                ],
+                links: [
+                    { from: 'video', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' },
+                    { from: 'timeValue', fromSocket: 'Value', to: 'video', toSocket: 'Time' }
+                ]
+            }
+        },
+        map: fakeTexture,
+        uniformsNeedUpdate: false
+    };
+
+    const changed = mod.updateMaterialShaderGraphVideoTextures(material, null, null, null, null, null, {});
+
+    assert.equal(changed, true);
+    assert.equal(fakeVideo.currentTime, 2.25);
+    assert.equal(redrawCalls >= 1, true);
+    assert.equal(fakeTexture.needsUpdate, true);
+    assert.equal(material.uniformsNeedUpdate, true);
 });
 
 test('MaterialShaderGraph compiles color texture alpha masks on GPU instead of native alpha map', async () => {

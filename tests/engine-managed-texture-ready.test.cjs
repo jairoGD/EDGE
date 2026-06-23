@@ -343,6 +343,40 @@ test('Engine loadMaterial forwards repeat wrapping for shader graph texture load
     }
 });
 
+test('Engine _createMaterialShaderGraphTextureLoader forwards shader graph video texture options', async () => {
+    const { Engine } = await loadEngineForManagedTextureTest();
+    const engine = Object.create(Engine.prototype);
+    engine.loadManagedTextureAsset = (texturePath, options = {}) => ({ texturePath, options });
+    const material = {
+        userData: {
+            textureFlipY: true
+        }
+    };
+    const loadTexture = engine._createMaterialShaderGraphTextureLoader(material);
+    const loaded = loadTexture('others/cutscene.mp4', 'map', {
+        repeatWrapping: true,
+        mediaType: 'video',
+        autoplay: true,
+        loop: false,
+        shaderGraphNodeId: 'video-node',
+        mediaScope: 'mat-1:video-node',
+        customFlag: 99
+    });
+
+    assert.equal(loaded.texturePath, 'others/cutscene.mp4');
+    assert.deepEqual(loaded.options, {
+        repeatWrapping: true,
+        mediaType: 'video',
+        autoplay: true,
+        loop: false,
+        shaderGraphNodeId: 'video-node',
+        mediaScope: 'mat-1:video-node',
+        customFlag: 99,
+        flipY: true,
+        textureRole: 'map'
+    });
+});
+
 test('Engine loadMaterial drops stale standard texture paths for GPU-only shader graphs', async () => {
     const { Engine } = await loadEngineForManagedTextureTest();
     const engine = Object.create(Engine.prototype);

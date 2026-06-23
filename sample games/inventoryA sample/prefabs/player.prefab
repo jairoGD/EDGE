@@ -36,10 +36,10 @@
         "rotation": {
           "x": 0.5364747129484195,
           "y": 0.06019177395064757,
-          "z": -0.03575604662239312
+          "z": -0.03575604662239313
         },
         "scale": {
-          "x": 0.9999999999999994,
+          "x": 0.9999999999999993,
           "y": 1,
           "z": 0.9999999999999996
         }
@@ -52,7 +52,7 @@
           "runtimeInvisible": false,
           "editorRenderMode": "Shaded",
           "editorUnpickable": false,
-          "parentUUID": "c0dcedc7-dfcb-4b6e-bef5-8e094c6462bf",
+          "parentUUID": "792b1394-8556-4d3c-b624-79c4aa4f0d22",
           "meshPath": "engine/editor/basicGeometry/Cube.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -197,7 +197,13 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/logics/player.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [
         "Player"
       ],

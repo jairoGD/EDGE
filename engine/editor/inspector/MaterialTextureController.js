@@ -55,9 +55,9 @@ export function createMaterialTextureController(options = {}) {
                 if (!path) return null;
                 const tex = typeof engine.loadManagedTextureAsset === 'function'
                     ? engine.loadManagedTextureAsset(path, {
+                        ...textureOptions,
                         flipY: !!material.userData.textureFlipY,
-                        textureRole: _mapProp,
-                        onLoad: textureOptions.onLoad
+                        textureRole: _mapProp
                     })
                     : new THREERef.TextureLoader().load(
                         `/fs/read?path=${encodeURIComponent(engine.absolutizePath(path))}`,

@@ -3481,10 +3481,9 @@ function createShaderEditorPanelContent(container, panel) {
                 if (!texturePath) return null;
                 if (engine && typeof engine.loadManagedTextureAsset === 'function') {
                     return engine.loadManagedTextureAsset(texturePath, {
+                        ...textureOptions,
                         flipY: !!currentMaterial.userData.textureFlipY,
-                        textureRole: _mapProp,
-                        repeatWrapping: textureOptions.repeatWrapping === true,
-                        onLoad: textureOptions.onLoad
+                        textureRole: _mapProp
                     });
                 }
                 const THREERef = window.THREE || globalThis.THREE;
@@ -5170,10 +5169,9 @@ function createShaderEditorPanelContent(container, panel) {
                     const engineRef = window.engineRef;
                     if (!texturePath || !engineRef || typeof engineRef.loadManagedTextureAsset !== 'function') return null;
                     return engineRef.loadManagedTextureAsset(texturePath, {
+                        ...textureOptions,
                         flipY: !!currentMaterial.userData.textureFlipY,
-                        textureRole: _mapProp,
-                        repeatWrapping: textureOptions.repeatWrapping === true,
-                        onLoad: textureOptions.onLoad
+                        textureRole: _mapProp
                     });
                 }
             });

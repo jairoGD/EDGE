@@ -128,10 +128,9 @@ export function createMaterialPersistenceController(options = {}) {
                 loadTexture: (texturePath, _mapProp = '', textureOptions = {}) => {
                     if (!texturePath || !engine || typeof engine.loadManagedTextureAsset !== 'function') return null;
                     return engine.loadManagedTextureAsset(texturePath, {
+                        ...textureOptions,
                         flipY: !!material.userData.textureFlipY,
-                        textureRole: _mapProp,
-                        repeatWrapping: textureOptions.repeatWrapping === true,
-                        onLoad: textureOptions.onLoad
+                        textureRole: _mapProp
                     });
                 }
             });

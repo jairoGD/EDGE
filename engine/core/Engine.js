@@ -53,6 +53,7 @@ import {
     updateMaterialShaderGraphObjectInfoUniforms,
     updateMaterialShaderGraphOpticsUniforms,
     updateMaterialShaderGraphTimeUniforms,
+    updateMaterialShaderGraphVideoTextures,
     updateMaterialShaderGraphVectorTransformUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
@@ -588,6 +589,12 @@ export class Engine {
         return /\.gif(?:$|[?#])/i.test(normalizedPath);
     }
 
+    isManagedVideoTexturePath(path) {
+        const normalizedPath = String(path || '').trim();
+        if (!normalizedPath) return false;
+        return /\.(mp4|webm|ogv|ogg|m4v|mov)(?:$|[?#])/i.test(normalizedPath);
+    }
+
     _getManagedTextureVersionByAbsolutePath(absolutePath) {
         if (!absolutePath || !this.managedTextureVersionByPath) return 0;
         const key = String(absolutePath || '').replace(/\\/g, '/');
@@ -618,7 +625,11 @@ export class Engine {
         const repeatWrapping = options.repeatWrapping === true ? 1 : 0;
         const mipmaps = this.useMipmaps ? 1 : 0;
         const role = String(options.textureRole || options.role || options.mapProp || '').trim();
-        return `${normalizedAbsolutePath}|v=${version}|flipY=${flipY}|repeat=${repeatWrapping}|mip=${mipmaps}|role=${role}`;
+        const mediaType = String(options.mediaType || (this.isManagedVideoTexturePath(normalizedAbsolutePath) ? 'video' : 'image')).trim();
+        const autoplay = options.autoplay === true ? 1 : 0;
+        const loop = options.loop === false ? 0 : 1;
+        const mediaScope = String(options.mediaScope || options.shaderGraphNodeId || '').trim();
+        return `${normalizedAbsolutePath}|v=${version}|flipY=${flipY}|repeat=${repeatWrapping}|mip=${mipmaps}|role=${role}|media=${mediaType}|autoplay=${autoplay}|loop=${loop}|scope=${mediaScope}`;
     }
 
     _invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath) {
@@ -643,6 +654,189 @@ export class Engine {
         return version > 0 ? `${baseUrl}&v=${version}` : baseUrl;
     }
 
+    _configureManagedVideoElement(video, options = {}) {
+        if (!video) return;
+        video.preload = 'auto';
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        video.defaultMuted = true;
+        if ('volume' in video) video.volume = 0;
+        video.loop = options.loop !== false;
+        video.autoplay = options.autoplay === true;
+        video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.setAttribute('muted', '');
+    }
+
+    _ensureManagedVideoPlayback(video, options = {}) {
+        if (!video || options.autoplay !== true || typeof video.play !== 'function') return;
+        this._configureManagedVideoElement(video, options);
+
+        const attemptPlay = () => {
+            try {
+                const playPromise = video.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {});
+                }
+            } catch (_error) {}
+        };
+
+        attemptPlay();
+
+        if (video.__shaderGraphPlaybackRetryTimer) {
+            clearTimeout(video.__shaderGraphPlaybackRetryTimer);
+            video.__shaderGraphPlaybackRetryTimer = null;
+        }
+
+        let attempts = 0;
+        const scheduleRetry = () => {
+            if (!video.paused) return;
+            if (attempts >= 24) return;
+            attempts += 1;
+            video.__shaderGraphPlaybackRetryTimer = setTimeout(() => {
+                video.__shaderGraphPlaybackRetryTimer = null;
+                attemptPlay();
+                scheduleRetry();
+            }, 125);
+        };
+
+        const retryOnReady = () => {
+            if (video.paused) attemptPlay();
+        };
+
+        video.addEventListener('loadedmetadata', retryOnReady, { once: true });
+        video.addEventListener('loadeddata', retryOnReady, { once: true });
+        video.addEventListener('canplay', retryOnReady, { once: true });
+        video.addEventListener('canplaythrough', retryOnReady, { once: true });
+        scheduleRetry();
+    }
+
+    _createManagedVideoTextureAsset(normalizedPath, absPath, cacheKey, options = {}, notifyTextureLoaded = null) {
+        if (typeof document === 'undefined') {
+            return null;
+        }
+
+        const requestUrl = this._buildManagedTextureRequestUrl(absPath);
+        const video = document.createElement('video');
+        this._configureManagedVideoElement(video, options);
+        video.src = requestUrl;
+
+        const createTexture = () => {
+            if (typeof THREE.VideoTexture === 'function') {
+                return new THREE.VideoTexture(video);
+            }
+            if (typeof THREE.CanvasTexture === 'function') {
+                const fallbackCanvas = document.createElement('canvas');
+                fallbackCanvas.width = 1;
+                fallbackCanvas.height = 1;
+                return new THREE.CanvasTexture(fallbackCanvas);
+            }
+            return null;
+        };
+
+        const tex = createTexture();
+        if (!tex) return null;
+
+        tex.name = normalizedPath.split('/').pop();
+        tex.flipY = options.flipY === true;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        if ('colorSpace' in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+        if ('encoding' in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+
+        if (options.repeatWrapping === true) {
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
+        }
+
+        tex.userData = tex.userData || {};
+        tex.userData.isAnimatedGif = false;
+        tex.userData.isManagedVideoTexture = true;
+        tex.userData.sourcePath = normalizedPath;
+        tex.userData.managedTextureCacheKey = cacheKey;
+        tex.userData.shaderGraphNodeId = String(options.shaderGraphNodeId || '');
+        tex.userData.shaderGraphVideoAutoplay = options.autoplay === true;
+        tex.userData.shaderGraphVideoLoop = options.loop !== false;
+        tex.userData.shaderGraphMediaScope = String(options.mediaScope || '');
+        tex.userData.sourceVideo = video;
+        tex.userData.forceVideoRedraw = true;
+        tex.userData.lastDrawnVideoTime = Number.NaN;
+
+        const canvas = tex.image && typeof tex.image.getContext === 'function' ? tex.image : null;
+        const context = canvas && typeof canvas.getContext === 'function'
+            ? canvas.getContext('2d', { alpha: true, willReadFrequently: false })
+            : null;
+        const resizeCanvasToVideo = () => {
+            if (!canvas) return false;
+            const width = Math.max(1, Math.floor(Number(video.videoWidth) || 0));
+            const height = Math.max(1, Math.floor(Number(video.videoHeight) || 0));
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
+            return true;
+        };
+        const redrawVideoFrame = () => {
+            if (!canvas || !context) return false;
+            if (!resizeCanvasToVideo()) return false;
+            const width = Math.max(1, Math.floor(Number(video.videoWidth) || canvas.width || 0));
+            const height = Math.max(1, Math.floor(Number(video.videoHeight) || canvas.height || 0));
+            if (width <= 0 || height <= 0) return false;
+            try {
+                context.clearRect(0, 0, width, height);
+                context.drawImage(video, 0, 0, width, height);
+            } catch (_error) {
+                return false;
+            }
+            tex.userData.lastDrawnVideoTime = Number(video.currentTime);
+            tex.needsUpdate = true;
+            return true;
+        };
+        tex.userData.videoCanvas = canvas;
+        tex.userData.videoCanvasContext = context;
+        tex.userData.redrawVideoFrame = redrawVideoFrame;
+
+        const finishLoad = () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+            tex.needsUpdate = true;
+            if (typeof notifyTextureLoaded === 'function') notifyTextureLoaded(tex);
+            this._ensureManagedVideoPlayback(video, options);
+        };
+
+        video.addEventListener('loadedmetadata', () => {
+            resizeCanvasToVideo();
+            tex.userData.forceVideoRedraw = true;
+        }, { once: true });
+        video.addEventListener('loadeddata', finishLoad, { once: true });
+        video.addEventListener('canplay', finishLoad, { once: true });
+        video.addEventListener('seeked', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('timeupdate', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('playing', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('loadedmetadata', () => {
+            this._ensureManagedVideoPlayback(video, options);
+        }, { once: true });
+        try {
+            video.load();
+        } catch (_error) {}
+        this._ensureManagedVideoPlayback(video, options);
+
+        if (cacheKey && this.managedTextureAssetCache) {
+            this.managedTextureAssetCache.set(cacheKey, tex);
+        }
+        return tex;
+    }
+
     loadManagedTextureAsset(path, options = {}) {
         if (!path) return null;
         const normalizedPath = String(path || '').replace(/\\/g, '/').trim();
@@ -664,6 +858,11 @@ export class Engine {
         }
 
         const requestUrl = this._buildManagedTextureRequestUrl(absPath);
+        const mediaType = String(options.mediaType || (this.isManagedVideoTexturePath(normalizedPath) ? 'video' : 'image')).trim().toLowerCase();
+        if (mediaType === 'video') {
+            const videoTexture = this._createManagedVideoTextureAsset(normalizedPath, absPath, cacheKey, options, notifyTextureLoaded);
+            if (videoTexture) return videoTexture;
+        }
         const tex = new THREE.TextureLoader().load(
             requestUrl,
             typeof options.onLoad === 'function'
@@ -690,8 +889,10 @@ export class Engine {
 
         tex.userData = tex.userData || {};
         tex.userData.isAnimatedGif = this.isAnimatedGifTexturePath(normalizedPath);
+        tex.userData.isManagedVideoTexture = false;
         tex.userData.sourcePath = normalizedPath;
         tex.userData.managedTextureCacheKey = cacheKey;
+        tex.userData.shaderGraphNodeId = String(options.shaderGraphNodeId || '');
         if (cacheKey && this.managedTextureAssetCache) {
             this.managedTextureAssetCache.set(cacheKey, tex);
         }
@@ -700,7 +901,9 @@ export class Engine {
 
     _isManagedTextureReady(texture) {
         if (!texture || texture.isTexture !== true) return true;
-        const image = texture.image;
+        const image = texture.userData && texture.userData.isManagedVideoTexture === true
+            ? (texture.userData.sourceVideo || texture.image)
+            : texture.image;
         if (!image) return false;
 
         // HTML image/canvas/video-like sources.
@@ -742,7 +945,9 @@ export class Engine {
         let done = false;
         let timer = null;
 
-        const image = texture.image;
+        const image = texture.userData && texture.userData.isManagedVideoTexture === true
+            ? (texture.userData.sourceVideo || texture.image)
+            : texture.image;
         const cleanup = () => {
             if (timer !== null) {
                 clearTimeout(timer);
@@ -10840,6 +11045,7 @@ export class Engine {
         node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
         node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
             updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
+            updateMaterialShaderGraphVideoTextures(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
             updateMaterialShaderGraphVectorTransformUniforms(material, node, camera, renderer, program, { THREE });
@@ -14576,10 +14782,9 @@ export class Engine {
         return (texturePath, textureRole = '', textureOptions = {}) => {
             if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
             return this.loadManagedTextureAsset(texturePath, {
+                ...textureOptions,
                 flipY: textureFlipY,
-                textureRole,
-                repeatWrapping: textureOptions.repeatWrapping === true,
-                onLoad: textureOptions.onLoad
+                textureRole
             });
         };
     }
@@ -14640,10 +14845,9 @@ export class Engine {
         const loadTexture = (texturePath, mapProp = '', textureOptions = {}) => {
             if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
             return this.loadManagedTextureAsset(texturePath, {
+                ...textureOptions,
                 flipY: textureFlipY,
-                textureRole: mapProp,
-                repeatWrapping: textureOptions.repeatWrapping === true,
-                onLoad: textureOptions.onLoad
+                textureRole: mapProp
             });
         };
 
@@ -14828,9 +15032,9 @@ export class Engine {
                     if (!path) return null;
                     const absPath = this.absolutizePath(path);
                     const textureCacheKey = this._getManagedTextureCacheKey(absPath, {
+                        ...textureOptions,
                         flipY: textureFlipY,
-                        textureRole: _mapProp,
-                        repeatWrapping: textureOptions.repeatWrapping === true
+                        textureRole: _mapProp
                     }) || absPath;
                     if (textureCache.has(textureCacheKey)) {
                         const cachedTexture = textureCache.get(textureCacheKey);
@@ -14841,10 +15045,9 @@ export class Engine {
                     }
 
                     const tex = this.loadManagedTextureAsset(path, {
+                        ...textureOptions,
                         flipY: textureFlipY,
-                        textureRole: _mapProp,
-                        repeatWrapping: textureOptions.repeatWrapping === true,
-                        onLoad: textureOptions.onLoad
+                        textureRole: _mapProp
                     });
 
                     textureCache.set(textureCacheKey, tex);
