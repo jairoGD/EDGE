@@ -2370,6 +2370,12 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             }
         }
 
+        if (!result && type === 'zDepth') {
+            getLinkedInputState(context, node, 'Transition', makeFloatResult(node.transition, 0.25));
+            getLinkedInputState(context, node, 'Hardness', makeFloatResult(node.hardness, 0.5));
+            getLinkedInputState(context, node, 'Radius', makeFloatResult(node.radius, 1));
+        }
+
         if (!result && type === 'objectInfo') {
             const runtimeObject = context.runtimeContext && context.runtimeContext.object;
             const runtimeGameObject = resolveShaderGraphRuntimeGameObject(runtimeObject);
@@ -4217,6 +4223,81 @@ function createShaderGraphOpticsUniformExpression(node, key, type, glslType, val
     );
 }
 
+function createShaderGraphZDepthUniformExpression(node, key, type, glslType, value = null) {
+    return createShaderGraphSyntheticUniformExpression(
+        node,
+        key,
+        type,
+        glslType,
+        value,
+        { shaderGraphSource: 'zDepth' }
+    );
+}
+
+function createShaderGraphZDepthHelperDeclaration() {
+    return `
+float shaderGraphZDepthToViewDistance( float depthSample, float cameraNear, float cameraFar, float perspective ) {
+    float clampedDepth = clamp( depthSample, 0.0, 1.0 );
+    if ( perspective >= 0.5 ) {
+        float zNdc = clampedDepth * 2.0 - 1.0;
+        return ( 2.0 * cameraNear * cameraFar ) /
+            max(
+                cameraFar + cameraNear - zNdc * ( cameraFar - cameraNear ),
+                0.00001
+            );
+    }
+    return mix( cameraNear, cameraFar, clampedDepth );
+}
+
+vec2 shaderGraphZDepthSample(
+    sampler2D sceneDepthMap,
+    float sceneDepthAvailable,
+    vec2 sceneDepthSize,
+    float cameraNear,
+    float cameraFar,
+    float perspective,
+    float transition,
+    float hardness,
+    float radius
+) {
+    if ( sceneDepthAvailable < 0.5 ) return vec2( 0.0, 1.0 );
+
+    vec2 safeDepthSize = max( sceneDepthSize, vec2( 1.0 ) );
+    vec2 screenUv = gl_FragCoord.xy / safeDepthSize;
+    float fragmentDistance = shaderGraphZDepthToViewDistance( gl_FragCoord.z, cameraNear, cameraFar, perspective );
+    float safeTransition = max( transition, 0.0001 );
+    vec2 texelSize = 1.0 / safeDepthSize;
+    float bestContactDistance = 1e20;
+    int radiusInt = int( clamp( floor( radius + 0.5 ), 0.0, 3.0 ) );
+
+    for ( int offsetY = -3; offsetY <= 3; offsetY++ ) {
+        for ( int offsetX = -3; offsetX <= 3; offsetX++ ) {
+            if ( abs( offsetX ) > radiusInt || abs( offsetY ) > radiusInt ) continue;
+
+            vec2 pixelOffset = vec2( float( offsetX ), float( offsetY ) );
+            vec2 sampleUv = clamp( screenUv + pixelOffset * texelSize, vec2( 0.0 ), vec2( 1.0 ) );
+            float sceneDepthSample = texture2D( sceneDepthMap, sampleUv ).x;
+            if ( sceneDepthSample >= 0.999999 ) continue;
+
+            float sceneDistance = shaderGraphZDepthToViewDistance( sceneDepthSample, cameraNear, cameraFar, perspective );
+            float depthGap = abs( sceneDistance - fragmentDistance );
+            float pixelDistance = length( pixelOffset );
+            float spatialPenalty = pixelDistance * safeTransition * 0.35;
+            float contactDistance = depthGap + spatialPenalty;
+            bestContactDistance = min( bestContactDistance, contactDistance );
+        }
+    }
+
+    if ( bestContactDistance > 1e10 ) return vec2( 0.0, 1.0 );
+
+    float factor = 1.0 - smoothstep( 0.0, safeTransition, bestContactDistance );
+    float hardnessPower = mix( 1.0, 4.0, clamp( hardness, 0.0, 1.0 ) );
+    factor = pow( clamp( factor, 0.0, 1.0 ), hardnessPower );
+    float normalizedDistance = clamp( bestContactDistance / safeTransition, 0.0, 1.0 );
+    return vec2( factor, normalizedDistance );
+}`.trim();
+}
+
 function createShaderGraphOpticsBaseColorExpression(context, node) {
     const baseColor = getShaderGraphGpuInputExpression(context, node, 'Base Color', 'baseColor', 'vec3');
     const reflectionTint = getShaderGraphGpuInputExpression(context, node, 'Reflection Tint', 'reflectionTint', 'vec3');
@@ -4816,6 +4897,60 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 };
             } else if (socket === 'Delta Time') {
                 expression = deltaTime;
+            }
+        } else if (type === 'zDepth') {
+            const sceneDepth = createShaderGraphZDepthUniformExpression(node, 'sceneDepth', 'sampler2D', 'sampler2D', null);
+            const sceneDepthAvailable = createShaderGraphZDepthUniformExpression(node, 'sceneDepthAvailable', 'float', 'float', 0);
+            const sceneDepthSize = createShaderGraphZDepthUniformExpression(node, 'sceneDepthSize', 'vec2', 'vec2', [1, 1]);
+            const cameraNear = createShaderGraphZDepthUniformExpression(node, 'cameraNear', 'float', 'float', 0.1);
+            const cameraFar = createShaderGraphZDepthUniformExpression(node, 'cameraFar', 'float', 'float', 1000);
+            const perspective = createShaderGraphZDepthUniformExpression(node, 'perspective', 'float', 'float', 1);
+            const transition = getShaderGraphGpuInputExpression(context, node, 'Transition', 'transition', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.transition, 0.25), uniforms: [] };
+            const hardness = getShaderGraphGpuInputExpression(context, node, 'Hardness', 'hardness', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.hardness, 0.5), uniforms: [] };
+            const radius = getShaderGraphGpuInputExpression(context, node, 'Radius', 'radius', 'float')
+                || { glslType: 'float', code: formatGlslFloat(node.radius, 1), uniforms: [] };
+            const sampleCode = `shaderGraphZDepthSample( ${sceneDepth.code}, ${sceneDepthAvailable.code}, ${sceneDepthSize.code}, ${cameraNear.code}, ${cameraFar.code}, ${perspective.code}, ${transition.code}, ${hardness.code}, ${radius.code} )`;
+            if (socket === 'Factor') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sampleCode}.x`,
+                    uniforms: mergeShaderGraphGpuUniforms(sceneDepth, sceneDepthAvailable, sceneDepthSize, cameraNear, cameraFar, perspective, transition, hardness, radius),
+                    helpers: mergeShaderGraphGpuHelpers(transition, hardness, radius),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        transition,
+                        hardness,
+                        radius,
+                        { helperDeclarations: [createShaderGraphZDepthHelperDeclaration()] }
+                    )
+                };
+            } else if (socket === 'Distance') {
+                expression = {
+                    glslType: 'float',
+                    code: `${sampleCode}.y`,
+                    uniforms: mergeShaderGraphGpuUniforms(sceneDepth, sceneDepthAvailable, sceneDepthSize, cameraNear, cameraFar, perspective, transition, hardness, radius),
+                    helpers: mergeShaderGraphGpuHelpers(transition, hardness, radius),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        transition,
+                        hardness,
+                        radius,
+                        { helperDeclarations: [createShaderGraphZDepthHelperDeclaration()] }
+                    )
+                };
+            } else if (socket === 'Color') {
+                expression = {
+                    glslType: 'vec3',
+                    code: `vec3( ${sampleCode}.x )`,
+                    uniforms: mergeShaderGraphGpuUniforms(sceneDepth, sceneDepthAvailable, sceneDepthSize, cameraNear, cameraFar, perspective, transition, hardness, radius),
+                    helpers: mergeShaderGraphGpuHelpers(transition, hardness, radius),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        transition,
+                        hardness,
+                        radius,
+                        { helperDeclarations: [createShaderGraphZDepthHelperDeclaration()] }
+                    )
+                };
             }
         } else if (type === 'fresnel') {
             const power = getShaderGraphGpuInputExpression(context, node, 'Power', 'power', 'float')
@@ -6415,6 +6550,38 @@ export function updateMaterialShaderGraphOpticsUniforms(material, object = null,
     return true;
 }
 
+export function updateMaterialShaderGraphZDepthUniforms(material, object = null, camera = null, group = null, renderer = null, programHandle = null, options = {}) {
+    if (!material || !material.userData) return false;
+    const backend = material.userData._shaderGraphGpuBackend;
+    const graphProgram = backend && backend.program;
+    if (!graphProgram || !Array.isArray(graphProgram.uniforms)) return false;
+    const zDepthUniforms = graphProgram.uniforms.filter((uniform) => uniform && uniform.shaderGraphSource === 'zDepth');
+    if (zDepthUniforms.length === 0) return false;
+
+    const shader = material.userData._compiledShaderGraphGpuShader || null;
+    const engine = options.engine || null;
+    const globalUniforms = engine && engine.globalUniforms ? engine.globalUniforms : null;
+    const valuesByKey = {
+        sceneDepth: globalUniforms && globalUniforms.uLayerSceneDepth ? globalUniforms.uLayerSceneDepth.value : null,
+        sceneDepthAvailable: globalUniforms && globalUniforms.uLayerSceneDepthAvailable ? Number(globalUniforms.uLayerSceneDepthAvailable.value) || 0 : 0,
+        sceneDepthSize: globalUniforms && globalUniforms.uLayerSceneDepthSize
+            ? globalUniforms.uLayerSceneDepthSize.value
+            : (options.THREE && typeof options.THREE.Vector2 === 'function' ? new options.THREE.Vector2(1, 1) : { x: 1, y: 1 }),
+        cameraNear: globalUniforms && globalUniforms.uLayerSceneCameraNear ? Number(globalUniforms.uLayerSceneCameraNear.value) || 0.1 : 0.1,
+        cameraFar: globalUniforms && globalUniforms.uLayerSceneCameraFar ? Number(globalUniforms.uLayerSceneCameraFar.value) || 1000 : 1000,
+        perspective: globalUniforms && globalUniforms.uLayerSceneDepthPerspective ? Number(globalUniforms.uLayerSceneDepthPerspective.value) || 0 : (camera && camera.isPerspectiveCamera ? 1 : 0)
+    };
+
+    zDepthUniforms.forEach((uniform) => {
+        const nextValue = valuesByKey[uniform.key];
+        if (nextValue === undefined) return;
+        setShaderGraphProgramUniformValue(material, shader, uniform.name, nextValue, renderer, programHandle, uniform.type);
+    });
+
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
 export function updateMaterialShaderGraphTimeUniforms(material, elapsedTime = 0, deltaTime = 1 / 60, renderer = null, programHandle = null, options = {}) {
     if (!material || !material.userData) return false;
     const backend = material.userData._shaderGraphGpuBackend;
@@ -6706,6 +6873,7 @@ export function clearMaterialShaderGraphGpuBackend(material) {
         delete material.defines.USE_UV;
     }
     delete material.userData._shaderGraphGpuAddedUseUv;
+    material.userData._hasDepthFactorLayerSource = false;
     material.needsUpdate = true;
     return true;
 }
@@ -7210,6 +7378,13 @@ function getNodeUniformSpecs(node) {
             { key: 'bias', type: 'float', value: Number.isFinite(Number(node.bias)) ? Number(node.bias) : 0 },
             { key: 'strength', type: 'float', value: Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1 },
             { key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }
+        ];
+    }
+    if (type === 'zDepth') {
+        return [
+            { key: 'transition', type: 'float', value: Math.max(0.0001, Number(node.transition) || 0.25) },
+            { key: 'hardness', type: 'float', value: Math.min(Math.max(Number(node.hardness) || 0.5, 0), 1) },
+            { key: 'radius', type: 'float', value: Math.min(Math.max(Number(node.radius) || 1, 0), 3) }
         ];
     }
     if (type === 'environmentTexture') return [{ key: 'path', type: 'sampler2D', value: normalizeTexturePath(node.path) }];
@@ -8006,6 +8181,11 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     if (requiresMaterialProgramUpdate) material.needsUpdate = true;
     material.userData._hasOpticsSceneCapture = !!opticsCaptureSettings.usesSceneCapture;
     material.userData._hasOpticsRefraction = !!opticsCaptureSettings.usesRefraction;
+    material.userData._hasDepthFactorLayerSource = !!(
+        gpuProgram
+        && Array.isArray(gpuProgram.uniforms)
+        && gpuProgram.uniforms.some((uniform) => uniform && uniform.shaderGraphSource === 'zDepth')
+    );
     if (gpuProgram) applyMaterialShaderGraphGpuBackend(material, compiledGraph, { ...options, applyRevision });
     else clearMaterialShaderGraphGpuBackend(material);
     return texturePaths;

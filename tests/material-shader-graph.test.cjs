@@ -2238,6 +2238,7 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(gameNodeTypes.includes('panner'), true);
     assert.equal(gameNodeTypes.includes('flipbook'), true);
     assert.equal(gameNodeTypes.includes('playVideo'), true);
+    assert.equal(gameNodeTypes.includes('zDepth'), true);
     assert.equal(gameNodeTypes.includes('fresnel'), true);
     assert.equal(gameNodeTypes.includes('vertexColor'), true);
     assert.equal(gameNodeTypes.includes('dissolve'), false);
@@ -2461,6 +2462,126 @@ test('MaterialShaderGraph compiles Play Video through ColorRamp on Principled BS
     assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'video' && uniform.key === 'path' && uniform.type === 'sampler2D'), true);
     assert.equal(loadCalls.length, 0);
     assert.equal(!!material.userData._shaderGraphGpuBackend, true);
+});
+
+test('MaterialShaderGraph compiles Z Depth through ColorRamp on GPU and marks material for depth capture', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'zdepth',
+                type: 'zDepth',
+                transition: 0.25,
+                hardness: 0.5,
+                radius: 1,
+                inputs: ['Transition', 'Hardness', 'Radius'],
+                outputs: ['Factor', 'Distance', 'Color']
+            },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0.5,
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#001122', alpha: 1 },
+                        { position: 1, color: '#88ccff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'zdepth', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-zdepth-ramp-gpu',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor('#000000'),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        defines: {},
+        map: null
+    };
+
+    mod.applyMaterialShaderGraphToMaterial(material, {});
+
+    assert.equal(compiled.outputValues.baseColor, null);
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color/);
+    assert.match(program.expressions.baseColor.code, /shaderGraphZDepthSample/);
+    assert.equal(program.uniforms.some((uniform) => uniform.shaderGraphSource === 'zDepth' && uniform.key === 'sceneDepth' && uniform.type === 'sampler2D'), true);
+    assert.equal(material.userData._hasDepthFactorLayerSource, true);
+    assert.equal(!!material.userData._shaderGraphGpuBackend, true);
+});
+
+test('MaterialShaderGraph updates Z Depth uniforms from engine depth globals', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'zdepth',
+                type: 'zDepth',
+                transition: 0.25,
+                hardness: 0.5,
+                radius: 1,
+                inputs: ['Transition', 'Hardness', 'Radius'],
+                outputs: ['Factor', 'Distance', 'Color']
+            }
+        ],
+        links: [
+            { from: 'zdepth', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const fakeDepthTexture = { isTexture: true, uuid: 'depth-texture' };
+    const fakeSize = { x: 640, y: 360 };
+    const material = {
+        userData: {
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+    const engine = {
+        globalUniforms: {
+            uLayerSceneDepth: { value: fakeDepthTexture },
+            uLayerSceneDepthAvailable: { value: 1 },
+            uLayerSceneDepthSize: { value: fakeSize },
+            uLayerSceneCameraNear: { value: 0.25 },
+            uLayerSceneCameraFar: { value: 250 },
+            uLayerSceneDepthPerspective: { value: 1 }
+        }
+    };
+
+    const changed = mod.updateMaterialShaderGraphZDepthUniforms(material, null, { isPerspectiveCamera: true }, null, null, null, { engine });
+
+    assert.equal(changed, true);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_scene_depth.value, fakeDepthTexture);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_scene_depth_available.value, 1);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_scene_depth_size.value, fakeSize);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_camera_near.value, 0.25);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_camera_far.value, 250);
+    assert.equal(material.userData._compiledShaderGraphGpuShader.uniforms.u_zdepth_perspective.value, 1);
+    assert.equal(material.uniformsNeedUpdate, true);
 });
 
 test('MaterialShaderGraph updates Play Video currentTime from Time input without recompiling', async () => {

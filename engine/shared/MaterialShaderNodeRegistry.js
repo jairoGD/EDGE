@@ -249,6 +249,11 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         checkbox('loop', 'Loop', true),
         number('time', 'Time', 0, { min: 0, step: 0.01 })
     ]),
+    node('zDepth', 'Game Nodes', 'Z Depth', 'Create a screen-space contact/depth mask based on nearby scene geometry behind the current surface.', ['Transition', 'Hardness', 'Radius'], ['Factor', 'Distance', 'Color'], [
+        number('transition', 'Transition', 0.25, { min: 0.0001, step: 0.01 }),
+        number('hardness', 'Hardness', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('radius', 'Radius', 1, { min: 0, max: 3, step: 1 })
+    ], { width: 290 }),
     node('fresnel', 'Game Nodes', 'Fresnel', 'Create a view-angle mask.', ['Power', 'Bias', 'Strength', 'Color'], ['Factor', 'Color'], [
         number('power', 'Power', 5, { min: 0, step: 0.1 }),
         number('bias', 'Bias', 0, { step: 0.01 }),

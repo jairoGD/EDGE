@@ -55,6 +55,7 @@ import {
     updateMaterialShaderGraphTimeUniforms,
     updateMaterialShaderGraphVideoTextures,
     updateMaterialShaderGraphVectorTransformUniforms,
+    updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
 } from '../shared/MaterialShaderGraph.js?v=28';
@@ -11049,6 +11050,7 @@ export class Engine {
             updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
             updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
             updateMaterialShaderGraphVectorTransformUniforms(material, node, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphZDepthUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
             updateMaterialShaderGraphOpticsUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
             updateMaterialShaderGraphVariableUniforms(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             if (previousOnBeforeMaterialDraw) {
