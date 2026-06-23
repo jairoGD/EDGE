@@ -213,6 +213,52 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-animation-curve': {
+                type: 'EDGE-animation-curve',
+                title: 'ANIMATION CURVE',
+                category: 'Transform',
+                color: '#3498db',
+                width: 250,
+                description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time.',
+                inputs: [
+                    {
+                        id: 'curveData',
+                        label: '',
+                        type: 'curve',
+                        fieldType: 'animationCurve',
+                        inline: true,
+                        hideSocket: true,
+                        hideLabel: true,
+                        defaultValue: {
+                            keys: [
+                                { time: 0, value: 0 },
+                                { time: 1, value: 1 }
+                            ],
+                            selectedKeyIndex: 0
+                        }
+                    },
+                    {
+                        id: 'duration',
+                        label: 'Time (s)',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 2,
+                        min: 0.01,
+                        step: 0.1,
+                        description: 'Animation duration in seconds.'
+                    },
+                    {
+                        id: 'loop',
+                        label: 'Loop',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: true
+                    }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'float' }
+                ]
+            },
             'EDGE-apply-impulse': {
                 type: 'EDGE-apply-impulse',
                 title: 'APPLY IMPULSE',

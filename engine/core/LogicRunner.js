@@ -2218,6 +2218,7 @@ export class LogicRunner {
             'EDGE-face-target',
             'EDGE-get-current-action',
             'EDGE-get-distance',
+            'EDGE-animation-curve',
             'EDGE-lerp-float',
             'EDGE-lerp-vector',
             'EDGE-random-int',
@@ -4827,6 +4828,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             skipFollow: !!skipFollow,
             triggeredPort,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
+            getElapsedTime: () => (this.engine && this.engine.time ? Number(this.engine.time.elapsedTime) || 0 : 0),
+            getActiveStateId: () => (
+                (this.context && this.context.script && this.context.script.state)
+                    ? this.context.script.state.activeStateId
+                    : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+            ),
+            getRuntimeNodeState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index),
             toComparableNumber: (value) => this._toComparableNumber(value),
             toComparableString: (value) => this._toComparableString(value),
@@ -5241,6 +5250,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-gui-slider',
                         'EDGE-gui-grid-layout',
                         'EDGE-gui-world-position',
+                        'EDGE-animation-curve',
                         'EDGE-get-distance', 'EDGE-lerp-float', 'EDGE-lerp-vector',
                         'EDGE-random-int', 'EDGE-random-float', 'EDGE-normalize-vector',
                         'EDGE-vector-length', 'EDGE-dot-product', 'EDGE-get-active-camera',

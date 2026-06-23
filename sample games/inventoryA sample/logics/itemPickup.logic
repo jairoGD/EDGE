@@ -8,11 +8,11 @@
                 {
                     "id": "frame_pickup",
                     "type": "EDGE-frame",
-                    "x": 0,
-                    "y": -40,
+                    "x": 14,
+                    "y": -54,
                     "data": {
-                        "frameWidth": 2440,
-                        "frameHeight": 560,
+                        "frameWidth": 1563,
+                        "frameHeight": 578,
                         "frameTitle": "Pickup: prefab vars -> fresh item dictionary"
                     }
                 },
@@ -83,11 +83,9 @@
                 {
                     "id": "n_start_required",
                     "type": "EDGE-start",
-                    "x": 50,
-                    "y": 540,
-                    "data": {
-                        "_frameParentId": "frame_pickup"
-                    }
+                    "x": -75.61983471074251,
+                    "y": 584.0771349862254,
+                    "data": {}
                 },
                 {
                     "id": "node_hztb6ncey",
@@ -178,6 +176,129 @@
                             "x": 1,
                             "y": 1,
                             "z": 1
+                        }
+                    }
+                },
+                {
+                    "id": "node_n8fpq6pfh",
+                    "type": "EDGE-animation-curve",
+                    "x": 11.864011260805313,
+                    "y": 693.516263447995,
+                    "data": {
+                        "curve": {
+                            "keys": [
+                                {
+                                    "time": 0,
+                                    "value": 0.5178083353447333
+                                },
+                                {
+                                    "time": 0.24802138023558953,
+                                    "value": 0.04689469028812088
+                                },
+                                {
+                                    "time": 0.7086328624539944,
+                                    "value": 0.9451188651183258
+                                },
+                                {
+                                    "time": 1,
+                                    "value": 0.4654845970051096
+                                }
+                            ],
+                            "selectedKeyIndex": 0
+                        },
+                        "duration": 0.5,
+                        "loop": true,
+                        "curveData": {
+                            "keys": [
+                                {
+                                    "time": 0,
+                                    "value": 1
+                                },
+                                {
+                                    "time": 0.30682898052879104,
+                                    "value": 0.8286117010876034
+                                },
+                                {
+                                    "time": 0.47302377678451674,
+                                    "value": 0.4165579500178528
+                                },
+                                {
+                                    "time": 0.5025695183410902,
+                                    "value": 0
+                                },
+                                {
+                                    "time": 0.5321152598976637,
+                                    "value": 0.358522210430564
+                                },
+                                {
+                                    "time": 0.7463218861828214,
+                                    "value": 0.8518259969225189
+                                },
+                                {
+                                    "time": 1,
+                                    "value": 1
+                                }
+                            ],
+                            "selectedKeyIndex": 2
+                        }
+                    }
+                },
+                {
+                    "id": "node_99nnm6mct",
+                    "type": "EDGE-set-position",
+                    "x": 905.6443681299992,
+                    "y": 600.5152886939205,
+                    "data": {
+                        "axisMode": "XYZ",
+                        "value": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0
+                        },
+                        "singleValue": 0,
+                        "influence": 1
+                    }
+                },
+                {
+                    "id": "node_ydm5lpn0x",
+                    "type": "EDGE-combine-xyz",
+                    "x": 687.4234209766146,
+                    "y": 681.1857190544887,
+                    "data": {
+                        "x": 0,
+                        "y": 0,
+                        "z": 0
+                    }
+                },
+                {
+                    "id": "node_1kdjjrwsv",
+                    "type": "EDGE-mul",
+                    "x": 458.4968210889624,
+                    "y": 685.2994370504031,
+                    "data": {
+                        "_dynamicPortCount": 2,
+                        "dyn_1": 0.5
+                    }
+                },
+                {
+                    "id": "node_2c9rldp80",
+                    "type": "EDGE-get-value",
+                    "x": 343.2809425524336,
+                    "y": 980.9198963050047,
+                    "data": {
+                        "valueType": "World Position"
+                    }
+                },
+                {
+                    "id": "node_y806e9jfz",
+                    "type": "EDGE-separate-xyz",
+                    "x": 550.917032983413,
+                    "y": 867.0843204108274,
+                    "data": {
+                        "vector": {
+                            "x": 0,
+                            "y": 0,
+                            "z": 0
                         }
                     }
                 }
@@ -280,6 +401,55 @@
                     "sPort": "dyn_1",
                     "tNode": "node_7xsv57yon",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_m2tgvm91a",
+                    "sNode": "node_ydm5lpn0x",
+                    "sPort": "vector",
+                    "tNode": "node_99nnm6mct",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_ignxaz90r",
+                    "sNode": "n_update_required",
+                    "sPort": "execOut",
+                    "tNode": "node_99nnm6mct",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_0s47mg31t",
+                    "sNode": "node_n8fpq6pfh",
+                    "sPort": "output",
+                    "tNode": "node_1kdjjrwsv",
+                    "tPort": "dyn_0"
+                },
+                {
+                    "id": "link_sjtxnb8oq",
+                    "sNode": "node_1kdjjrwsv",
+                    "sPort": "output",
+                    "tNode": "node_ydm5lpn0x",
+                    "tPort": "y"
+                },
+                {
+                    "id": "link_e2pqzfmy8",
+                    "sNode": "node_2c9rldp80",
+                    "sPort": "value",
+                    "tNode": "node_y806e9jfz",
+                    "tPort": "vector"
+                },
+                {
+                    "id": "link_uvw36wav5",
+                    "sNode": "node_y806e9jfz",
+                    "sPort": "x",
+                    "tNode": "node_ydm5lpn0x",
+                    "tPort": "x"
+                },
+                {
+                    "id": "link_f9oup6o71",
+                    "sNode": "node_y806e9jfz",
+                    "sPort": "z",
+                    "tNode": "node_ydm5lpn0x",
+                    "tPort": "z"
                 }
             ],
             "comment": "Stable pickup graph: item data is copied from prefab vars into a fresh dictionary. itemDB.db remains a catalogue/reference, but runtime no longer depends on DB file loading."
@@ -288,8 +458,8 @@
     "activeStateId": "state_pickup_main",
     "startupStateId": "state_pickup_main",
     "transform": {
-        "x": 1361.0928319967775,
-        "y": -1182.4030089045768,
-        "zoom": 1.9453068450750153
+        "x": 78.1284188526916,
+        "y": -952.6959787135074,
+        "zoom": 1.328670750000015
     }
 }
