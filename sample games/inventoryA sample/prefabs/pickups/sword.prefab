@@ -1,0 +1,114 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "preserve"
+  },
+  "roots": [
+    {
+      "name": "Sword Pickup",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/pickups/sword.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "269b80f2-03fe-496b-8d54-b70e8b40e98f"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.28,
+          "y": 0.28,
+          "z": 0.28
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": true,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "SPHERE",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1.4,
+          "y": 1.4,
+          "z": 1.4
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/itemPickup.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "Pickup"
+      ],
+      "vars": [
+        {
+          "name": "itemId",
+          "type": "String",
+          "value": "sword",
+          "saveEnabled": false
+        },
+        {
+          "name": "itemName",
+          "type": "String",
+          "value": "Sword",
+          "saveEnabled": false
+        },
+        {
+          "name": "iconPath",
+          "type": "String",
+          "value": "textures/itemIcons/sword.png",
+          "saveEnabled": false
+        }
+      ],
+      "children": []
+    }
+  ]
+}

@@ -137,6 +137,7 @@ export class ParticleEmitter extends Empty {
         this._nonLoopEmissionFinished = false;
         this._burstTriggered = false;
         this._activeLastFrame = false;
+        this._destroyRequested = false;
 
         this._hasLastWorldPosition = false;
         this._lastWorldPosition = new THREE.Vector3();
@@ -420,6 +421,7 @@ export class ParticleEmitter extends Empty {
         this._nonLoopEmissionFinished = false;
         this._burstTriggered = false;
         this._activeLastFrame = false;
+        this._destroyRequested = false;
         this._hasLastWorldPosition = false;
         this._simulationSpace = this.space === 'world' ? 'world' : 'local';
 
@@ -556,6 +558,17 @@ export class ParticleEmitter extends Empty {
         for (let i = 0; i < spawnCount; i++) {
             this._spawnParticle(animationState);
         }
+    }
+
+    _spawnImmediateOnActivation() {
+        if (this._capacity <= 0) return false;
+        if (this._particles.length >= this._capacity) return false;
+        if (this.emissionBurst > 0) return false; // Burst path already spawns immediately.
+        const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
+        if (configuredRate <= 0) return false;
+        if (this._nonLoopEmissionFinished) return false;
+        this._spawnMany(1);
+        return true;
     }
 
     _syncSimulationSpace() {
@@ -771,6 +784,17 @@ export class ParticleEmitter extends Empty {
         if (!this._activeLastFrame) {
             this.resetParticleEmitterRuntime(true);
             this._activeLastFrame = true;
+            const spawnedImmediate = this._spawnImmediateOnActivation();
+            if (spawnedImmediate) {
+                // Treat the immediate particle as the first scheduled emission pulse.
+                // Without this compensation, low-rate one-shot setups (loop off)
+                // can emit one extra particle near the end of the emission window.
+                const configuredRate = Math.max(0, clampNumber(this.emissionRate, 0, 0));
+                if (configuredRate > 0) {
+                    const spawnInterval = 1 / configuredRate;
+                    this._spawnAccumulator = -spawnInterval;
+                }
+            }
         }
 
         this._ensureCapacity(this.maxParticles);
@@ -782,8 +806,12 @@ export class ParticleEmitter extends Empty {
         this._syncAttributes();
 
         if (!this.loop && this._nonLoopEmissionFinished && this._particles.length === 0 && this.destroyWhenFinished) {
-            this.enabled = false;
-            this._activeLastFrame = false;
+            if (engine && engine.isPlaying) {
+                this._destroyRequested = true;
+            } else {
+                this.enabled = false;
+                this._activeLastFrame = false;
+            }
         }
     }
 

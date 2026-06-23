@@ -1,6 +1,6 @@
-import { NodeRegistry } from './NodeRegistry.js?v=84';
+import { NodeRegistry } from './NodeRegistry.js?v=105';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=31';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=33';
 
 const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
@@ -521,6 +521,74 @@ export class LogicSystem {
         );
     }
 
+    _getBoundsIntersectionArea(a, b) {
+        if (!a || !b) return 0;
+        const left = Math.max(a.x, b.x);
+        const top = Math.max(a.y, b.y);
+        const right = Math.min(a.x + a.width, b.x + b.width);
+        const bottom = Math.min(a.y + a.height, b.y + b.height);
+        const width = right - left;
+        const height = bottom - top;
+        if (width <= 0 || height <= 0) return 0;
+        return width * height;
+    }
+
+    _fitFrameToChildren(frameNode, options = {}) {
+        if (!this._isFrameNode(frameNode)) return false;
+        if (!frameNode.data || typeof frameNode.data !== 'object') frameNode.data = {};
+
+        const paddingX = Number.isFinite(Number(options.paddingX)) ? Number(options.paddingX) : 28;
+        const paddingTop = Number.isFinite(Number(options.paddingTop)) ? Number(options.paddingTop) : 42;
+        const paddingBottom = Number.isFinite(Number(options.paddingBottom)) ? Number(options.paddingBottom) : 28;
+        const emptyWidth = Number.isFinite(Number(options.emptyWidth)) ? Number(options.emptyWidth) : 320;
+        const emptyHeight = Number.isFinite(Number(options.emptyHeight)) ? Number(options.emptyHeight) : 220;
+        const children = this._getFrameChildren(frameNode.id).filter((child) => child && child !== frameNode);
+
+        let nextX = Number(frameNode.x) || 0;
+        let nextY = Number(frameNode.y) || 0;
+        let nextWidth = emptyWidth;
+        let nextHeight = emptyHeight;
+
+        if (children.length > 0) {
+            let minX = Infinity;
+            let minY = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            children.forEach((child) => {
+                const bounds = this._getNodeBounds(child);
+                minX = Math.min(minX, bounds.x);
+                minY = Math.min(minY, bounds.y);
+                maxX = Math.max(maxX, bounds.x + bounds.width);
+                maxY = Math.max(maxY, bounds.y + bounds.height);
+            });
+
+            if (Number.isFinite(minX) && Number.isFinite(minY) && Number.isFinite(maxX) && Number.isFinite(maxY)) {
+                nextX = Math.round(minX - paddingX);
+                nextY = Math.round(minY - paddingTop);
+                nextWidth = Math.max(emptyWidth, Math.round((maxX - minX) + paddingX * 2));
+                nextHeight = Math.max(emptyHeight, Math.round((maxY - minY) + paddingTop + paddingBottom));
+            }
+        }
+
+        const changed = (
+            Math.abs((Number(frameNode.x) || 0) - nextX) > 0.0001 ||
+            Math.abs((Number(frameNode.y) || 0) - nextY) > 0.0001 ||
+            Math.abs(this._getFrameWidth(frameNode) - nextWidth) > 0.0001 ||
+            Math.abs(this._getFrameHeight(frameNode) - nextHeight) > 0.0001
+        );
+        if (!changed) return false;
+
+        frameNode.x = nextX;
+        frameNode.y = nextY;
+        frameNode.data.frameWidth = nextWidth;
+        frameNode.data.frameHeight = nextHeight;
+        if (frameNode.elements && frameNode.elements.group) {
+            frameNode.elements.group.setAttribute("transform", `translate(${frameNode.x}, ${frameNode.y})`);
+            this._updateFrameNodeGeometry(frameNode);
+        }
+        return true;
+    }
+
     _getFrameParentId(node) {
         const raw = node && node.data ? node.data._frameParentId : null;
         const normalized = String(raw || '').trim();
@@ -544,7 +612,7 @@ export class LogicSystem {
     _getFrameTitle(node) {
         const raw = node && node.data ? node.data.frameTitle : null;
         const safe = String(raw == null ? '' : raw).trim();
-        return safe || 'FRAME';
+        return safe || 'CONTAINER';
     }
 
     _getNodeDefaultTitle(node, config = null) {
@@ -618,7 +686,7 @@ export class LogicSystem {
         const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
 
         const currentTitle = this._getFrameTitle(node);
-        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim() || 'FRAME';
+        const safeTitle = String(nextTitle == null ? '' : nextTitle).trim() || 'CONTAINER';
         if (currentTitle === safeTitle) return false;
 
         if (!node.data || typeof node.data !== 'object') node.data = {};
@@ -628,15 +696,15 @@ export class LogicSystem {
         }
 
         if (beforeSnapshot) {
-            this._pushHistorySnapshot('Logic: Rename Frame', beforeSnapshot);
+            this._pushHistorySnapshot('Logic: Rename Container', beforeSnapshot);
         }
         return true;
     }
 
-    async _promptFrameTitle(initialTitle = 'FRAME') {
+    async _promptFrameTitle(initialTitle = 'CONTAINER') {
         const currentTitle = String(initialTitle == null ? '' : initialTitle);
         if (typeof window !== 'undefined' && window.EditorModal && typeof window.EditorModal.prompt === 'function') {
-            return await window.EditorModal.prompt('Frame name', currentTitle);
+            return await window.EditorModal.prompt('Container name', currentTitle);
         }
         return null;
     }
@@ -668,19 +736,56 @@ export class LogicSystem {
 
     _findTargetFrameForNode(node) {
         if (!node || this._isFrameNode(node)) return null;
-        const center = this._getNodeCenter(node);
+        const nodeBounds = this._getNodeBounds(node);
         let best = null;
+        let bestScore = 0;
         let bestArea = Infinity;
 
         this.nodes.forEach((candidate) => {
             if (!this._isFrameNode(candidate)) return;
             if (candidate.id === node.id) return;
             const bounds = this._getNodeBounds(candidate);
-            if (!this._containsPoint(bounds, center.x, center.y, 6)) return;
+            const intersectionArea = this._getBoundsIntersectionArea(nodeBounds, bounds);
+            if (intersectionArea <= 0) return;
             const area = bounds.width * bounds.height;
-            if (area < bestArea) {
+            const score = intersectionArea / Math.max(1, nodeBounds.width * nodeBounds.height);
+            if (score > bestScore || (Math.abs(score - bestScore) < 0.0001 && area < bestArea)) {
                 best = candidate;
+                bestScore = score;
                 bestArea = area;
+            }
+        });
+
+        return best;
+    }
+
+    _findTargetFrameForNodeSet(nodes = []) {
+        const candidates = Array.isArray(nodes)
+            ? nodes.filter((node) => node && !this._isFrameNode(node))
+            : [];
+        if (candidates.length === 0) return null;
+
+        let best = null;
+        let bestScore = 0;
+        let bestArea = Infinity;
+        this.nodes.forEach((frameNode) => {
+            if (!this._isFrameNode(frameNode)) return;
+            const frameBounds = this._getNodeBounds(frameNode);
+            let totalIntersection = 0;
+            let totalNodeArea = 0;
+            candidates.forEach((node) => {
+                const nodeBounds = this._getNodeBounds(node);
+                totalIntersection += this._getBoundsIntersectionArea(nodeBounds, frameBounds);
+                totalNodeArea += Math.max(1, nodeBounds.width * nodeBounds.height);
+            });
+            if (totalIntersection <= 0) return;
+
+            const score = totalIntersection / Math.max(1, totalNodeArea);
+            const frameArea = frameBounds.width * frameBounds.height;
+            if (score > bestScore || (Math.abs(score - bestScore) < 0.0001 && frameArea < bestArea)) {
+                best = frameNode;
+                bestScore = score;
+                bestArea = frameArea;
             }
         });
 
@@ -692,20 +797,97 @@ export class LogicSystem {
         if (!this._manualDraggedNodeIds || this._manualDraggedNodeIds.size === 0) return false;
 
         let changed = false;
+        const affectedFrameIds = new Set();
+        const manuallyDraggedNodes = this.draggedNodes.filter((node) => (
+            node &&
+            !this._isFrameNode(node) &&
+            this._manualDraggedNodeIds.has(String(node.id))
+        ));
+        const groupTargetFrame = manuallyDraggedNodes.length > 1
+            ? this._findTargetFrameForNodeSet(manuallyDraggedNodes)
+            : null;
+        const groupTargetParentId = groupTargetFrame ? String(groupTargetFrame.id) : null;
+
         this.draggedNodes.forEach((node) => {
             if (!node || this._isFrameNode(node)) return;
             if (!this._manualDraggedNodeIds.has(String(node.id))) return;
 
             const currentParentId = this._getFrameParentId(node);
-            const targetFrame = this._findTargetFrameForNode(node);
+            const targetFrame = groupTargetFrame || this._findTargetFrameForNode(node);
             const targetParentId = targetFrame ? String(targetFrame.id) : null;
 
-            if (currentParentId === targetParentId) return;
-            this._setFrameParentId(node, targetParentId);
-            changed = true;
+            if (currentParentId !== targetParentId) {
+                this._setFrameParentId(node, targetParentId);
+                if (currentParentId) affectedFrameIds.add(String(currentParentId));
+                if (targetParentId) affectedFrameIds.add(String(targetParentId));
+                changed = true;
+            }
+        });
+
+        if (groupTargetParentId) affectedFrameIds.add(groupTargetParentId);
+
+        affectedFrameIds.forEach((frameId) => {
+            const frameNode = this.nodes.find((entry) => String(entry.id) === frameId && this._isFrameNode(entry));
+            if (frameNode && this._fitFrameToChildren(frameNode)) changed = true;
         });
 
         return changed;
+    }
+
+    createContainerForSelectedNodes(options = {}) {
+        const recordHistory = options.recordHistory !== false;
+        const selected = this.selectedNodes.filter((node) => !!node);
+        if (selected.length === 0) {
+            if (window.showToast) window.showToast('Select nodes to create a container', 'warning');
+            return null;
+        }
+
+        const beforeSnapshot = (recordHistory && this._historySuspend === 0) ? this._captureHistorySnapshot() : null;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        selected.forEach((node) => {
+            const bounds = this._getNodeBounds(node);
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+        });
+
+        if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
+
+        const paddingX = 28;
+        const paddingTop = 42;
+        const paddingBottom = 28;
+        const containerX = Math.round(minX - paddingX);
+        const containerY = Math.round(minY - paddingTop);
+        const frameWidth = Math.max(180, Math.round((maxX - minX) + paddingX * 2));
+        const frameHeight = Math.max(90, Math.round((maxY - minY) + paddingTop + paddingBottom));
+
+        const containerNode = this._runWithoutHistory(() => {
+            const created = this.addNode('EDGE-frame', containerX, containerY, {
+                frameTitle: 'Container',
+                frameWidth,
+                frameHeight
+            }, { recordHistory: false });
+            if (!created) return null;
+
+            selected.forEach((node) => {
+                if (node === created) return;
+                this._setFrameParentId(node, created.id);
+            });
+
+            this.clearSelection();
+            this.selectNode(created, true);
+            this._reapplyNodeLayerOrder();
+            return created;
+        });
+
+        if (containerNode && beforeSnapshot) {
+            this._pushHistorySnapshot('Logic: Create Container', beforeSnapshot);
+        }
+        return containerNode;
     }
 
     _cleanupMissingFrameParents() {
@@ -1056,7 +1238,32 @@ export class LogicSystem {
         const inputs = Array.isArray(resolvedConfig.inputs) ? resolvedConfig.inputs : [];
         const outputs = Array.isArray(resolvedConfig.outputs) ? resolvedConfig.outputs : [];
         return [...inputs, ...outputs].some((port) => (
-            port && port.visibleWhenLinked !== undefined && port.visibleWhenLinked !== null
+            (port && port.visibleWhenLinked !== undefined && port.visibleWhenLinked !== null)
+            || this._isGuiWidgetIdAutoVisibilityPort(node, port, resolvedConfig)
+        ));
+    }
+
+    _isGuiWidgetIdAutoVisibilityPort(node, port, config = null) {
+        if (!node || !port) return false;
+        const portId = String(port.id || '').trim();
+        if (portId !== 'widgetId') return false;
+
+        const resolvedConfig = config || this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type) || {};
+        const category = String(resolvedConfig.category || '').trim().toUpperCase();
+        if (category !== 'GUI') return false;
+
+        const inputs = Array.isArray(resolvedConfig.inputs) ? resolvedConfig.inputs : [];
+        return inputs.some((inputPort) => String(inputPort && inputPort.id ? inputPort.id : '').trim() === 'widget');
+    }
+
+    _isNodeInputLinked(node, portId) {
+        if (!node || !portId) return false;
+        const nodeId = String(node.id || '');
+        const targetPortId = String(portId).trim();
+        return Array.isArray(this.links) && this.links.some((link) => (
+            link
+            && String(link.tNode || '') === nodeId
+            && String(link.tPort || '').trim() === targetPortId
         ));
     }
 
@@ -1102,6 +1309,13 @@ export class LogicSystem {
 
         const isPortVisibleForNode = (port) => {
             if (!port) return false;
+
+            if (this._isGuiWidgetIdAutoVisibilityPort(node, port, config)) {
+                const hasWidgetLinked = this._isNodeInputLinked(node, 'widget');
+                const hasWidgetIdLinked = this._isNodeInputLinked(node, 'widgetId');
+                if (hasWidgetLinked && !hasWidgetIdLinked) return false;
+            }
+
             const rawVisibleWhenLinked = port.visibleWhenLinked;
             if (rawVisibleWhenLinked !== undefined && rawVisibleWhenLinked !== null) {
                 let linkedPortId = '';
@@ -1818,7 +2032,7 @@ export class LogicSystem {
 
             const target = e.target;
 
-            // 2.5. Frame resize handle
+            // 2.5. Container resize handle
             const frameResizeHandle = target.closest('.logic-frame-resize-handle');
             if (frameResizeHandle) {
                 const nodeId = frameResizeHandle.getAttribute('data-node-id');
@@ -2003,7 +2217,7 @@ export class LogicSystem {
                     )
                     : false;
                 if (resizeChanged && this.frameResizeHistorySnapshot) {
-                    this._pushHistorySnapshot('Logic: Resize Frame', this.frameResizeHistorySnapshot);
+                    this._pushHistorySnapshot('Logic: Resize Container', this.frameResizeHistorySnapshot);
                 }
             }
 
@@ -2145,6 +2359,13 @@ export class LogicSystem {
             if (key === 'v' && (e.ctrlKey || e.metaKey)) {
                 const centerPos = this.getVisibleCenterPos();
                 this.pasteNodes(this.clipboard, { x: 0, y: 0 }, centerPos);
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+
+            if (key === 'g' && (e.ctrlKey || e.metaKey)) {
+                this.createContainerForSelectedNodes();
                 e.preventDefault();
                 e.stopPropagation();
                 return;
@@ -3027,10 +3248,17 @@ export class LogicSystem {
         const centerY = (rect.height / 2 - this.transform.y) / this.transform.zoom;
         const isFrame = this._isFrameNodeType(type);
         const isReroute = this._isRerouteNodeType(type);
-        const width = isFrame ? 320 : (isReroute ? 32 : 180);
+        const config = this.registry.getConfig(type) || this._getFallbackNodeConfig(type);
+        const width = isFrame ? 320 : (isReroute ? 32 : this._getNodeWidth(null, config));
         const height = isFrame ? 220 : (isReroute ? 32 : 100);
         const node = this.addNode(type, centerX - width * 0.5, centerY - height * 0.5);
         this.selectNode(node, false);
+    }
+
+    _getNodeWidth(node = null, config = null) {
+        const sourceConfig = config || (node ? (this.registry.getConfig(node.type) || this._getFallbackNodeConfig(node.type)) : null);
+        const width = Number(sourceConfig && sourceConfig.width);
+        return Number.isFinite(width) && width >= 180 ? width : 180;
     }
 
     renderNode(node) {
@@ -3043,7 +3271,7 @@ export class LogicSystem {
             this._renderRerouteNode(node, config);
             return;
         }
-        const nodeWidth = 180;
+        const nodeWidth = this._getNodeWidth(node, config);
         const hasCustomTitle = this._hasNodeCustomTitle(node);
         const headerHeight = hasCustomTitle ? 34 : 26;
         const padding = 6;
@@ -3071,6 +3299,12 @@ export class LogicSystem {
         header.setAttribute('rx', '6');
         const headerColor = this._resolveNodeHeaderColor(node, config);
         header.setAttribute('fill', headerColor);
+        const headerTooltipText = this._getNodeMenuItemTooltip(config, this._getNodeDisplayTitle(node, config));
+        if (headerTooltipText) {
+            const headerTooltip = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+            headerTooltip.textContent = headerTooltipText;
+            header.appendChild(headerTooltip);
+        }
         g.appendChild(header);
 
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -3411,7 +3645,7 @@ export class LogicSystem {
     }
 
     renderNotice(node, notice, py) {
-        const nodeWidth = 180;
+        const nodeWidth = this._getNodeWidth(node);
         const boxHeight = 48;
         const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
         fieldG.setAttribute("x", "12");
@@ -3471,8 +3705,8 @@ export class LogicSystem {
         }
 
         // desenha 鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽcones
-        if (inPort) this.renderIcon(node, inPort, py, false);
-        if (outPort) this.renderIcon(node, outPort, py, true);
+        if (inPort && !inPort.hideSocket) this.renderIcon(node, inPort, py, false);
+        if (outPort && !outPort.hideSocket) this.renderIcon(node, outPort, py, true);
 
         // conte鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｯ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｩ鬯ｮ・ｯ隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｷ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｯ繝ｻ・ｮ郢晢ｽｻ繝ｻ・ｫ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｴ鬯ｯ・ｮ繝ｻ・ｮ髫ｲ蟷｢・ｽ・ｶ郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｣鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｯ郢晢ｽｻ繝ｻ・ｩ鬮ｯ譎｢・ｽ・ｷ郢晢ｽｻ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｯ・ｮ繝ｻ・ｫ郢晢ｽｻ繝ｻ・ｴ鬯ｮ・ｮ隲幢ｽｶ繝ｻ・ｽ繝ｻ・｣驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・｢鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽE鬯ｯ・ｯ繝ｻ・ｩ髯晢ｽｷ繝ｻ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬯ｮ・ｫ繝ｻ・ｴ鬮ｮ諛ｶ・ｽ・｣郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・｢鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｯ・ｩ陝ｷ・｢繝ｻ・ｽ繝ｻ・｢鬮ｫ・ｴ髮懶ｽ｣繝ｻ・ｽ繝ｻ・｢驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｻ鬯ｩ蟷｢・ｽ・｢髫ｴ雜｣・ｽ・｢郢晢ｽｻ繝ｻ・ｽ郢晢ｽｻ繝ｻ・ｻ鬩幢ｽ｢隴趣ｽ｢繝ｻ・ｽ繝ｻ・ｻ驛｢譎｢・ｽ・ｻ郢晢ｽｻ繝ｻ・ｽdo
         // Render output labels first when there is an inline input on the same row.
@@ -3510,7 +3744,8 @@ export class LogicSystem {
     }
 
     renderIcon(node, port, py, isOutput) {
-        const nodeWidth = 180;
+        if (!port || port.hideSocket) return;
+        const nodeWidth = this._getNodeWidth(node);
         const px = isOutput ? nodeWidth : 0;
         const portGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
         portGroup.setAttribute("class", "logic-port");
@@ -3741,7 +3976,7 @@ export class LogicSystem {
         }
 
         if (selectedFrameNode) {
-            const renameFrameItem = this.createMenuItem('Rename Frame');
+            const renameFrameItem = this.createMenuItem('Rename Container');
             renameFrameItem.onclick = async () => {
                 const currentTitle = this._getFrameTitle(selectedFrameNode);
                 const nextTitle = await this._promptFrameTitle(currentTitle);
@@ -6419,9 +6654,16 @@ const LogicUI = {
     },
 
     renderComponent(system, node, port, py, isOutput, options = {}) {
-        const nodeWidth = 180;
+        const nodeWidth = system && typeof system._getNodeWidth === 'function'
+            ? system._getNodeWidth(node)
+            : 180;
         const fieldG = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
         const effectivePortType = this._resolveEffectiveInlinePortType(node, port, isOutput);
+        const isAnimationCurveInline =
+            !isOutput &&
+            port &&
+            port.inline &&
+            port.fieldType === 'animationCurve';
         const isSeparateVectorInput =
             node.type === 'EDGE-separate-xyz' &&
             !isOutput &&
@@ -6455,12 +6697,14 @@ const LogicUI = {
             oy = isBooleanInline ? (py - 12 - inlineLift + forEachToggleYAdjust) : (py - 4 - inlineLift);
         }
         let oh = ((effectivePortType === 'vec3' || effectivePortType === 'vec2') && port.inline) ? 44 : ((port.inline && !isBooleanInline) ? 52 : 32);
+        if (isAnimationCurveInline) oh = 232;
         if (isSeparateVectorInput) oh = 156; // 3 rows * 52px
 
         const usesCompactInlineWidth =
             !isOutput &&
             port.inline &&
             !isBooleanInline &&
+            !isAnimationCurveInline &&
             !isSeparateVectorInput &&
             effectivePortType !== 'vec3' &&
             effectivePortType !== 'vec2';
@@ -6487,6 +6731,8 @@ const LogicUI = {
         let container;
         if (port.inline) {
             if (isSeparateVectorInput) container = this.createSeparateVectorField(node, port);
+            else if (isAnimationCurveInline) container = this.createAnimationCurveField(node, port);
+            else if (port.fieldType === 'color' || effectivePortType === 'color') container = this.createColorField(node, port);
             else if (effectivePortType === 'vec3') container = this.createVector3Field(node, { ...port, type: 'vec3' });
             else if (effectivePortType === 'vec2') container = this.createVector2Field(node, { ...port, type: 'vec2' });
             else if (effectivePortType === 'toggle' || effectivePortType === 'boolean') container = this.createToggleField(node, { ...port, type: 'boolean' });
@@ -6497,11 +6743,42 @@ const LogicUI = {
             else if (this._isSetStateStatePickerPort(node, port)) container = this.createSetStateStateField(node, port);
             else if (this._isGuiInterfacePickerPort(node, port)) container = this.createGuiInterfaceField(node, port);
             else if (this._isGuiWidgetIdPickerPort(node, port)) container = this.createGuiWidgetIdField(node, port);
+            else if (this._isGuiTexturePickerPort(node, port)) container = this.createGuiTextureField(node, port);
             else if (this._isTagPickerPort(node, port)) container = this.createTagField(node, port);
             else if (this._isVariablePickerPort(node, port)) container = this.createVariableField(node, port);
+            else if (this._isDictKeyPickerPort(node, port)) container = this.createDictKeyField(system, node, port);
+            else if (this._isScriptFunctionPickerPort(node, port)) container = this.createScriptFunctionField(node, port);
             else if (this._isSceneObjectPickerPort(node, port) || (this._isNewVarValuePort(node, port) && effectivePortType === 'object')) {
                 container = this.createSceneObjectField(node, { ...port, type: 'object', placeholder: port.placeholder || 'Select object...' });
             } else if (effectivePortType === 'sound') container = this.createSoundField(node, port);
+            else if (effectivePortType === 'logic') container = this.createProjectAssetPathField(node, port, {
+                folder: 'logics',
+                extensions: ['.logic'],
+                title: 'Select Logic File',
+                missingPickerMessage: 'File picker is not available.',
+                invalidRootMessage: 'Only logic files inside the project logics folder can be selected.',
+                invalidExtensionMessage: 'Select a .logic file.',
+                placeholder: port.placeholder || 'logics/action.logic'
+            });
+            else if (effectivePortType === 'script') container = this.createProjectAssetPathField(node, port, {
+                folder: 'scripts',
+                extensions: ['.js'],
+                title: 'Select Script File',
+                missingPickerMessage: 'File picker is not available.',
+                invalidRootMessage: 'Only script files inside the project scripts folder can be selected.',
+                invalidExtensionMessage: 'Select a .js file.',
+                placeholder: port.placeholder || 'scripts/action.js',
+                onPick: () => {
+                    if (window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                        window.logicSystemInstance.reRenderNode(node);
+                    }
+                },
+                onCommit: () => {
+                    if (window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
+                        window.logicSystemInstance.reRenderNode(node);
+                    }
+                }
+            });
             else if (effectivePortType === 'scene') container = this.createSceneField(node, port);
             else if (effectivePortType === 'material') container = this.createMaterialField(node, port);
             else if (effectivePortType === 'model') container = this.createModelField(node, port);
@@ -6600,6 +6877,611 @@ const LogicUI = {
         span.style.userSelect = "none";
         span.style.whiteSpace = "nowrap";
         return span;
+    },
+
+    _clampColor01(value) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return 0;
+        return Math.max(0, Math.min(1, numeric));
+    },
+
+    _colorChannelToHex(value) {
+        return Math.round(this._clampColor01(value) * 255).toString(16).padStart(2, '0');
+    },
+
+    _colorValueToHex(value, fallback = '#ffffff') {
+        if (typeof value === 'string') {
+            const normalized = value.trim();
+            const shortMatch = normalized.match(/^#?([0-9a-fA-F]{3})$/);
+            if (shortMatch) {
+                const [r, g, b] = shortMatch[1].split('');
+                return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+            }
+            const fullMatch = normalized.match(/^#?([0-9a-fA-F]{6})$/);
+            if (fullMatch) return `#${fullMatch[1]}`.toLowerCase();
+        }
+        if (value && typeof value === 'object') {
+            return `#${this._colorChannelToHex(value.x)}${this._colorChannelToHex(value.y)}${this._colorChannelToHex(value.z)}`;
+        }
+        return fallback;
+    },
+
+    _hexToColorValue(hex) {
+        const value = this._colorValueToHex(hex);
+        const numeric = parseInt(value.slice(1), 16);
+        return {
+            x: ((numeric >> 16) & 255) / 255,
+            y: ((numeric >> 8) & 255) / 255,
+            z: (numeric & 255) / 255
+        };
+    },
+
+    _clampUnitValue(value, fallback = 0) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return this._clampColor01(fallback);
+        return Math.max(0, Math.min(1, numeric));
+    },
+
+    _normalizeAnimationCurveValue(value) {
+        const source = value && typeof value === 'object' ? value : {};
+        const defaultKeys = Array.isArray(source.keys) && source.keys.length >= 2
+            ? source.keys
+            : [
+                { time: 0, value: 0 },
+                { time: 1, value: 1 }
+            ];
+
+        const normalizedKeys = defaultKeys
+            .map((key, index) => {
+                const safeKey = key && typeof key === 'object' ? key : {};
+                const fallbackTime = index === 0 ? 0 : (index === defaultKeys.length - 1 ? 1 : (index / Math.max(1, defaultKeys.length - 1)));
+                return {
+                    time: this._clampUnitValue(safeKey.time !== undefined ? safeKey.time : fallbackTime, fallbackTime),
+                    value: this._clampUnitValue(safeKey.value !== undefined ? safeKey.value : 0, 0)
+                };
+            })
+            .sort((a, b) => a.time - b.time);
+
+        if (normalizedKeys.length < 2) {
+            normalizedKeys.push({ time: 1, value: normalizedKeys[0] ? normalizedKeys[0].value : 1 });
+        }
+
+        normalizedKeys[0].time = 0;
+        normalizedKeys[normalizedKeys.length - 1].time = 1;
+        for (let index = 1; index < normalizedKeys.length - 1; index += 1) {
+            const previousTime = normalizedKeys[index - 1].time;
+            const nextTime = normalizedKeys[index + 1].time;
+            normalizedKeys[index].time = Math.max(previousTime, Math.min(nextTime, normalizedKeys[index].time));
+        }
+
+        const selectedKeyIndexRaw = Number(source.selectedKeyIndex);
+        const selectedKeyIndex = Number.isInteger(selectedKeyIndexRaw)
+            ? Math.max(0, Math.min(normalizedKeys.length - 1, selectedKeyIndexRaw))
+            : 0;
+
+        return {
+            keys: normalizedKeys,
+            selectedKeyIndex
+        };
+    },
+
+    _sampleAnimationCurveValue(curve, x) {
+        const safeCurve = this._normalizeAnimationCurveValue(curve);
+        const safeX = this._clampUnitValue(x, 0);
+        const keys = safeCurve.keys;
+        if (!Array.isArray(keys) || keys.length === 0) return 0;
+        if (safeX <= keys[0].time) return keys[0].value;
+        if (safeX >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
+
+        const getSlope = (index) => {
+            const previous = keys[Math.max(0, index - 1)];
+            const current = keys[index];
+            const next = keys[Math.min(keys.length - 1, index + 1)];
+            const leftDt = Math.max(1e-5, current.time - previous.time);
+            const rightDt = Math.max(1e-5, next.time - current.time);
+            if (index === 0) return (next.value - current.value) / rightDt;
+            if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
+            return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
+        };
+
+        for (let index = 0; index < keys.length - 1; index += 1) {
+            const start = keys[index];
+            const end = keys[index + 1];
+            if (safeX < start.time || safeX > end.time) continue;
+            const duration = Math.max(1e-5, end.time - start.time);
+            const t = (safeX - start.time) / duration;
+            const t2 = t * t;
+            const t3 = t2 * t;
+            const m0 = getSlope(index) * duration;
+            const m1 = getSlope(index + 1) * duration;
+            const h00 = (2 * t3) - (3 * t2) + 1;
+            const h10 = t3 - (2 * t2) + t;
+            const h01 = (-2 * t3) + (3 * t2);
+            const h11 = t3 - t2;
+            return Math.max(0, Math.min(1, (h00 * start.value) + (h10 * m0) + (h01 * end.value) + (h11 * m1)));
+        }
+
+        return keys[keys.length - 1].value;
+    },
+
+    createAnimationCurveField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "4px";
+        root.style.height = "100%";
+        const headerRow = document.createElement("div");
+        headerRow.style.display = "flex";
+        headerRow.style.alignItems = "center";
+        headerRow.style.justifyContent = "space-between";
+        headerRow.style.gap = "6px";
+        if (!port.hideLabel) {
+            const headerLabel = this.createLabel(port.label || port.id, port.description);
+            headerLabel.style.flex = "1 1 auto";
+            headerLabel.style.minWidth = "0";
+            headerLabel.style.overflow = "hidden";
+            headerLabel.style.textOverflow = "ellipsis";
+            headerRow.appendChild(headerLabel);
+        } else {
+            const headerSpacer = document.createElement("div");
+            headerSpacer.style.flex = "1 1 auto";
+            headerSpacer.style.minWidth = "0";
+            headerRow.appendChild(headerSpacer);
+        }
+
+        const toolbar = document.createElement("div");
+        toolbar.style.display = "flex";
+        toolbar.style.gap = "4px";
+
+        const createButton = (text, title) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = text;
+            button.title = title;
+            Object.assign(button.style, {
+                minWidth: '22px',
+                height: '22px',
+                padding: '0 6px',
+                borderRadius: '4px',
+                border: '1px solid #333',
+                background: '#242424',
+                color: '#ddd',
+                cursor: 'pointer',
+                fontSize: '11px'
+            });
+            button.addEventListener('mousedown', (event) => event.stopPropagation());
+            return button;
+        };
+
+        const addButton = createButton('+', 'Add keyframe');
+        const removeButton = createButton('-', 'Remove selected keyframe');
+        toolbar.appendChild(addButton);
+        toolbar.appendChild(removeButton);
+        headerRow.appendChild(toolbar);
+        root.appendChild(headerRow);
+
+        const viewport = document.createElement("div");
+        viewport.classList.add('logic-inline-input');
+        Object.assign(viewport.style, {
+            position: 'relative',
+            width: '100%',
+            height: '152px',
+            border: '1px solid #333',
+            borderRadius: '4px',
+            background: '#131313',
+            overflow: 'hidden',
+            cursor: 'crosshair'
+        });
+        viewport.addEventListener('mousedown', (event) => event.stopPropagation());
+
+        const canvas = document.createElement('canvas');
+        Object.assign(canvas.style, {
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            pointerEvents: 'none'
+        });
+        viewport.appendChild(canvas);
+
+        const handlesLayer = document.createElement('div');
+        Object.assign(handlesLayer.style, {
+            position: 'absolute',
+            inset: '0',
+            pointerEvents: 'none'
+        });
+        viewport.appendChild(handlesLayer);
+
+        const safeCurve = this._normalizeAnimationCurveValue(node.data[port.id] !== undefined ? node.data[port.id] : port.defaultValue);
+        node.data[port.id] = safeCurve;
+
+        const keyHandles = [];
+        const padding = { left: 12, right: 12, top: 10, bottom: 14 };
+        const getPlotMetrics = () => {
+            const layoutWidth = Math.max(1, viewport.clientWidth || 1);
+            const layoutHeight = Math.max(1, viewport.clientHeight || 1);
+            const rect = viewport.getBoundingClientRect();
+            const screenWidth = Math.max(1, Number(rect.width) || layoutWidth);
+            const screenHeight = Math.max(1, Number(rect.height) || layoutHeight);
+            return {
+                rect,
+                width: layoutWidth,
+                height: layoutHeight,
+                screenWidth,
+                screenHeight,
+                scaleX: layoutWidth / screenWidth,
+                scaleY: layoutHeight / screenHeight,
+                plotWidth: Math.max(1, layoutWidth - padding.left - padding.right),
+                plotHeight: Math.max(1, layoutHeight - padding.top - padding.bottom)
+            };
+        };
+
+        const toCanvasPoint = (key) => {
+            const { plotWidth, plotHeight } = getPlotMetrics();
+            return {
+                x: padding.left + (this._clampUnitValue(key.time, 0) * plotWidth),
+                y: padding.top + ((1 - this._clampUnitValue(key.value, 0)) * plotHeight)
+            };
+        };
+
+        const fromPointer = (clientX, clientY) => {
+            const { rect, plotWidth, plotHeight, scaleX, scaleY } = getPlotMetrics();
+            const localX = (clientX - rect.left) * scaleX;
+            const localY = (clientY - rect.top) * scaleY;
+            return {
+                time: this._clampUnitValue((localX - padding.left) / plotWidth, 0),
+                value: this._clampUnitValue(1 - ((localY - padding.top) / plotHeight), 0)
+            };
+        };
+
+        const ensureSelectedKey = () => {
+            const curve = this._normalizeAnimationCurveValue(node.data[port.id]);
+            curve.selectedKeyIndex = Math.max(0, Math.min(curve.keys.length - 1, curve.selectedKeyIndex));
+            node.data[port.id] = curve;
+            return curve;
+        };
+
+        let syncInputs = () => {};
+
+        const draw = () => {
+            const curve = ensureSelectedKey();
+            const metrics = getPlotMetrics();
+            canvas.width = metrics.width;
+            canvas.height = metrics.height;
+            const context = canvas.getContext('2d');
+            if (!context) return;
+
+            context.clearRect(0, 0, metrics.width, metrics.height);
+            context.strokeStyle = '#262626';
+            context.lineWidth = 1;
+            for (let index = 0; index <= 4; index += 1) {
+                const x = padding.left + ((metrics.plotWidth / 4) * index);
+                const y = padding.top + ((metrics.plotHeight / 4) * index);
+                context.beginPath();
+                context.moveTo(x, padding.top);
+                context.lineTo(x, padding.top + metrics.plotHeight);
+                context.stroke();
+                context.beginPath();
+                context.moveTo(padding.left, y);
+                context.lineTo(padding.left + metrics.plotWidth, y);
+                context.stroke();
+            }
+
+            context.strokeStyle = '#d6a7ff';
+            context.lineWidth = 2;
+            context.beginPath();
+            for (let index = 0; index <= 72; index += 1) {
+                const sampleX = index / 72;
+                const sampleY = this._sampleAnimationCurveValue(curve, sampleX);
+                const px = padding.left + (sampleX * metrics.plotWidth);
+                const py = padding.top + ((1 - sampleY) * metrics.plotHeight);
+                if (index === 0) context.moveTo(px, py);
+                else context.lineTo(px, py);
+            }
+            context.stroke();
+
+            while (keyHandles.length < curve.keys.length) {
+                const handle = document.createElement('div');
+                Object.assign(handle.style, {
+                    position: 'absolute',
+                    width: '10px',
+                    height: '10px',
+                    marginLeft: '-5px',
+                    marginTop: '-5px',
+                    borderRadius: '50%',
+                    border: '2px solid #111',
+                    background: '#ffffff',
+                    boxSizing: 'border-box',
+                    cursor: 'pointer',
+                    pointerEvents: 'auto'
+                });
+                handle.addEventListener('mousedown', (event) => {
+                    event.stopPropagation();
+                    event.preventDefault();
+                    const handleIndex = Number(handle.dataset.keyIndex);
+                    startDrag(handleIndex, event);
+                });
+                handlesLayer.appendChild(handle);
+                keyHandles.push(handle);
+            }
+            while (keyHandles.length > curve.keys.length) {
+                const handle = keyHandles.pop();
+                if (handle && handle.parentNode) handle.parentNode.removeChild(handle);
+            }
+
+            keyHandles.forEach((handle, index) => {
+                const key = curve.keys[index];
+                const point = toCanvasPoint(key);
+                const isSelected = index === curve.selectedKeyIndex;
+                handle.dataset.keyIndex = String(index);
+                handle.style.left = `${point.x}px`;
+                handle.style.top = `${point.y}px`;
+                handle.style.background = isSelected ? '#69b7ff' : '#ffffff';
+                handle.style.borderColor = isSelected ? '#1a3f63' : '#111';
+            });
+
+            syncInputs();
+        };
+
+        const updateKey = (index, nextKey, options = {}) => {
+            const curve = ensureSelectedKey();
+            if (!curve.keys[index]) return;
+            const previous = curve.keys[index - 1] || curve.keys[index];
+            const next = curve.keys[index + 1] || curve.keys[index];
+            const updated = {
+                time: this._clampUnitValue(nextKey.time, curve.keys[index].time),
+                value: this._clampUnitValue(nextKey.value, curve.keys[index].value)
+            };
+            if (index === 0) updated.time = 0;
+            else if (index === curve.keys.length - 1) updated.time = 1;
+            else updated.time = Math.max(previous.time, Math.min(next.time, updated.time));
+            curve.keys[index] = updated;
+            curve.selectedKeyIndex = index;
+            node.data[port.id] = this._normalizeAnimationCurveValue(curve);
+            draw();
+            if (options.notify !== false) this.notifyNodeDataChanged(node);
+        };
+
+        let activeKeyIndex = null;
+        const moveSelectedKeyFromEvent = (event) => {
+            if (activeKeyIndex === null) return;
+            updateKey(activeKeyIndex, fromPointer(event.clientX, event.clientY));
+        };
+        const stopDrag = () => {
+            activeKeyIndex = null;
+            window.removeEventListener('mousemove', moveSelectedKeyFromEvent);
+            window.removeEventListener('mouseup', stopDrag);
+        };
+        const startDrag = (index, event) => {
+            activeKeyIndex = index;
+            moveSelectedKeyFromEvent(event);
+            window.addEventListener('mousemove', moveSelectedKeyFromEvent);
+            window.addEventListener('mouseup', stopDrag);
+        };
+
+        viewport.addEventListener('mousedown', (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            const curve = ensureSelectedKey();
+            const pointer = fromPointer(event.clientX, event.clientY);
+            const metrics = getPlotMetrics();
+            let nearestIndex = 0;
+            let nearestDistance = Infinity;
+            curve.keys.forEach((key, index) => {
+                const point = toCanvasPoint(key);
+                const pointScreenX = metrics.rect.left + (point.x / metrics.scaleX);
+                const pointScreenY = metrics.rect.top + (point.y / metrics.scaleY);
+                const dx = event.clientX - pointScreenX;
+                const dy = event.clientY - pointScreenY;
+                const distance = Math.hypot(dx, dy);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearestIndex = index;
+                }
+            });
+            curve.selectedKeyIndex = nearestIndex;
+            node.data[port.id] = this._normalizeAnimationCurveValue(curve);
+            draw();
+            if (nearestDistance <= 14) {
+                startDrag(nearestIndex, event);
+            } else {
+                const keys = curve.keys.slice();
+                keys.push({ time: pointer.time, value: pointer.value });
+                keys.sort((a, b) => a.time - b.time);
+                const selectedKeyIndex = keys.findIndex((key) => (
+                    Math.abs(key.time - pointer.time) < 0.0001 &&
+                    Math.abs(key.value - pointer.value) < 0.0001
+                ));
+                node.data[port.id] = this._normalizeAnimationCurveValue({ keys, selectedKeyIndex });
+                draw();
+                this.notifyNodeDataChanged(node);
+                startDrag(selectedKeyIndex, event);
+            }
+        });
+
+        addButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const curve = ensureSelectedKey();
+            const selected = curve.keys[curve.selectedKeyIndex] || curve.keys[0];
+            const nextTime = Math.min(1, selected.time + 0.1);
+            const nextValue = selected.value;
+            const keys = curve.keys.slice();
+            keys.push({ time: nextTime, value: nextValue });
+            keys.sort((a, b) => a.time - b.time);
+            const selectedKeyIndex = keys.findIndex((key, index) => (
+                index > 0 &&
+                Math.abs(key.time - nextTime) < 0.0001 &&
+                Math.abs(key.value - nextValue) < 0.0001
+            ));
+            node.data[port.id] = this._normalizeAnimationCurveValue({ keys, selectedKeyIndex: selectedKeyIndex >= 0 ? selectedKeyIndex : keys.length - 1 });
+            draw();
+            this.notifyNodeDataChanged(node);
+        });
+
+        removeButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const curve = ensureSelectedKey();
+            if (curve.keys.length <= 2) return;
+            const keys = curve.keys.slice();
+            keys.splice(curve.selectedKeyIndex, 1);
+            node.data[port.id] = this._normalizeAnimationCurveValue({
+                keys,
+                selectedKeyIndex: Math.max(0, Math.min(keys.length - 1, curve.selectedKeyIndex - 1))
+            });
+            draw();
+            this.notifyNodeDataChanged(node);
+        });
+
+        const selectedRow = document.createElement('div');
+        Object.assign(selectedRow.style, {
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '6px',
+            alignItems: 'stretch'
+        });
+
+        const createMiniField = (labelText) => {
+            const field = document.createElement('div');
+            field.style.display = 'flex';
+            field.style.flexDirection = 'column';
+            field.style.gap = '2px';
+            const label = this.createLabel(labelText);
+            label.style.fontSize = '11px';
+            field.appendChild(label);
+            return { field, label };
+        };
+
+        const timeField = createMiniField('Key Time');
+        const timeInput = this.createInput();
+        timeInput.type = 'number';
+        timeInput.min = '0';
+        timeInput.max = '1';
+        timeInput.step = '0.01';
+        timeInput.style.width = '100%';
+        timeField.field.appendChild(timeInput);
+
+        const valueField = createMiniField('Key Value');
+        const valueInput = this.createInput();
+        valueInput.type = 'number';
+        valueInput.min = '0';
+        valueInput.max = '1';
+        valueInput.step = '0.01';
+        valueInput.style.width = '100%';
+        valueField.field.appendChild(valueInput);
+
+        selectedRow.appendChild(timeField.field);
+        selectedRow.appendChild(valueField.field);
+
+        syncInputs = () => {
+            const curve = ensureSelectedKey();
+            const key = curve.keys[curve.selectedKeyIndex];
+            if (!key) return;
+            timeInput.value = String(Number(key.time).toFixed(3)).replace(/\.?0+$/, '');
+            valueInput.value = String(Number(key.value).toFixed(3)).replace(/\.?0+$/, '');
+            removeButton.disabled = curve.keys.length <= 2;
+            removeButton.style.opacity = curve.keys.length <= 2 ? '0.5' : '1';
+        };
+
+        timeInput.addEventListener('input', () => {
+            const curve = ensureSelectedKey();
+            const index = curve.selectedKeyIndex;
+            updateKey(index, {
+                time: Number(timeInput.value),
+                value: curve.keys[index].value
+            });
+            syncInputs();
+        });
+        valueInput.addEventListener('input', () => {
+            const curve = ensureSelectedKey();
+            const index = curve.selectedKeyIndex;
+            updateKey(index, {
+                time: curve.keys[index].time,
+                value: Number(valueInput.value)
+            });
+            syncInputs();
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver(() => {
+                draw();
+                syncInputs();
+            });
+            observer.observe(viewport);
+        } else {
+            requestAnimationFrame(() => {
+                draw();
+                syncInputs();
+            });
+        }
+
+        root.appendChild(viewport);
+        root.appendChild(selectedRow);
+        draw();
+        syncInputs();
+        return root;
+    },
+
+    createColorField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        container.style.gap = "6px";
+
+        const fallbackHex = this._colorValueToHex(port.defaultValue, '#ffffff');
+        const currentHex = this._colorValueToHex(node.data[port.id], fallbackHex);
+        if (node.data[port.id] === undefined) node.data[port.id] = this._hexToColorValue(currentHex);
+
+        const colorInput = this.createInput();
+        colorInput.type = "color";
+        colorInput.value = currentHex;
+        colorInput.title = port.description || port.label || port.id;
+        colorInput.style.width = "34px";
+        colorInput.style.minWidth = "34px";
+        colorInput.style.height = "24px";
+        colorInput.style.padding = "1px";
+        colorInput.style.cursor = "pointer";
+
+        const hexInput = this.createInput();
+        hexInput.type = "text";
+        hexInput.value = currentHex;
+        hexInput.placeholder = "#ffffff";
+        hexInput.spellcheck = false;
+        hexInput.style.width = "100%";
+        hexInput.style.textTransform = "lowercase";
+
+        const commitHex = (rawHex, updateColorInput = true) => {
+            const nextHex = this._colorValueToHex(rawHex, colorInput.value || fallbackHex);
+            node.data[port.id] = this._hexToColorValue(nextHex);
+            hexInput.value = nextHex;
+            if (updateColorInput) colorInput.value = nextHex;
+            this.notifyNodeDataChanged(node);
+        };
+
+        colorInput.addEventListener('input', (e) => {
+            commitHex(e.target.value, false);
+        });
+        colorInput.addEventListener('change', (e) => {
+            commitHex(e.target.value, false);
+        });
+        hexInput.addEventListener('input', (e) => {
+            const value = String(e.target.value || '').trim();
+            if (/^#?[0-9a-fA-F]{6}$/.test(value) || /^#?[0-9a-fA-F]{3}$/.test(value)) {
+                commitHex(value, true);
+            }
+        });
+        hexInput.addEventListener('blur', (e) => {
+            commitHex(e.target.value, true);
+        });
+
+        container.appendChild(colorInput);
+        container.appendChild(hexInput);
+        root.appendChild(container);
+        return root;
     },
 
     createVector3Field(node, port) {
@@ -6868,6 +7750,181 @@ const LogicUI = {
             });
         }
         container.appendChild(input);
+        root.appendChild(container);
+        return root;
+    },
+
+    _isDictKeyPickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.dictKeyPicker === true) return true;
+        const nodeType = String(node.type || '');
+        return (
+            String(port.id || '') === 'key' &&
+            (nodeType === 'EDGE-dict-get' || nodeType === 'EDGE-dict-set')
+        );
+    },
+
+    _normalizeDictKeyEntries(keys) {
+        const out = [];
+        const seen = new Set();
+        (Array.isArray(keys) ? keys : []).forEach((key) => {
+            const value = String(key == null ? '' : key).trim();
+            if (!value) return;
+            const lookup = value.toLowerCase();
+            if (seen.has(lookup)) return;
+            seen.add(lookup);
+            out.push(value);
+        });
+        out.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        return out;
+    },
+
+    _collectDictionaryKeys(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+        return Object.keys(value);
+    },
+
+    _getLinkedSource(system, node, inputPortId) {
+        if (!system || !node || !Array.isArray(system.links)) return null;
+        const nodeId = String(node.id || '');
+        const portId = String(inputPortId || '');
+        const link = system.links.find((entry) => (
+            String(entry && entry.tNode || '') === nodeId &&
+            String(entry && entry.tPort || '') === portId
+        ));
+        if (!link || !Array.isArray(system.nodes)) return null;
+        const sourceNode = system.nodes.find((entry) => String(entry && entry.id || '') === String(link.sNode || ''));
+        if (!sourceNode) return null;
+        return { node: sourceNode, portId: String(link.sPort || '') };
+    },
+
+    _inferNodeOutputValue(system, sourceNode, outputPortId, visited = new Set()) {
+        if (!sourceNode || !sourceNode.data) return undefined;
+        const visitKey = `${String(sourceNode.id || '')}:${String(outputPortId || '')}`;
+        if (visited.has(visitKey)) return undefined;
+        visited.add(visitKey);
+
+        const data = sourceNode.data || {};
+        if (Object.prototype.hasOwnProperty.call(data, outputPortId)) return data[outputPortId];
+
+        const inferInput = (portId) => {
+            const linked = this._getLinkedSource(system, sourceNode, portId);
+            if (linked) return this._inferNodeOutputValue(system, linked.node, linked.portId, visited);
+            return data[portId];
+        };
+
+        switch (String(sourceNode.type || '')) {
+            case 'EDGE-dict-set': {
+                if (outputPortId !== 'dictOut') break;
+                const base = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                const result = (base && typeof base === 'object' && !Array.isArray(base)) ? { ...base } : {};
+                if (key) result[key] = inferInput('value');
+                return result;
+            }
+            case 'EDGE-dict-increment': {
+                if (outputPortId !== 'dictOut') break;
+                const base = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                const result = (base && typeof base === 'object' && !Array.isArray(base)) ? { ...base } : {};
+                if (key) result[key] = result[key] ?? 0;
+                return result;
+            }
+            case 'EDGE-dict-get': {
+                if (outputPortId !== 'output') break;
+                const dict = inferInput('dict');
+                const key = String(inferInput('key') ?? '').trim();
+                if (dict && typeof dict === 'object' && !Array.isArray(dict) && key && Object.prototype.hasOwnProperty.call(dict, key)) {
+                    return dict[key];
+                }
+                return inferInput('defaultValue');
+            }
+            case 'EDGE-array-find-by-key': {
+                if (outputPortId !== 'item') break;
+                const array = inferInput('array');
+                const key = String(inferInput('key') ?? '').trim();
+                const value = inferInput('value');
+                if (!Array.isArray(array)) break;
+                if (!key) return array.find((entry) => entry && typeof entry === 'object' && !Array.isArray(entry));
+                return array.find((entry) => (
+                    entry &&
+                    typeof entry === 'object' &&
+                    !Array.isArray(entry) &&
+                    Object.prototype.hasOwnProperty.call(entry, key) &&
+                    (value === undefined || String(entry[key]) === String(value))
+                ));
+            }
+            case 'EDGE-array-get':
+            case 'EDGE-array-get-safe': {
+                if (outputPortId !== 'item' && outputPortId !== 'output') break;
+                const array = inferInput('array');
+                const index = Number(inferInput('index'));
+                if (Array.isArray(array) && Number.isInteger(index)) return array[index];
+                return undefined;
+            }
+            default:
+                break;
+        }
+
+        return undefined;
+    },
+
+    _getDictKeySuggestions(system, node, port) {
+        const dictInputId = String((port && port.dictInputId) || 'dict');
+        const keys = [];
+        if (node && node.data) keys.push(...this._collectDictionaryKeys(node.data[dictInputId]));
+        const linked = this._getLinkedSource(system, node, dictInputId);
+        if (linked) {
+            const value = this._inferNodeOutputValue(system, linked.node, linked.portId);
+            keys.push(...this._collectDictionaryKeys(value));
+        }
+        return this._normalizeDictKeyEntries(keys);
+    },
+
+    createDictKeyField(system, node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'key';
+
+        const listId = `logic-dict-key-${String(node.id || '').replace(/[^a-zA-Z0-9_-]/g, '_')}-${String(port.id || 'key').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const datalist = document.createElement('datalist');
+        datalist.id = listId;
+        input.setAttribute('list', listId);
+
+        const refreshSuggestions = () => {
+            const suggestions = this._getDictKeySuggestions(system, node, port);
+            datalist.innerHTML = '';
+            suggestions.forEach((key) => {
+                const option = document.createElement('option');
+                option.value = key;
+                datalist.appendChild(option);
+            });
+            input.title = suggestions.length
+                ? `Suggested keys: ${suggestions.join(', ')}`
+                : 'Connect a dictionary with known keys to see suggestions.';
+        };
+
+        refreshSuggestions();
+
+        input.addEventListener('focus', refreshSuggestions);
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+
+        container.appendChild(input);
+        container.appendChild(datalist);
         root.appendChild(container);
         return root;
     },
@@ -8158,6 +9215,167 @@ const LogicUI = {
         return result;
     },
 
+    _getProjectGUIEditorForLogicSuggestions() {
+        try {
+            return getProjectGUIEditorSingleton();
+        } catch (_error) {
+            return null;
+        }
+    },
+
+    _getGuiWidgetsForLogicSuggestions() {
+        const editor = this._getProjectGUIEditorForLogicSuggestions();
+        const interfaces = Array.isArray(editor?.asset?.interfaces) ? editor.asset.interfaces : [];
+        const widgets = [];
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const interfaceName = String(guiInterface?.name || `Interface ${interfaceIndex + 1}`).trim() || 'Interface';
+            (Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : []).forEach((widget) => {
+                if (!widget) return;
+                widgets.push({ widget, guiInterface, interfaceName });
+            });
+        });
+        return widgets;
+    },
+
+    _findGuiWidgetsByRef(ref) {
+        const query = String(ref == null ? '' : ref).trim();
+        if (!query) return [];
+        const lower = query.toLowerCase();
+        return this._getGuiWidgetsForLogicSuggestions().filter((entry) => {
+            const widget = entry?.widget || {};
+            return [
+                widget.id,
+                widget.logicName,
+                widget.name
+            ].some((candidate) => String(candidate == null ? '' : candidate).trim().toLowerCase() === lower);
+        });
+    },
+
+    _dedupeGuiWidgetEntries(entries) {
+        const result = [];
+        const seen = new Set();
+        (Array.isArray(entries) ? entries : []).forEach((entry) => {
+            const widget = entry?.widget;
+            if (!widget) return;
+            const key = String(widget.id || widget.logicName || widget.name || '');
+            const scopedKey = `${entry.interfaceName || ''}:${key}`;
+            if (!key || seen.has(scopedKey)) return;
+            seen.add(scopedKey);
+            result.push(entry);
+        });
+        return result;
+    },
+
+    _buildVariableSuggestionEntriesFromWidgets(entries) {
+        const output = [];
+        this._dedupeGuiWidgetEntries(entries).forEach((entry) => {
+            const widget = entry?.widget;
+            if (!widget || !Array.isArray(widget.vars)) return;
+            const widgetName = String(widget.logicName || widget.name || widget.id || 'Widget').trim() || 'Widget';
+            const originLabel = entry?.interfaceName ? `${entry.interfaceName} / ${widgetName}` : widgetName;
+            widget.vars.forEach((variable) => {
+                const safeName = String(variable?.name || '').trim();
+                if (!safeName) return;
+                output.push({
+                    value: safeName,
+                    objectName: widgetName,
+                    originLabel
+                });
+            });
+        });
+        return output;
+    },
+
+    _resolveStaticWidgetSourcesFromNode(logicSystem, sourceNode, sourcePortId, visited = null) {
+        if (!logicSystem || !sourceNode) return [];
+        const nextVisited = visited instanceof Set ? visited : new Set();
+        const sourceNodeId = String(sourceNode.id || '');
+        const sourcePortKey = `${sourceNodeId}:${String(sourcePortId || '')}`;
+        if (sourceNodeId && nextVisited.has(sourcePortKey)) return [];
+        if (sourceNodeId) nextVisited.add(sourcePortKey);
+
+        const sourceType = String(sourceNode.type || '');
+        if (sourceType === 'EDGE-get-gui-widget') {
+            return this._findGuiWidgetsByRef(sourceNode.data && sourceNode.data.logicName);
+        }
+        if (sourceType === 'EDGE-get-current-widget') {
+            return this._getLogicOwnerWidgetSuggestions();
+        }
+        if (sourceType === 'EDGE-reroute') {
+            const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+            const rerouteIncoming = links.filter((link) => {
+                if (!link) return false;
+                if (String(link.tNode || '') !== sourceNodeId) return false;
+                const tPort = String(link.tPort || '').trim().toLowerCase();
+                return tPort === 'in' || tPort === '';
+            });
+            const resolved = [];
+            rerouteIncoming.forEach((link) => {
+                const previousNode = Array.isArray(logicSystem.nodes)
+                    ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                    : null;
+                const branch = this._resolveStaticWidgetSourcesFromNode(logicSystem, previousNode, link.sPort, nextVisited);
+                if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+            });
+            return resolved;
+        }
+        return [];
+    },
+
+    _getStaticTargetWidgetsForVariableNode(node, targetPortId = 'widget') {
+        const logicSystem = (typeof window !== 'undefined' && window.logicSystemInstance) ? window.logicSystemInstance : null;
+        const resolved = [];
+        if (logicSystem && node?.id) {
+            const links = Array.isArray(logicSystem.links) ? logicSystem.links : [];
+            const incoming = links.filter((link) => (
+                link &&
+                String(link.tNode || '') === String(node.id) &&
+                String(link.tPort || '') === String(targetPortId || 'widget')
+            ));
+
+            incoming.forEach((link) => {
+                const sourceNode = Array.isArray(logicSystem.nodes)
+                    ? logicSystem.nodes.find((entry) => entry && String(entry.id || '') === String(link.sNode || ''))
+                    : null;
+                const branch = this._resolveStaticWidgetSourcesFromNode(logicSystem, sourceNode, link.sPort, new Set());
+                if (Array.isArray(branch) && branch.length > 0) resolved.push(...branch);
+            });
+        }
+
+        const hintedTarget = String(node?.data?.widgetId || node?.data?.logicName || '').trim();
+        if (hintedTarget) resolved.push(...this._findGuiWidgetsByRef(hintedTarget));
+
+        return this._dedupeGuiWidgetEntries(resolved);
+    },
+
+    _getLogicOwnerWidgetSuggestions() {
+        const candidates = this._getCurrentLogicPathCandidates();
+        if (!candidates.size) return [];
+        return this._getGuiWidgetsForLogicSuggestions().filter((entry) => {
+            const scripts = Array.isArray(entry?.widget?.scripts) ? entry.widget.scripts : [];
+            return scripts.some((scriptEntry) => {
+                if (!scriptEntry?.path) return false;
+                const scriptPath = String(scriptEntry.path).trim().toLowerCase();
+                if (!scriptPath.endsWith('.logic')) return false;
+                return this._matchesCurrentLogicPath(scriptEntry.path, candidates);
+            });
+        });
+    },
+
+    _getSelectedWidgetVariableSuggestions() {
+        const editor = this._getProjectGUIEditorForLogicSuggestions();
+        if (!editor) return [];
+        const selectedWidget = typeof editor.getSelectedWidget === 'function'
+            ? editor.getSelectedWidget()
+            : (typeof editor.getWidgetById === 'function'
+                ? editor.getWidgetById(editor.selectedInterfaceId, editor.selectedWidgetId)
+                : null);
+        if (!selectedWidget) return [];
+        const entry = this._getGuiWidgetsForLogicSuggestions().find((candidate) => candidate?.widget === selectedWidget)
+            || { widget: selectedWidget, interfaceName: 'Selected Widget' };
+        return this._buildVariableSuggestionEntriesFromWidgets([entry]);
+    },
+
     _closeLogicGuiWidgetIdPickerMenu() {
         const existingMenu = document.getElementById('logic-gui-widget-id-picker-menu');
         if (existingMenu) existingMenu.remove();
@@ -8385,6 +9603,99 @@ const LogicUI = {
                     this.notifyNodeDataChanged(node);
                 }
             });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
+    },
+
+    _isGuiTexturePickerPort(node, port) {
+        if (!node || !port) return false;
+        if (port.guiTexturePicker === true) return true;
+        return String(node.type || '') === 'EDGE-gui-sprite' && String(port.id || '') === 'spritePath';
+    },
+
+    _getProjectTexturesRootPath() {
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return projectRoot + '/textures';
+    },
+
+    createGuiTextureField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = port.placeholder || 'textures/ui/sprite.png';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim();
+            if (normalized === e.target.value) return;
+            node.data[port.id] = normalized;
+            e.target.value = normalized;
+            this.notifyNodeDataChanged(node);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) {
+                if (window.showToast) window.showToast('File picker is not available.', 'warning');
+                return;
+            }
+
+            const texturesRoot = this._getProjectTexturesRootPath();
+            const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tga', '.tif', '.tiff', '.avif'];
+            window.showPicker('Select Sprite Texture', texturesRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, texturesRoot)) {
+                    if (window.showToast) window.showToast('Only textures inside the textures folder can be selected.', 'warning');
+                    return;
+                }
+
+                const lower = String(normalizedPickedPath).toLowerCase();
+                const isAllowed = allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast('Select an image file from the textures folder.', 'warning');
+                    return;
+                }
+
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+            }, allowedExtensions, { rootPath: texturesRoot });
         });
         container.appendChild(button);
 
@@ -8696,14 +10007,26 @@ const LogicUI = {
             nodeType === 'EDGE-get-global-var' ||
             nodeType === 'EDGE-set-global-var' ||
             nodeType === 'EDGE-get-object-var' ||
-            nodeType === 'EDGE-set-object-var'
+            nodeType === 'EDGE-set-object-var' ||
+            nodeType === 'EDGE-get-widget-var' ||
+            nodeType === 'EDGE-set-widget-var' ||
+            nodeType === 'EDGE-on-variable-changed'
         );
     },
 
     _isGlobalVariableNode(node) {
         if (!node) return false;
         const nodeType = String(node.type || '');
+        if (nodeType === 'EDGE-on-variable-changed') {
+            return String(node.data?.scope || 'Object').trim().toLowerCase() === 'global';
+        }
         return nodeType === 'EDGE-get-global-var' || nodeType === 'EDGE-set-global-var';
+    },
+
+    _isWidgetVariableNode(node) {
+        if (!node) return false;
+        const nodeType = String(node.type || '');
+        return nodeType === 'EDGE-get-widget-var' || nodeType === 'EDGE-set-widget-var';
     },
 
     _getAvailableGlobalVariableSuggestions() {
@@ -9013,6 +10336,40 @@ const LogicUI = {
     _getAvailableVariableSuggestions(node = null, targetPortId = 'target') {
         if (this._isGlobalVariableNode(node)) {
             return this._getAvailableGlobalVariableSuggestions();
+        }
+
+        if (this._isWidgetVariableNode(node)) {
+            const explicitWidgetVars = node
+                ? this._buildVariableSuggestionEntriesFromWidgets(this._getStaticTargetWidgetsForVariableNode(node, 'widget'))
+                : [];
+            const ownerWidgetVars = explicitWidgetVars.length > 0
+                ? []
+                : this._buildVariableSuggestionEntriesFromWidgets(this._getLogicOwnerWidgetSuggestions());
+            const selectedWidgetVars = (explicitWidgetVars.length > 0 || ownerWidgetVars.length > 0)
+                ? []
+                : this._getSelectedWidgetVariableSuggestions();
+            const combinedWidgetVars = [...explicitWidgetVars, ...ownerWidgetVars, ...selectedWidgetVars];
+            const dedupedWidgetVars = [];
+            const seenWidgetVars = new Set();
+            combinedWidgetVars.forEach((entry) => {
+                const safeValue = String(entry && entry.value ? entry.value : '').trim();
+                if (!safeValue) return;
+                const originLabel = String(entry && entry.originLabel ? entry.originLabel : '').trim();
+                const key = `${safeValue.toLowerCase()}::${originLabel.toLowerCase()}`;
+                if (seenWidgetVars.has(key)) return;
+                seenWidgetVars.add(key);
+                dedupedWidgetVars.push({
+                    value: safeValue,
+                    originLabel,
+                    objectName: String(entry && entry.objectName ? entry.objectName : '').trim()
+                });
+            });
+            dedupedWidgetVars.sort((a, b) => {
+                const compareValue = a.value.localeCompare(b.value, undefined, { sensitivity: 'base' });
+                if (compareValue !== 0) return compareValue;
+                return String(a.originLabel || '').localeCompare(String(b.originLabel || ''), undefined, { sensitivity: 'base' });
+            });
+            return dedupedWidgetVars;
         }
 
         const ownerUuidSet = this._getLogicOwnerUuidSet();
@@ -9571,6 +10928,257 @@ const LogicUI = {
         const lowerPath = normalizedPath.toLowerCase();
         const lowerRoot = normalizedRoot.toLowerCase();
         return lowerPath === lowerRoot || lowerPath.startsWith(lowerRoot + '/');
+    },
+
+    _getProjectFolderRootPath(folderName) {
+        const safeFolder = String(folderName || '').trim().replace(/^\/+|\/+$/g, '') || 'assets';
+        const projectRoot = window.projectRoot
+            ? this._normalizeProjectPath(window.projectRoot).replace(/\/$/, '')
+            : 'C:/';
+        return `${projectRoot}/${safeFolder}`;
+    },
+
+    _isScriptFunctionPickerPort(node, port) {
+        return !!(
+            node &&
+            node.type === 'EDGE-run-script' &&
+            port &&
+            port.id === 'methodName' &&
+            port.scriptFunctionPicker === true
+        );
+    },
+
+    _normalizeProjectRelativeAssetPath(rawPath, extension, defaultFolder) {
+        const ext = String(extension || '').trim().toLowerCase();
+        const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+        let normalized = this._normalizeProjectPath(String(rawPath == null ? '' : rawPath)).trim();
+        if (!normalized) return '';
+        if (ext && !normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
+            normalized = `${folder}/${normalized}`;
+        }
+        return normalized.replace(/^\.?\//, '');
+    },
+
+    _resolveProjectFileReadPath(rawPath, extension, defaultFolder) {
+        const normalized = this._normalizeProjectRelativeAssetPath(rawPath, extension, defaultFolder);
+        if (!normalized) return '';
+        if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith('/')) return normalized;
+        if (typeof window.absolutizePath === 'function') return this._normalizeProjectPath(window.absolutizePath(normalized));
+        const projectRoot = this._normalizeProjectPath(window.projectRoot || '').replace(/\/$/, '');
+        return projectRoot ? `${projectRoot}/${normalized}` : normalized;
+    },
+
+    _stripJavaScriptComments(source) {
+        return String(source || '')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    },
+
+    _extractScriptFunctionNames(source) {
+        const code = this._stripJavaScriptComments(source);
+        const names = [];
+        const seen = new Set();
+        const reserved = new Set([
+            'if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'class',
+            'constructor', 'get', 'set', 'do', 'else', 'try', 'finally'
+        ]);
+        const push = (name) => {
+            const safe = String(name || '').trim();
+            if (!safe || reserved.has(safe)) return;
+            if (!/^[A-Za-z_$][\w$]*$/.test(safe)) return;
+            const key = safe.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            names.push(safe);
+        };
+
+        const patterns = [
+            /\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+            /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
+            /(?:^|[,{;]\s*)([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/gm,
+            /(?:^|[,{;]\s*)([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
+        ];
+
+        patterns.forEach((pattern) => {
+            let match;
+            while ((match = pattern.exec(code)) !== null) {
+                push(match[1]);
+            }
+        });
+
+        return names.sort((a, b) => a.localeCompare(b));
+    },
+
+    async _loadScriptFunctionNames(scriptPath) {
+        const readPath = this._resolveProjectFileReadPath(scriptPath, '.js', 'scripts');
+        if (!readPath) return [];
+
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
+            if (!response.ok) return [];
+            const source = await response.text();
+            return this._extractScriptFunctionNames(source);
+        } catch (_error) {
+            return [];
+        }
+    },
+
+    createScriptFunctionField(node, port) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const select = document.createElement("select");
+        Object.assign(select.style, {
+            background: "#181818",
+            color: "#eee",
+            border: "1px solid #333",
+            fontSize: "11px",
+            padding: "4px 6px",
+            borderRadius: "3px",
+            outline: "none",
+            width: "100%",
+            cursor: "pointer"
+        });
+
+        const currentValue = String(node.data[port.id] !== undefined ? node.data[port.id] : (port.defaultValue || 'start')).trim() || 'start';
+        node.data[port.id] = currentValue;
+
+        const setOptions = (functionNames) => {
+            const previousValue = String(node.data[port.id] || currentValue || 'start').trim() || 'start';
+            select.innerHTML = '';
+            const names = [];
+            const seen = new Set();
+            const add = (name) => {
+                const safe = String(name || '').trim();
+                if (!safe) return;
+                const key = safe.toLowerCase();
+                if (seen.has(key)) return;
+                seen.add(key);
+                names.push(safe);
+            };
+            add(previousValue);
+            add('start');
+            add('update');
+            (Array.isArray(functionNames) ? functionNames : []).forEach(add);
+
+            names.forEach((name) => {
+                const option = document.createElement('option');
+                option.value = name;
+                option.text = name;
+                select.appendChild(option);
+            });
+            select.value = previousValue;
+            select.title = names.length > 2 ? 'Functions found in the selected script.' : 'Select a script to load function names.';
+        };
+
+        setOptions([]);
+        select.addEventListener('change', (event) => {
+            node.data[port.id] = event.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        select.addEventListener('mousedown', (event) => event.stopPropagation());
+        container.appendChild(select);
+
+        const scriptPath = node && node.data ? node.data.scriptPath : '';
+        this._loadScriptFunctionNames(scriptPath).then((functionNames) => {
+            if (!root.isConnected) return;
+            setOptions(functionNames);
+        });
+
+        root.appendChild(container);
+        return root;
+    },
+
+    createProjectAssetPathField(node, port, options = {}) {
+        const root = document.createElement("div");
+        root.style.display = "flex";
+        root.style.flexDirection = "column";
+        root.style.gap = "2px";
+
+        root.appendChild(this.createLabel(port.label || port.id, port.description));
+
+        const container = this.createBaseContainer();
+        container.classList.add('logic-inline-input');
+
+        const input = this.createInput();
+        input.type = "text";
+        input.style.width = "100%";
+        input.value = (node.data[port.id] !== undefined) ? node.data[port.id] : '';
+        input.placeholder = options.placeholder || port.placeholder || '';
+        input.addEventListener('input', (e) => {
+            node.data[port.id] = e.target.value;
+            this.notifyNodeDataChanged(node);
+        });
+        input.addEventListener('blur', (e) => {
+            const normalized = String(e.target.value == null ? '' : e.target.value).trim().replace(/\\/g, '/');
+            const changed = normalized !== e.target.value;
+            if (changed) {
+                node.data[port.id] = normalized;
+                e.target.value = normalized;
+                this.notifyNodeDataChanged(node);
+            }
+            if (typeof options.onCommit === 'function') options.onCommit(normalized);
+        });
+        container.appendChild(input);
+
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '...';
+        Object.assign(button.style, {
+            minWidth: '24px',
+            height: '24px',
+            padding: '0 6px',
+            borderRadius: '3px',
+            border: '1px solid #333',
+            background: '#2a2a2a',
+            color: '#ddd',
+            cursor: 'pointer',
+            fontSize: '11px'
+        });
+        button.addEventListener('mousedown', (e) => e.stopPropagation());
+        button.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!window.showPicker) {
+                if (window.showToast) window.showToast(options.missingPickerMessage || 'File picker is not available.', 'warning');
+                return;
+            }
+
+            const assetRoot = this._getProjectFolderRootPath(options.folder || '');
+            const allowedExtensions = Array.isArray(options.extensions) ? options.extensions : null;
+            window.showPicker(options.title || 'Select File', assetRoot, (pickedPath) => {
+                if (!pickedPath) return;
+                const normalizedPickedPath = this._normalizeProjectPath(pickedPath);
+                if (!this._isPathInsideRoot(normalizedPickedPath, assetRoot)) {
+                    if (window.showToast) window.showToast(options.invalidRootMessage || 'Selected file is outside the expected project folder.', 'warning');
+                    return;
+                }
+
+                const lower = String(normalizedPickedPath).toLowerCase();
+                const isAllowed = !allowedExtensions || allowedExtensions.some((ext) => lower.endsWith(ext));
+                if (!isAllowed) {
+                    if (window.showToast) window.showToast(options.invalidExtensionMessage || 'Selected file type is not supported.', 'warning');
+                    return;
+                }
+
+                const finalPath = window.relativizePath ? window.relativizePath(normalizedPickedPath) : normalizedPickedPath;
+                node.data[port.id] = finalPath;
+                input.value = finalPath;
+                this.notifyNodeDataChanged(node);
+                if (typeof options.onPick === 'function') options.onPick(finalPath);
+            }, allowedExtensions, { rootPath: assetRoot });
+        });
+        container.appendChild(button);
+
+        root.appendChild(container);
+        return root;
     },
 
     _getProjectScenesFolderName() {

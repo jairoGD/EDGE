@@ -1,22 +1,27 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=7';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=36';
 
 import {
+    createWidget,
     createDefaultGUIAsset as createDefaultGUIAssetV9,
     sanitizeGUIAsset as sanitizeGUIAssetV9,
+    sanitizeWidget,
     getWidgetColorTextureLayers,
     getWidgetColorTextureLayerStyle,
     getGridLayoutChildLocalRects,
+    normalizeGridLayoutSettings,
     resolvePanelScrollbarBehavior,
     getWidgetAnchorOffsets,
     getWidgetLocalRect,
     getWidgetLocalRectFromOffsetXY,
     getWidgetOffsetXY,
+    normalizeGUIScaleMode,
     normalizeWidgetAnchor,
     normalizeWidgetPivot,
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
-    normalizeSwitchAppearance
-} from '../shared/GUIAsset.js?v=32';
+    normalizeSwitchAppearance,
+    normalizeWidgetVariables
+} from '../shared/GUIAsset.js?v=36';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -404,7 +409,16 @@ export class GUIManager {
         this.pendingScrollbarSyncHandle = null;
         this.colorLayerAnimationTime = 0;
         this.runtimeContainerKey = '';
+        this.runtimeContainerElement = null;
+        this.runtimeContainerRectResolver = null;
         this.expandedDropdownWidgetId = null;
+        this.focusedWidgetId = '';
+        this.defaultFocusWidgetId = '';
+        this.focusScopeWidgetId = '';
+        this.inputContextName = 'default';
+        this.uiContextStack = [];
+        this.focusNavigationByWidgetId = new Map();
+        this.widgetAnimations = new Map();
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
@@ -806,6 +820,88 @@ export class GUIManager {
         };
     }
 
+    normalizeRuntimeRectCandidate(candidate, fallbackRect = null) {
+        if (!candidate) return null;
+
+        const isElement = typeof candidate.getBoundingClientRect === 'function';
+        const rectSource = isElement ? candidate.getBoundingClientRect() : candidate;
+        if (!rectSource) return null;
+
+        const fallback = fallbackRect || this.getCanvasRect();
+        const widthFromCandidate = Number(rectSource.width);
+        const heightFromCandidate = Number(rectSource.height);
+        const widthFromElement = isElement ? Number(candidate.clientWidth) : Number.NaN;
+        const heightFromElement = isElement ? Number(candidate.clientHeight) : Number.NaN;
+
+        const resolveDimension = (primary, secondary, fallbackValue) => {
+            const first = Number(primary);
+            if (Number.isFinite(first) && first > 0) return first;
+            const second = Number(secondary);
+            if (Number.isFinite(second) && second > 0) return second;
+            const third = Number(fallbackValue);
+            if (Number.isFinite(third) && third > 0) return third;
+            return 1;
+        };
+
+        const width = resolveDimension(widthFromCandidate, widthFromElement, fallback.width);
+        const height = resolveDimension(heightFromCandidate, heightFromElement, fallback.height);
+
+        const left = Number.isFinite(Number(rectSource.left))
+            ? Number(rectSource.left)
+            : (Number.isFinite(Number(rectSource.x)) ? Number(rectSource.x) : (Number(fallback.left) || 0));
+        const top = Number.isFinite(Number(rectSource.top))
+            ? Number(rectSource.top)
+            : (Number.isFinite(Number(rectSource.y)) ? Number(rectSource.y) : (Number(fallback.top) || 0));
+
+        const localX = Number.isFinite(Number(rectSource.x)) ? Number(rectSource.x) : 0;
+        const localY = Number.isFinite(Number(rectSource.y)) ? Number(rectSource.y) : 0;
+
+        return { left, top, x: localX, y: localY, width, height };
+    }
+
+    setRuntimeContainerElement(element = null) {
+        if (element && typeof element.getBoundingClientRect === 'function') {
+            this.runtimeContainerElement = element;
+        } else {
+            this.runtimeContainerElement = null;
+        }
+        this.ensureRuntimeContainerSync();
+        this.refreshCursorElement();
+        return true;
+    }
+
+    setRuntimeContainerRectResolver(resolver = null) {
+        this.runtimeContainerRectResolver = typeof resolver === 'function' ? resolver : null;
+        this.ensureRuntimeContainerSync();
+        this.refreshCursorElement();
+        return true;
+    }
+
+    getRuntimeContainerOffsetFromCanvas() {
+        const canvasRect = this.getCanvasRect();
+        const runtimeRect = this.getRuntimeContainerRect();
+        return {
+            x: (Number(runtimeRect.left) || 0) - (Number(canvasRect.left) || 0),
+            y: (Number(runtimeRect.top) || 0) - (Number(canvasRect.top) || 0)
+        };
+    }
+
+    convertCanvasPointToRuntimePoint(x, y) {
+        const offset = this.getRuntimeContainerOffsetFromCanvas();
+        return {
+            x: (Number(x) || 0) - offset.x,
+            y: (Number(y) || 0) - offset.y
+        };
+    }
+
+    convertRuntimePointToCanvasPoint(x, y) {
+        const offset = this.getRuntimeContainerOffsetFromCanvas();
+        return {
+            x: (Number(x) || 0) + offset.x,
+            y: (Number(y) || 0) + offset.y
+        };
+    }
+
     getViewportSize() {
         return {
             width: Math.max(1, Number(this.asset?.metadata?.viewportWidth) || 1280),
@@ -813,8 +909,28 @@ export class GUIManager {
         };
     }
 
+    getViewportScaleMode() {
+        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'constant-pixel-size');
+    }
+
     getRuntimeContainerRect() {
         const canvasRect = this.getCanvasRect();
+
+        if (typeof this.runtimeContainerRectResolver === 'function') {
+            try {
+                const resolved = this.runtimeContainerRectResolver(this.engine, this);
+                const normalized = this.normalizeRuntimeRectCandidate(resolved, canvasRect);
+                if (normalized) return normalized;
+            } catch (error) {
+                console.warn('[GUIManager] Runtime container resolver failed:', error);
+            }
+        }
+
+        if (this.runtimeContainerElement) {
+            const normalizedElementRect = this.normalizeRuntimeRectCandidate(this.runtimeContainerElement, canvasRect);
+            if (normalizedElementRect) return normalizedElementRect;
+        }
+
         return {
             left: canvasRect.left,
             top: canvasRect.top,
@@ -834,14 +950,66 @@ export class GUIManager {
         return `${left}|${top}|${width}|${height}`;
     }
 
+    getRuntimeLayoutSpace(rect = null) {
+        const runtimeRect = rect || this.getRuntimeContainerRect();
+        const runtimeWidth = Math.max(1, Number(runtimeRect?.width) || 1);
+        const runtimeHeight = Math.max(1, Number(runtimeRect?.height) || 1);
+        const viewport = this.getViewportSize();
+        const viewportScaleMode = this.getViewportScaleMode();
+        if (viewportScaleMode === 'scale-with-screen') {
+            const referenceWidth = Math.max(1, Number(viewport?.width) || runtimeWidth || 1);
+            const referenceHeight = Math.max(1, Number(viewport?.height) || runtimeHeight || 1);
+            const uniformScale = Math.max(0.0001, Math.min(runtimeWidth / referenceWidth, runtimeHeight / referenceHeight));
+            const layoutWidth = Math.max(1, runtimeWidth / uniformScale);
+            const layoutHeight = Math.max(1, runtimeHeight / uniformScale);
+            return {
+                runtimeRect,
+                layoutWidth,
+                layoutHeight,
+                scaleX: uniformScale,
+                scaleY: uniformScale,
+                frameLeft: Number(runtimeRect?.left) || 0,
+                frameTop: Number(runtimeRect?.top) || 0,
+                contentOffsetX: 0,
+                contentOffsetY: 0
+            };
+        }
+        return {
+            runtimeRect,
+            layoutWidth: runtimeWidth,
+            layoutHeight: runtimeHeight,
+            scaleX: 1,
+            scaleY: 1,
+            frameLeft: Number(runtimeRect?.left) || 0,
+            frameTop: Number(runtimeRect?.top) || 0,
+            contentOffsetX: 0,
+            contentOffsetY: 0
+        };
+    }
+
     syncViewportFrameToCanvas() {
         if (!this.viewportFrame) return;
         const rect = this.getRuntimeContainerRect();
-        this.viewportFrame.style.left = `${rect.left}px`;
-        this.viewportFrame.style.top = `${rect.top}px`;
-        this.viewportFrame.style.width = `${rect.width}px`;
-        this.viewportFrame.style.height = `${rect.height}px`;
-        this.viewportFrame.style.transform = 'none';
+        const layout = this.getRuntimeLayoutSpace(rect);
+        this.viewportFrame.style.left = `${layout.frameLeft}px`;
+        this.viewportFrame.style.top = `${layout.frameTop}px`;
+        this.viewportFrame.style.width = `${layout.layoutWidth}px`;
+        this.viewportFrame.style.height = `${layout.layoutHeight}px`;
+        this.viewportFrame.style.transformOrigin = 'top left';
+        const scaleX = layout.scaleX;
+        const scaleY = layout.scaleY;
+        const translateX = Number(layout.contentOffsetX) || 0;
+        const translateY = Number(layout.contentOffsetY) || 0;
+        const hasTranslate = Math.abs(translateX) > 0.000001 || Math.abs(translateY) > 0.000001;
+        const hasScale = Math.abs(scaleX - 1) >= 0.000001 || Math.abs(scaleY - 1) >= 0.000001;
+        if (!hasTranslate && !hasScale) {
+            this.viewportFrame.style.transform = 'none';
+        } else {
+            const transformParts = [];
+            if (hasTranslate) transformParts.push(`translate(${translateX}px, ${translateY}px)`);
+            if (hasScale) transformParts.push(`scale(${scaleX}, ${scaleY})`);
+            this.viewportFrame.style.transform = transformParts.join(' ');
+        }
         return rect;
     }
 
@@ -977,7 +1145,7 @@ export class GUIManager {
 
     getWidgetRecordAtCursor() {
         if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return null;
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const x = rect.left + (Number(this.cursorState.x) || 0);
         const y = rect.top + (Number(this.cursorState.y) || 0);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -986,7 +1154,7 @@ export class GUIManager {
     }
 
     getLockedCursorClientPoint() {
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         return {
             x: rect.left + (Number(this.cursorState.x) || 0),
             y: rect.top + (Number(this.cursorState.y) || 0)
@@ -1470,7 +1638,7 @@ export class GUIManager {
 
         const nx = Number(x);
         const ny = Number(y);
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const maxX = Math.max(0, rect.width - 1);
         const maxY = Math.max(0, rect.height - 1);
 
@@ -1481,8 +1649,9 @@ export class GUIManager {
         this.cursorState.y = clampedY;
 
         if (syncInput && this.engine?.input?.mouse) {
-            this.engine.input.mouse.x = clampedX;
-            this.engine.input.mouse.y = clampedY;
+            const canvasPoint = this.convertRuntimePointToCanvasPoint(clampedX, clampedY);
+            this.engine.input.mouse.x = canvasPoint.x;
+            this.engine.input.mouse.y = canvasPoint.y;
         }
 
         if (refresh) this.refreshCursorElement();
@@ -1540,7 +1709,8 @@ export class GUIManager {
         const my = Number(mouse.y);
         if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
 
-        this.setCursorPosition(mx, my, { syncInput: false, refresh: false });
+        const runtimePoint = this.convertCanvasPointToRuntimePoint(mx, my);
+        this.setCursorPosition(runtimePoint.x, runtimePoint.y, { syncInput: false, refresh: false });
     }
 
     refreshCursorElement() {
@@ -1552,7 +1722,7 @@ export class GUIManager {
             return;
         }
 
-        const rect = this.getCanvasRect();
+        const rect = this.getRuntimeContainerRect();
         const px = rect.left + this.cursorState.x - this.cursorState.hotspotX;
         const py = rect.top + this.cursorState.y - this.cursorState.hotspotY;
 
@@ -3322,6 +3492,7 @@ export class GUIManager {
         contentElement.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
         this.clearColorLayerBackground(contentElement, textureUrl ? 'transparent' : (widget.backgroundColor || 'transparent'));
         if (textureUrl) {
+            const tintColor = String(widget.spriteTintColor || '').trim();
             if (useAnimatedGif) {
                 contentElement.style.position = 'absolute';
                 contentElement.style.isolation = 'isolate';
@@ -3343,7 +3514,8 @@ export class GUIManager {
                 contentElement.style.backgroundImage = `url("${textureUrl}")`;
                 contentElement.style.backgroundSize = `${state.sheet.columns * width}px ${state.sheet.rows * height}px`;
                 contentElement.style.backgroundRepeat = 'no-repeat';
-                contentElement.style.backgroundBlendMode = 'normal';
+                contentElement.style.backgroundColor = tintColor || 'transparent';
+                contentElement.style.backgroundBlendMode = tintColor ? 'multiply' : 'normal';
             }
         } else {
             this.applyColorLayerBackground(contentElement, widget, 'backgroundColor', widget.backgroundColor || 'transparent');
@@ -4724,6 +4896,7 @@ export class GUIManager {
         this.updateSpriteWidgetAnimations(dt);
         this.updateButtonDefaultScaleAnimations(dt);
         this.updateColorLayerAnimations(dt);
+        this.updateWidgetRuntimeAnimations(dt);
     }
 
     emitWidgetEvent(guiInterfaceId, widget, record, state = 'click') {
@@ -4838,6 +5011,9 @@ export class GUIManager {
         }
 
         const runtimeRect = this.getRuntimeContainerRect();
+        const layoutSpace = this.getRuntimeLayoutSpace(runtimeRect);
+        const layoutWidth = layoutSpace.layoutWidth;
+        const layoutHeight = layoutSpace.layoutHeight;
 
         const interfaces = [...(this.asset?.interfaces || [])].sort((a, b) => a.layer - b.layer);
         interfaces.forEach((guiInterface) => {
@@ -4854,15 +5030,15 @@ export class GUIManager {
             const roots = (guiInterface.widgets || [])
                 .filter((widget) => !widget.parentId && widget.visible)
                 .sort((a, b) => {
-                    const aRect = getWidgetLocalRect(a, runtimeRect.width, runtimeRect.height);
-                    const bRect = getWidgetLocalRect(b, runtimeRect.width, runtimeRect.height);
+                    const aRect = getWidgetLocalRect(a, layoutWidth, layoutHeight);
+                    const bRect = getWidgetLocalRect(b, layoutWidth, layoutHeight);
                     if (aRect.y !== bRect.y) return aRect.y - bRect.y;
                     if (aRect.x !== bRect.x) return aRect.x - bRect.x;
                     return (a.name || '').localeCompare(b.name || '');
                 });
 
             roots.forEach((widget) => {
-                layer.appendChild(this.renderWidget(guiInterface, widget, runtimeRect.width, runtimeRect.height));
+                layer.appendChild(this.renderWidget(guiInterface, widget, layoutWidth, layoutHeight));
             });
 
             this.viewportFrame.appendChild(layer);
@@ -4871,6 +5047,7 @@ export class GUIManager {
         this.applyPendingWidgetTextUpdates();
         this.applyPendingWidgetValueUpdates();
         this.applyPendingWidgetBooleanFlagUpdates();
+        this.applyGuiFocusVisuals();
         this.schedulePanelScrollbarSync();
     }
 
@@ -5641,6 +5818,10 @@ export class GUIManager {
             text: widget.text == null ? '' : String(widget.text),
             placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
             textValue: widget.text == null ? '' : String(widget.text),
+            vars: normalizeWidgetVariables(widget.vars).map((variable) => ({
+                ...variable,
+                value: this.cloneWidgetRuntimeValue(variable.value)
+            })),
             value: Number.isFinite(Number(widget.value)) ? Number(widget.value) : 0,
             checked: !!widget.checked,
             activeTabIndex: Number.isFinite(Number(widget.activeTabIndex)) ? Math.max(0, Math.floor(Number(widget.activeTabIndex))) : 0,
@@ -6155,6 +6336,1088 @@ export class GUIManager {
         return widget ? this.createWidgetRef(widget) : null;
     }
 
+    cloneWidgetRuntimeValue(value) {
+        if (value == null) return value;
+        if (typeof globalThis.structuredClone === 'function') {
+            try {
+                return globalThis.structuredClone(value);
+            } catch (_error) {
+                // Fall through to JSON clone.
+            }
+        }
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch (_error) {
+            return value;
+        }
+    }
+
+    normalizeRuntimeWidgetIdPrefix(value, fallback = 'widget') {
+        const raw = String(value || fallback || 'widget').trim().toLowerCase();
+        const slug = raw
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 48);
+        return slug || 'widget';
+    }
+
+    createUniqueRuntimeWidgetId(prefix = 'widget') {
+        const base = this.normalizeRuntimeWidgetIdPrefix(prefix, 'widget');
+        let candidate = base;
+        let counter = 1;
+        while (this.resolveWidgetInAsset(candidate)) {
+            candidate = `${base}-${counter}`;
+            counter += 1;
+        }
+        return candidate;
+    }
+
+    getDefaultRuntimeInterface() {
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        return interfaces.find((entry) => entry?.visible !== false) || interfaces[0] || null;
+    }
+
+    getInterfaceContainingWidget(widgetRefOrObject) {
+        const widgetId = typeof widgetRefOrObject === 'object'
+            ? String(widgetRefOrObject?.id || widgetRefOrObject?.widget?.id || '').trim()
+            : String(widgetRefOrObject || '').trim();
+        if (!widgetId) return null;
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        return interfaces.find((guiInterface) => (
+            Array.isArray(guiInterface?.widgets)
+            && guiInterface.widgets.some((widget) => String(widget?.id || '').trim() === widgetId)
+        )) || null;
+    }
+
+    resolveWidgetHierarchyTarget(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget) return null;
+        return { record, widget };
+    }
+
+    createWidgetHierarchyRef(recordOrWidget) {
+        if (!recordOrWidget) return null;
+        const record = recordOrWidget?.widget
+            ? recordOrWidget
+            : this.resolveWidgetRecord(recordOrWidget);
+        return this.createWidgetRef(record || recordOrWidget);
+    }
+
+    getWidgetParent(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const parentId = target?.widget?.parentId == null ? '' : String(target.widget.parentId).trim();
+        if (!parentId) return null;
+
+        const parentRecord = this.resolveWidgetRecord(parentId);
+        if (parentRecord) return this.createWidgetHierarchyRef(parentRecord);
+
+        const parentWidget = this.resolveWidgetInAsset(parentId);
+        return parentWidget ? this.createWidgetHierarchyRef(parentWidget) : null;
+    }
+
+    getWidgetChildren(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return [];
+
+        const visibleOnly = options.visibleOnly === true;
+        const children = this.getDirectWidgetChildrenFromAsset(target.widget).filter(Boolean);
+        return visibleOnly ? children.filter((child) => child.visible !== false) : children;
+    }
+
+    getWidgetChildCount(ref, options = {}) {
+        return this.getWidgetChildren(ref, options).length;
+    }
+
+    getWidgetChildByIndex(ref, index = 0, options = {}) {
+        const children = this.getWidgetChildren(ref, options);
+        const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+        return this.createWidgetHierarchyRef(children[safeIndex] || null);
+    }
+
+    getWidgetChildByName(ref, name = '', options = {}) {
+        const query = String(name || '').trim().toLowerCase();
+        if (!query) return null;
+
+        const child = this.getWidgetChildren(ref, options).find((entry) => {
+            const candidates = [
+                entry?.name,
+                entry?.logicName,
+                entry?.id
+            ].map((value) => String(value || '').trim().toLowerCase());
+            return candidates.includes(query);
+        }) || null;
+
+        return this.createWidgetHierarchyRef(child);
+    }
+
+    getWidgetChildList(ref, options = {}) {
+        return this.getWidgetChildren(ref, options)
+            .map((child) => this.createWidgetHierarchyRef(child))
+            .filter(Boolean);
+    }
+
+    getWidgetRect(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        const widget = record?.widget || this.resolveWidgetInAsset(ref);
+        if (!widget) return { x: 0, y: 0, width: 0, height: 0 };
+        const layout = record ? this.getWidgetRuntimeLayout(record) : null;
+        return {
+            x: layout ? (Number(layout.offset.x) || 0) : (Number(widget.x) || 0),
+            y: layout ? (Number(layout.offset.y) || 0) : (Number(widget.y) || 0),
+            width: layout ? (Number(layout.localRect.width) || 0) : Math.max(0, Number(widget.width) || 0),
+            height: layout ? (Number(layout.localRect.height) || 0) : Math.max(0, Number(widget.height) || 0)
+        };
+    }
+
+    getWidgetScreenRect(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record?.element || typeof record.element.getBoundingClientRect !== 'function') return this.getWidgetRect(ref);
+        const rect = record.element.getBoundingClientRect();
+        const containerRect = this.getRuntimeContainerRect();
+        return {
+            x: (Number(rect.left) || 0) - (Number(containerRect?.left) || 0),
+            y: (Number(rect.top) || 0) - (Number(containerRect?.top) || 0),
+            width: Number(rect.width) || 0,
+            height: Number(rect.height) || 0
+        };
+    }
+
+    resolveScrollableWidgetRecord(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        return record?.panelScrollViewport ? record : null;
+    }
+
+    getWidgetScroll(ref) {
+        const record = this.resolveScrollableWidgetRecord(ref);
+        const viewport = record?.panelScrollViewport;
+        if (!viewport) {
+            return { x: 0, y: 0, maxX: 0, maxY: 0, percentX: 0, percentY: 0 };
+        }
+        const maxX = Math.max(0, (Number(viewport.scrollWidth) || 0) - (Number(viewport.clientWidth) || 0));
+        const maxY = Math.max(0, (Number(viewport.scrollHeight) || 0) - (Number(viewport.clientHeight) || 0));
+        const x = clamp(Number(viewport.scrollLeft) || 0, 0, maxX);
+        const y = clamp(Number(viewport.scrollTop) || 0, 0, maxY);
+        return {
+            x,
+            y,
+            maxX,
+            maxY,
+            percentX: maxX > 0 ? x / maxX : 0,
+            percentY: maxY > 0 ? y / maxY : 0
+        };
+    }
+
+    setWidgetScroll(ref, options = {}) {
+        const record = this.resolveScrollableWidgetRecord(ref);
+        const viewport = record?.panelScrollViewport;
+        if (!viewport) return false;
+        const maxX = Math.max(0, (Number(viewport.scrollWidth) || 0) - (Number(viewport.clientWidth) || 0));
+        const maxY = Math.max(0, (Number(viewport.scrollHeight) || 0) - (Number(viewport.clientHeight) || 0));
+        const percentMode = options.percent === true || String(options.mode || '').trim().toLowerCase().includes('percent');
+        if (options.x != null) {
+            viewport.scrollLeft = clamp(percentMode ? maxX * (Number(options.x) || 0) : Number(options.x) || 0, 0, maxX);
+        }
+        if (options.y != null) {
+            viewport.scrollTop = clamp(percentMode ? maxY * (Number(options.y) || 0) : Number(options.y) || 0, 0, maxY);
+        }
+        this.schedulePanelScrollbarSync();
+        return true;
+    }
+
+    scrollWidgetBy(ref, dx = 0, dy = 0, options = {}) {
+        const record = this.resolveScrollableWidgetRecord(ref);
+        const viewport = record?.panelScrollViewport;
+        if (!viewport) return false;
+        const pageMode = options.page === true || String(options.mode || '').trim().toLowerCase() === 'page';
+        const amountX = (Number(dx) || 0) * (pageMode ? Math.max(1, Number(viewport.clientWidth) || 1) : 1);
+        const amountY = (Number(dy) || 0) * (pageMode ? Math.max(1, Number(viewport.clientHeight) || 1) : 1);
+        return this.setWidgetScroll(ref, {
+            x: (Number(viewport.scrollLeft) || 0) + amountX,
+            y: (Number(viewport.scrollTop) || 0) + amountY
+        });
+    }
+
+    scrollWidgetToChild(ref, childRef, options = {}) {
+        const record = this.resolveScrollableWidgetRecord(ref);
+        const childRecord = this.resolveWidgetRecord(childRef);
+        const viewport = record?.panelScrollViewport;
+        if (!viewport || !childRecord?.element || typeof childRecord.element.getBoundingClientRect !== 'function') return false;
+
+        const align = String(options.align || 'nearest').trim().toLowerCase();
+        const viewportRect = viewport.getBoundingClientRect();
+        const childRect = childRecord.element.getBoundingClientRect();
+        let nextX = Number(viewport.scrollLeft) || 0;
+        let nextY = Number(viewport.scrollTop) || 0;
+
+        if (align === 'center') {
+            nextX += (childRect.left + childRect.width * 0.5) - (viewportRect.left + viewportRect.width * 0.5);
+            nextY += (childRect.top + childRect.height * 0.5) - (viewportRect.top + viewportRect.height * 0.5);
+        } else {
+            if (childRect.left < viewportRect.left) nextX += childRect.left - viewportRect.left;
+            else if (childRect.right > viewportRect.right) nextX += childRect.right - viewportRect.right;
+            if (childRect.top < viewportRect.top) nextY += childRect.top - viewportRect.top;
+            else if (childRect.bottom > viewportRect.bottom) nextY += childRect.bottom - viewportRect.bottom;
+        }
+
+        return this.setWidgetScroll(ref, { x: nextX, y: nextY });
+    }
+
+    getVisibleChildRange(ref) {
+        const record = this.resolveScrollableWidgetRecord(ref);
+        const viewport = record?.panelScrollViewport;
+        if (!viewport || typeof viewport.getBoundingClientRect !== 'function') {
+            return { start: -1, end: -1, count: 0, visible: [] };
+        }
+        const viewportRect = viewport.getBoundingClientRect();
+        const visible = [];
+        this.getWidgetChildren(ref, { visibleOnly: true }).forEach((child, index) => {
+            const childRecord = this.resolveWidgetRecord(child);
+            if (!childRecord?.element || typeof childRecord.element.getBoundingClientRect !== 'function') return;
+            const rect = childRecord.element.getBoundingClientRect();
+            const overlaps = rect.right >= viewportRect.left
+                && rect.left <= viewportRect.right
+                && rect.bottom >= viewportRect.top
+                && rect.top <= viewportRect.bottom;
+            if (overlaps) visible.push({ index, widget: this.createWidgetHierarchyRef(childRecord) });
+        });
+        return {
+            start: visible.length > 0 ? visible[0].index : -1,
+            end: visible.length > 0 ? visible[visible.length - 1].index : -1,
+            count: visible.length,
+            visible: visible.map((entry) => entry.widget).filter(Boolean)
+        };
+    }
+
+    bindWidgetField(ref, sourceKey = '', targetField = '') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const safeSourceKey = String(sourceKey || '').trim();
+        const safeTargetField = String(targetField || '').trim();
+        if (!target?.widget || !safeSourceKey || !safeTargetField) return false;
+        if (!Array.isArray(target.widget.runtimeBindings)) target.widget.runtimeBindings = [];
+        const existing = target.widget.runtimeBindings.find((entry) => entry?.targetField === safeTargetField);
+        if (existing) existing.sourceKey = safeSourceKey;
+        else target.widget.runtimeBindings.push({ sourceKey: safeSourceKey, targetField: safeTargetField });
+        return true;
+    }
+
+    resolveWidgetDataPath(data, path, fallback = undefined) {
+        if (!path) return fallback;
+        const parts = String(path).split('.').map((part) => part.trim()).filter(Boolean);
+        let cursor = data;
+        for (const part of parts) {
+            if (cursor == null || typeof cursor !== 'object' || !Object.prototype.hasOwnProperty.call(cursor, part)) return fallback;
+            cursor = cursor[part];
+        }
+        return cursor;
+    }
+
+    applyWidgetFieldValue(ref, field, value) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const safeField = String(field || '').trim();
+        if (!safeField) return false;
+        const lower = safeField.toLowerCase();
+        if (lower === 'text') return this.setWidgetText(ref, value);
+        if (lower === 'value') return this.setWidgetValue(ref, GUI_WIDGET_VALUE_TYPES.VALUE, value);
+        if (lower === 'checked') return this.setSwitchWidgetValue(ref, value);
+        if (lower === 'visible') return this.setWidgetVisible(ref, value);
+        if (lower === 'enabled') return this.setWidgetEnabled(ref, value);
+        if (lower === 'opacity') return this.setWidgetValue(ref, GUI_WIDGET_VALUE_TYPES.OPACITY, value);
+        if (lower === 'color' || lower === 'textcolor') return this.setWidgetColor(ref, 'color', value);
+        if (lower === 'background' || lower === 'backgroundcolor') return this.setWidgetColor(ref, 'backgroundColor', value);
+        if (lower === 'texture' || lower === 'texturepath' || lower === 'sprite') return this.setSpriteWidgetTexture(ref, value);
+        target.widget[safeField] = this.cloneWidgetRuntimeValue(value);
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    applyDataToWidget(ref, data = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || data == null || typeof data !== 'object') return false;
+        const bindings = Array.isArray(target.widget.runtimeBindings) ? target.widget.runtimeBindings : [];
+        if (bindings.length > 0) {
+            bindings.forEach((binding) => {
+                const value = this.resolveWidgetDataPath(data, binding?.sourceKey, undefined);
+                if (value !== undefined) this.applyWidgetFieldValue(ref, binding?.targetField, value);
+            });
+            return true;
+        }
+        Object.keys(data).forEach((key) => this.applyWidgetFieldValue(ref, key, data[key]));
+        return true;
+    }
+
+    setWidgetStyleState(ref, state = '') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const safeState = String(state || '').trim();
+        target.widget.runtimeStyleState = safeState;
+        if (target.record?.element) target.record.element.dataset.guiStyleState = safeState;
+        if (target.record?.contentElement) target.record.contentElement.dataset.guiStyleState = safeState;
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    setWidgetColor(ref, field = 'backgroundColor', color = '#ffffff') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const safeField = String(field || 'backgroundColor').trim();
+        const nextColor = color == null ? '' : String(color);
+        const allowed = new Set(['backgroundColor', 'color', 'borderColor', 'fillColor', 'checkedColor', 'uncheckedColor', 'thumbColor', 'trackColor']);
+        const normalizedField = safeField.toLowerCase() === 'text' ? 'color'
+            : (safeField.toLowerCase() === 'background' ? 'backgroundColor' : safeField);
+        if (!allowed.has(normalizedField)) target.widget.runtimeColors = { ...(target.widget.runtimeColors || {}), [normalizedField]: nextColor };
+        else target.widget[normalizedField] = nextColor;
+        if (target.record) this.applyWidgetStyles(target.record);
+        return true;
+    }
+
+    setWidgetClass(ref, className = '') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const previous = String(target.widget.runtimeClassName || '').trim();
+        const next = String(className || '').trim();
+        target.widget.runtimeClassName = next;
+        [target.record?.element, target.record?.contentElement].forEach((element) => {
+            if (!element?.classList) return;
+            previous.split(/\s+/).filter(Boolean).forEach((entry) => element.classList.remove(entry));
+            next.split(/\s+/).filter(Boolean).forEach((entry) => element.classList.add(entry));
+        });
+        return true;
+    }
+
+    setSpriteWidgetTint(ref, color = '') {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target?.widget) return false;
+        target.widget.spriteTintColor = color == null ? '' : String(color);
+        if (target.record?.contentElement) {
+            target.record.contentElement.style.backgroundColor = target.widget.spriteTintColor || 'transparent';
+            target.record.contentElement.style.backgroundBlendMode = target.widget.spriteTintColor ? 'multiply' : '';
+        }
+        return true;
+    }
+
+    animateWidgetRuntime(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const record = target.record || this.resolveWidgetRecord(target.widget);
+        const rect = this.getWidgetRect(target.widget);
+        const animation = {
+            widgetId: target.widget.id,
+            elapsed: 0,
+            duration: Math.max(0.001, Number(options.duration) || 0.25),
+            from: {
+                x: Number(rect.x) || 0,
+                y: Number(rect.y) || 0,
+                opacity: this.getWidgetValue(target.widget, GUI_WIDGET_VALUE_TYPES.OPACITY),
+                scaleX: this.getWidgetValue(target.widget, GUI_WIDGET_VALUE_TYPES.SCALE_X),
+                scaleY: this.getWidgetValue(target.widget, GUI_WIDGET_VALUE_TYPES.SCALE_Y)
+            },
+            to: {
+                x: options.x == null ? null : Number(options.x),
+                y: options.y == null ? null : Number(options.y),
+                opacity: options.opacity == null ? null : Number(options.opacity),
+                scaleX: options.scaleX == null ? null : Number(options.scaleX),
+                scaleY: options.scaleY == null ? null : Number(options.scaleY)
+            },
+            easing: String(options.easing || 'linear').trim().toLowerCase()
+        };
+        this.widgetAnimations.set(target.widget.id, animation);
+        if (record) this.applyWidgetStyles(record);
+        return true;
+    }
+
+    updateWidgetRuntimeAnimations(dt = 0) {
+        if (!this.widgetAnimations || this.widgetAnimations.size === 0) return;
+        const finished = [];
+        this.widgetAnimations.forEach((animation, widgetId) => {
+            const target = this.resolveWidgetHierarchyTarget(widgetId);
+            if (!target?.widget) {
+                finished.push(widgetId);
+                return;
+            }
+            animation.elapsed += Math.max(0, Number(dt) || 0);
+            const rawT = clamp(animation.elapsed / animation.duration, 0, 1);
+            const t = animation.easing === 'smooth' ? rawT * rawT * (3 - 2 * rawT) : rawT;
+            const lerpValue = (from, to) => from + (to - from) * t;
+            if (Number.isFinite(animation.to.x)) this.setWidgetValue(widgetId, GUI_WIDGET_VALUE_TYPES.POSITION_X, lerpValue(animation.from.x, animation.to.x));
+            if (Number.isFinite(animation.to.y)) this.setWidgetValue(widgetId, GUI_WIDGET_VALUE_TYPES.POSITION_Y, lerpValue(animation.from.y, animation.to.y));
+            if (Number.isFinite(animation.to.opacity)) this.setWidgetValue(widgetId, GUI_WIDGET_VALUE_TYPES.OPACITY, lerpValue(animation.from.opacity, animation.to.opacity));
+            if (Number.isFinite(animation.to.scaleX)) this.setWidgetValue(widgetId, GUI_WIDGET_VALUE_TYPES.SCALE_X, lerpValue(animation.from.scaleX, animation.to.scaleX));
+            if (Number.isFinite(animation.to.scaleY)) this.setWidgetValue(widgetId, GUI_WIDGET_VALUE_TYPES.SCALE_Y, lerpValue(animation.from.scaleY, animation.to.scaleY));
+            if (rawT >= 1) finished.push(widgetId);
+        });
+        finished.forEach((widgetId) => this.widgetAnimations.delete(widgetId));
+    }
+
+    getWidgetTemplate(ref) {
+        const query = String(ref || '').trim();
+        if (!query) return null;
+        const templates = Array.isArray(this.asset?.metadata?.widgetTemplates)
+            ? this.asset.metadata.widgetTemplates
+            : [];
+        let match = templates.find((template) => String(template?.id || '').trim() === query) || null;
+        if (match) return match;
+        const lowered = query.toLowerCase();
+        match = templates.find((template) => (
+            String(template?.id || '').trim().toLowerCase() === lowered
+            || String(template?.name || '').trim().toLowerCase() === lowered
+        )) || null;
+        return match;
+    }
+
+    collectWidgetDescendantsFromInterface(guiInterface, widgetId, bucket = new Set()) {
+        if (!guiInterface || !widgetId) return bucket;
+        const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+        widgets.forEach((widget) => {
+            if (String(widget?.parentId || '').trim() !== String(widgetId || '').trim()) return;
+            if (!widget?.id || bucket.has(widget.id)) return;
+            bucket.add(widget.id);
+            this.collectWidgetDescendantsFromInterface(guiInterface, widget.id, bucket);
+        });
+        return bucket;
+    }
+
+    isWidgetDescendantInInterface(guiInterface, widgetId, candidateParentId) {
+        if (!guiInterface || !widgetId || !candidateParentId) return false;
+        return this.collectWidgetDescendantsFromInterface(guiInterface, widgetId, new Set()).has(candidateParentId);
+    }
+
+    createWidgetRuntimeRef(widget) {
+        return widget ? this.createWidgetRef(widget) : null;
+    }
+
+    emitWidgetLifecycleEvent(widgetOrRecord, state = 'widget-created') {
+        const record = widgetOrRecord?.widget ? widgetOrRecord : this.resolveWidgetRecord(widgetOrRecord);
+        const widget = record?.widget || widgetOrRecord;
+        if (!widget || !this.engine?.triggerGUIEvent) return;
+        const guiInterface = this.getInterfaceContainingWidget(widget);
+        this.engine.triggerGUIEvent({
+            type: state,
+            state,
+            logicOnly: true,
+            interfaceId: record?.interfaceId || guiInterface?.id || '',
+            widgetId: widget.id,
+            logicName: widget.logicName || '',
+            action: widget.action || '',
+            widget: this.createWidgetRef(record || widget)
+        });
+    }
+
+    createWidgetRuntime(options = {}) {
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const guiInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : (this.resolveInterface(options.interfaceRef || options.interfaceName) || this.getDefaultRuntimeInterface());
+        if (!guiInterface) return null;
+
+        const idPrefix = options.idPrefix || options.prefix || options.type || 'widget';
+        const widget = createWidget(options.type || 'panel', {
+            id: this.createUniqueRuntimeWidgetId(idPrefix),
+            parentId: parentTarget?.widget?.id || null,
+            name: options.name || '',
+            logicName: options.logicName || '',
+            action: options.action || '',
+            x: options.x,
+            y: options.y,
+            width: options.width,
+            height: options.height,
+            visible: options.visible,
+            enabled: options.enabled,
+            pivot: Array.isArray(options.pivot) ? options.pivot : [0.5, 0.5]
+        });
+        widget.runtimeData = {};
+        widget._runtimeCreated = true;
+        guiInterface.widgets.push(widget);
+        this.render();
+        this.emitWidgetLifecycleEvent(widget, 'widget-created');
+        return this.createWidgetRuntimeRef(widget);
+    }
+
+    prepareRuntimeWidgetClone(sourceWidget, options = {}) {
+        if (!sourceWidget) return null;
+        const clone = this.cloneWidgetRuntimeValue(sourceWidget);
+        delete clone.id;
+        delete clone.parentId;
+        const baseName = clone.logicName || clone.name || clone.type || 'widget';
+        const idPrefix = options.idPrefix || options.prefix || baseName;
+        const nextId = this.createUniqueRuntimeWidgetId(idPrefix);
+        const logicPrefix = String(options.logicPrefix ?? options.idPrefix ?? options.prefix ?? '').trim();
+        const nextLogicName = logicPrefix
+            ? `${this.normalizeRuntimeWidgetIdPrefix(logicPrefix, 'widget')}_${this.normalizeRuntimeWidgetIdPrefix(baseName, 'widget')}`
+            : (clone.logicName || '');
+        const sanitized = sanitizeWidget({
+            ...clone,
+            id: nextId,
+            parentId: options.parentId || null,
+            logicName: nextLogicName
+        });
+        sanitized.runtimeData = this.cloneWidgetRuntimeValue(sourceWidget.runtimeData || {});
+        sanitized._runtimeCreated = true;
+        return sanitized;
+    }
+
+    instantiateWidgetTemplateRuntime(templateRef, options = {}) {
+        const template = typeof templateRef === 'object' && Array.isArray(templateRef?.widgets)
+            ? templateRef
+            : this.getWidgetTemplate(templateRef);
+        if (!template || !Array.isArray(template.widgets) || template.widgets.length === 0) return null;
+
+        const rootId = template.rootId || template.widgets[0]?.id || '';
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const guiInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : (this.resolveInterface(options.interfaceRef || options.interfaceName) || this.getDefaultRuntimeInterface());
+        if (!guiInterface) return null;
+
+        const sourceById = new Map(template.widgets.map((widget) => [widget.id, widget]));
+        const idMap = new Map();
+        const createdWidgets = [];
+        let rootWidget = null;
+
+        template.widgets.forEach((sourceWidget, index) => {
+            if (!sourceWidget?.id || !sourceById.has(sourceWidget.id)) return;
+            const isRoot = sourceWidget.id === rootId || (!rootWidget && index === 0);
+            const parentId = isRoot
+                ? (parentTarget?.widget?.id || null)
+                : (idMap.get(sourceWidget.parentId) || null);
+            const idPrefix = options.idPrefix
+                ? `${options.idPrefix}-${index}`
+                : (sourceWidget.logicName || sourceWidget.name || sourceWidget.type || `widget-${index}`);
+            const created = this.prepareRuntimeWidgetClone(sourceWidget, {
+                idPrefix,
+                logicPrefix: options.idPrefix || '',
+                parentId
+            });
+            if (!created) return;
+            idMap.set(sourceWidget.id, created.id);
+            createdWidgets.push(created);
+            if (isRoot) rootWidget = created;
+        });
+
+        if (createdWidgets.length === 0 || !rootWidget) return null;
+        guiInterface.widgets.push(...createdWidgets);
+        this.render();
+        createdWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-created'));
+        return {
+            root: this.createWidgetRuntimeRef(rootWidget),
+            widgets: createdWidgets.map((widget) => this.createWidgetRuntimeRef(widget)).filter(Boolean)
+        };
+    }
+
+    cloneWidgetRuntime(ref, options = {}) {
+        const sourceTarget = this.resolveWidgetHierarchyTarget(ref);
+        if (!sourceTarget?.widget) return null;
+        const sourceInterface = this.getInterfaceContainingWidget(sourceTarget.widget);
+        if (!sourceInterface) return null;
+
+        const descendantIds = this.collectWidgetDescendantsFromInterface(sourceInterface, sourceTarget.widget.id, new Set());
+        const idsToClone = new Set([sourceTarget.widget.id, ...descendantIds]);
+        const sourceWidgets = sourceInterface.widgets.filter((widget) => idsToClone.has(widget.id));
+
+        const parentRef = options.parentRef ?? options.parent ?? '';
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        const targetInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : sourceInterface;
+        if (!targetInterface) return null;
+
+        const idMap = new Map();
+        const createdWidgets = [];
+        let rootWidget = null;
+        sourceWidgets.forEach((sourceWidget, index) => {
+            const isRoot = sourceWidget.id === sourceTarget.widget.id;
+            const parentId = isRoot
+                ? (parentTarget?.widget?.id || sourceTarget.widget.parentId || null)
+                : (idMap.get(sourceWidget.parentId) || null);
+            const idPrefix = options.idPrefix
+                ? `${options.idPrefix}-${index}`
+                : (sourceWidget.logicName || sourceWidget.name || sourceWidget.type || `widget-${index}`);
+            const created = this.prepareRuntimeWidgetClone(sourceWidget, {
+                idPrefix,
+                logicPrefix: options.idPrefix || '',
+                parentId
+            });
+            if (!created) return;
+            idMap.set(sourceWidget.id, created.id);
+            createdWidgets.push(created);
+            if (isRoot) rootWidget = created;
+        });
+
+        if (!rootWidget) return null;
+        targetInterface.widgets.push(...createdWidgets);
+        this.render();
+        createdWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-created'));
+        return {
+            root: this.createWidgetRuntimeRef(rootWidget),
+            widgets: createdWidgets.map((widget) => this.createWidgetRuntimeRef(widget)).filter(Boolean)
+        };
+    }
+
+    destroyWidgetRuntime(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return false;
+        const idsToDelete = this.collectWidgetDescendantsFromInterface(guiInterface, target.widget.id, new Set([target.widget.id]));
+        const deletedWidgets = guiInterface.widgets.filter((widget) => idsToDelete.has(widget.id));
+        deletedWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-destroyed'));
+        guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.render();
+        return true;
+    }
+
+    clearWidgetChildrenRuntime(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return 0;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return 0;
+
+        const directChildren = this.getDirectWidgetChildrenFromAsset(target.widget).filter(Boolean);
+        const onlyRuntime = options.onlyRuntime !== false;
+        const includeHidden = options.includeHidden !== false;
+        const idsToDelete = new Set();
+        directChildren.forEach((child) => {
+            if (onlyRuntime && child._runtimeCreated !== true) return;
+            if (!includeHidden && child.visible === false) return;
+            idsToDelete.add(child.id);
+            this.collectWidgetDescendantsFromInterface(guiInterface, child.id, idsToDelete);
+        });
+        if (idsToDelete.size === 0) return 0;
+        const deletedWidgets = guiInterface.widgets.filter((widget) => idsToDelete.has(widget.id));
+        deletedWidgets.forEach((widget) => this.emitWidgetLifecycleEvent(widget, 'widget-destroyed'));
+        guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
+        this.render();
+        return idsToDelete.size;
+    }
+
+    setWidgetParentRuntime(ref, parentRef = null) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const sourceInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!sourceInterface) return false;
+
+        const parentTarget = parentRef ? this.resolveWidgetHierarchyTarget(parentRef) : null;
+        if (parentTarget?.widget?.id === target.widget.id) return false;
+        if (parentTarget?.widget && sourceInterface === this.getInterfaceContainingWidget(parentTarget.widget)) {
+            if (this.isWidgetDescendantInInterface(sourceInterface, target.widget.id, parentTarget.widget.id)) return false;
+        }
+
+        const targetInterface = parentTarget?.widget
+            ? this.getInterfaceContainingWidget(parentTarget.widget)
+            : sourceInterface;
+        if (!targetInterface) return false;
+
+        target.widget.parentId = parentTarget?.widget?.id || null;
+        if (targetInterface !== sourceInterface) {
+            const idsToMove = this.collectWidgetDescendantsFromInterface(sourceInterface, target.widget.id, new Set([target.widget.id]));
+            const movingWidgets = sourceInterface.widgets.filter((widget) => idsToMove.has(widget.id));
+            sourceInterface.widgets = sourceInterface.widgets.filter((widget) => !idsToMove.has(widget.id));
+            targetInterface.widgets.push(...movingWidgets);
+        }
+        this.render();
+        return true;
+    }
+
+    getWidgetSiblingIndex(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return -1;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface) return -1;
+        const parentId = String(target.widget.parentId || '').trim();
+        const siblings = (Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [])
+            .filter((widget) => String(widget?.parentId || '').trim() === parentId);
+        return siblings.findIndex((widget) => widget?.id === target.widget.id);
+    }
+
+    setWidgetSiblingIndexRuntime(ref, index = 0) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const guiInterface = this.getInterfaceContainingWidget(target.widget);
+        if (!guiInterface || !Array.isArray(guiInterface.widgets)) return false;
+
+        const parentId = String(target.widget.parentId || '').trim();
+        const siblings = guiInterface.widgets.filter((widget) => String(widget?.parentId || '').trim() === parentId);
+        const currentIndex = siblings.findIndex((widget) => widget?.id === target.widget.id);
+        if (currentIndex < 0) return false;
+
+        const safeIndex = clampInt(index, 0, Math.max(0, siblings.length - 1), 0);
+        if (safeIndex === currentIndex) return true;
+
+        const reorderedSiblings = siblings.slice();
+        const [moved] = reorderedSiblings.splice(currentIndex, 1);
+        reorderedSiblings.splice(safeIndex, 0, moved);
+        const siblingIds = new Set(reorderedSiblings.map((widget) => widget.id));
+        let cursor = 0;
+        guiInterface.widgets = guiInterface.widgets.map((widget) => {
+            if (!siblingIds.has(widget.id)) return widget;
+            const nextWidget = reorderedSiblings[cursor] || widget;
+            cursor += 1;
+            return nextWidget;
+        });
+        this.render();
+        return true;
+    }
+
+    setGridLayoutSettingsRuntime(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || target.widget.type !== 'grid-layout') return false;
+
+        const patch = {};
+        if (options.constraint != null) patch.gridConstraint = options.constraint;
+        if (options.constraintCount != null) patch.gridConstraintCount = options.constraintCount;
+        if (options.startAxis != null) patch.gridStartAxis = options.startAxis;
+        if (options.startCorner != null) patch.gridStartCorner = options.startCorner;
+        if (options.childSizing != null) patch.gridChildSizing = options.childSizing;
+        if (options.containWidth != null) patch.gridContainWidth = options.containWidth;
+        if (options.containHeight != null) patch.gridContainHeight = options.containHeight;
+        if (options.spacingX != null || options.spacingY != null) {
+            const current = Array.isArray(target.widget.gridSpacing) ? target.widget.gridSpacing : [8, 8];
+            patch.gridSpacing = [
+                options.spacingX != null ? Number(options.spacingX) : current[0],
+                options.spacingY != null ? Number(options.spacingY) : current[1]
+            ];
+        }
+        if (
+            options.paddingLeft != null
+            || options.paddingTop != null
+            || options.paddingRight != null
+            || options.paddingBottom != null
+        ) {
+            const current = Array.isArray(target.widget.gridPadding) ? target.widget.gridPadding : [8, 8, 8, 8];
+            patch.gridPadding = [
+                options.paddingLeft != null ? Number(options.paddingLeft) : current[0],
+                options.paddingTop != null ? Number(options.paddingTop) : current[1],
+                options.paddingRight != null ? Number(options.paddingRight) : current[2],
+                options.paddingBottom != null ? Number(options.paddingBottom) : current[3]
+            ];
+        }
+
+        const settings = normalizeGridLayoutSettings({ ...target.widget, ...patch }, target.widget);
+        Object.assign(target.widget, settings);
+        if (options.scrollbarSide != null) {
+            target.widget.panelScrollbarSide = String(options.scrollbarSide || 'none').trim().toLowerCase();
+        }
+        this.render();
+        return true;
+    }
+
+    refreshWidgetLayoutRuntime(ref = null) {
+        if (ref) {
+            const target = this.resolveWidgetHierarchyTarget(ref);
+            if (!target?.widget) return false;
+        }
+        this.render();
+        return true;
+    }
+
+    setWidgetRuntimeData(ref, key, value) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const safeKey = String(key || '').trim();
+        if (!target?.widget || !safeKey) return false;
+        if (!target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            target.widget.runtimeData = {};
+        }
+        target.widget.runtimeData[safeKey] = this.cloneWidgetRuntimeValue(value);
+        return true;
+    }
+
+    getWidgetRuntimeData(ref, key, fallback = null) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const safeKey = String(key || '').trim();
+        if (!target?.widget || !safeKey || !target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            return fallback;
+        }
+        return Object.prototype.hasOwnProperty.call(target.widget.runtimeData, safeKey)
+            ? target.widget.runtimeData[safeKey]
+            : fallback;
+    }
+
+    clearWidgetRuntimeData(ref, key = '') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        if (!target.widget.runtimeData || typeof target.widget.runtimeData !== 'object') {
+            target.widget.runtimeData = {};
+            return true;
+        }
+        const safeKey = String(key || '').trim();
+        if (!safeKey) {
+            target.widget.runtimeData = {};
+            return true;
+        }
+        delete target.widget.runtimeData[safeKey];
+        return true;
+    }
+
+    applyGuiFocusVisuals() {
+        let hasFocusedRecord = false;
+        this.widgetRecordsById.forEach((record) => {
+            if (!record?.element || !record?.widget) return;
+            const focused = !!this.focusedWidgetId && record.widget.id === this.focusedWidgetId;
+            hasFocusedRecord = hasFocusedRecord || focused;
+            record.element.dataset.guiFocused = focused ? 'true' : 'false';
+            record.element.style.outline = focused ? '2px solid rgba(255, 221, 118, 0.95)' : '';
+            record.element.style.outlineOffset = focused ? '2px' : '';
+        });
+        if (this.focusedWidgetId && !hasFocusedRecord) this.focusedWidgetId = '';
+    }
+
+    setFocusedWidget(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || target.widget.visible === false || target.widget.enabled === false) return false;
+        const previousId = this.focusedWidgetId || '';
+        const nextId = target.widget.id || '';
+        if (!nextId) return false;
+        this.focusedWidgetId = nextId;
+        this.applyGuiFocusVisuals();
+
+        if (options.emit !== false && previousId !== nextId && this.engine?.triggerGUIEvent) {
+            const currentRecord = this.widgetRecordsById.get(nextId) || null;
+            const previousRecord = previousId ? (this.widgetRecordsById.get(previousId) || null) : null;
+            this.engine.triggerGUIEvent({
+                type: 'focus-changed',
+                state: 'focus-changed',
+                logicOnly: true,
+                interfaceId: currentRecord?.interfaceId || this.getInterfaceContainingWidget(target.widget)?.id || '',
+                widgetId: target.widget.id,
+                logicName: target.widget.logicName || '',
+                action: target.widget.action || '',
+                widget: this.createWidgetRef(currentRecord || target.widget),
+                previousWidget: previousRecord?.widget ? this.createWidgetRef(previousRecord) : null
+            });
+        }
+        return true;
+    }
+
+    getFocusedWidget() {
+        if (!this.focusedWidgetId) return null;
+        return this.getWidget(this.focusedWidgetId);
+    }
+
+    clearGuiFocus() {
+        this.focusedWidgetId = '';
+        this.applyGuiFocusVisuals();
+        return true;
+    }
+
+    setDefaultFocus(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        this.defaultFocusWidgetId = target.widget.id || '';
+        return true;
+    }
+
+    setFocusNavigation(ref, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget?.id) return false;
+        const normalizeRef = (value) => {
+            const nextTarget = value ? this.resolveWidgetHierarchyTarget(value) : null;
+            return nextTarget?.widget?.id || '';
+        };
+        this.focusNavigationByWidgetId.set(target.widget.id, {
+            left: normalizeRef(options.leftRef ?? options.left),
+            right: normalizeRef(options.rightRef ?? options.right),
+            up: normalizeRef(options.upRef ?? options.up),
+            down: normalizeRef(options.downRef ?? options.down)
+        });
+        return true;
+    }
+
+    setFocusScope(ref = null) {
+        if (!ref) {
+            this.focusScopeWidgetId = '';
+            return true;
+        }
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget?.id) return false;
+        this.focusScopeWidgetId = target.widget.id;
+        if (this.focusedWidgetId) {
+            const guiInterface = this.getInterfaceContainingWidget(target.widget);
+            const allowedIds = guiInterface
+                ? this.collectWidgetDescendantsFromInterface(guiInterface, target.widget.id, new Set([target.widget.id]))
+                : new Set();
+            if (!allowedIds.has(this.focusedWidgetId)) this.clearGuiFocus();
+        }
+        return true;
+    }
+
+    getFocusScope() {
+        return this.focusScopeWidgetId ? this.getWidget(this.focusScopeWidgetId) : null;
+    }
+
+    lockWidgetGroup(ref = null) {
+        return this.setFocusScope(ref);
+    }
+
+    isWidgetFocused(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        return !!(target?.widget?.id && this.focusedWidgetId === target.widget.id);
+    }
+
+    getFocusableWidgetRecords(scopeRef = null) {
+        const activeScope = scopeRef || this.focusScopeWidgetId || null;
+        let allowedIds = null;
+        if (activeScope) {
+            const scopeTarget = this.resolveWidgetHierarchyTarget(activeScope);
+            const scopeInterface = scopeTarget?.widget ? this.getInterfaceContainingWidget(scopeTarget.widget) : null;
+            if (scopeTarget?.widget && scopeInterface) {
+                allowedIds = this.collectWidgetDescendantsFromInterface(scopeInterface, scopeTarget.widget.id, new Set([scopeTarget.widget.id]));
+            }
+        }
+
+        return Array.from(this.widgetRecordsById.values())
+            .filter((record) => record?.widget && record?.element)
+            .filter((record) => record.widget.visible !== false && record.widget.enabled !== false)
+            .filter((record) => !allowedIds || allowedIds.has(record.widget.id));
+    }
+
+    getWidgetRecordCenter(record) {
+        if (!record?.element || typeof record.element.getBoundingClientRect !== 'function') {
+            const rect = record?.layoutRect || {};
+            return {
+                x: (Number(rect.x) || 0) + (Number(rect.width) || 0) * 0.5,
+                y: (Number(rect.y) || 0) + (Number(rect.height) || 0) * 0.5
+            };
+        }
+        const rect = record.element.getBoundingClientRect();
+        return {
+            x: (Number(rect.left) || 0) + (Number(rect.width) || 0) * 0.5,
+            y: (Number(rect.top) || 0) + (Number(rect.height) || 0) * 0.5
+        };
+    }
+
+    getFocusNeighbor(direction = 'right', options = {}) {
+        const records = this.getFocusableWidgetRecords(options.scopeRef || options.scope || null);
+        if (records.length === 0) return null;
+        const currentRecord = this.focusedWidgetId
+            ? (this.widgetRecordsById.get(this.focusedWidgetId) || null)
+            : null;
+        if (!currentRecord || !records.includes(currentRecord)) {
+            return this.createWidgetRef(records[0]);
+        }
+
+        const dir = String(direction || 'right').trim().toLowerCase();
+        const manualNavigation = this.focusNavigationByWidgetId.get(currentRecord.widget.id) || null;
+        const manualTargetId = manualNavigation ? String(manualNavigation[dir] || '').trim() : '';
+        if (manualTargetId) {
+            const manualTarget = this.widgetRecordsById.get(manualTargetId) || null;
+            if (manualTarget && records.includes(manualTarget)) return this.createWidgetRef(manualTarget);
+        }
+
+        const currentCenter = this.getWidgetRecordCenter(currentRecord);
+        let best = null;
+        let bestScore = Infinity;
+        records.forEach((record) => {
+            if (record === currentRecord) return;
+            const center = this.getWidgetRecordCenter(record);
+            const dx = center.x - currentCenter.x;
+            const dy = center.y - currentCenter.y;
+            let primary = 0;
+            let cross = 0;
+            if (dir === 'left') {
+                primary = -dx;
+                cross = Math.abs(dy);
+            } else if (dir === 'up') {
+                primary = -dy;
+                cross = Math.abs(dx);
+            } else if (dir === 'down') {
+                primary = dy;
+                cross = Math.abs(dx);
+            } else {
+                primary = dx;
+                cross = Math.abs(dy);
+            }
+            if (primary <= 0.5) return;
+            const score = primary + cross * 2;
+            if (score < bestScore) {
+                best = record;
+                bestScore = score;
+            }
+        });
+
+        if (!best && options.wrap !== false) {
+            const sorted = records.slice().sort((a, b) => {
+                const ac = this.getWidgetRecordCenter(a);
+                const bc = this.getWidgetRecordCenter(b);
+                if (dir === 'left') return bc.x - ac.x;
+                if (dir === 'up') return bc.y - ac.y;
+                if (dir === 'down') return ac.y - bc.y;
+                return ac.x - bc.x;
+            });
+            best = sorted.find((record) => record !== currentRecord) || null;
+        }
+
+        return best ? this.createWidgetRef(best) : null;
+    }
+
+    moveGuiFocus(direction = 'right', options = {}) {
+        const previousWidget = this.getFocusedWidget();
+        const neighbor = this.getFocusNeighbor(direction, options);
+        if (!neighbor) return null;
+        this.setFocusedWidget(neighbor);
+        const currentWidget = this.getFocusedWidget();
+        if (this.engine?.triggerGUIEvent && currentWidget) {
+            const target = this.resolveWidgetHierarchyTarget(currentWidget);
+            const record = target?.record || this.resolveWidgetRecord(currentWidget);
+            this.engine.triggerGUIEvent({
+                type: 'navigate',
+                state: 'navigate',
+                logicOnly: true,
+                interfaceId: record?.interfaceId || this.getInterfaceContainingWidget(target?.widget)?.id || '',
+                widgetId: target?.widget?.id || currentWidget.id || '',
+                logicName: target?.widget?.logicName || currentWidget.logicName || '',
+                action: String(direction || ''),
+                direction: String(direction || ''),
+                widget: currentWidget,
+                previousWidget
+            });
+        }
+        return currentWidget;
+    }
+
+    setInputContext(name = 'default') {
+        const safeName = String(name || 'default').trim() || 'default';
+        this.inputContextName = safeName;
+        return true;
+    }
+
+    getInputContext() {
+        return this.inputContextName || 'default';
+    }
+
+    pushUiContext(name = '') {
+        const safeName = String(name || '').trim();
+        if (!safeName) return false;
+        this.uiContextStack.push(safeName);
+        return true;
+    }
+
+    popUiContext(expectedName = '') {
+        if (!Array.isArray(this.uiContextStack) || this.uiContextStack.length === 0) return '';
+        const safeExpected = String(expectedName || '').trim();
+        if (safeExpected && this.uiContextStack[this.uiContextStack.length - 1] !== safeExpected) return '';
+        return this.uiContextStack.pop() || '';
+    }
+
+    getActiveUiContext() {
+        return Array.isArray(this.uiContextStack) && this.uiContextStack.length > 0
+            ? this.uiContextStack[this.uiContextStack.length - 1]
+            : '';
+    }
+
+    activateFocusedWidget(state = 'submit') {
+        const record = this.focusedWidgetId ? (this.widgetRecordsById.get(this.focusedWidgetId) || null) : null;
+        if (!record?.widget) return false;
+        if (record.widget.type === 'button') {
+            this.triggerButtonClickAnimation(record);
+            this.applyWidgetStyles(record);
+        }
+        this.emitWidgetEvent(record.interfaceId, record.widget, record, state || 'submit');
+        return true;
+    }
+
     setWidgetText(ref, text) {
         const record = this.resolveWidgetRecord(ref);
         const nextText = text == null ? '' : String(text);
@@ -6506,6 +7769,22 @@ export class GUIManager {
             flipX: !!target.widget.flipX,
             flipY: !!target.widget.flipY
         };
+    }
+
+    setSpriteWidgetTexture(ref, texturePath = '') {
+        const target = this.resolveSpriteWidgetControlTarget(ref);
+        if (!target) return false;
+
+        const nextTexturePath = texturePath == null ? '' : String(texturePath).trim();
+        target.widget.texturePath = nextTexturePath;
+
+        const runtime = this.ensureSpriteWidgetRuntime(target);
+        if (runtime) {
+            runtime.signature = '';
+            runtime.elapsed = 0;
+        }
+
+        return this.refreshSpriteWidgetTarget(target);
     }
 
     setSpriteWidgetActiveAnimation(ref, animationRef = '', options = {}) {

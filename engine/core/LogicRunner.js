@@ -1,23 +1,22 @@
 import * as THREE from 'three';
-import { SpriteLayerService } from './services/SpriteLayerService.js?v=1';
-import { TargetResolverService } from './services/TargetResolverService.js?v=1';
+import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=5';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=1';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=1';
-import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=3';
-import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=2';
-import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=1';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=6';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=5';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
+import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
+import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
+import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=8';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
-import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=1';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=1';
+import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=6';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -27,6 +26,66 @@ const _jitCache = Symbol('jitCache');
 const GUI_NODE_TYPES = new Set([
     'EDGE-on-gui-click',
     'EDGE-get-gui-widget',
+    'EDGE-get-current-widget',
+    'EDGE-get-widget-var',
+    'EDGE-set-widget-var',
+    'EDGE-get-widget-parent',
+    'EDGE-get-widget-children',
+    'EDGE-get-widget-child-list',
+    'EDGE-create-widget',
+    'EDGE-create-widget-from-template',
+    'EDGE-clone-widget',
+    'EDGE-destroy-widget',
+    'EDGE-clear-widget-children',
+    'EDGE-set-widget-parent',
+    'EDGE-get-widget-sibling-index',
+    'EDGE-set-widget-sibling-index',
+    'EDGE-set-grid-layout-settings',
+    'EDGE-refresh-widget-layout',
+    'EDGE-set-widget-data',
+    'EDGE-get-widget-data',
+    'EDGE-clear-widget-data',
+    'EDGE-get-widget-rect',
+    'EDGE-get-widget-screen-rect',
+    'EDGE-scroll-widget-to-child',
+    'EDGE-scroll-widget-by',
+    'EDGE-get-widget-scroll',
+    'EDGE-set-widget-scroll',
+    'EDGE-get-visible-child-range',
+    'EDGE-bind-widget-field',
+    'EDGE-apply-data-to-widget',
+    'EDGE-set-widget-style-state',
+    'EDGE-set-widget-color',
+    'EDGE-set-widget-opacity',
+    'EDGE-set-widget-sprite-tint',
+    'EDGE-set-widget-class',
+    'EDGE-animate-widget',
+    'EDGE-set-focused-widget',
+    'EDGE-get-focused-widget',
+    'EDGE-move-gui-focus',
+    'EDGE-set-default-focus',
+    'EDGE-set-focus-navigation',
+    'EDGE-set-focus-scope',
+    'EDGE-get-focus-scope',
+    'EDGE-clear-gui-focus',
+    'EDGE-is-widget-focused',
+    'EDGE-get-focus-neighbor',
+    'EDGE-activate-focused-widget',
+    'EDGE-on-gui-submit',
+    'EDGE-on-gui-cancel',
+    'EDGE-on-gui-focus-changed',
+    'EDGE-on-gui-navigate',
+    'EDGE-on-widget-created',
+    'EDGE-on-widget-destroyed',
+    'EDGE-input-action',
+    'EDGE-input-axis-2d',
+    'EDGE-repeat-input',
+    'EDGE-set-input-context',
+    'EDGE-get-input-context',
+    'EDGE-push-ui-context',
+    'EDGE-pop-ui-context',
+    'EDGE-get-active-ui-context',
+    'EDGE-lock-widget-group',
     'EDGE-set-widget-text',
     'EDGE-get-widget-text',
     'EDGE-get-widget-value',
@@ -48,7 +107,9 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-mouse-over',
     'EDGE-get-screen-position',
     'EDGE-send-message',
+    'EDGE-send-widget-message',
     'EDGE-receive-message',
+    'EDGE-on-variable-changed',
     'EDGE-on-screen',
     // Interpreter-only nodes for now (new utility/runtime-heavy behavior).
     'EDGE-on-collision',
@@ -62,6 +123,7 @@ const GUI_NODE_TYPES = new Set([
     'EDGE-get-value',
     'EDGE-set-material',
     'EDGE-set-color',
+    'EDGE-3d-text',
     'EDGE-get-color',
     'EDGE-set-position',
     'EDGE-set-rotation',
@@ -86,6 +148,7 @@ const TARGET_CONTEXT_NODE_TYPES = new Set([
     'EDGE-character-controller',
     'EDGE-3rd-person-camera',
     'EDGE-motion-sensor',
+    'EDGE-is-moving',
     'EDGE-get-var',
     'EDGE-set-var',
     'EDGE-get-global-var',
@@ -107,7 +170,11 @@ export class LogicRunner {
         this._deferredSpawnPrefabFlushScheduled = false;
         this._pendingSpawnPrefabRequestsByPath = new Map();
         this._pendingSpawnPrefabEnsurePromises = new Map();
-        this.spriteLayers = new SpriteLayerService(engine);
+        this._spawnPrefabProfileByPath = new Map();
+        this._spawnPrefabPoolByPath = new Map();
+        this._spawnPrefabPoolEntriesByRootUUID = new Map();
+        this._runtimeCallableAssetPendingLoads = new Map();
+        this._runtimeCallableStack = [];
         this.targetResolver = new TargetResolverService(engine);
         this.actionPlayback = new ActionPlaybackService();
         this.guiWidgets = new GuiWidgetService();
@@ -128,6 +195,9 @@ export class LogicRunner {
         this.transform2DNodeExecution = new Transform2DNodeExecutionService(engine);
         this.spawnStateNodeExecution = new SpawnStateNodeExecutionService(engine);
         this.raycastNodeExecution = new RaycastNodeExecutionService(engine);
+        this._logicVariableValueOwners = new WeakMap();
+        this._logicVariableRecordOwners = new WeakMap();
+        this._variableChangeDispatchDepth = 0;
         this.logicDiagnostics = new LogicDiagnosticsService(engine, {
             getCurrentScriptPath: () => (
                 this.context && this.context.script && this.context.script.path
@@ -151,6 +221,61 @@ export class LogicRunner {
             y: Number(value.y) || 0,
             z: Number(value.z) || 0
         };
+    }
+
+    _nowMs() {
+        if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+            return performance.now();
+        }
+        return Date.now();
+    }
+
+    _waitForNextTick(delayMs = 0) {
+        return new Promise((resolve) => globalThis.setTimeout(resolve, Math.max(0, Number(delayMs) || 0)));
+    }
+
+    _beginSpawnPrefabProfile(prefabPath = '', runtimeState = null) {
+        const normalizedPath = String(prefabPath || '').trim();
+        const startedAtMs = this._nowMs();
+        if (runtimeState && typeof runtimeState === 'object') {
+            runtimeState._spawnProfileStartedAt = startedAtMs;
+        }
+        return { prefabPath: normalizedPath, startedAtMs };
+    }
+
+    _finalizeSpawnPrefabProfile(profile = null, details = {}) {
+        if (!profile || !profile.prefabPath) return;
+        const elapsedMs = Math.max(0, this._nowMs() - Number(profile.startedAtMs || 0));
+        const pathKey = profile.prefabPath;
+
+        const previous = this._spawnPrefabProfileByPath.get(pathKey) || {
+            samples: 0,
+            totalMs: 0,
+            maxMs: 0
+        };
+        const samples = previous.samples + 1;
+        const totalMs = previous.totalMs + elapsedMs;
+        const maxMs = Math.max(previous.maxMs, elapsedMs);
+        const avgMs = totalMs / samples;
+        const next = { samples, totalMs, maxMs, avgMs };
+        this._spawnPrefabProfileByPath.set(pathKey, next);
+        if (this.engine && this.engine.prefabSpawnMetrics) {
+            this.engine.prefabSpawnMetrics.set(pathKey, {
+                ...next,
+                lastMs: elapsedMs,
+                ...details
+            });
+        }
+
+        if (this.engine && this.engine.debugSpawnPrefabProfile) {
+            console.debug('[EDGE][SpawnPrefabProfile]', {
+                prefabPath: pathKey,
+                elapsedMs: Number(elapsedMs.toFixed(2)),
+                avgMs: Number(avgMs.toFixed(2)),
+                maxMs: Number(maxMs.toFixed(2)),
+                samples
+            });
+        }
     }
 
     _buildQueuedSpawnPrefabRequest(prefabRef, atObjectInput, positionInput, offsetInput, localEnabled, lifeTimeMs, runtimeState = null) {
@@ -618,7 +743,169 @@ export class LogicRunner {
 
     _getGlobalVariableValue(varName) {
         const variable = this._findGlobalVariable(varName);
-        return variable ? variable.value : 0;
+        if (!variable) return 0;
+        this._registerVariableValueOwner(variable.value, {
+            scope: 'global',
+            varName,
+            variable,
+            target: this.engine && this.engine.globalLogicHost ? this.engine.globalLogicHost : null
+        });
+        return variable.value;
+    }
+
+    _cloneLogicChangeValue(value, depth = 0) {
+        if (value == null || typeof value !== 'object') return value;
+        if (depth > 8) return Array.isArray(value) ? '[Array]' : '[Object]';
+        if (Array.isArray(value)) return value.map((entry) => this._cloneLogicChangeValue(entry, depth + 1));
+        const output = {};
+        Object.keys(value).forEach((key) => {
+            output[key] = this._cloneLogicChangeValue(value[key], depth + 1);
+        });
+        return output;
+    }
+
+    _getLogicChangeSignature(value) {
+        try {
+            return JSON.stringify(this._cloneLogicChangeValue(value));
+        } catch (_error) {
+            return String(value);
+        }
+    }
+
+    _getVariableOwnerKey(owner) {
+        const scope = String(owner?.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object';
+        const varName = String(owner?.varName || '').trim();
+        const target = owner?.target || null;
+        const targetKey = scope === 'global'
+            ? '__global__'
+            : String(target?.uuid || target?.id || target?.name || '');
+        return `${scope}:${targetKey}:${varName}`;
+    }
+
+    _registerVariableValueOwner(value, owner = {}, depth = 0, visited = null) {
+        if (!value || typeof value !== 'object') return;
+        const varName = String(owner.varName || owner.variable?.name || '').trim();
+        if (!varName) return;
+
+        const normalizedOwner = {
+            scope: String(owner.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object',
+            varName,
+            variable: owner.variable || null,
+            target: owner.target || null
+        };
+
+        if (normalizedOwner.variable && typeof normalizedOwner.variable === 'object') {
+            this._logicVariableRecordOwners.set(normalizedOwner.variable, normalizedOwner);
+        }
+
+        let owners = this._logicVariableValueOwners.get(value);
+        if (!owners) {
+            owners = [];
+            this._logicVariableValueOwners.set(value, owners);
+        }
+        const ownerKey = this._getVariableOwnerKey(normalizedOwner);
+        if (!owners.some((entry) => this._getVariableOwnerKey(entry) === ownerKey)) {
+            owners.push(normalizedOwner);
+        }
+
+        if (depth >= 8) return;
+        const seen = visited || new WeakSet();
+        if (seen.has(value)) return;
+        seen.add(value);
+
+        const children = Array.isArray(value) ? value : Object.values(value);
+        children.forEach((child) => {
+            if (child && typeof child === 'object') {
+                this._registerVariableValueOwner(child, normalizedOwner, depth + 1, seen);
+            }
+        });
+    }
+
+    _emitVariableChanged(owner = {}, details = {}) {
+        const varName = String(owner.varName || owner.variable?.name || '').trim();
+        if (!varName) return false;
+        if (this._variableChangeDispatchDepth > 32) return false;
+
+        const variable = owner.variable || null;
+        const value = details.value !== undefined
+            ? details.value
+            : (variable ? variable.value : undefined);
+        this._registerVariableValueOwner(value, {
+            ...owner,
+            varName,
+            variable,
+            target: owner.target || null
+        });
+
+        const change = {
+            scope: String(owner.scope || 'object').trim().toLowerCase() === 'global' ? 'global' : 'object',
+            varName,
+            variable,
+            target: owner.target || null,
+            value,
+            previousValue: details.previousValue,
+            changeType: details.changeType || 'update',
+            path: Array.isArray(details.path) ? details.path.slice() : [],
+            index: Number.isFinite(Number(details.index)) ? Number(details.index) : -1,
+            key: details.key == null ? '' : String(details.key)
+        };
+
+        const recipients = [];
+        const addRecipient = (host, script, extraContext = null) => {
+            if (!host || !script || !script.enabled || !script.instance) return;
+            const json = script.instance._json || script.instance;
+            if (!json || !Array.isArray(json.states)) return;
+            recipients.push({ host, script, json, extraContext });
+        };
+
+        if (this.engine?.globalLogicRuntime && this.engine.globalLogicHost) {
+            addRecipient(this.engine.globalLogicHost, this.engine.globalLogicRuntime);
+        }
+        (this.engine?.gameObjects || []).forEach((gameObject) => {
+            if (!gameObject || !Array.isArray(gameObject.scripts)) return;
+            gameObject.scripts.forEach((script) => addRecipient(gameObject, script));
+        });
+        if (this.engine?.widgetLogicRuntimeByKey && this.engine.widgetLogicRuntimeByKey.size > 0) {
+            this.engine.widgetLogicRuntimeByKey.forEach((entry) => {
+                if (!entry?.host || !entry?.script) return;
+                const widgetContext = (this.engine && typeof this.engine._buildWidgetLogicExecutionContext === 'function')
+                    ? this.engine._buildWidgetLogicExecutionContext(entry)
+                    : {
+                        widgetRef: entry.widget || entry.widgetId || '',
+                        widget: entry.widget || entry.widgetId || '',
+                        interfaceId: String(entry.interfaceId || '').trim(),
+                        widgetId: String(entry.widgetId || '').trim(),
+                        widgetLogicName: String(entry.widget && entry.widget.logicName || '').trim(),
+                        widgetName: String(entry.widget && entry.widget.name || '').trim()
+                    };
+                addRecipient(entry.host, entry.script, widgetContext);
+            });
+        }
+
+        this._variableChangeDispatchDepth += 1;
+        try {
+            recipients.forEach(({ host, script, json, extraContext }) => {
+                this.execute(host, json, 'on-variable-changed', {
+                    ...(extraContext && typeof extraContext === 'object' ? extraContext : {}),
+                    script,
+                    variableChange: change
+                });
+            });
+        } finally {
+            this._variableChangeDispatchDepth = Math.max(0, this._variableChangeDispatchDepth - 1);
+        }
+        return true;
+    }
+
+    _notifyVariableMutationForValue(value, details = {}) {
+        if (!value || typeof value !== 'object') return false;
+        const owners = this._logicVariableValueOwners.get(value);
+        if (!owners || owners.length === 0) return false;
+        owners.forEach((owner) => this._emitVariableChanged(owner, {
+            ...details,
+            value: owner.variable ? owner.variable.value : value
+        }));
+        return true;
     }
 
     _normalizeLogicVariableMutationOperation(operation) {
@@ -653,9 +940,36 @@ export class LogicRunner {
             });
         };
 
+        const owner = options?.owner || this._logicVariableRecordOwners.get(variable) || null;
+        const previousValue = this._cloneLogicChangeValue(variable.value);
+        const previousSignature = this._getLogicChangeSignature(variable.value);
+        const finishMutation = (success, changeType = 'update') => {
+            if (!success) return false;
+            this._registerVariableValueOwner(variable.value, owner || {
+                scope: options?.scope || (options?.isGlobal ? 'global' : 'object'),
+                varName: options?.varName || variable.name,
+                variable,
+                target: options?.target || null
+            });
+            const nextSignature = this._getLogicChangeSignature(variable.value);
+            if (previousSignature !== nextSignature) {
+                this._emitVariableChanged(owner || {
+                    scope: options?.scope || (options?.isGlobal ? 'global' : 'object'),
+                    varName: options?.varName || variable.name,
+                    variable,
+                    target: options?.target || null
+                }, {
+                    previousValue,
+                    value: variable.value,
+                    changeType
+                });
+            }
+            return true;
+        };
+
         if (normalizedOperation === 'assign') {
             variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
-            return true;
+            return finishMutation(true, 'assign');
         }
 
         if (normalizedOperation === 'toggle') {
@@ -665,7 +979,7 @@ export class LogicRunner {
             }
             const currentBool = this._coerceLogicVariableValue('Boolean', variable.value);
             variable.value = !currentBool;
-            return true;
+            return finishMutation(true, 'update');
         }
 
         if (normalizedOperation === 'add') {
@@ -676,7 +990,7 @@ export class LogicRunner {
                 }
                 const currentString = this._coerceLogicVariableValue('String', variable.value);
                 variable.value = this._coerceLogicVariableValue(variable.type, currentString + inputValue);
-                return true;
+                return finishMutation(true, 'update');
             }
             if (!this._isLogicNumericVariableType(normalizedVarType)) {
                 emitMismatch();
@@ -692,7 +1006,7 @@ export class LogicRunner {
                 return false;
             }
             variable.value = this._coerceLogicVariableValue(variable.type, currentNumber + inputValue);
-            return true;
+            return finishMutation(true, 'update');
         }
 
         if (normalizedOperation === 'subtract' || normalizedOperation === 'multiply') {
@@ -713,17 +1027,43 @@ export class LogicRunner {
                 ? (currentNumber - inputValue)
                 : (currentNumber * inputValue);
             variable.value = this._coerceLogicVariableValue(variable.type, nextNumber);
-            return true;
+            return finishMutation(true, 'update');
         }
 
         variable.value = this._coerceLogicVariableValue(variable.type, inputValue);
-        return true;
+        return finishMutation(true, 'assign');
     }
 
     _setGlobalVariableValue(varName, value, operation = 'Assign', options = {}) {
-        const variable = this._findGlobalVariable(varName);
-        if (!variable) return false;
-        return this._applyLogicVariableOperation(variable, value, operation, options);
+        let variable = this._findGlobalVariable(varName);
+        if (!variable) {
+            const variables = this._getCurrentGlobalVariables();
+            if (!Array.isArray(variables)) return false;
+            const normalizedName = String(varName == null ? '' : varName).trim();
+            if (!normalizedName) return false;
+            const inferredType = Array.isArray(value)
+                ? 'Array'
+                : (value && typeof value === 'object'
+                    ? 'Object'
+                    : this._getLogicValueType(value));
+            const normalizedType = this._normalizeLogicVariableTypeName(inferredType);
+            variable = {
+                name: normalizedName,
+                type: normalizedType,
+                value: this._coerceLogicVariableValue(normalizedType, undefined),
+                saveEnabled: false,
+                debugEnabled: false
+            };
+            variables.push(variable);
+        }
+        return this._applyLogicVariableOperation(variable, value, operation, {
+            ...options,
+            scope: 'global',
+            isGlobal: true,
+            varName: String(variable.name || varName || '').trim(),
+            variable,
+            target: this.engine && this.engine.globalLogicHost ? this.engine.globalLogicHost : null
+        });
     }
 
     _normalizeLogicVariableTypeName(typeName) {
@@ -847,16 +1187,7 @@ export class LogicRunner {
             if (hasXYZ) return 'vec3';
             if (hasXY) return 'vec2';
 
-            const isGameObjectLike = !!(
-                value &&
-                (
-                    value.mesh ||
-                    value.body ||
-                    (Array.isArray(value.vars) && (value.uuid || value.name)) ||
-                    (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
-                )
-            );
-            if (isGameObjectLike) return 'gameObject';
+            if (this._isLogicGameObjectLike(value)) return 'gameObject';
 
             const ctorName = value && value.constructor && value.constructor.name ? String(value.constructor.name) : '';
             if (ctorName && ctorName !== 'Object') return ctorName;
@@ -864,6 +1195,19 @@ export class LogicRunner {
         }
 
         return valueType;
+    }
+
+    _isLogicGameObjectLike(value) {
+        return !!(
+            value &&
+            typeof value === 'object' &&
+            (
+                value.mesh ||
+                value.body ||
+                (Array.isArray(value.vars) && (value.uuid || value.name)) ||
+                (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
+            )
+        );
     }
 
     _formatLogicPrintValue(value) {
@@ -893,7 +1237,7 @@ export class LogicRunner {
             }
 
             const objectName = String(value.name || '').trim();
-            if (objectName) return objectName;
+            if (objectName && this._isLogicGameObjectLike(value)) return objectName;
 
             const ctorName = value.constructor && value.constructor.name ? String(value.constructor.name) : '';
             if (ctorName && ctorName !== 'Object' && ctorName !== 'Vector3' && ctorName !== 'Vector2') {
@@ -912,6 +1256,213 @@ export class LogicRunner {
         }
 
         return String(value);
+    }
+
+    _cloneRuntimeCallableLogicData(logicJson) {
+        if (!logicJson || typeof logicJson !== 'object') return null;
+        try {
+            if (typeof globalThis.structuredClone === 'function') return globalThis.structuredClone(logicJson);
+        } catch (_error) {
+        }
+        try {
+            return JSON.parse(JSON.stringify(logicJson));
+        } catch (_error) {
+            return null;
+        }
+    }
+
+    _normalizeRuntimeCallableAssetPath(rawPath, extension, defaultFolder) {
+        const ext = String(extension || '').trim().toLowerCase();
+        const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+        let normalized = String(rawPath == null ? '' : rawPath).trim().replace(/\\/g, '/');
+        if (!normalized) return '';
+        if (!normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
+            normalized = `${folder}/${normalized}`;
+        }
+        return normalized.replace(/^\.?\//, '');
+    }
+
+    _requestRuntimeCallableAsset(normalizedPath) {
+        if (!this.engine || typeof this.engine.loadProjectScriptAsset !== 'function') return;
+        const key = String(normalizedPath || '').trim().replace(/\\/g, '/');
+        if (!key || this._runtimeCallableAssetPendingLoads.has(key)) return;
+        const pending = Promise.resolve(this.engine.loadProjectScriptAsset(key))
+            .catch((error) => {
+                this._emitLogicDiagnostic('warn', 'logic.runAsset.loadFailed', { path: key }, {
+                    details: this._stringifyDiagnosticValue(error)
+                });
+                return null;
+            })
+            .finally(() => {
+                this._runtimeCallableAssetPendingLoads.delete(key);
+            });
+        this._runtimeCallableAssetPendingLoads.set(key, pending);
+    }
+
+    _getRuntimeCallableCacheHost(target) {
+        const host = target || this.gameObject || null;
+        if (!host) return null;
+        if (!host._EDGE_runtime_callable_cache || !(host._EDGE_runtime_callable_cache instanceof Map)) {
+            host._EDGE_runtime_callable_cache = new Map();
+        }
+        return host;
+    }
+
+    _getRuntimeCallableCacheEntry(target, key) {
+        const host = this._getRuntimeCallableCacheHost(target);
+        if (!host) return null;
+        return host._EDGE_runtime_callable_cache.get(key) || null;
+    }
+
+    _setRuntimeCallableCacheEntry(target, key, entry) {
+        const host = this._getRuntimeCallableCacheHost(target);
+        if (!host) return null;
+        host._EDGE_runtime_callable_cache.set(key, entry);
+        return entry;
+    }
+
+    _buildRuntimeCallableKey(kind, nodeId, path, target) {
+        const safeKind = String(kind || 'asset').trim() || 'asset';
+        const safeNodeId = String(nodeId || 'node').trim() || 'node';
+        const safePath = String(path || '').trim().replace(/\\/g, '/').toLowerCase();
+        const targetId = target && (target.uuid || target.id || target.name)
+            ? String(target.uuid || target.id || target.name)
+            : 'self';
+        return `${safeKind}:${safeNodeId}:${targetId}:${safePath}`;
+    }
+
+    _runLogicAssetFromNode(options = {}) {
+        const nodeData = options.nodeData && typeof options.nodeData === 'object' ? options.nodeData : {};
+        const nodeId = String(options.nodeId || 'run-logic').trim() || 'run-logic';
+        const target = options.target || this.gameObject || null;
+        const normalizedPath = this._normalizeRuntimeCallableAssetPath(options.logicPath, '.logic', 'logics');
+        nodeData.success = false;
+        nodeData.output = false;
+        if (!target || !normalizedPath || !this.engine) return false;
+
+        const asset = typeof this.engine.getCachedProjectScriptAsset === 'function'
+            ? this.engine.getCachedProjectScriptAsset(normalizedPath)
+            : null;
+        if (!asset) {
+            this._requestRuntimeCallableAsset(normalizedPath);
+            return false;
+        }
+        if (asset.kind !== 'logic' || !asset.data) return false;
+
+        const cacheKey = this._buildRuntimeCallableKey('logic', nodeId, normalizedPath, target);
+        if (this._runtimeCallableStack.includes(cacheKey) || this._runtimeCallableStack.length >= 32) {
+            this._emitLogicDiagnostic('warn', 'logic.runLogic.recursionBlocked', { path: normalizedPath }, {
+                nodeLabel: nodeData && nodeData.title ? String(nodeData.title) : nodeId
+            });
+            return false;
+        }
+
+        let entry = this._getRuntimeCallableCacheEntry(target, cacheKey);
+        if (!entry || entry.asset !== asset) {
+            const logicData = this._cloneRuntimeCallableLogicData(asset.data);
+            if (!logicData) return false;
+            const script = {
+                path: normalizedPath,
+                enabled: true,
+                instance: { _json: logicData },
+                state: {},
+                _started: true,
+                _runtimeCallable: true
+            };
+            entry = this._setRuntimeCallableCacheEntry(target, cacheKey, { asset, script, logicData });
+        }
+
+        this._runtimeCallableStack.push(cacheKey);
+        try {
+            this.execute(target, entry.logicData, 'start', {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script: entry.script,
+                invokedByScript: options.context && options.context.script ? options.context.script : null,
+                invokedByNodeId: nodeId
+            });
+            nodeData.success = true;
+            nodeData.output = true;
+            return true;
+        } finally {
+            this._runtimeCallableStack.pop();
+        }
+    }
+
+    _runScriptAssetFromNode(options = {}) {
+        const nodeData = options.nodeData && typeof options.nodeData === 'object' ? options.nodeData : {};
+        const nodeId = String(options.nodeId || 'run-script').trim() || 'run-script';
+        const target = options.target || this.gameObject || null;
+        const normalizedPath = this._normalizeRuntimeCallableAssetPath(options.scriptPath, '.js', 'scripts');
+        const methodName = String(options.methodName == null ? 'start' : options.methodName).trim() || 'start';
+        nodeData.success = false;
+        nodeData.output = false;
+        if (!target || !normalizedPath || !this.engine) return false;
+
+        const asset = typeof this.engine.getCachedProjectScriptAsset === 'function'
+            ? this.engine.getCachedProjectScriptAsset(normalizedPath)
+            : null;
+        if (!asset) {
+            this._requestRuntimeCallableAsset(normalizedPath);
+            return false;
+        }
+        if (asset.kind !== 'script' || typeof asset.data !== 'string') return false;
+
+        const cacheKey = this._buildRuntimeCallableKey('script', nodeId, normalizedPath, target);
+        if (this._runtimeCallableStack.includes(cacheKey) || this._runtimeCallableStack.length >= 32) {
+            this._emitLogicDiagnostic('warn', 'logic.runScript.recursionBlocked', { path: normalizedPath }, {
+                nodeLabel: nodeId
+            });
+            return false;
+        }
+
+        let entry = this._getRuntimeCallableCacheEntry(target, cacheKey);
+        if (!entry || entry.asset !== asset) {
+            const script = {
+                path: normalizedPath,
+                enabled: true,
+                instance: null,
+                state: {},
+                _started: true,
+                _runtimeCallable: true
+            };
+            if (typeof this.engine._createProjectScriptCall === 'function') {
+                script._callBridge = this.engine._createProjectScriptCall(target, script);
+            }
+            const module = typeof this.engine.runScriptSource === 'function'
+                ? this.engine.runScriptSource(target, script, asset.data, { call: script._callBridge || (() => {}) })
+                : null;
+            if (!module) return false;
+            script.instance = module;
+            entry = this._setRuntimeCallableCacheEntry(target, cacheKey, { asset, script });
+        }
+
+        const callable = entry.script && entry.script.instance && typeof entry.script.instance[methodName] === 'function'
+            ? entry.script.instance[methodName]
+            : (entry.script && entry.script._scope && typeof entry.script._scope[methodName] === 'function'
+                ? entry.script._scope[methodName]
+                : null);
+        if (!callable) return false;
+
+        this._runtimeCallableStack.push(cacheKey);
+        try {
+            const runContext = {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script: entry.script,
+                invokedByScript: options.context && options.context.script ? options.context.script : null,
+                invokedByNodeId: nodeId
+            };
+            if (typeof this.engine.executeScript === 'function' && entry.script.instance && typeof entry.script.instance[methodName] === 'function') {
+                this.engine.executeScript(target, entry.script, methodName, runContext);
+            } else {
+                callable.call(target, target, runContext);
+            }
+            nodeData.success = true;
+            nodeData.output = true;
+            return true;
+        } finally {
+            this._runtimeCallableStack.pop();
+        }
     }
 
     _stringifyDiagnosticValue(value) {
@@ -1301,7 +1852,18 @@ export class LogicRunner {
             '_EDGEPlayActionSelectionKey',
             '_EDGEPlayActionSeenLoopVersion',
             '_EDGEPlayActionSeenFinishedVersion',
-            '_EDGEPlayActionPrevFrame'
+            '_EDGEPlayActionPrevFrame',
+            '_EDGEPlayActionOneShotKey',
+            '_EDGEPlayActionOneShotConsumed',
+            '_EDGEPlayActionRunVersion',
+            '_EDGEPlayActionFinishedRunVersion',
+            '_EDGEPlayActionAwaitingStart',
+            '_EDGEPlayActionStartGuardInitialized',
+            '_EDGEPlayActionStartGuardNeedsDeparture',
+            '_EDGEPlayActionStartGuardBaselineFrame',
+            '_EDGEPlayActionStartGuardBaselineTime',
+            '_EDGEPlayActionOneShotLastFrame',
+            '_EDGEPlayActionOneShotLastSerial'
         ];
 
         states.forEach((state) => {
@@ -1601,13 +2163,6 @@ export class LogicRunner {
         if (!index) return null;
         const jitUnsupportedTypes = new Set([
             'EDGE-print',
-            'EDGE-set-2d-animation',
-            'EDGE-set-2d-frame',
-            'EDGE-set-2d-frame-range',
-            'EDGE-set-2d-fps',
-            'EDGE-set-2d-loop',
-            'EDGE-set-2d-flip',
-            'EDGE-get-2d-current-frame',
             'EDGE-get-owner',
             'EDGE-get-bone',
             'EDGE-set-camera',
@@ -1623,9 +2178,14 @@ export class LogicRunner {
             'EDGE-get-time-scale',
             'EDGE-set-active',
             'EDGE-destroy-object',
+            'EDGE-new-var',
+            'EDGE-set-var',
+            'EDGE-set-object-var',
+            'EDGE-set-global-var',
             'EDGE-get-child-at',
             'EDGE-get-child-count',
             'EDGE-on-input',
+            'EDGE-mouse-look',
             'EDGE-on-timer',
             'EDGE-on-action-finished',
             'EDGE-on-trigger',
@@ -1642,8 +2202,6 @@ export class LogicRunner {
             'EDGE-set-action-loop',
             'EDGE-set-action-playback',
             'EDGE-set-action-speed',
-            'EDGE-stop-2d-animation',
-            'EDGE-set-2d-animation-playback',
             'EDGE-gui-sprite',
             'EDGE-set-parent',
             'EDGE-clear-parent',
@@ -1651,6 +2209,7 @@ export class LogicRunner {
             'EDGE-face-target',
             'EDGE-get-current-action',
             'EDGE-get-distance',
+            'EDGE-animation-curve',
             'EDGE-lerp-float',
             'EDGE-lerp-vector',
             'EDGE-random-int',
@@ -1690,9 +2249,16 @@ export class LogicRunner {
         code += `const EDGE = engine.EDGE;\n`;
         code += `const input = engine.input;\n`;
         code += `const self = gameObject;\n`;
-        code += `const __resolveTarget = (targetValue, allowSelfFallback = true) => {\n`;
+        code += `const __resolveTarget = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
         code += `    const fallbackTarget = allowSelfFallback ? self : null;\n`;
         code += `    if (targetValue === undefined || targetValue === null) return fallbackTarget;\n`;
+        code += `    if (Array.isArray(targetValue)) {\n`;
+        code += `        for (let i = 0; i < targetValue.length; i++) {\n`;
+        code += `            const resolved = __resolveTarget(targetValue[i], false, capability);\n`;
+        code += `            if (resolved) return resolved;\n`;
+        code += `        }\n`;
+        code += `        return fallbackTarget;\n`;
+        code += `    }\n`;
         code += `    if (typeof targetValue === "string") {\n`;
         code += `        const trimmed = targetValue.trim();\n`;
         code += `        if (!trimmed) return fallbackTarget;\n`;
@@ -1704,6 +2270,9 @@ export class LogicRunner {
         code += `    }\n`;
         code += `    if (typeof targetValue === "object") {\n`;
         code += `        if (!targetValue) return fallbackTarget;\n`;
+        code += `        const normalizedCapability = capability == null ? "" : String(capability).trim().toLowerCase();\n`;
+        code += `        const wantsDirectTransform = normalizedCapability === "transform" || normalizedCapability === "object3d";\n`;
+        code += `        if (targetValue.isBone || (wantsDirectTransform && (targetValue.isObject3D || typeof targetValue.getWorldPosition === "function"))) return targetValue;\n`;
         code += `        if (targetValue.uuid) {\n`;
         code += `            const found = typeof engine.getGameObjectByUUID === "function" ? engine.getGameObjectByUUID(targetValue.uuid) : null;\n`;
         code += `            return found || fallbackTarget;\n`;
@@ -1716,19 +2285,26 @@ export class LogicRunner {
         code += `                return found || fallbackTarget;\n`;
         code += `            }\n`;
         code += `        }\n`;
-        code += `        if (targetValue.mesh || targetValue.body) return targetValue;\n`;
+        code += `        if (targetValue.mesh || targetValue.body || targetValue.isObject3D || typeof targetValue.getWorldPosition === "function") return targetValue;\n`;
         code += `        return fallbackTarget;\n`;
         code += `    }\n`;
         code += `    return fallbackTarget;\n`;
         code += `};\n`;
+        code += `const __resolveTargetWithCapability = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
+        code += `    const rawTarget = __resolveTarget(targetValue, allowSelfFallback, capability);\n`;
+        code += `    const requiredCapability = capability == null ? "" : String(capability).trim();\n`;
+        code += `    if (!requiredCapability || !engine || typeof engine.resolveGameObjectTarget !== "function") return rawTarget;\n`;
+        code += `    return engine.resolveGameObjectTarget(rawTarget || targetValue, { capability: requiredCapability }) || rawTarget;\n`;
+        code += `};\n`;
         code += `const __hasExplicitTargetValue = (targetValue) => {\n`;
         code += `    if (targetValue === undefined || targetValue === null) return false;\n`;
         code += `    if (typeof targetValue === "string") return targetValue.trim() !== "";\n`;
+        code += `    if (Array.isArray(targetValue)) return targetValue.length > 0;\n`;
         code += `    if (typeof targetValue === "object") {\n`;
         code += `        if (!targetValue) return false;\n`;
         code += `        if (targetValue.uuid) return true;\n`;
         code += `        if (targetValue.name && typeof targetValue.name === "string") return targetValue.name.trim() !== "";\n`;
-        code += `        if (targetValue.mesh || targetValue.body) return true;\n`;
+        code += `        if (targetValue.mesh || targetValue.body || targetValue.isObject3D || typeof targetValue.getWorldPosition === "function") return true;\n`;
         code += `        return false;\n`;
         code += `    }\n`;
         code += `    return false;\n`;
@@ -1882,7 +2458,7 @@ export class LogicRunner {
                             return `__resolveNamedObject(${objectName}, node_${snid}_data, ${nodeLabel})`;
                         }
                         if (sNode.type === 'EDGE-get-objects') {
-                            return `engine.gameObjects.slice()`;
+                            return `((typeof engine.getAllGameObjects === "function") ? engine.getAllGameObjects() : (Array.isArray(engine.gameObjects) ? engine.gameObjects.slice() : []))`;
                         }
 
                         // Pure Data Node Handling (e.g. GET INPUT)
@@ -1971,8 +2547,10 @@ export class LogicRunner {
             const hasExplicitTargetValue = (targetValue) => {
                 if (targetValue === undefined || targetValue === null) return false;
                 if (typeof targetValue === 'string') return targetValue.trim() !== '';
+                if (Array.isArray(targetValue)) return targetValue.length > 0;
                 if (typeof targetValue === 'object') {
                     if (!targetValue) return false;
+                    if (targetValue.isBone || targetValue.isObject3D || typeof targetValue.getWorldPosition === 'function') return true;
                     if (targetValue.uuid) return true;
                     if (targetValue.name && typeof targetValue.name === 'string') return targetValue.name.trim() !== '';
                     if (targetValue.mesh || targetValue.body) return true;
@@ -1998,7 +2576,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
         EDGE.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -2016,7 +2594,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) EDGE.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
 }
 `;
@@ -2030,7 +2608,7 @@ export class LogicRunner {
 
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) engine.EDGE.jump(target, ${forceCode}, ${maxJumpsCode});
 }
 `;
@@ -2045,7 +2623,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) EDGE.setAngularVelocity(target, ${ax}, ${ay}, ${az}, !${isLocal});
 }
 `;
@@ -2061,7 +2639,7 @@ export class LogicRunner {
                 str += `
 // Apply Impulse JIT
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) {
         let impX = parseFloat(${ix}) || 0;
         let impY = parseFloat(${iy}) || 0;
@@ -2086,7 +2664,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
     if (target) {
         let forceX = parseFloat(${fx}) || 0;
         let forceY = parseFloat(${fy}) || 0;
@@ -2111,7 +2689,7 @@ export class LogicRunner {
                 const allowSelfFallback = resolveTargetPolicy(node, 'targetName', true);
                 str += `
 {
-    const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         target._rotationLockYRequested = true;
         EDGE.rotate(target, ${vx}, ${vy}, ${vz}, !${isLocal});
@@ -2136,7 +2714,51 @@ export class LogicRunner {
 {
     const playActionName = ${actionName};
     const target = __resolveTarget(${targetCode}, ${allowSelfFallback});
+    const __playActionLoopRaw_${nid} = ${loop};
+    const __playActionLoop_${nid} = (engine && engine.logicRunner && typeof engine.logicRunner._coerceLogicBooleanValue === 'function')
+        ? engine.logicRunner._coerceLogicBooleanValue(__playActionLoopRaw_${nid})
+        : !!__playActionLoopRaw_${nid};
+    const __currentFrame_${nid} = Number(context && context.executionFrame) || 0;
+    const __previousFrame_${nid} = Number(node_${nid}_data._EDGEPlayActionOneShotLastFrame) || 0;
+    if (__currentFrame_${nid} > 0 && __previousFrame_${nid} > 0 && __currentFrame_${nid} > (__previousFrame_${nid} + 1)) {
+        node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        node_${nid}_data._EDGEPlayActionOneShotKey = '';
+    }
+    if (__currentFrame_${nid} > 0) node_${nid}_data._EDGEPlayActionOneShotLastFrame = __currentFrame_${nid};
+    let __shouldExecutePlayAction_${nid} = true;
     if (target) {
+        const __targetKey_${nid} = target && target.uuid ? String(target.uuid) : '';
+        const __actionKey_${nid} = String(playActionName == null ? '' : playActionName).trim().toLowerCase();
+        const __latchKey_${nid} = __targetKey_${nid} + '::' + __actionKey_${nid} + '::' + (__playActionLoop_${nid} ? 'loop' : 'once');
+        const __previousKey_${nid} = String(node_${nid}_data._EDGEPlayActionOneShotKey || '');
+        if (__latchKey_${nid} !== __previousKey_${nid}) {
+            node_${nid}_data._EDGEPlayActionOneShotKey = __latchKey_${nid};
+            node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        }
+        if (!__playActionLoop_${nid}) {
+            if (node_${nid}_data._EDGEPlayActionOneShotConsumed) {
+                __shouldExecutePlayAction_${nid} = false;
+            } else {
+                node_${nid}_data._EDGEPlayActionOneShotConsumed = true;
+            }
+        } else {
+            node_${nid}_data._EDGEPlayActionOneShotConsumed = false;
+        }
+    }
+    if (target && __shouldExecutePlayAction_${nid}) {
+        if (!__playActionLoop_${nid}) {
+            const __nextRunVersion_${nid} = (Number(node_${nid}_data._EDGEPlayActionRunVersion) || 0) + 1;
+            node_${nid}_data._EDGEPlayActionRunVersion = __nextRunVersion_${nid};
+            node_${nid}_data._EDGEPlayActionAwaitingStart = true;
+            node_${nid}_data._EDGEPlayActionStartGuardInitialized = false;
+            node_${nid}_data._EDGEPlayActionStartGuardNeedsDeparture = false;
+            node_${nid}_data._EDGEPlayActionStartGuardBaselineFrame = NaN;
+            node_${nid}_data._EDGEPlayActionStartGuardBaselineTime = NaN;
+            const __finishedRunVersion_${nid} = Number(node_${nid}_data._EDGEPlayActionFinishedRunVersion) || 0;
+            if (__finishedRunVersion_${nid} >= __nextRunVersion_${nid}) {
+                node_${nid}_data._EDGEPlayActionFinishedRunVersion = __nextRunVersion_${nid} - 1;
+            }
+        }
         const speedValue = Number(${speed});
         const influenceValue = parseFloat(${influence});
         const modeValue = String(${mode} || '').trim().toLowerCase();
@@ -2153,7 +2775,7 @@ export class LogicRunner {
                 return normalized === 'true' || normalized === '1' || normalized === 'instant';
             })();
         const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
-        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, !!${loop}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
+        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);
@@ -2274,7 +2896,7 @@ export class LogicRunner {
 
             if (node.type === 'EDGE-get-objects') {
                 const nid = node.id.replace(/-/g, '_');
-                str += `node_${nid}_data["output"] = engine.gameObjects.slice();\n`;
+                str += `node_${nid}_data["output"] = (typeof engine.getAllGameObjects === "function") ? engine.getAllGameObjects() : (Array.isArray(engine.gameObjects) ? engine.gameObjects.slice() : []);\n`;
             }
 
             if (node.type === 'EDGE-check-tag') {
@@ -2803,6 +3425,60 @@ export class LogicRunner {
 }\n`;
             }
 
+            if (node.type === 'EDGE-concat-text') {
+                const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+                const parts = [];
+                for (let i = 0; i < n; i++) {
+                    const value = getVal(`dyn_${i}`);
+                    parts.push(`(() => {
+        const concatPart = ${value};
+        return concatPart == null ? "" : String(concatPart);
+    })`);
+                }
+                const nid = node.id.replace(/-/g, '_');
+                str += `node_${nid}_data["output"] = [${parts.join(', ')}].map((getConcatPart) => getConcatPart()).join("");\n`;
+            }
+
+            if (node.type === 'EDGE-run-logic') {
+                const logicPath = getVal('logicPath');
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                str += `{
+    const __runLogicTarget_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    const __runLogicSuccess_${nid} = !!(engine.logicRunner && typeof engine.logicRunner._runLogicAssetFromNode === "function" && engine.logicRunner._runLogicAssetFromNode({
+        nodeId: ${JSON.stringify(node.id)},
+        nodeData: node_${nid}_data,
+        logicPath: ${logicPath},
+        target: __runLogicTarget_${nid},
+        context
+    }));
+    node_${nid}_data["success"] = __runLogicSuccess_${nid};
+    node_${nid}_data["output"] = __runLogicSuccess_${nid};
+}\n`;
+            }
+
+            if (node.type === 'EDGE-run-script') {
+                const scriptPath = getVal('scriptPath');
+                const methodName = getVal('methodName');
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+                str += `{
+    const __runScriptTarget_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    const __runScriptSuccess_${nid} = !!(engine.logicRunner && typeof engine.logicRunner._runScriptAssetFromNode === "function" && engine.logicRunner._runScriptAssetFromNode({
+        nodeId: ${JSON.stringify(node.id)},
+        nodeData: node_${nid}_data,
+        scriptPath: ${scriptPath},
+        methodName: ${methodName},
+        target: __runScriptTarget_${nid},
+        context
+    }));
+    node_${nid}_data["success"] = __runScriptSuccess_${nid};
+    node_${nid}_data["output"] = __runScriptSuccess_${nid};
+}\n`;
+            }
+
             if (node.type === 'EDGE-const-float') {
                 const value = getVal('value');
                 const nid = node.id.replace(/-/g, '_');
@@ -2858,8 +3534,14 @@ export class LogicRunner {
 
             if (node.type === 'EDGE-motion-sensor') {
                 const target = getVal('target');
-                const isLocal = getVal('local');
                 const axis = getVal('axis');
+                const dirAny = getVal('dirAny');
+                const dirPosX = getVal('dirPosX');
+                const dirNegX = getVal('dirNegX');
+                const dirPosY = getVal('dirPosY');
+                const dirNegY = getVal('dirNegY');
+                const dirPosZ = getVal('dirPosZ');
+                const dirNegZ = getVal('dirNegZ');
                 const threshold = getVal('threshold');
                 const nid = node.id.replace(/-/g, '_');
                 const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
@@ -2870,23 +3552,95 @@ export class LogicRunner {
 
                     if (target_${nid} && target_${nid}.body) {
                         const vel = target_${nid}.body.linvel();
-                        const v = new THREE.Vector3(vel.x, vel.y, vel.z); // Raw world velocity
+                        const vx_${nid} = Number(vel && vel.x) || 0;
+                        const vy_${nid} = Number(vel && vel.y) || 0;
+                        const vz_${nid} = Number(vel && vel.z) || 0;
 
-                        const axis = ${axis} || 'All axis';
-                        const threshold = parseFloat(${threshold}) || 0.1;
+                        const axisLegacy_${nid} = String(${axis} || 'All axis');
+                        const threshold_${nid} = Math.max(0, Number(${threshold}) || 0.1);
+                        const __bool_${nid} = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
 
-                        switch (axis) {
-                            case 'All axis': isMoving_${nid} = v.length() >= threshold; break;
-                            case '+X axis': isMoving_${nid} = v.x >= threshold; break;
-                            case '-X axis': isMoving_${nid} = v.x <= -threshold; break;
-                            case '+Y axis': isMoving_${nid} = v.y >= threshold; break;
-                            case '-Y axis': isMoving_${nid} = v.y <= -threshold; break;
-                            case '+Z axis': isMoving_${nid} = v.z >= threshold; break;
-                            case '-Z axis': isMoving_${nid} = v.z <= -threshold; break;
-                        }
+                        const dirAny_${nid} = __bool_${nid}(${dirAny}, axisLegacy_${nid} === 'All axis');
+                        const dirPosX_${nid} = __bool_${nid}(${dirPosX}, axisLegacy_${nid} === '+X axis');
+                        const dirNegX_${nid} = __bool_${nid}(${dirNegX}, axisLegacy_${nid} === '-X axis');
+                        const dirPosY_${nid} = __bool_${nid}(${dirPosY}, axisLegacy_${nid} === '+Y axis');
+                        const dirNegY_${nid} = __bool_${nid}(${dirNegY}, axisLegacy_${nid} === '-Y axis');
+                        const dirPosZ_${nid} = __bool_${nid}(${dirPosZ}, axisLegacy_${nid} === '+Z axis');
+                        const dirNegZ_${nid} = __bool_${nid}(${dirNegZ}, axisLegacy_${nid} === '-Z axis');
+
+                        const selectedCount_${nid} =
+                            (dirAny_${nid} ? 1 : 0) +
+                            (dirPosX_${nid} ? 1 : 0) +
+                            (dirNegX_${nid} ? 1 : 0) +
+                            (dirPosY_${nid} ? 1 : 0) +
+                            (dirNegY_${nid} ? 1 : 0) +
+                            (dirPosZ_${nid} ? 1 : 0) +
+                            (dirNegZ_${nid} ? 1 : 0);
+
+                        const useAny_${nid} = dirAny_${nid} || selectedCount_${nid} === 0;
+                        const speed_${nid} = Math.sqrt((vx_${nid} * vx_${nid}) + (vy_${nid} * vy_${nid}) + (vz_${nid} * vz_${nid}));
+
+                        isMoving_${nid} =
+                            (useAny_${nid} && speed_${nid} >= threshold_${nid}) ||
+                            (dirPosX_${nid} && vx_${nid} >= threshold_${nid}) ||
+                            (dirNegX_${nid} && vx_${nid} <= -threshold_${nid}) ||
+                            (dirPosY_${nid} && vy_${nid} >= threshold_${nid}) ||
+                            (dirNegY_${nid} && vy_${nid} <= -threshold_${nid}) ||
+                            (dirPosZ_${nid} && vz_${nid} >= threshold_${nid}) ||
+                            (dirNegZ_${nid} && vz_${nid} <= -threshold_${nid});
                     }
                     node_${nid}_data["moving"] = isMoving_${nid};
                 `;
+            }
+
+            if (node.type === 'EDGE-is-moving') {
+                const target = getVal('target');
+                const nid = node.id.replace(/-/g, '_');
+                const allowSelfFallback = resolveTargetPolicy(node, 'target', true);
+
+                str += `
+{
+    const __targetMoving_${nid} = __resolveTarget(${target}, ${allowSelfFallback});
+    let __isMoving_${nid} = false;
+
+    if (__targetMoving_${nid}) {
+        if (__targetMoving_${nid}.body && typeof __targetMoving_${nid}.body.linvel === 'function') {
+            const __vel_${nid} = __targetMoving_${nid}.body.linvel();
+            const __vx_${nid} = Number(__vel_${nid} && __vel_${nid}.x) || 0;
+            const __vy_${nid} = Number(__vel_${nid} && __vel_${nid}.y) || 0;
+            const __vz_${nid} = Number(__vel_${nid} && __vel_${nid}.z) || 0;
+            const __speed_${nid} = Math.sqrt((__vx_${nid} * __vx_${nid}) + (__vy_${nid} * __vy_${nid}) + (__vz_${nid} * __vz_${nid}));
+            __isMoving_${nid} = __speed_${nid} >= 0.01;
+        } else {
+            const __targetObject_${nid} = __targetMoving_${nid}.mesh || __targetMoving_${nid};
+            if (__targetObject_${nid} && __targetObject_${nid}.getWorldPosition) {
+                const __currentPos_${nid} = __targetObject_${nid}.getWorldPosition(new THREE.Vector3());
+                const __prevPos_${nid} = node_${nid}_data.__isMovingPrevPos || null;
+                node_${nid}_data.__isMovingPrevPos = {
+                    x: Number(__currentPos_${nid}.x) || 0,
+                    y: Number(__currentPos_${nid}.y) || 0,
+                    z: Number(__currentPos_${nid}.z) || 0
+                };
+
+                if (__prevPos_${nid}) {
+                    const __dx_${nid} = (Number(__currentPos_${nid}.x) || 0) - (Number(__prevPos_${nid}.x) || 0);
+                    const __dy_${nid} = (Number(__currentPos_${nid}.y) || 0) - (Number(__prevPos_${nid}.y) || 0);
+                    const __dz_${nid} = (Number(__currentPos_${nid}.z) || 0) - (Number(__prevPos_${nid}.z) || 0);
+                    const __distance_${nid} = Math.sqrt((__dx_${nid} * __dx_${nid}) + (__dy_${nid} * __dy_${nid}) + (__dz_${nid} * __dz_${nid}));
+                    const __dt_${nid} = (engine && engine.time && Number(engine.time.deltaTime) > 0)
+                        ? Number(engine.time.deltaTime)
+                        : (1 / 60);
+                    __isMoving_${nid} = __distance_${nid} >= (0.01 * __dt_${nid});
+                }
+            }
+        }
+    } else {
+        node_${nid}_data.__isMovingPrevPos = null;
+    }
+
+    node_${nid}_data["output"] = __isMoving_${nid};
+}
+`;
             }
 
         if (node.type === 'EDGE-set-state') {
@@ -3372,6 +4126,7 @@ export class LogicRunner {
                 str += `node_${node.id.replace(/-/g, '_')}_data["vector"] = { x: Number(${getVal('x')}) || 0, y: Number(${getVal('y')}) || 0, z: Number(${getVal('z')}) || 0 };\n`;
             }
             if (node.type === 'EDGE-3rd-person-camera') {
+                const nid = node.id.replace(/-/g, '_');
                 const target = getVal('target');
                 const player = getVal('player');
                 const ax = getVal('axisX');
@@ -3391,10 +4146,30 @@ export class LogicRunner {
                 const allowPlayerFallback = resolveTargetPolicy(node, 'player', true);
 
                 str += `
+{
 // 3rd Person Camera Logic JIT
-let camGo = __resolveTarget(${target}, ${allowCamFallback});
+const __thirdPersonCameraInput_${nid} = ${target};
+let rawCamGo_${nid} = __resolveTarget(__thirdPersonCameraInput_${nid}, ${allowCamFallback});
+let camGo = (typeof engine.resolveCameraGameObject === "function")
+    ? (engine.resolveCameraGameObject(rawCamGo_${nid} || __thirdPersonCameraInput_${nid}) || rawCamGo_${nid})
+    : rawCamGo_${nid};
 let playerGo = __resolveTarget(${player}, ${allowPlayerFallback});
 if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
+    if (typeof engine.setActiveCamera === "function") {
+        const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
+        const controlId = "logic-node:${nid}";
+        const canAutoActivate = (typeof engine.canCameraControllerAutoActivate === "function")
+            ? engine.canCameraControllerAutoActivate(controlId, camGo)
+            : true;
+        if (cameraObject && engine.camera !== cameraObject && canAutoActivate) {
+            engine.setActiveCamera(camGo, {
+                source: "camera-controller",
+                controlId,
+                explicit: false
+            });
+        }
+    }
+
     const rawPos = playerGo.mesh.position;
     const pPos = new THREE.Vector3(rawPos.x, rawPos.y + parseFloat(${yOffset}), rawPos.z);
     
@@ -3464,10 +4239,13 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
             baseDir.divideScalar(baseDistance);
 
             const collidableMeshes = [];
-            for (let i = 0; i < engine.gameObjects.length; i++) {
-                const go = engine.gameObjects[i];
+            const allCameraCollisionObjects = (typeof engine.getAllGameObjects === "function")
+                ? engine.getAllGameObjects()
+                : (Array.isArray(engine.gameObjects) ? engine.gameObjects : []);
+            for (let i = 0; i < allCameraCollisionObjects.length; i++) {
+                const go = allCameraCollisionObjects[i];
                 // Don't collide with the camera itself or the target player
-                if (go !== camGo && go !== playerGo && go.mesh && go.tags.some(t => t.trim() === collisionTag)) {
+                if (go !== camGo && go !== playerGo && go && go.mesh && Array.isArray(go.tags) && go.tags.some(t => String(t || '').trim() === collisionTag)) {
                     collidableMeshes.push(go.mesh);
                 }
             }
@@ -3543,6 +4321,7 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
 
     camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
 }
+}
 `;
             }
 
@@ -3559,7 +4338,7 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
 
                 str += `
 // Character Controller JIT
-let ctrlGo = __resolveTarget(${target}, ${allowTargetFallback});
+let ctrlGo = __resolveTargetWithCapability(${target}, ${allowTargetFallback}, "character");
 
 if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     if (!ctrlGo._ctrlState) {
@@ -3577,16 +4356,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     const moveVector = new THREE.Vector3();
 
     // 2D Movement Calculation (Proj)
-    let relTo = __resolveTarget(${relObj}, ${allowRelativeFallback});
+    let relTo = __resolveTargetWithCapability(${relObj}, ${allowRelativeFallback}, "transform");
+    const relObject3D = relTo ? (relTo.mesh || ((relTo.isObject3D || typeof relTo.getWorldPosition === "function") ? relTo : null)) : null;
     
-    if (relTo && relTo.mesh && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
+    if (relObject3D && (Math.abs(hAx) > 0.001 || Math.abs(vAx) > 0.001)) {
         const camDir = new THREE.Vector3();
-        relTo.mesh.getWorldDirection(camDir);
+        relObject3D.getWorldDirection(camDir);
         camDir.negate();
         // NO NEGATE: Camera already points in the look direction (local -Z)
         const fwd2d = camDir.clone(); fwd2d.y = 0;
         if (fwd2d.lengthSq() < 0.001) {
-            const upProj = new THREE.Vector3(0,1,0).applyQuaternion(relTo.mesh.quaternion);
+            const upProj = new THREE.Vector3(0,1,0).applyQuaternion(relObject3D.quaternion);
             fwd2d.copy(upProj); fwd2d.y = 0;
         }
         fwd2d.normalize();
@@ -3779,8 +4559,16 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const prevCtx = this.context;
         this._logicExecutionSerial = (Number(this._logicExecutionSerial) || 0) + 1;
         const executionSerial = this._logicExecutionSerial;
+        const rawExecutionFrame = Number(this.engine && this.engine._animationIntentFrame);
+        let executionFrame = (Number.isFinite(rawExecutionFrame) && rawExecutionFrame > 0)
+            ? Math.floor(rawExecutionFrame)
+            : 0;
+        if (executionFrame <= 0) {
+            this._logicFrameSerialFallback = (Number(this._logicFrameSerialFallback) || 0) + 1;
+            executionFrame = this._logicFrameSerialFallback;
+        }
         this.gameObject = gameObject;
-        this.context = { ...context, logicData, eventType, executionSerial };
+        this.context = { ...context, logicData, eventType, executionSerial, executionFrame };
 
         const mainIndex = this._ensureIndex(logicData);
         const index = mainIndex.states.get(stateId);
@@ -3809,7 +4597,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const compiled = wireTraceEnabled ? null : this.compile(logicData, eventType, stateId);
         if (compiled) {
             try {
-                compiled(this.engine, gameObject, { ...context, logicData });
+                compiled(this.engine, gameObject, {
+                    ...context,
+                    logicData,
+                    eventType,
+                    executionSerial,
+                    executionFrame
+                });
                 this.gameObject = prevGo;
                 this.context = prevCtx;
                 return;
@@ -3899,10 +4693,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _resolveGuiWidgetRef(widgetRef, widgetIdRaw) {
-        return this.guiWidgets.resolveWidgetRef(widgetRef, widgetIdRaw);
+        const guiManager = this.engine && this.engine.guiManager ? this.engine.guiManager : null;
+        const resolveWidgetRecord = (guiManager && typeof guiManager.resolveWidgetRecord === 'function')
+            ? ((ref) => guiManager.resolveWidgetRecord(ref))
+            : null;
+        return this.guiWidgets.resolveWidgetRef(widgetRef, widgetIdRaw, {
+            context: this.context || null,
+            resolveWidgetRecord
+        });
     }
 
     _resolveGuiWidgetRefWithLegacy(node, logicData, index, widgetRef, widgetIdRaw, legacyIdRaw) {
+        const guiManager = this.engine && this.engine.guiManager ? this.engine.guiManager : null;
+        const resolveWidgetRecord = (guiManager && typeof guiManager.resolveWidgetRecord === 'function')
+            ? ((ref) => guiManager.resolveWidgetRecord(ref))
+            : null;
         return this.guiWidgets.resolveWidgetRefWithLegacy({
             node,
             logicData,
@@ -3910,6 +4715,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             widgetRef,
             widgetIdRaw,
             legacyIdRaw,
+            context: this.context || null,
+            resolveWidgetRecord,
             resolveData: (sourceNode, fieldId, sourceLogicData, component, sourceIndex) => this.resolveData(sourceNode, fieldId, sourceLogicData, component, sourceIndex)
         });
     }
@@ -3919,9 +4726,15 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             skipFollow: !!skipFollow,
             context: this.context || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
-            resolveWidgetRef: (widgetRef, widgetIdRaw) => this._resolveGuiWidgetRef(widgetRef, widgetIdRaw),
+            hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
+            resolveWidgetRef: (widgetRef, widgetIdRaw, _sourceNode = null) => this._resolveGuiWidgetRef(widgetRef, widgetIdRaw),
             resolveWidgetRefWithLegacy: (sourceNode, widgetRef, widgetIdRaw, legacyIdRaw) => (
                 this._resolveGuiWidgetRefWithLegacy(sourceNode, logicData, index, widgetRef, widgetIdRaw, legacyIdRaw)
+            ),
+            coerceLogicVariableValue: (type, value) => this._coerceLogicVariableValue(type, value),
+            normalizeLogicVariableTypeName: (typeName) => this._normalizeLogicVariableTypeName(typeName),
+            applyLogicVariableOperation: (variable, value, operation = 'Assign', options = {}) => (
+                this._applyLogicVariableOperation(variable, value, operation, options)
             ),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
@@ -3930,6 +4743,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _executeInputNode(node, logicData, index, skipFollow = false) {
         return this.inputNodeExecution.handleNode(node, {
             skipFollow: !!skipFollow,
+            three: THREE,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
@@ -3938,6 +4752,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             calculateMouseResult: (sourceNode) => this._calculateMouseResult(sourceNode, logicData, index),
             getScreenPositionForTarget: (target) => this._getScreenPositionForTarget(target),
             isTargetOnScreen: (target, checkType, mode) => this._isTargetOnScreen(target, checkType, mode),
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -3969,6 +4784,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             gameObject: this.gameObject || null,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             hasInputLink: (sourceNode, fieldId) => this._hasInputLink(sourceNode, fieldId, index),
+            resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
+                this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
+            ),
             getActiveStateId: () => (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
@@ -3976,6 +4794,22 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             getRuntimeFlowState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             getCurrentFrame: () => this.frameCounter,
+            notifyVariableMutationForValue: (value, details = {}) => this._notifyVariableMutationForValue(value, details),
+            runLogicAsset: (sourceNode, logicPath, target) => this._runLogicAssetFromNode({
+                nodeId: sourceNode && sourceNode.id,
+                nodeData: sourceNode && sourceNode.data,
+                logicPath,
+                target,
+                context: this.context
+            }),
+            runScriptAsset: (sourceNode, scriptPath, methodName, target) => this._runScriptAssetFromNode({
+                nodeId: sourceNode && sourceNode.id,
+                nodeData: sourceNode && sourceNode.data,
+                scriptPath,
+                methodName,
+                target,
+                context: this.context
+            }),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -3985,6 +4819,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             skipFollow: !!skipFollow,
             triggeredPort,
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
+            getElapsedTime: () => (this.engine && this.engine.time ? Number(this.engine.time.elapsedTime) || 0 : 0),
+            getActiveStateId: () => (
+                (this.context && this.context.script && this.context.script.state)
+                    ? this.context.script.state.activeStateId
+                    : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+            ),
+            getRuntimeNodeState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index),
             toComparableNumber: (value) => this._toComparableNumber(value),
             toComparableString: (value) => this._toComparableString(value),
@@ -4004,13 +4846,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             getTargetObject3D: (target) => this._getTargetObject3D(target),
             getCurrentScenePathForLogic: () => this._getCurrentScenePathForLogic(),
             resolveAxisVector: (axisName, target) => this._resolveAxisVector(axisName, target),
-            resolve2DAnimationOwner: (sourceNode) => this._resolve2DAnimationOwner(sourceNode, logicData, index),
-            read2DAnimationCurrentFrame: (materialName, animationName, fallbackFrame = 0, ownerObject = null) => (
-                this._read2DAnimationCurrentFrame(materialName, animationName, fallbackFrame, ownerObject)
-            ),
             isGameObjectReferenceValid: (target) => this._isGameObjectReferenceValid(target),
             getWorldPositionVector: (target) => this._getWorldPositionVector(target),
-            getGlobalVariableValue: (varName) => this._getGlobalVariableValue(varName)
+            getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
+            getGlobalVariableValue: (varName) => this._getGlobalVariableValue(varName),
+            registerVariableValueOwner: (value, owner = {}) => this._registerVariableValueOwner(value, owner)
         });
     }
 
@@ -4104,6 +4944,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return this.actionNodeExecution.handleNode(node, {
             skipFollow: !!skipFollow,
             executionSerial: Number((this.context && this.context.executionSerial) || 0),
+            executionFrame: Number((this.context && this.context.executionFrame) || 0),
             resolveData: (sourceNode, fieldId, component = null) => this.resolveData(sourceNode, fieldId, logicData, component, index),
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
@@ -4160,6 +5001,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             resolveTargetFromInput: (sourceNode, fieldId, targetValue, fallbackToSelfWhenUnset = true) => (
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
+            getTargetObject3D: (target) => this._getTargetObject3D(target),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -4176,25 +5018,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this._composeAxisMaskedVector(target, axisMode, vectorValue, singleValue, valueType)
             ),
             applySetValue: (target, valueType, value, influence) => this._applySetValue(target, valueType, value, influence),
-            resolve2DAnimationTargetsWithDiagnostics: (sourceNode, materialName, animationName, ownerObject = null) => (
-                this._resolve2DAnimationTargetsWithDiagnostics(sourceNode, materialName, animationName, ownerObject)
-            ),
-            read2DAnimationCurrentFrame: (materialName, animationName, fallbackFrame = 0, ownerObject = null) => (
-                this._read2DAnimationCurrentFrame(materialName, animationName, fallbackFrame, ownerObject)
-            ),
-            apply2DAnimationPlaybackState: (sourceNode, materialName, animationName, ownerObject = null, options = {}) => (
-                this._apply2DAnimationPlaybackState(sourceNode, materialName, animationName, ownerObject, options)
-            ),
-            resolve2DAnimationOwner: (sourceNode) => this._resolve2DAnimationOwner(sourceNode, logicData, index),
-            apply2DAnimationMutation: (materialName, animationName, mutateFn, options = {}) => (
-                this._apply2DAnimationMutation(materialName, animationName, mutateFn, options)
-            ),
-            read2DAnimationValue: (materialName, animationName, readerFn, fallbackValue, ownerObject = null) => (
-                this._read2DAnimationValue(materialName, animationName, readerFn, fallbackValue, ownerObject)
-            ),
-            collect2DAnimationLayerTargets: (materialName, animationName = '', ownerObject = null) => (
-                this._collect2DAnimationLayerTargets(materialName, animationName, ownerObject)
-            ),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }
@@ -4383,22 +5206,23 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                         'EDGE-add', 'EDGE-sub', 'EDGE-mul', 'EDGE-div', 'EDGE-mod', 'EDGE-pow',
                         'EDGE-abs', 'EDGE-clamp', 'EDGE-sin', 'EDGE-cos', 'EDGE-tan',
                         'EDGE-separate-xyz', 'EDGE-combine-xyz',
-                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
-                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-get-gui-widget', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
+                        'EDGE-type', 'EDGE-to-float', 'EDGE-to-int', 'EDGE-to-string', 'EDGE-concat-text', 'EDGE-const-float', 'EDGE-const-int', 'EDGE-const-string', 'EDGE-const-boolean', 'EDGE-const-vector3', 'EDGE-const-vector2',
+                        'EDGE-key', 'EDGE-mouse', 'EDGE-mouse-look', 'EDGE-mouse-over', 'EDGE-motion-sensor', 'EDGE-is-ground', 'EDGE-is-moving', 'EDGE-get-gui-widget', 'EDGE-get-current-widget', 'EDGE-get-widget-var', 'EDGE-get-widget-parent', 'EDGE-get-widget-children', 'EDGE-get-widget-child-list', 'EDGE-get-widget-sibling-index', 'EDGE-get-widget-data', 'EDGE-get-widget-rect', 'EDGE-get-widget-screen-rect', 'EDGE-get-widget-scroll', 'EDGE-get-visible-child-range', 'EDGE-get-focused-widget', 'EDGE-get-focus-scope', 'EDGE-is-widget-focused', 'EDGE-get-focus-neighbor', 'EDGE-input-action', 'EDGE-input-axis-2d', 'EDGE-get-input-context', 'EDGE-get-active-ui-context', 'EDGE-get-widget-text', 'EDGE-get-widget-value', 'EDGE-get-mouse-position', 'EDGE-get-screen-position', 'EDGE-on-screen',
                         'EDGE-get-objects', 'EDGE-get-object-by-tag', 'EDGE-get-objects-by-tag',
                         'EDGE-get-parent', 'EDGE-get-child', 'EDGE-get-child-at', 'EDGE-get-child-count', 'EDGE-get-child-list',
                         'EDGE-get-name', 'EDGE-get-visibility', 'EDGE-check-tag', 'EDGE-get-axis-vector', 'EDGE-get-bone',
-                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-2d-current-frame', 'EDGE-get-owner',
+                        'EDGE-get-value', 'EDGE-get-global-var', 'EDGE-get-state', 'EDGE-get-global-state', 'EDGE-get-color', 'EDGE-get-angle-by', 'EDGE-play-action', 'EDGE-get-current-action', 'EDGE-get-owner',
                         'EDGE-gui-sprite',
                         'EDGE-gui-progress-bar',
                         'EDGE-gui-switch',
                         'EDGE-gui-slider',
                         'EDGE-gui-grid-layout',
                         'EDGE-gui-world-position',
+                        'EDGE-animation-curve',
                         'EDGE-get-distance', 'EDGE-lerp-float', 'EDGE-lerp-vector',
                         'EDGE-random-int', 'EDGE-random-float', 'EDGE-normalize-vector',
                         'EDGE-vector-length', 'EDGE-dot-product', 'EDGE-get-active-camera',
-                        'EDGE-array-length', 'EDGE-array-get', 'EDGE-array-contains', 'EDGE-array-index-of',
+                        'EDGE-array-length', 'EDGE-array-get', 'EDGE-array-get-safe', 'EDGE-array-contains', 'EDGE-array-index-of', 'EDGE-array-find-by-key',
                         'EDGE-array-slice', 'EDGE-array-concat', 'EDGE-array-filter', 'EDGE-array-map',
                         'EDGE-array-sort', 'EDGE-array-shuffle', 'EDGE-array-reverse', 'EDGE-array-unique',
                         'EDGE-dict-get', 'EDGE-dict-has-key', 'EDGE-dict-keys', 'EDGE-dict-values', 'EDGE-dict-length',
@@ -4416,7 +5240,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     }
 
                     if (sNode.type === 'EDGE-get-objects') {
-                        return Array.isArray(this.engine.gameObjects) ? this.engine.gameObjects.slice() : [];
+                        return (this.engine && typeof this.engine.getAllGameObjects === 'function')
+                            ? this.engine.getAllGameObjects()
+                            : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects.slice() : []);
                     }
 
                     if (sNode.type === 'EDGE-get-var' || sNode.type === 'EDGE-get-object-var') {
@@ -4930,6 +5756,453 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return Array.isArray(created) ? created.filter(Boolean) : (created ? [created] : []);
     }
 
+    _isLiveGameObject(gameObject) {
+        if (!gameObject || !this.engine || !Array.isArray(this.engine.gameObjects)) return false;
+        return this.engine.gameObjects.includes(gameObject);
+    }
+
+    _isSpawnPoolEligible(createdRoots, options = {}) {
+        const allowNonPlaying = !!(options && options.allowNonPlaying);
+        if (!this.engine || (!this.engine.isPlaying && !allowNonPlaying)) return false;
+        if (!Array.isArray(createdRoots) || createdRoots.length !== 1) return false;
+        if (options.localEnabled) return false;
+        if (options.hasSpawnedPrefabActors) return false;
+
+        const root = createdRoots[0];
+        if (!root) return false;
+
+        const hierarchy = this.engine._collectGameObjectHierarchy(root);
+        if (!Array.isArray(hierarchy) || hierarchy.length === 0) return false;
+
+        for (let i = 0; i < hierarchy.length; i++) {
+            const instanceObject = hierarchy[i];
+            if (!instanceObject) return false;
+            if (instanceObject.type === 'PrefabActor') return false;
+            if (String(instanceObject.physicsType || 'NONE').toUpperCase() !== 'NONE') return false;
+            if (Array.isArray(instanceObject.scripts) && instanceObject.scripts.length > 0) return false;
+        }
+
+        return true;
+    }
+
+    _getOrCreateSpawnPrefabPoolBucket(prefabPath) {
+        const key = String(prefabPath || '').trim();
+        if (!key) return null;
+        if (!this._spawnPrefabPoolByPath.has(key)) {
+            this._spawnPrefabPoolByPath.set(key, { idle: [], active: new Set() });
+        }
+        return this._spawnPrefabPoolByPath.get(key);
+    }
+
+    _pruneSpawnPrefabPoolBucket(prefabPath) {
+        const key = String(prefabPath || '').trim();
+        if (!key || !this._spawnPrefabPoolByPath.has(key)) return;
+        const bucket = this._spawnPrefabPoolByPath.get(key);
+        if (!bucket) return;
+
+        bucket.idle = (Array.isArray(bucket.idle) ? bucket.idle : []).filter((entry) => {
+            if (!entry || !entry.rootUUID) return false;
+            const liveRoot = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!liveRoot || !this._isLiveGameObject(liveRoot)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry && entry.rootUUID ? entry.rootUUID : '');
+                return false;
+            }
+            return true;
+        });
+
+        const nextActive = new Set();
+        bucket.active.forEach((entry) => {
+            if (!entry || !entry.rootUUID) return;
+            const liveRoot = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!liveRoot || !this._isLiveGameObject(liveRoot)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                return;
+            }
+            nextActive.add(entry);
+        });
+        bucket.active = nextActive;
+    }
+
+    _registerSpawnedRootsIntoPool(prefabPath, spawnedRoots, spawnPosition = null) {
+        const key = String(prefabPath || '').trim();
+        if (!key || !Array.isArray(spawnedRoots) || spawnedRoots.length !== 1) return null;
+        const root = spawnedRoots[0];
+        if (!root || !root.uuid || !root.mesh) return null;
+
+        const existing = this._spawnPrefabPoolEntriesByRootUUID.get(root.uuid) || null;
+        if (existing && existing.prefabPath === key) {
+            const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+            if (bucket) {
+                bucket.active.add(existing);
+                bucket.idle = bucket.idle.filter((entry) => entry !== existing);
+            }
+            root.__spawnPoolPath = key;
+            return existing;
+        }
+
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+        if (!bucket) return null;
+
+        const offset = {
+            x: (Number(root.mesh.position.x) || 0) - (Number(spawnPosition && spawnPosition.x) || 0),
+            y: (Number(root.mesh.position.y) || 0) - (Number(spawnPosition && spawnPosition.y) || 0),
+            z: (Number(root.mesh.position.z) || 0) - (Number(spawnPosition && spawnPosition.z) || 0)
+        };
+        const entry = {
+            prefabPath: key,
+            rootUUID: root.uuid,
+            spawnOffset: offset,
+            baseQuaternion: {
+                x: Number(root.mesh.quaternion.x) || 0,
+                y: Number(root.mesh.quaternion.y) || 0,
+                z: Number(root.mesh.quaternion.z) || 0,
+                w: Number(root.mesh.quaternion.w) || 1
+            },
+            baseScale: {
+                x: Number(root.mesh.scale.x) || 1,
+                y: Number(root.mesh.scale.y) || 1,
+                z: Number(root.mesh.scale.z) || 1
+            }
+        };
+
+        root.__spawnPoolPath = key;
+        bucket.active.add(entry);
+        this._spawnPrefabPoolEntriesByRootUUID.set(root.uuid, entry);
+        return entry;
+    }
+
+    _borrowSpawnedRootsFromPool(prefabPath, spawnPosition) {
+        const key = String(prefabPath || '').trim();
+        if (!key) return null;
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(key);
+        if (!bucket || !Array.isArray(bucket.idle) || bucket.idle.length === 0) return null;
+
+        this._pruneSpawnPrefabPoolBucket(key);
+        while (bucket.idle.length > 0) {
+            const entry = bucket.idle.pop();
+            if (!entry || !entry.rootUUID) continue;
+            const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (!root || !root.mesh || !this._isLiveGameObject(root)) {
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                continue;
+            }
+
+            const spawnPos = spawnPosition || { x: 0, y: 0, z: 0 };
+            const offset = entry.spawnOffset || { x: 0, y: 0, z: 0 };
+            root.mesh.position.set(
+                (Number(spawnPos.x) || 0) + (Number(offset.x) || 0),
+                (Number(spawnPos.y) || 0) + (Number(offset.y) || 0),
+                (Number(spawnPos.z) || 0) + (Number(offset.z) || 0)
+            );
+            root.mesh.quaternion.set(
+                Number(entry.baseQuaternion && entry.baseQuaternion.x) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.y) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.z) || 0,
+                Number(entry.baseQuaternion && entry.baseQuaternion.w) || 1
+            );
+            root.mesh.scale.set(
+                Number(entry.baseScale && entry.baseScale.x) || 1,
+                Number(entry.baseScale && entry.baseScale.y) || 1,
+                Number(entry.baseScale && entry.baseScale.z) || 1
+            );
+            root.runtimeInvisible = false;
+            root.mesh.updateMatrixWorld(true);
+            this.engine.setGameObjectEnabled(root, true, { includeChildren: true });
+            this._syncSpawnedPhysicsTransforms([root]);
+            bucket.active.add(entry);
+            this._spawnPrefabPoolEntriesByRootUUID.set(root.uuid, entry);
+            return [root];
+        }
+
+        return null;
+    }
+
+    _tryReturnSpawnedRootToPool(root) {
+        if (!root || !root.uuid) return false;
+        const entry = this._spawnPrefabPoolEntriesByRootUUID.get(root.uuid);
+        if (!entry || !entry.prefabPath) return false;
+        const bucket = this._getOrCreateSpawnPrefabPoolBucket(entry.prefabPath);
+        if (!bucket) return false;
+        if (!this._isLiveGameObject(root)) return false;
+
+        this.engine.setGameObjectEnabled(root, false, { includeChildren: true });
+        root.runtimeInvisible = true;
+        this.engine._applyGameObjectVisibilityForCurrentMode(root);
+
+        bucket.active.delete(entry);
+        if (!bucket.idle.includes(entry)) {
+            bucket.idle.push(entry);
+        }
+        return true;
+    }
+
+    _detachSpawnPrefabPoolEntryByRootUUID(rootUUID) {
+        const key = String(rootUUID || '').trim();
+        if (!key) return false;
+        const entry = this._spawnPrefabPoolEntriesByRootUUID.get(key);
+        if (!entry || !entry.prefabPath) return false;
+
+        const bucket = this._spawnPrefabPoolByPath.get(entry.prefabPath) || null;
+        if (bucket) {
+            if (bucket.active instanceof Set) bucket.active.delete(entry);
+            if (Array.isArray(bucket.idle)) bucket.idle = bucket.idle.filter((idleEntry) => idleEntry !== entry);
+        }
+        this._spawnPrefabPoolEntriesByRootUUID.delete(key);
+        return true;
+    }
+
+    invalidateSpawnPrefabPoolPath(prefabPath, options = {}) {
+        const key = this.engine && typeof this.engine.normalizePrefabAssetPath === 'function'
+            ? this.engine.normalizePrefabAssetPath(prefabPath)
+            : String(prefabPath || '').trim();
+        if (!key) return { removedIdleRoots: 0, detachedActiveRoots: 0 };
+
+        const bucket = this._spawnPrefabPoolByPath.get(key);
+        if (!bucket) return { removedIdleRoots: 0, detachedActiveRoots: 0 };
+
+        const removeIdleInstances = !(options && options.removeIdleInstances === false);
+        const detachActiveEntries = !(options && options.detachActiveEntries === false);
+        let removedIdleRoots = 0;
+        let detachedActiveRoots = 0;
+
+        const idleEntries = Array.isArray(bucket.idle) ? [...bucket.idle] : [];
+        idleEntries.forEach((entry) => {
+            if (!entry || !entry.rootUUID) return;
+            const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                : null;
+            if (root) {
+                delete root.__spawnPoolPath;
+                if (removeIdleInstances && this._isLiveGameObject(root)) {
+                    this.engine.removeGameObjectRecursive(root);
+                    removedIdleRoots += 1;
+                }
+            }
+            this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+        });
+        bucket.idle = [];
+
+        if (detachActiveEntries && bucket.active instanceof Set) {
+            const activeEntries = Array.from(bucket.active);
+            activeEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) delete root.__spawnPoolPath;
+                this._spawnPrefabPoolEntriesByRootUUID.delete(entry.rootUUID);
+                bucket.active.delete(entry);
+                detachedActiveRoots += 1;
+            });
+        }
+
+        if ((!bucket.active || bucket.active.size === 0) && (!bucket.idle || bucket.idle.length === 0)) {
+            this._spawnPrefabPoolByPath.delete(key);
+        }
+
+        return { removedIdleRoots, detachedActiveRoots };
+    }
+
+    onGameObjectRemoved(go) {
+        if (!go || !go.uuid) return;
+        if (go.__spawnPoolPath) delete go.__spawnPoolPath;
+        this._detachSpawnPrefabPoolEntryByRootUUID(go.uuid);
+    }
+
+    clearSpawnPrefabPool(options = {}) {
+        const removeIdleInstances = !(options && options.removeIdleInstances === false);
+        let removedIdleRoots = 0;
+        let preservedActiveRoots = 0;
+
+        this._spawnPrefabPoolByPath.forEach((bucket) => {
+            if (!bucket) return;
+
+            const idleEntries = Array.isArray(bucket.idle) ? [...bucket.idle] : [];
+            idleEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) {
+                    delete root.__spawnPoolPath;
+                    if (removeIdleInstances && this._isLiveGameObject(root)) {
+                        this.engine.removeGameObjectRecursive(root);
+                        removedIdleRoots += 1;
+                    }
+                }
+                this._detachSpawnPrefabPoolEntryByRootUUID(entry.rootUUID);
+            });
+
+            bucket.idle = [];
+
+            const activeEntries = bucket.active instanceof Set ? Array.from(bucket.active) : [];
+            activeEntries.forEach((entry) => {
+                if (!entry || !entry.rootUUID) return;
+                const root = (typeof this.engine.getGameObjectByUUID === 'function')
+                    ? this.engine.getGameObjectByUUID(entry.rootUUID)
+                    : null;
+                if (root) delete root.__spawnPoolPath;
+                this._detachSpawnPrefabPoolEntryByRootUUID(entry.rootUUID);
+                preservedActiveRoots += 1;
+            });
+
+            bucket.active.clear();
+        });
+
+        this._spawnPrefabPoolByPath.clear();
+        this._spawnPrefabPoolEntriesByRootUUID.clear();
+        return { removedIdleRoots, preservedActiveRoots };
+    }
+
+    async prewarmSpawnPrefabPool(prefabPaths = [], options = {}) {
+        const uniquePaths = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.engine.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+
+        const instancesPerPrefab = Math.max(1, Number(options.instancesPerPrefab) || 1);
+        const maxPrefabs = Math.max(0, Number(options.maxPrefabs) || uniquePaths.length);
+        const maxMillisPerTick = Math.max(1, Number(options.maxMillisPerTick) || 4);
+        const tickDelayMs = Math.max(0, Number(options.tickDelayMs) || 0);
+        const cancelToken = options && typeof options.cancelToken === 'object' ? options.cancelToken : null;
+
+        const selectedPaths = uniquePaths.slice(0, maxPrefabs);
+        const result = {
+            candidates: uniquePaths.length,
+            selected: selectedPaths.length,
+            requestedInstances: selectedPaths.length * instancesPerPrefab,
+            warmedInstances: 0,
+            skippedInstances: 0,
+            failedInstances: 0,
+            cancelled: false
+        };
+        if (selectedPaths.length === 0) return result;
+
+        const shouldYieldTick = (tickStartedAt) => (this._nowMs() - tickStartedAt) >= maxMillisPerTick;
+        let tickStartedAt = this._nowMs();
+
+        for (let i = 0; i < selectedPaths.length; i++) {
+            const prefabPath = selectedPaths[i];
+            if (cancelToken && cancelToken.cancelled) {
+                result.cancelled = true;
+                break;
+            }
+
+            for (let count = 0; count < instancesPerPrefab; count++) {
+                if (cancelToken && cancelToken.cancelled) {
+                    result.cancelled = true;
+                    break;
+                }
+
+                while (this.engine && this.engine._physicsStepActive) {
+                    if (cancelToken && cancelToken.cancelled) {
+                        result.cancelled = true;
+                        break;
+                    }
+                    await this._waitForNextTick(0);
+                }
+                if (result.cancelled) break;
+
+                this._pruneSpawnPrefabPoolBucket(prefabPath);
+                const bucket = this._getOrCreateSpawnPrefabPoolBucket(prefabPath);
+                const idleCount = bucket && Array.isArray(bucket.idle) ? bucket.idle.length : 0;
+                if (idleCount >= instancesPerPrefab) {
+                    result.skippedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                let prefabData = this.engine.getCachedPrefabDefinition(prefabPath);
+                if (!prefabData) {
+                    try {
+                        prefabData = await this.engine.ensurePrefabRuntimeReady(prefabPath);
+                    } catch (_error) {
+                        prefabData = null;
+                    }
+                }
+
+                if (!prefabData) {
+                    result.failedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                const created = this.engine.instantiatePrefab(prefabData, { x: 0, y: -100000, z: 0 });
+                const createdRoots = this._collectSpawnedRoots(created);
+                const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+                const poolEligible = this._isSpawnPoolEligible(createdRoots, {
+                    localEnabled: false,
+                    hasSpawnedPrefabActors,
+                    allowNonPlaying: true
+                });
+
+                if (!poolEligible || createdRoots.length !== 1) {
+                    createdRoots.forEach((root) => {
+                        if (!root) return;
+                        this.engine.removeGameObjectRecursive(root);
+                    });
+                    result.skippedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                const root = createdRoots[0];
+                this.engine.setGameObjectEnabled(root, false, { includeChildren: true });
+                root.runtimeInvisible = true;
+                if (typeof this.engine._applyGameObjectVisibilityForCurrentMode === 'function') {
+                    this.engine._applyGameObjectVisibilityForCurrentMode(root);
+                }
+
+                if (typeof this.engine.ensureRenderableGeometryForRoots === 'function') {
+                    try {
+                        await this.engine.ensureRenderableGeometryForRoots(createdRoots);
+                    } catch (_error) {
+                        // Keep warm-up resilient; reveal pipeline still validates on real spawn.
+                    }
+                }
+
+                const entry = this._registerSpawnedRootsIntoPool(prefabPath, createdRoots, { x: 0, y: -100000, z: 0 });
+                if (!entry || !this._tryReturnSpawnedRootToPool(root)) {
+                    this.engine.removeGameObjectRecursive(root);
+                    result.failedInstances += 1;
+                    if (shouldYieldTick(tickStartedAt)) {
+                        await this._waitForNextTick(tickDelayMs);
+                        tickStartedAt = this._nowMs();
+                    }
+                    continue;
+                }
+
+                if (typeof this.engine.markPrefabRenderReady === 'function') {
+                    this.engine.markPrefabRenderReady(prefabPath, true);
+                }
+                result.warmedInstances += 1;
+
+                if (shouldYieldTick(tickStartedAt)) {
+                    await this._waitForNextTick(tickDelayMs);
+                    tickStartedAt = this._nowMs();
+                }
+            }
+        }
+
+        return result;
+    }
+
     _rebuildSpawnedPhysics(createdRoots) {
         if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
         if (this.engine && this.engine._physicsStepActive) {
@@ -4952,6 +6225,154 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 }
             });
         });
+    }
+
+    _syncSpawnedPhysicsTransforms(createdRoots) {
+        if (!Array.isArray(createdRoots) || createdRoots.length === 0) return;
+        createdRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || typeof instanceObject.syncPhysicsToMesh !== 'function') return;
+                if (!instanceObject.body) return;
+                instanceObject.syncPhysicsToMesh();
+            });
+        });
+    }
+
+    _resolveLiveSpawnRoots(spawnedRoots) {
+        if (!this.engine || !Array.isArray(spawnedRoots)) return [];
+        return spawnedRoots
+            .map((root) => {
+                if (!root || !root.uuid || typeof this.engine.getGameObjectByUUID !== 'function') return null;
+                return this.engine.getGameObjectByUUID(root.uuid);
+            })
+            .filter(Boolean);
+    }
+
+    _stashAndHideSpawnedRoots(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+        spawnedRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || !instanceObject.mesh) return;
+                if (!instanceObject.__spawnVisibilityState) {
+                    instanceObject.__spawnVisibilityState = {
+                        meshVisible: instanceObject.mesh.visible !== false,
+                        runtimeInvisible: !!instanceObject.runtimeInvisible
+                    };
+                }
+                instanceObject.mesh.visible = false;
+                instanceObject.runtimeInvisible = true;
+            });
+        });
+    }
+
+    _restoreSpawnedRootsVisibility(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+        spawnedRoots.forEach((root) => {
+            if (!root) return;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            hierarchy.forEach((instanceObject) => {
+                if (!instanceObject || !instanceObject.mesh) return;
+                const previous = instanceObject.__spawnVisibilityState || null;
+                if (previous) {
+                    instanceObject.mesh.visible = previous.meshVisible !== false;
+                    instanceObject.runtimeInvisible = !!previous.runtimeInvisible;
+                    delete instanceObject.__spawnVisibilityState;
+                } else {
+                    instanceObject.mesh.visible = true;
+                    instanceObject.runtimeInvisible = false;
+                }
+            });
+        });
+    }
+
+    _areSpawnedRootsRenderableReady(spawnedRoots) {
+        if (!Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return true;
+
+        for (let i = 0; i < spawnedRoots.length; i++) {
+            const root = spawnedRoots[i];
+            if (!root) continue;
+            const hierarchy = this.engine._collectGameObjectHierarchy(root);
+            for (let j = 0; j < hierarchy.length; j++) {
+                const instanceObject = hierarchy[j];
+                if (!instanceObject) continue;
+                if (instanceObject._isMeshLoading === true) return false;
+            }
+        }
+
+        if (
+            this.engine
+            && typeof this.engine._collectRenderableMeshCandidatesFromRoots === 'function'
+            && typeof this.engine._getObjectsMissingRenderableGeometry === 'function'
+            && typeof this.engine._getObjectsWithRenderableCountMismatch === 'function'
+        ) {
+            const candidates = this.engine._collectRenderableMeshCandidatesFromRoots(spawnedRoots);
+            const missingGeometry = this.engine._getObjectsMissingRenderableGeometry(candidates);
+            const countMismatch = this.engine._getObjectsWithRenderableCountMismatch(candidates);
+            if (missingGeometry.length > 0 || countMismatch.length > 0) return false;
+        }
+
+        return true;
+    }
+
+    _scheduleRevealSpawnedRootsWhenReady(spawnedRoots, normalizedPath = '', runtimeState = null, profile = null) {
+        if (!this.engine || !Array.isArray(spawnedRoots) || spawnedRoots.length === 0) return;
+
+        const revealTask = async () => {
+            let liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+            if (liveRoots.length === 0) {
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_before_reveal' });
+                return;
+            }
+
+            if (typeof this.engine.ensureRenderableGeometryForRoots === 'function') {
+                try {
+                    await this.engine.ensureRenderableGeometryForRoots(liveRoots);
+                } catch (error) {
+                    console.warn('[EDGE] Spawn reveal readiness check failed:', error);
+                }
+            }
+
+            const startedAt = this._nowMs();
+            const maxWaitMs = 2500;
+            while ((this._nowMs() - startedAt) < maxWaitMs) {
+                liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+                if (liveRoots.length === 0) {
+                    if (runtimeState) runtimeState._spawnHiddenPending = false;
+                    this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_during_reveal_wait' });
+                    return;
+                }
+                if (this._areSpawnedRootsRenderableReady(liveRoots)) break;
+                await new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+            }
+
+            liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+            if (liveRoots.length === 0) {
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'removed_before_visibility_restore' });
+                return;
+            }
+            this._restoreSpawnedRootsVisibility(liveRoots);
+            if (normalizedPath && typeof this.engine.markPrefabRenderReady === 'function') {
+                this.engine.markPrefabRenderReady(normalizedPath, true);
+            }
+            if (runtimeState) runtimeState._spawnHiddenPending = false;
+            this._finalizeSpawnPrefabProfile(profile, { stage: 'revealed' });
+        };
+
+        globalThis.setTimeout(() => {
+            revealTask().catch((error) => {
+                const liveRoots = this._resolveLiveSpawnRoots(spawnedRoots);
+                if (liveRoots.length > 0) this._restoreSpawnedRootsVisibility(liveRoots);
+                if (runtimeState) runtimeState._spawnHiddenPending = false;
+                console.error('[EDGE] Spawn reveal pipeline failed:', error);
+                this._finalizeSpawnPrefabProfile(profile, { stage: 'reveal_failed' });
+            });
+        }, 0);
     }
 
     _markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken) {
@@ -5006,7 +6427,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             const liveRoots = this._collectRuntimeSpawnRootsByToken(spawnToken);
             liveRoots.forEach((liveRoot) => {
                 if (!liveRoot) return;
-                this.engine.removeGameObjectRecursive(liveRoot);
+                if (!this._tryReturnSpawnedRootToPool(liveRoot)) {
+                    this.engine.removeGameObjectRecursive(liveRoot);
+                }
             });
             this._clearRuntimeSpawnToken(spawnToken);
         }, delayMs);
@@ -5119,7 +6542,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     ? this.engine.getGameObjectByUUID(root.uuid)
                     : null;
                 if (!liveRoot) return;
-                this.engine.removeGameObjectRecursive(liveRoot);
+                if (!this._tryReturnSpawnedRootToPool(liveRoot)) {
+                    this.engine.removeGameObjectRecursive(liveRoot);
+                }
             }, delayMs);
         });
     }
@@ -5140,12 +6565,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         const normalizedPath = this.engine.normalizePrefabAssetPath(prefabRef);
+        const spawnProfile = this._beginSpawnPrefabProfile(normalizedPath || prefabRef || '', runtimeState);
         if (!normalizedPath) {
             if (runtimeState && !runtimeState._missingPrefabRefWarned) {
                 this._emitLogicDiagnostic('warn', 'logic.spawnPrefab.missingAsset');
                 runtimeState._missingPrefabRefWarned = true;
             }
             if (runtimeState) runtimeState.addedObject = null;
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'missing_ref' });
             return null;
         }
 
@@ -5171,29 +6598,55 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 runtimeState._prefabNotReadyWarned = true;
             }
             if (runtimeState) runtimeState.addedObject = null;
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'awaiting_runtime_ready' });
             return null;
         }
 
         const spawnPosition = this._resolveSpawnPosition(atObjectInput, positionInput, offsetInput);
-        const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
-        const createdRoots = this._collectSpawnedRoots(created);
+        let createdRoots = null;
+        if (!localEnabled) {
+            const borrowedRoots = this._borrowSpawnedRootsFromPool(normalizedPath, spawnPosition);
+            if (Array.isArray(borrowedRoots) && borrowedRoots.length > 0) {
+                createdRoots = borrowedRoots;
+            }
+        }
+
+        if (!createdRoots) {
+            const created = this.engine.instantiatePrefab(prefabData, spawnPosition);
+            createdRoots = this._collectSpawnedRoots(created);
+        }
         const primaryRoot = createdRoots.length > 0 ? createdRoots[0] : null;
         const spawnToken = `spawn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
         this._markRuntimeSpawnTokenOnHierarchy(createdRoots, spawnToken);
         this._applySpawnLocalRotation(createdRoots, spawnPosition, atObjectInput, !!localEnabled);
-        this._rebuildSpawnedPhysics(createdRoots);
+        this._syncSpawnedPhysicsTransforms(createdRoots);
         this.engine.primeRuntimeScriptsForRoots(createdRoots);
 
         const hasSpawnedPrefabActors = this._createdRootsContainPrefabActor(createdRoots);
+        const poolEligible = this._isSpawnPoolEligible(createdRoots, {
+            localEnabled: !!localEnabled,
+            hasSpawnedPrefabActors
+        });
+        if (poolEligible) {
+            this._registerSpawnedRootsIntoPool(normalizedPath, createdRoots, spawnPosition);
+        }
         if (hasSpawnedPrefabActors && this.engine && this.engine.isPlaying) {
             const preserveTokenForLifetime = (Number(lifeTimeMs) || 0) > 0;
             this._scheduleRuntimeSpawnPrefabExpansion(spawnToken, runtimeState, preserveTokenForLifetime);
             this._scheduleSpawnLifetimeByToken(spawnToken, lifeTimeMs);
+            this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_prefab_actor' });
         } else {
-            if (this.engine && typeof this.engine.ensureRenderableGeometryForRoots === 'function' && createdRoots.length > 0) {
+            if (this.engine && this.engine.isPlaying && createdRoots.length > 0) {
+                this._stashAndHideSpawnedRoots(createdRoots);
+                if (runtimeState) runtimeState._spawnHiddenPending = true;
+                this._scheduleRevealSpawnedRootsWhenReady(createdRoots, normalizedPath, runtimeState, spawnProfile);
+            } else if (this.engine && typeof this.engine.ensureRenderableGeometryForRoots === 'function' && createdRoots.length > 0) {
                 this.engine.ensureRenderableGeometryForRoots(createdRoots).catch((error) => {
                     console.warn('[EDGE] Spawn renderable integrity check failed:', error);
                 });
+                this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_editor_or_nonplay' });
+            } else {
+                this._finalizeSpawnPrefabProfile(spawnProfile, { stage: 'spawned_no_roots_or_no_engine' });
             }
             this._scheduleSpawnLifetime(createdRoots, lifeTimeMs);
             this._clearRuntimeSpawnToken(spawnToken);
@@ -5202,6 +6655,10 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (runtimeState) {
             runtimeState.addedObject = primaryRoot;
             runtimeState._prefabNotReadyWarned = false;
+        }
+
+        if (primaryRoot && this.engine && typeof this.engine.recordSpawnPrefabUsage === 'function') {
+            this.engine.recordSpawnPrefabUsage(normalizedPath, 1);
         }
 
         return primaryRoot;
@@ -5229,14 +6686,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         if (target.mesh && typeof target.mesh.updateMatrixWorld === 'function') return target.mesh;
         if (target.isObject3D || typeof target.getWorldPosition === 'function') return target;
         return null;
-    }
-
-    _apply2DAnimationPlaybackState(node, materialName, animationName, ownerObject, options = {}) {
-        const targets = this._resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName, ownerObject);
-        if (targets.length === 0) return false;
-
-        this.spriteLayers.setPlaybackState(materialName, animationName, ownerObject, options);
-        return true;
     }
 
     _setWorldPositionVector(target, worldPos) {
@@ -6173,14 +7622,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _cloneMaterialSet(materialRef) {
         const cloneWithRuntimeRebuild = (material) => {
             if (!material || typeof material.clone !== 'function') return material;
-            const cloned = material.clone();
-            if (this.engine && typeof this.engine.rebuildMaterialLayers === 'function') {
-                const hasLayerTree = !!(cloned.userData && Array.isArray(cloned.userData.textureLayers) && cloned.userData.textureLayers.length > 0);
-                if (hasLayerTree) {
-                    this.engine.rebuildMaterialLayers(cloned);
-                }
-            }
-            return cloned;
+            return material.clone();
         };
 
         if (Array.isArray(materialRef)) {
@@ -6322,70 +7764,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         return true;
     }
 
-    _resolveManagedMaterialsByName(materialName) {
-        return this.spriteLayers.resolveManagedMaterialsByName(materialName);
-    }
-
-    _findTextureLayerAnimationIndex(layer, animationName) {
-        return this.spriteLayers.findTextureLayerAnimationIndex(layer, animationName);
-    }
-
-    _resolve2DAnimationOwner(node, logicData, index) {
-        if (!node) return null;
-        const targetValue = this.resolveData(node, 'targetName', logicData, null, index);
-        return this._resolveTargetFromInput(node, 'targetName', targetValue, index, false);
-    }
-
-    _resolve2DAnimationTargetsWithDiagnostics(node, materialName, animationName = '', ownerObject = null) {
-        const requestedMaterial = String(materialName || '').trim();
-        const requestedAnimation = String(animationName || '').trim();
-        const materialTargets = this._resolveManagedMaterialsByName(requestedMaterial);
-
-        if (materialTargets.length === 0) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.materialNotFound', {
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        if (ownerObject && this.engine && typeof this.engine._gameObjectUsesMaterial === 'function') {
-            const ownerMatches = materialTargets.some(({ material }) => this.engine._gameObjectUsesMaterial(ownerObject, material));
-            if (!ownerMatches) {
-                this._emitLogicDiagnostic('warn', 'logic.2dAnimation.ownerMaterialMismatch', {
-                    objectName: ownerObject && ownerObject.name ? ownerObject.name : '[unnamed]',
-                    materialName: requestedMaterial || '[empty]'
-                }, {
-                    nodeLabel: this._describeNode(node)
-                });
-                return [];
-            }
-        }
-
-        const targets = this._collect2DAnimationLayerTargets(requestedMaterial, requestedAnimation, ownerObject);
-        if (targets.length === 0) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.noAnimatedLayer', {
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        if (requestedAnimation && !targets.some((target) => Number(target.animationIndex) >= 0)) {
-            this._emitLogicDiagnostic('warn', 'logic.2dAnimation.animationNotFound', {
-                animationName: requestedAnimation,
-                materialName: requestedMaterial || '[empty]'
-            }, {
-                nodeLabel: this._describeNode(node)
-            });
-            return [];
-        }
-
-        return targets;
-    }
-
     _normalizeAssetPath(value) {
         return String(value || '').trim().replace(/\\/g, '/');
     }
@@ -6462,22 +7840,6 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             throw new Error('EDGE.System.setScene is unavailable.');
         }
         return systemApi.setScene(scenePath, { activateInitialCamera: true });
-    }
-
-    _collect2DAnimationLayerTargets(materialName, animationName = '', ownerObject = null) {
-        return this.spriteLayers.collectTargets(materialName, animationName, ownerObject);
-    }
-
-    _apply2DAnimationMutation(materialName, animationName, mutateLayer, options = {}) {
-        return this.spriteLayers.applyMutation(materialName, animationName, mutateLayer, options);
-    }
-
-    _read2DAnimationValue(materialName, animationName, reader, fallbackValue = 0, ownerObject = null) {
-        return this.spriteLayers.readValue(materialName, animationName, reader, fallbackValue, ownerObject);
-    }
-
-    _read2DAnimationCurrentFrame(materialName, animationName, fallbackValue = 0, ownerObject = null) {
-        return this.spriteLayers.readCurrentFrame(materialName, animationName, fallbackValue, ownerObject);
     }
 
     async _runReplaceMeshNode(node, targetObject, srcModelRef, srcMeshName, targetModelRef, targetMeshName) {

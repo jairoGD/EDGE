@@ -1,0 +1,105 @@
+# GUI Runtime Integration
+
+This is how GUI becomes gameplay-ready: widgets receive data, send events, and react in real time.
+
+## Runtime Targets: How Nodes Find a Widget
+
+Most GUI nodes can target widgets in two ways:
+
+- `Widget` input: direct widget reference.
+- `ID` input: widget `logicName`/id lookup.
+
+Important behavior:
+
+- If a GUI node has `Widget` input and it is connected, `ID` appears.
+- If `Widget` is not connected, `ID` is hidden (cleaner inspector).
+- When logic is attached directly to a widget, leaving widget target empty uses that current widget as context (`self` behavior).
+
+## Widget-Local Logic vs External Logic
+
+You can run GUI behavior from:
+
+- External logic (GameObject/global logic): best for shared HUD systems and game state managers.
+- Widget-local logic (`Logic` tab on widget): best for behavior that belongs only to one widget/screen.
+
+Widget-local attachments support:
+
+- `.logic` files (`logics/` and subfolders)
+- `.js` files (`scripts/` and subfolders)
+
+Each attachment can be enabled/disabled individually.
+
+For `.js` widget scripts, common runtime entry points are:
+
+- `start()`
+- `update()`
+- `fixedUpdate()`
+- `onGUIClick(guiEvent)` (click event callback)
+
+## GUI Event States You Can Use
+
+`ON GUI CLICK` and GUI event dispatch support:
+
+- `click`
+- `hold`
+- `released`
+- `focus`
+- `blur`
+- `input`
+- `change`
+- `submit`
+
+Use cases:
+
+- `focus`/`blur`: input focus handling.
+- `input`: live typing updates.
+- `change`: value committed/changed.
+- `submit`: final text input submit flow.
+
+Important:
+
+- For `.logic` flows, you can filter all states above.
+- For `.js` callback hooks (`onGUIClick`), use it as click callback flow.
+
+## Common Runtime Tasks
+
+### 1. Update text
+- `SET WIDGET TEXT` for labels, hints, counters.
+
+### 2. Update value widgets
+- `SLIDER`, `PROGRESS BAR`, `SWITCH` nodes for settings and status values.
+
+### 3. Show/hide and enable/disable
+- `SET WIDGET VISIBLE` and `SET WIDGET ENABLED` for contextual UI behavior.
+
+### 4. Manage full interfaces
+- `MANAGE INTERFACE` (`set`, `add`, `remove`) for HUD/menu flow.
+
+### 5. Sprite widget runtime control
+- `SPRITE` node can animate, set frame, flip, pause/resume, and now swap texture (`SET SPRITE`).
+
+## Practical Rules
+
+1. Keep one source of truth for gameplay values.
+2. Avoid two unrelated flows writing to the same widget at the same time.
+3. Keep `logicName` stable once integrated.
+4. Test interactive screens in play mode, not only editor layout.
+
+## Quick Troubleshooting
+
+- Widget not changing:
+Check target selection (`Widget`/`ID`/self context) and whether logic path is executing.
+
+- Event not firing:
+Check widget visibility, enabled state, and event state filter (`click`, `input`, etc.).
+
+- Wrong widget changed:
+Check duplicate names and verify which widget is linked in node inputs.
+
+## See Also
+
+- [GUI Editor Overview](/editor/gui-editor-overview)
+- [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [GUI Components and States](/editor/gui-components-and-states)
+- [GUI API Reference](/scripting/api-gui)
+- [GUI Nodes (Audio, VFX, and Spawn)](/nodes/audio-vfx)

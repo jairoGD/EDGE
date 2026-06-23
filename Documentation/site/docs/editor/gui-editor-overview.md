@@ -1,0 +1,88 @@
+# GUI Editor Overview
+
+The GUI Editor is where you build all game UI: HUD, menus, popups, and interactive screens.
+
+## What You Build Here
+
+- Gameplay HUD (`HP`, ammo, stamina, objective text).
+- Menus (pause, options, inventory, settings).
+- Interactive UI (buttons, tabs, sliders, dropdowns, text input).
+
+## Main Areas
+
+1. Outliner
+- Shows interfaces and widget hierarchy.
+- Use it to create parent/child structure and reorder UI layers.
+
+2. Stage
+- Visual canvas where you place and resize widgets.
+- This is your direct layout preview area.
+
+3. Inspector
+- Edits properties of the selected interface/widget.
+- This is where you configure visuals, behavior, and runtime bindings.
+
+## Core Concepts
+
+- Interface: a top-level UI layer (`HUD`, `PauseMenu`, `Inventory`).
+- Widget: one UI element (`button`, `label`, `sprite`, etc.).
+- Layer order: top interfaces draw above lower ones.
+- Anchor and pivot: keeps layout stable across different aspect ratios.
+- `logicName`: runtime identifier used by nodes/scripts to target a widget.
+
+## Widget Inspector Tabs
+
+Each widget uses four tabs:
+
+- `General`: base settings, naming, transform-related setup.
+- `Appearance`: visual style (text, colors, sprites, states).
+- `Type`: widget-specific behavior (for example slider, switch, tabs config).
+- `Logic`: attach `.logic` and `.js` files directly to this widget.
+
+## Logic Tab (Direct Widget Logic)
+
+In the `Logic` tab, you can attach runtime files directly to a widget:
+
+- `.logic` files from `logics/` (including subfolders).
+- `.js` files from `scripts/` (including subfolders).
+
+For each attached file you can:
+
+- Enable/disable it with a checkbox.
+- Open it for editing.
+- Unlink it from the widget.
+
+Important behavior:
+
+- Attachments are stored per widget.
+- You can keep same file names in different folders, because selection uses the full path.
+
+## Available Widget Types
+
+- `button`
+- `label`
+- `panel`
+- `sprite`
+- `mask`
+- `grid-layout`
+- `slider`
+- `progress-bar`
+- `switch`
+- `tabs`
+- `text-input`
+- `dropdown`
+
+## Quick Start
+
+1. Create an interface (`HUD`, `PauseMenu`, etc.).
+2. Add root `panel` widgets, then add child widgets.
+3. Set anchors before detailed positioning.
+4. Set unique `logicName` for runtime-controlled widgets.
+5. If needed, attach `.logic`/`.js` directly in widget `Logic` tab.
+6. Test in play mode.
+
+## See Also
+
+- [GUI Editor Workflow](/editor/gui-editor-workflow)
+- [GUI Components and States](/editor/gui-components-and-states)
+- [GUI Runtime Integration](/editor/gui-runtime-integration)

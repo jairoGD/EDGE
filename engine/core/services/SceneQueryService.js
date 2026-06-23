@@ -6,6 +6,13 @@ export class SceneQueryService {
         this.adapters = adapters;
     }
 
+    _getGameObjects() {
+        if (this.engine && typeof this.engine.getAllGameObjects === 'function') {
+            return this.engine.getAllGameObjects();
+        }
+        return Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+    }
+
     _resolveGameObject(reference) {
         const fn = this.adapters.resolveGameObject;
         return typeof fn === 'function' ? fn(reference) : null;
@@ -180,7 +187,7 @@ export class SceneQueryService {
     }
 
     _findGameObjectByRigidBody(body) {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects.find((go) => go && go.body === body) || null;
     }
 
@@ -331,7 +338,7 @@ export class SceneQueryService {
     }
 
     _collectPivotCandidates(startPos, worldDir, distance, shape, angleDegrees, originObj, tagFilter) {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects
             .filter((go) => {
                 if (!go || go === originObj || !go.mesh) return false;
@@ -461,7 +468,7 @@ export class SceneQueryService {
     }
 
     getObjects() {
-        const objects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+        const objects = this._getGameObjects();
         return objects.slice();
     }
 
@@ -500,18 +507,36 @@ export class SceneQueryService {
         const target = this._resolveGameObject(args.targetReference);
         const options = args.options || {};
         const axis = String(options.axis || 'All axis').trim();
+        const boolOrFallback = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
+        const dirAny = boolOrFallback(options.dirAny, axis === 'All axis');
+        const dirPosX = boolOrFallback(options.dirPosX, axis === '+X axis');
+        const dirNegX = boolOrFallback(options.dirNegX, axis === '-X axis');
+        const dirPosY = boolOrFallback(options.dirPosY, axis === '+Y axis');
+        const dirNegY = boolOrFallback(options.dirNegY, axis === '-Y axis');
+        const dirPosZ = boolOrFallback(options.dirPosZ, axis === '+Z axis');
+        const dirNegZ = boolOrFallback(options.dirNegZ, axis === '-Z axis');
         const threshold = Math.max(0, Number(options.threshold) || 0.1);
         if (!target || !target.body || typeof target.body.linvel !== 'function') return false;
 
         const vel = target.body.linvel();
         const v = new THREE.Vector3(Number(vel.x) || 0, Number(vel.y) || 0, Number(vel.z) || 0);
-        if (axis === '+X axis') return v.x >= threshold;
-        if (axis === '-X axis') return v.x <= -threshold;
-        if (axis === '+Y axis') return v.y >= threshold;
-        if (axis === '-Y axis') return v.y <= -threshold;
-        if (axis === '+Z axis') return v.z >= threshold;
-        if (axis === '-Z axis') return v.z <= -threshold;
-        return v.length() >= threshold;
+        const selectedCount =
+            (dirAny ? 1 : 0) +
+            (dirPosX ? 1 : 0) +
+            (dirNegX ? 1 : 0) +
+            (dirPosY ? 1 : 0) +
+            (dirNegY ? 1 : 0) +
+            (dirPosZ ? 1 : 0) +
+            (dirNegZ ? 1 : 0);
+        const useAny = dirAny || selectedCount === 0;
+        const speed = v.length();
+        return (useAny && speed >= threshold)
+            || (dirPosX && v.x >= threshold)
+            || (dirNegX && v.x <= -threshold)
+            || (dirPosY && v.y >= threshold)
+            || (dirNegY && v.y <= -threshold)
+            || (dirPosZ && v.z >= threshold)
+            || (dirNegZ && v.z <= -threshold);
     }
 
     raycast(targetOrOptions, maybeOptions = {}) {

@@ -27,6 +27,66 @@ export class ActionNodeExecutionService {
         return 'Smooth';
     }
 
+    _coerceBoolean(value, fallback = false) {
+        if (value === undefined || value === null) return !!fallback;
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : !!fallback;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return !!fallback;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
+    _buildPlayActionLatchKey(target, actionName, loopEnabled = false) {
+        const targetKey = target && target.uuid ? String(target.uuid) : '';
+        const actionKey = String(actionName == null ? '' : actionName).trim().toLowerCase();
+        return `${targetKey}::${actionKey}::${loopEnabled ? 'loop' : 'once'}`;
+    }
+
+    _ensurePlayActionNodeData(node) {
+        if (!node || typeof node !== 'object') return {};
+        if (!node.data || typeof node.data !== 'object') node.data = {};
+        return node.data;
+    }
+
+    _shouldExecutePlayAction(node, target, actionName, loopEnabled, executionFrame) {
+        const data = this._ensurePlayActionNodeData(node);
+        const frame = Number(executionFrame) || 0;
+        const previousFrame = Number(data._EDGEPlayActionOneShotLastFrame) || 0;
+
+        // Re-arm one-shot only when this node stopped receiving pulses for at least one frame.
+        if (frame > 0 && previousFrame > 0 && frame > (previousFrame + 1)) {
+            data._EDGEPlayActionOneShotConsumed = false;
+            data._EDGEPlayActionOneShotKey = '';
+        }
+        if (frame > 0) data._EDGEPlayActionOneShotLastFrame = frame;
+
+        const latchKey = this._buildPlayActionLatchKey(target, actionName, loopEnabled);
+        const previousKey = String(data._EDGEPlayActionOneShotKey || '');
+        if (latchKey !== previousKey) {
+            data._EDGEPlayActionOneShotKey = latchKey;
+            data._EDGEPlayActionOneShotConsumed = false;
+        }
+
+        if (loopEnabled) {
+            data._EDGEPlayActionOneShotConsumed = false;
+            return true;
+        }
+
+        if (data._EDGEPlayActionOneShotConsumed) return false;
+        data._EDGEPlayActionOneShotConsumed = true;
+        return true;
+    }
+
     _handlePlayAction(node, runtime) {
         const targetName = runtime.resolveData(node, 'targetName');
         const actionName = runtime.resolveData(node, 'actionName');
@@ -40,9 +100,32 @@ export class ActionNodeExecutionService {
         const finalMode = this._resolvePlayActionMode(mode);
         const finalInterruptMode = this._resolvePlayActionInterruptMode(interruptMode);
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
+        const nodeData = this._ensurePlayActionNodeData(node);
+        const loopEnabled = this._coerceBoolean(loop, true);
+        const shouldExecute = this._shouldExecutePlayAction(
+            node,
+            target,
+            actionName,
+            loopEnabled,
+            runtime.executionFrame
+        );
 
-        if (!runtime.skipFollow && target && this.engine && this.engine.EDGE) {
-            this.engine.EDGE.playAction(target, actionName, speed, loop, blendIn, blendOut, influence, finalMode, finalInterruptMode);
+        if (shouldExecute && !loopEnabled) {
+            const nextRunVersion = (Number(nodeData._EDGEPlayActionRunVersion) || 0) + 1;
+            nodeData._EDGEPlayActionRunVersion = nextRunVersion;
+            nodeData._EDGEPlayActionAwaitingStart = true;
+            nodeData._EDGEPlayActionStartGuardInitialized = false;
+            nodeData._EDGEPlayActionStartGuardNeedsDeparture = false;
+            nodeData._EDGEPlayActionStartGuardBaselineFrame = NaN;
+            nodeData._EDGEPlayActionStartGuardBaselineTime = NaN;
+            const finishedRunVersion = Number(nodeData._EDGEPlayActionFinishedRunVersion) || 0;
+            if (finishedRunVersion >= nextRunVersion) {
+                nodeData._EDGEPlayActionFinishedRunVersion = nextRunVersion - 1;
+            }
+        }
+
+        if (!runtime.skipFollow && shouldExecute && target && this.engine && this.engine.EDGE) {
+            this.engine.EDGE.playAction(target, actionName, speed, loopEnabled, blendIn, blendOut, influence, finalMode, finalInterruptMode);
         }
 
         runtime.updatePlayActionNodeOutputs(node, target, actionName, runtime.executionSerial);
@@ -88,7 +171,7 @@ export class ActionNodeExecutionService {
     _handleSetActionLoop(node, runtime) {
         const targetName = runtime.resolveData(node, 'targetName');
         const actionName = runtime.resolveData(node, 'actionName');
-        const loop = !!runtime.resolveData(node, 'loop');
+        const loop = this._coerceBoolean(runtime.resolveData(node, 'loop'), true);
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
 
         if (target && typeof target.setActionLoop === 'function') {

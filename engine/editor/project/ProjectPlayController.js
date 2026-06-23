@@ -23,11 +23,30 @@ export function createProjectPlayController(options = {}) {
         if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
     };
 
-    async function playGame() {
+    function shouldStartExternalPlay(playRequest = null) {
+        if (!playRequest || typeof playRequest !== 'object') return false;
+        if (typeof playRequest.inEditor === 'boolean') return !playRequest.inEditor;
+        if (typeof playRequest.external === 'boolean') return playRequest.external;
+        if (playRequest.event && typeof playRequest.event === 'object') {
+            return !!playRequest.event.altKey;
+        }
+        if ('altKey' in playRequest) {
+            return !!playRequest.altKey;
+        }
+        return false;
+    }
+
+    async function playGameExternal() {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
             showToast('No project open!', 'error');
             return;
+        }
+
+        const engine = getEngine();
+        if (engine && engine.isPlaying) {
+            const stopped = await stopGameInEditor();
+            if (!stopped) return;
         }
 
         // AUTO-SAVE BEFORE PLAY
@@ -50,9 +69,9 @@ export function createProjectPlayController(options = {}) {
             }
 
             // Open game window with rendering parameters
-            const engine = getEngine();
-            const showFPS = (engine && engine.showFPS) ? '&showFPS=true' : '';
-            const showColliders = (engine && engine.debugDrawer && engine.debugDrawer.enabled) ? '&showColliders=true' : '';
+            const latestEngine = getEngine();
+            const showFPS = (latestEngine && latestEngine.showFPS) ? '&showFPS=true' : '';
+            const showColliders = (latestEngine && latestEngine.debugDrawer && latestEngine.debugDrawer.enabled) ? '&showColliders=true' : '';
             const gc = getGameControllerData() || {};
             const width = gc.windowWidth || 1280;
             const height = gc.windowHeight || 720;
@@ -74,10 +93,72 @@ export function createProjectPlayController(options = {}) {
         }
     }
 
+    async function playGameInEditor() {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            showToast('No project open!', 'error');
+            return false;
+        }
+
+        const engine = getEngine();
+        if (engine && engine.isPlaying) return true;
+
+        try {
+            if (typeof windowRef.startEditorSimulation === 'function') {
+                await windowRef.startEditorSimulation();
+                return true;
+            }
+            if (typeof windowRef.toggleSimulation === 'function') {
+                await windowRef.toggleSimulation();
+                return true;
+            }
+        } catch (error) {
+            console.error('Error starting in-editor game:', error);
+            showToast('Error starting in-editor game: ' + error, 'error');
+            return false;
+        }
+        return false;
+    }
+
+    async function stopGameInEditor() {
+        const engine = getEngine();
+        if (!engine || !engine.isPlaying) return true;
+
+        try {
+            if (typeof windowRef.stopEditorSimulation === 'function') {
+                await windowRef.stopEditorSimulation();
+                return true;
+            }
+            if (typeof windowRef.toggleSimulation === 'function') {
+                await windowRef.toggleSimulation();
+                return true;
+            }
+        } catch (error) {
+            console.error('Error stopping in-editor game:', error);
+            showToast('Error stopping in-editor game: ' + error, 'error');
+            return false;
+        }
+        return false;
+    }
+
+    async function playGame(playRequest = null) {
+        if (shouldStartExternalPlay(playRequest)) {
+            await playGameExternal();
+            return;
+        }
+        await playGameInEditor();
+    }
+
     const controller = {
+        playGameExternal,
+        playGameInEditor,
+        stopGameInEditor,
         playGame,
         installGlobals() {
             windowRef.playGame = playGame;
+            windowRef.playGameExternal = playGameExternal;
+            windowRef.playGameInEditor = playGameInEditor;
+            windowRef.stopGameInEditor = stopGameInEditor;
             return controller;
         }
     };

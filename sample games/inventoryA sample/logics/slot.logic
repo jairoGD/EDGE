@@ -1,0 +1,194 @@
+{
+    "states": [
+        {
+            "id": "state_slot_main",
+            "name": "Main",
+            "nodes": [
+                {
+                    "id": "n_start",
+                    "type": "EDGE-start",
+                    "x": 40,
+                    "y": 20,
+                    "data": {}
+                },
+                {
+                    "id": "n_inventory_changed",
+                    "type": "EDGE-on-variable-changed",
+                    "x": -222.8833226941023,
+                    "y": 748.9842500373295,
+                    "data": {
+                        "scope": "Global",
+                        "varName": "inventoryItems"
+                    }
+                },
+                {
+                    "id": "node_bo1k8j4u6",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_1n9gvytzh",
+                    "type": "EDGE-get-global-var",
+                    "x": -716.2929041293426,
+                    "y": 1117.1672853925938,
+                    "data": {
+                        "varName": "inventoryItems",
+                        "_frameParentId": "node_wldsg89uh"
+                    }
+                },
+                {
+                    "id": "node_t4y6it5cp",
+                    "type": "EDGE-get-widget-var",
+                    "x": -725.567930424584,
+                    "y": 1225.6903331650656,
+                    "data": {
+                        "varName": "slotIndex",
+                        "_frameParentId": "node_wldsg89uh",
+                        "_customTitle": "obtem o Index do slot"
+                    }
+                },
+                {
+                    "id": "node_r4egzpypm",
+                    "type": "EDGE-get-current-widget",
+                    "x": -1143.2192804467722,
+                    "y": 1250.4052165479184,
+                    "data": {
+                        "_frameParentId": "node_wldsg89uh"
+                    }
+                },
+                {
+                    "id": "node_wldsg89uh",
+                    "type": "EDGE-frame",
+                    "x": -1189.2132954813098,
+                    "y": 1066.2765205155647,
+                    "data": {
+                        "frameTitle": "obtem i tem no inventario do slot atual",
+                        "frameWidth": 849,
+                        "frameHeight": 406
+                    }
+                },
+                {
+                    "id": "node_5b8sjrfmw",
+                    "type": "EDGE-dict-get",
+                    "x": 223.87813031913805,
+                    "y": 1256.5972053510745,
+                    "data": {
+                        "key": "icon"
+                    }
+                },
+                {
+                    "id": "node_4dyri6usp",
+                    "type": "EDGE-gui-sprite",
+                    "x": 1021.4876973279611,
+                    "y": 1041.0998180550755,
+                    "data": {
+                        "action": "SET SPRITE",
+                        "startFrame": 1,
+                        "endFrame": 1,
+                        "fps": 8,
+                        "loop": true,
+                        "flipX": false,
+                        "flipY": false,
+                        "frame": 1,
+                        "mode": "Pause"
+                    }
+                },
+                {
+                    "id": "node_tqbzqd7ft",
+                    "type": "EDGE-get-current-widget",
+                    "x": 152.74647716119267,
+                    "y": 1032.9071265662906,
+                    "data": {}
+                },
+                {
+                    "id": "node_p08eqjzl4",
+                    "type": "EDGE-array-get",
+                    "x": -203.18757392615126,
+                    "y": 1251.0060720816741,
+                    "data": {
+                        "index": 0,
+                        "_customTitle": "informacao dentro desse slot"
+                    }
+                },
+                {
+                    "id": "node_b32zvck6x",
+                    "type": "EDGE-get-widget-children",
+                    "x": 472.1521007073504,
+                    "y": 1034.2343038095687,
+                    "data": {
+                        "mode": "By Index",
+                        "index": 0
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_ps86k7963",
+                    "sNode": "node_r4egzpypm",
+                    "sPort": "widget",
+                    "tNode": "node_t4y6it5cp",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_glpjbn0us",
+                    "sNode": "n_inventory_changed",
+                    "sPort": "execOut",
+                    "tNode": "node_4dyri6usp",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_9wvk9oqu4",
+                    "sNode": "node_5b8sjrfmw",
+                    "sPort": "output",
+                    "tNode": "node_4dyri6usp",
+                    "tPort": "spritePath"
+                },
+                {
+                    "id": "link_i983vgh9w",
+                    "sNode": "node_1n9gvytzh",
+                    "sPort": "value",
+                    "tNode": "node_p08eqjzl4",
+                    "tPort": "array"
+                },
+                {
+                    "id": "link_n7d30yzgl",
+                    "sNode": "node_p08eqjzl4",
+                    "sPort": "output",
+                    "tNode": "node_5b8sjrfmw",
+                    "tPort": "dict"
+                },
+                {
+                    "id": "link_455z66wqd",
+                    "sNode": "node_t4y6it5cp",
+                    "sPort": "value",
+                    "tNode": "node_p08eqjzl4",
+                    "tPort": "index"
+                },
+                {
+                    "id": "link_aczjgknkd",
+                    "sNode": "node_tqbzqd7ft",
+                    "sPort": "widget",
+                    "tNode": "node_b32zvck6x",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_xaut03fcf",
+                    "sNode": "node_b32zvck6x",
+                    "sPort": "child",
+                    "tNode": "node_4dyri6usp",
+                    "tPort": "widget"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_slot_main",
+    "startupStateId": "state_slot_main",
+    "transform": {
+        "x": 147.3639655060374,
+        "y": -359.93459331824585,
+        "zoom": 0.586025544703239
+    }
+}

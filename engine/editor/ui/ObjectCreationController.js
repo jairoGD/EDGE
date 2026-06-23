@@ -29,6 +29,9 @@ export function createObjectCreationController(options = {}) {
     };
 
     const CreateObjectCommandRef = options.CreateObjectCommand || windowRef.CreateObjectCommand;
+    const OBJECT_TYPE_LABELS = Object.freeze({
+        Text3D: '3D Text'
+    });
 
     async function uiAddGameObject(type = 'GameObject') {
         const engine = getEngine();
@@ -36,7 +39,8 @@ export function createObjectCreationController(options = {}) {
         const editorModal = getEditorModal();
         if (!engine || !history || !editorModal || !CreateObjectCommandRef) return;
 
-        const name = await editorModal.prompt(`${type} Name:`, `New ${type}`);
+        const label = OBJECT_TYPE_LABELS[type] || type;
+        const name = await editorModal.prompt(`${label} Name:`, `New ${label}`);
         if (!name) return;
 
         const cmd = new CreateObjectCommandRef(engine, name, type);

@@ -57,6 +57,9 @@ export function createViewportInteractionController(options = {}) {
         active: false,
         startClientX: 0,
         startClientY: 0,
+        pointerOriginClientX: 0,
+        pointerOriginClientY: 0,
+        virtualRecenter: false,
         centerClientX: 0,
         centerClientY: 0,
         radiusPx: 1,
@@ -553,8 +556,9 @@ export function createViewportInteractionController(options = {}) {
         function beginActiveDragOnAxis(axis, sourceEvent = null) {
             const seedEvent = resolveViewportSeedEvent(sourceEvent);
             if (!seedEvent) return false;
+            const isCenterRotateAxis = window.currentMode === 'rotate' && (axis === 'XYZ' || axis === 'ROTATE_CENTER');
             const rayReady = getMouseRay(seedEvent);
-            if (rayReady === false) return false;
+            if (rayReady === false && !isCenterRotateAxis) return false;
             if (!window.activeGizmo || !window.activeGizmo.target) return false;
 
             window.selectedAxis = axis;
@@ -569,6 +573,7 @@ export function createViewportInteractionController(options = {}) {
             window.dragRotationAxisWorld = null;
             centerRotateState.active = false;
             centerRotateState.entries = [];
+            centerRotateState.virtualRecenter = false;
             if (window.currentMode === 'rotate' && (axis === 'X' || axis === 'Y' || axis === 'Z')) {
                 const baseAxis = new THREE.Vector3(
                     axis === 'X' ? 1 : 0,
@@ -585,14 +590,29 @@ export function createViewportInteractionController(options = {}) {
                 }
             }
             if (window.currentMode === 'rotate' && (axis === 'XYZ' || axis === 'ROTATE_CENTER')) {
-                const startX = Number(seedEvent.clientX);
-                const startY = Number(seedEvent.clientY);
-                if (Number.isFinite(startX) && Number.isFinite(startY)) {
-                    const metrics = getCenterRotateScreenMetrics(window.activeGizmo);
-                    if (metrics) {
+                const metrics = getCenterRotateScreenMetrics(window.activeGizmo);
+                if (metrics) {
+                    const hasPointerButton = !!(
+                        sourceEvent
+                        && typeof sourceEvent === 'object'
+                        && (Object.prototype.hasOwnProperty.call(sourceEvent, 'button')
+                            || Object.prototype.hasOwnProperty.call(sourceEvent, 'buttons'))
+                    );
+                    const rawX = Number(seedEvent.clientX);
+                    const rawY = Number(seedEvent.clientY);
+                    const startX = (axis === 'ROTATE_CENTER' && !hasPointerButton)
+                        ? metrics.centerClientX
+                        : rawX;
+                    const startY = (axis === 'ROTATE_CENTER' && !hasPointerButton)
+                        ? metrics.centerClientY
+                        : rawY;
+                    if (Number.isFinite(startX) && Number.isFinite(startY)) {
                         centerRotateState.active = true;
                         centerRotateState.startClientX = startX;
                         centerRotateState.startClientY = startY;
+                        centerRotateState.pointerOriginClientX = Number.isFinite(rawX) ? rawX : startX;
+                        centerRotateState.pointerOriginClientY = Number.isFinite(rawY) ? rawY : startY;
+                        centerRotateState.virtualRecenter = (axis === 'ROTATE_CENTER' && !hasPointerButton);
                         centerRotateState.centerClientX = metrics.centerClientX;
                         centerRotateState.centerClientY = metrics.centerClientY;
                         centerRotateState.radiusPx = metrics.radiusPx * 0.9;
@@ -628,8 +648,10 @@ export function createViewportInteractionController(options = {}) {
                 }
             }
             resetActiveDragSnapState();
-            configureActiveDragPlane();
-            raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+            if (rayReady !== false) {
+                configureActiveDragPlane();
+                raycaster.ray.intersectPlane(window.dragPlane, window.previousPoint);
+            }
             return true;
         }
 
@@ -637,9 +659,16 @@ export function createViewportInteractionController(options = {}) {
             if (!centerRotateState.active || (window.selectedAxis !== 'XYZ' && window.selectedAxis !== 'ROTATE_CENTER')) return false;
             if (!event) return false;
 
-            const clientX = Number(event.clientX);
-            const clientY = Number(event.clientY);
-            if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+            const rawClientX = Number(event.clientX);
+            const rawClientY = Number(event.clientY);
+            if (!Number.isFinite(rawClientX) || !Number.isFinite(rawClientY)) return false;
+
+            const clientX = centerRotateState.virtualRecenter
+                ? (centerRotateState.centerClientX + (rawClientX - centerRotateState.pointerOriginClientX))
+                : rawClientX;
+            const clientY = centerRotateState.virtualRecenter
+                ? (centerRotateState.centerClientY + (rawClientY - centerRotateState.pointerOriginClientY))
+                : rawClientY;
 
             const currentVecCamera = mapClientToArcballVec(clientX, clientY, {
                 centerClientX: centerRotateState.centerClientX,
@@ -978,9 +1007,18 @@ export function createViewportInteractionController(options = {}) {
             if (!modalTransformState.active) return false;
             hideTransformGizmosForModal();
             const axis = String(axisToken || '').trim().toUpperCase();
-            if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN'].includes(axis)) return false;
+            if (!['X', 'Y', 'Z', 'XY', 'XZ', 'YZ', 'XYZ', 'SCREEN', 'ROTATE_CENTER'].includes(axis)) return false;
             modalTransformState.axis = axis;
             window.selectedAxis = axis;
+
+            if (window.isDragging && window.currentMode === 'rotate' && axis === 'ROTATE_CENTER') {
+                const seedEvent = resolveViewportSeedEvent();
+                if (!seedEvent) return false;
+                const started = beginActiveDragOnAxis('ROTATE_CENTER', seedEvent);
+                if (!started) return false;
+                updateModalAxisGuide();
+                return true;
+            }
 
             if (window.isDragging) {
                 const seedEvent = resolveViewportSeedEvent();
@@ -1685,6 +1723,7 @@ export function createViewportInteractionController(options = {}) {
         startModalTransform: (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent),
         confirmModalTransform: () => confirmModalTransform(),
         cancelModalTransform: () => cancelModalTransform(),
+        setModalAxis: (axisToken) => setModalAxis(axisToken),
         setModalAxisConstraint: (axisToken) => setModalAxisConstraint(axisToken),
         setModalAxisExclusion: (axisToken) => setModalAxisExclusion(axisToken),
         openViewportContextMenuFromKeyboard: (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent),
@@ -1694,6 +1733,7 @@ export function createViewportInteractionController(options = {}) {
             windowRef.startViewportModalTransform = (mode, triggerEvent = null) => startModalTransform(mode, triggerEvent);
             windowRef.confirmViewportModalTransform = () => confirmModalTransform();
             windowRef.cancelViewportModalTransform = () => cancelModalTransform();
+            windowRef.setViewportModalTransformAxisRaw = (axisToken) => setModalAxis(axisToken);
             windowRef.setViewportModalTransformAxis = (axisToken) => setModalAxisConstraint(axisToken);
             windowRef.setViewportModalTransformAxisExclusion = (axisToken) => setModalAxisExclusion(axisToken);
             windowRef.openViewportObjectContextMenuFromKey = (triggerEvent = null) => openViewportContextMenuFromKeyboard(triggerEvent);

@@ -13,8 +13,8 @@ npm test
 - `ActionHistory` command stack behavior (undo/redo/max size).
 - `AssetProtectedFolders` path/category safety rules.
 - `LogicDiagnostics` message formatting and locale fallback.
-- `TextureLayerTree` normalization/path operations for layered materials.
-- `TextureLayerPropertyController` live uniform updates/rebuild triggers for texture layer edits.
+- `MaterialShaderGraph` graph evaluation and runtime synchronization.
+- Material/editor persistence and save-flow stability.
 
 ## Why the helpers exist
 

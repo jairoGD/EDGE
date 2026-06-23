@@ -1,0 +1,166 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { test } = require('./harness.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+async function loadEngineForDebugTest() {
+    const sourcePath = path.join(REPO_ROOT, 'engine/core/Engine.js');
+    const source = await fs.readFile(sourcePath, 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+const THREE = {};
+function createDefaultPostProcessConfig() { return {}; }
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
+test('Engine debug stats include GUI widget variables marked for debug', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.globalLogicHost = {
+        vars: [{ name: 'globalVisible', type: 'String', value: 'ok', debugEnabled: true }]
+    };
+    engine.gameObjects = [
+        { name: 'Player', vars: [{ name: 'hp', type: 'Int', value: 20, debugEnabled: true }] }
+    ];
+    engine.guiManager = {
+        asset: {
+            interfaces: [{
+                name: 'HUD',
+                widgets: [{
+                    id: 'slot_1',
+                    logicName: 'slotOne',
+                    name: 'Slot 1',
+                    vars: [
+                        { name: 'count', type: 'Int', value: 3, debugEnabled: true },
+                        { name: 'hidden', type: 'String', value: 'nope', debugEnabled: false },
+                        { name: 'meta', type: 'Object', value: { rarity: 'rare' }, debugEnabled: true }
+                    ]
+                }]
+            }]
+        }
+    };
+
+    const rows = engine._collectDebugStatsVariableRows();
+
+    assert.deepEqual(rows.map((row) => `${row.owner}:${row.name}=${row.value}`), [
+        'Global:globalVisible=ok',
+        'Player:hp=20',
+        'GUI/HUD/slotOne:count=3',
+        'GUI/HUD/slotOne:meta={"rarity":"rare"}'
+    ]);
+});
+
+test('Engine debug stats keep long collection values and wrap them', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const longDescription = 'A'.repeat(220);
+    const value = engine._formatLogicVariableValueForDebugStats('Array', [
+        { id: 1, itemId: 'apple', name: 'Apple', description: longDescription }
+    ]);
+    const wrapped = engine._wrapDebugStatsText(value, 80);
+
+    assert.equal(value.includes('...'), false);
+    assert.equal(value.includes(longDescription), true);
+    assert.ok(wrapped.includes('\n'));
+});
+
+test('Engine debug stats serialize plain object variables with name fields', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const item = { id: 1, name: 'Apple', icon: 'textures/itemIcons/apple.png' };
+
+    assert.equal(engine._formatLogicVariableValueForDebugStats('Object', item), JSON.stringify(item));
+});
+
+test('Engine play reset clears stale logic wait timers and script instances', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const script = {
+        path: 'logics/player.logic',
+        enabled: true,
+        instance: { _json: { states: [] } },
+        _started: true,
+        _loading: true,
+        state: { activeStateId: 'runtime-state' },
+        _pendingLogicMessages: [{ name: 'stale' }],
+        _loadedModules: new Set(['moduleA']),
+        _callBridge: () => {}
+    };
+    const childScript = {
+        path: 'logics/child.logic',
+        enabled: true,
+        instance: { _json: { states: [] } },
+        _started: true,
+        state: { activeStateId: 'child-state' }
+    };
+    const child = {
+        name: 'Child',
+        scripts: [childScript],
+        _logicStates: new Map([[{}, 'state']]),
+        _EDGE_timers: new Map([['wait-node', { acc: 500, hasTriggered: true }]]),
+        _EDGE_node_data: new Map([['wait-node', { output: true }]])
+    };
+    const root = {
+        name: 'Player',
+        scripts: [script],
+        children: [child],
+        _logicStates: new Map([[{}, 'state']]),
+        _EDGE_timers: new Map([['wait-node', { acc: 500, hasTriggered: true }]]),
+        _EDGE_node_data: new Map([['wait-node', { output: true }]])
+    };
+    engine.getAllGameObjects = () => [root, child];
+
+    engine._resetSceneLogicRuntimeStateForPlay();
+
+    assert.equal(root._EDGE_timers.size, 0);
+    assert.equal(root._logicStates.size, 0);
+    assert.equal(root._EDGE_node_data.size, 0);
+    assert.equal(child._EDGE_timers.size, 0);
+    assert.equal(script.instance, null);
+    assert.equal(script._started, false);
+    assert.equal(script._loading, false);
+    assert.deepEqual(script.state, {});
+    assert.equal(script._pendingLogicMessages.length, 0);
+    assert.equal(script._loadedModules.size, 0);
+    assert.equal(script._callBridge, null);
+    assert.equal(childScript.instance, null);
+    assert.equal(childScript._started, false);
+});
+
+test('Engine target seed normalization preserves explicit bone references', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.getGameObjectByUUID = () => null;
+    engine.getGameObjectByName = () => null;
+    const owner = { name: 'Character', mesh: {} };
+    const bone = {
+        name: 'spine',
+        isBone: true,
+        isObject3D: true,
+        userData: { gameObject: owner },
+        children: []
+    };
+
+    const seeds = engine._normalizeGameObjectTargetSeeds(bone);
+
+    assert.deepEqual(seeds, [bone]);
+});
+
+test('Engine target capabilities treat bones as transform targets, not mesh targets', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const bone = {
+        name: 'spine',
+        isBone: true,
+        isObject3D: true,
+        updateMatrixWorld() {},
+        getWorldPosition() {}
+    };
+
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'transform'), true);
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'object3d'), true);
+    assert.equal(engine._gameObjectMatchesCapability(bone, 'mesh'), false);
+});

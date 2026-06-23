@@ -1,0 +1,80 @@
+{
+    "states": [
+        {
+            "id": "state_1780662106014",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_b4ua4emr6",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_bgdnd5770",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_sjhz6j0om",
+                    "type": "EDGE-on-trigger-enter",
+                    "x": -538.7427186107927,
+                    "y": 1414.454750907695,
+                    "data": {}
+                },
+                {
+                    "id": "node_t01tspt3v",
+                    "type": "EDGE-3d-text",
+                    "x": -83.94983540609891,
+                    "y": 1448.513415479786,
+                    "data": {
+                        "text": "red",
+                        "setColor": false,
+                        "color": {
+                            "x": 1,
+                            "y": 1,
+                            "z": 1
+                        }
+                    }
+                },
+                {
+                    "id": "node_z8kpfhfx7",
+                    "type": "EDGE-get-object",
+                    "x": -493.70889813176126,
+                    "y": 1573.13848593786,
+                    "data": {
+                        "objName": "New 3D Text"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_pphta5a4h",
+                    "sNode": "node_sjhz6j0om",
+                    "sPort": "execOut",
+                    "tNode": "node_t01tspt3v",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_x1028nd12",
+                    "sNode": "node_z8kpfhfx7",
+                    "sPort": "output",
+                    "tNode": "node_t01tspt3v",
+                    "tPort": "target"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1780662106014",
+    "startupStateId": null,
+    "transform": {
+        "x": 658.0919477242294,
+        "y": -1354.5042957236158,
+        "zoom": 1.0000000000000135
+    }
+}

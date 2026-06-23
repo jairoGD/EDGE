@@ -1,0 +1,137 @@
+const assert = require('node:assert/strict');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+test('Project save auto-saves dirty materials without perturbing shader graph runtime', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    const material = {
+        _unsaved: true,
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Base Color'] },
+                    { id: 'noise', type: 'noiseTexture', outputs: ['Factor'] },
+                    { id: 'ramp', type: 'colorRamp', inputs: ['Factor'], outputs: ['Color'] }
+                ],
+                links: [
+                    { from: 'noise', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+                    { from: 'ramp', fromSocket: 'Color', to: 'material-output', toSocket: 'Base Color' }
+                ]
+            },
+            _shaderGraphGpuBackend: { signature: 'live-runtime' }
+        }
+    };
+    const saveMaterialCalls = [];
+    const fetchCalls = [];
+    const engine = {
+        gameObjects: [],
+        materialCache: new Map([
+            ['C:/project/materials/water.mat', material]
+        ]),
+        toJSON() {
+            return { metadata: { type: 'EDGEScene', version: 1 }, objects: [] };
+        }
+    };
+    const windowRef = {
+        engineRef: engine,
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        fetch: async (url, options = {}) => {
+            fetchCalls.push({ url, options });
+            if (String(url).startsWith('/fs/read')) return { ok: false, text: async () => '' };
+            return { ok: true };
+        },
+        showToast() {},
+        markSceneClean() {}
+    };
+
+    const controller = createProjectSaveController({
+        windowRef,
+        saveMaterial: async (...args) => {
+            saveMaterialCalls.push(args);
+        },
+        saveGameControllerData: async () => {},
+        saveProjectGUI: async () => {}
+    });
+
+    await controller.saveProject();
+
+    assert.equal(saveMaterialCalls.length, 1);
+    assert.equal(saveMaterialCalls[0][0], 'C:/project/materials/water.mat');
+    assert.equal(saveMaterialCalls[0][1], material);
+    assert.equal(saveMaterialCalls[0][2], true);
+    assert.deepEqual(saveMaterialCalls[0][3], {
+        skipShaderGraphApply: true,
+        skipPreviewRefresh: true,
+        suppressAssetHotReload: true
+    });
+    assert.equal(material._unsaved, false);
+    assert.equal(material.userData._shaderGraphGpuBackend.signature, 'live-runtime');
+    assert.equal(fetchCalls.some((entry) => entry.url === '/api/save'), true);
+});
+
+test('Project save does not rebuild live scene material runtime state', async () => {
+    const { createProjectSaveController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectSaveController.js');
+    let rebuildCalls = 0;
+    let lightingCalls = 0;
+    const liveMaterial = {
+        userData: {
+            shaderGraph: {
+                version: 1,
+                nodes: [
+                    { id: 'material-output', type: 'output', inputs: ['Surface'] }
+                ],
+                links: []
+            }
+        },
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const engine = {
+        gameObjects: [],
+        materialCache: new Map(),
+        scene: {
+            traverse(callback) {
+                callback({
+                    isMesh: true,
+                    material: liveMaterial
+                });
+            }
+        },
+        rebuildMaterialLayers() {
+            rebuildCalls += 1;
+        },
+        updateLighting() {
+            lightingCalls += 1;
+        },
+        toJSON() {
+            return { metadata: { type: 'EDGEScene', version: 1 }, objects: [] };
+        }
+    };
+    const windowRef = {
+        engineRef: engine,
+        projectRoot: 'C:/project',
+        currentScenePath: 'C:/project/scenes/main.scene',
+        fetch: async (url) => {
+            if (String(url).startsWith('/fs/read')) return { ok: false, text: async () => '' };
+            return { ok: true };
+        },
+        showToast() {},
+        markSceneClean() {}
+    };
+
+    const controller = createProjectSaveController({
+        windowRef,
+        saveMaterial: async () => {},
+        saveGameControllerData: async () => {},
+        saveProjectGUI: async () => {}
+    });
+
+    await controller.saveProject();
+
+    assert.equal(rebuildCalls, 0);
+    assert.equal(lightingCalls, 0);
+    assert.equal(liveMaterial.needsUpdate, false);
+    assert.equal(liveMaterial.uniformsNeedUpdate, false);
+});

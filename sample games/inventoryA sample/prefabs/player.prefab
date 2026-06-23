@@ -1,0 +1,222 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "preserve"
+  },
+  "roots": [
+    {
+      "name": "playerCamera",
+      "type": "Camera",
+      "invisible": false,
+      "editorUnpickable": false,
+      "meshPath": null,
+      "projectionType": "perspective",
+      "orthographicSize": 10,
+      "focalLength": 17.049875137006136,
+      "fov": 60,
+      "aspect": 1.7777777777777777,
+      "fixedAspect": false,
+      "resolutionWidth": 1280,
+      "resolutionHeight": 720,
+      "near": 0.1,
+      "far": 1000,
+      "showFOV": false,
+      "tags": [
+        "playerCam"
+      ],
+      "scripts": [],
+      "vars": [],
+      "transform": {
+        "position": {
+          "x": -0.16488139139774355,
+          "y": 2.5964812317111656,
+          "z": -2.0979129180020433
+        },
+        "rotation": {
+          "x": 0.5364747129484195,
+          "y": 0.06019177395064757,
+          "z": -0.03575604662239313
+        },
+        "scale": {
+          "x": 0.9999999999999993,
+          "y": 1,
+          "z": 0.9999999999999996
+        }
+      },
+      "children": [
+        {
+          "name": "New Cube",
+          "type": "GameObject",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "792b1394-8556-4d3c-b624-79c4aa4f0d22",
+          "meshPath": "engine/editor/basicGeometry/Cube.model",
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [
+            null
+          ],
+          "materialSlotNames": [
+            "DefaultMaterial"
+          ],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0.3496635136473256,
+              "y": 0.41355950411273423,
+              "z": -0.7142240012207299
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.40286367998775835,
+              "y": 0.40286367998775835,
+              "z": 0.40286367998775835
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": []
+        }
+      ],
+      "parentUUID": null
+    },
+    {
+      "name": "player",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/player/player.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/player_Material_002.mat"
+      ],
+      "materialSlotNames": [
+        "Material_002"
+      ],
+      "materialUUIDs": [
+        "f3f6859d-34da-46da-a9c1-d43146c99d7a"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0.3717054475739986,
+          "z": -0.0030399734617059873
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 2.197635377730988,
+          "y": 2.197635377730988,
+          "z": 2.197635377730988
+        }
+      },
+      "physics": {
+        "type": "CHARACTER",
+        "triggerDetectionEnabled": true,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "CAPSULE",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0.25,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 0.3,
+          "y": 2,
+          "z": 3
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/player.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "Player"
+      ],
+      "vars": [
+        {
+          "name": "seila",
+          "type": "Float",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 20
+        }
+      ],
+      "children": []
+    }
+  ]
+}

@@ -74,6 +74,33 @@ export class AssetPreloader {
                 }
             }];
         });
+        const normalizeCallablePath = (rawPath, extension, defaultFolder) => {
+            const ext = String(extension || '').trim().toLowerCase();
+            const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+            let normalized = String(rawPath == null ? '' : rawPath).trim().replace(/\\/g, '/');
+            if (!normalized) return '';
+            if (!normalized.toLowerCase().endsWith(ext)) normalized += ext;
+            if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
+                normalized = `${folder}/${normalized}`;
+            }
+            return normalized.replace(/^\.?\//, '');
+        };
+        const registerCallableScriptHandler = (nodeType, fieldId, extension, defaultFolder) => {
+            this.registerHandler(nodeType, (node) => {
+                const assetRef = node && node.data ? node.data[fieldId] : '';
+                const normalizedPath = normalizeCallablePath(assetRef, extension, defaultFolder);
+                if (!normalizedPath || !this.engine || typeof this.engine.loadProjectScriptAsset !== 'function') return [];
+                const absolutePath = typeof this.engine.absolutizePath === 'function'
+                    ? this.engine.absolutizePath(normalizedPath)
+                    : normalizedPath;
+                return [{
+                    cacheKey: absolutePath || normalizedPath,
+                    promise: async () => this.engine.loadProjectScriptAsset(normalizedPath)
+                }];
+            });
+        };
+        registerCallableScriptHandler('EDGE-run-logic', 'logicPath', '.logic', 'logics');
+        registerCallableScriptHandler('EDGE-run-script', 'scriptPath', '.js', 'scripts');
     }
 
     /**
@@ -131,7 +158,17 @@ export class AssetPreloader {
                     const assetRequests = handler(node);
                     if (assetRequests && Array.isArray(assetRequests)) {
                         for (const req of assetRequests) {
-                            loadPromises.push(this.loadAsset(req.url, req.cacheKey, req.parser));
+                            if (req && typeof req.promise === 'function') {
+                                const requestPromise = Promise.resolve()
+                                    .then(() => req.promise())
+                                    .then((asset) => {
+                                        if (req.cacheKey && asset) this.cache.set(req.cacheKey, asset);
+                                        return asset;
+                                    });
+                                loadPromises.push(requestPromise);
+                            } else {
+                                loadPromises.push(this.loadAsset(req.url, req.cacheKey, req.parser));
+                            }
                         }
                     }
                 } catch (e) {

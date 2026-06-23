@@ -312,9 +312,44 @@ export function createLogicScriptAttachmentController(options = {}) {
             const listPath = projectRoot ? `${projectRoot}/${config.defaultFolder}` : '/';
 
             try {
-                const res = await windowRef.fetch(`/fs/list?path=${encodeURIComponent(listPath)}`);
+                const searchQuery = config.extension || '';
+                const res = await windowRef.fetch(`/fs/search?query=${encodeURIComponent(searchQuery)}&root=${encodeURIComponent(listPath)}`);
                 const data = await res.json();
-                const items = data.items.filter((item) => !item.isDir && item.name.endsWith(config.extension));
+                const normalizeItemPath = (value) => normalizePath(String(value || ''));
+                const rootNormalized = normalizePath(listPath).replace(/\/$/, '');
+                const results = Array.isArray(data && data.items)
+                    ? data.items
+                    : (Array.isArray(data && data.results) ? data.results : []);
+                const seenPaths = new Set();
+                const items = results
+                    .map((entry) => {
+                        const fullPath = normalizeItemPath(entry && entry.path);
+                        const name = String(entry && entry.name ? entry.name : fullPath.split('/').pop() || '').trim();
+                        return {
+                            path: fullPath,
+                            name
+                        };
+                    })
+                    .filter((item) => {
+                        if (!item.path || !item.name) return false;
+                        if (!item.name.toLowerCase().endsWith(config.extension.toLowerCase())) return false;
+                        if (seenPaths.has(item.path)) return false;
+                        seenPaths.add(item.path);
+                        return true;
+                    })
+                    .map((item) => {
+                        const pathLower = item.path.toLowerCase();
+                        const rootLower = rootNormalized.toLowerCase();
+                        let relative = item.path;
+                        if (rootLower && pathLower.startsWith(rootLower)) {
+                            relative = item.path.slice(rootNormalized.length).replace(/^\/+/, '');
+                        }
+                        return {
+                            ...item,
+                            relativePath: relative || item.name
+                        };
+                    })
+                    .sort((a, b) => a.relativePath.localeCompare(b.relativePath, undefined, { sensitivity: 'base' }));
 
                 if (!items.length) {
                     list.innerHTML = `<div style="color: #666; padding: 5px;">${config.emptyMessage}</div>`;
@@ -323,15 +358,24 @@ export function createLogicScriptAttachmentController(options = {}) {
 
                 const renderList = (filter = '') => {
                     list.innerHTML = '';
+                    const safeFilter = String(filter || '').toLowerCase();
                     items.forEach((item) => {
-                        if (filter && !item.name.toLowerCase().includes(filter.toLowerCase())) return;
+                        const haystackName = item.name.toLowerCase();
+                        const haystackPath = item.relativePath.toLowerCase();
+                        if (safeFilter && !haystackName.includes(safeFilter) && !haystackPath.includes(safeFilter)) return;
 
                         const row = documentRef.createElement('div');
                         row.style.padding = '4px';
                         row.style.cursor = 'pointer';
                         row.style.borderBottom = '1px solid var(--editor-border)';
                         row.style.color = 'var(--editor-text)';
-                        row.innerText = item.name;
+                        row.style.display = 'flex';
+                        row.style.flexDirection = 'column';
+                        row.style.gap = '2px';
+                        row.innerHTML = `
+                            <span>${item.name}</span>
+                            <span style="font-size:10px; color:var(--editor-text-soft);">${item.relativePath.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>
+                        `;
                         row.title = item.path;
                         row.onmouseover = () => { row.style.background = 'var(--editor-border)'; };
                         row.onmouseout = () => { row.style.background = 'transparent'; };

@@ -221,7 +221,7 @@ export function createAssetSidebarController(options = {}) {
                                      style="padding-left: ${childDepth * 12 + 24}px"
                                      onclick="event.stopPropagation(); window.selectFile('${itemNormalized}', event.ctrlKey || event.metaKey, event.shiftKey)"
                                      oncontextmenu="window.showFileContextMenu(event, '${itemNormalized}', '${item.name}', false)"
-                                     ondblclick="const ext='${ext}'; if(ext==='scene') window.uiLoadScene('${itemNormalized}'); else if(ext==='prefab') window.uiEditPrefab('${itemNormalized}');"
+                                     ondblclick="const ext='${ext}'; if(ext==='scene') window.uiLoadScene('${itemNormalized}'); else if(ext==='mat') window.uiOpenMaterialShaderEditor && window.uiOpenMaterialShaderEditor('${itemNormalized}'); else if(ext==='prefab') window.uiEditPrefab('${itemNormalized}');"
                                      draggable="true"
                                      ondragstart="event.dataTransfer.setData('text/plain', '${itemNormalized}'); event.dataTransfer.effectAllowed='move';"
                                      data-path="${itemNormalized}">

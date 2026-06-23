@@ -213,6 +213,52 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-animation-curve': {
+                type: 'EDGE-animation-curve',
+                title: 'ANIMATION CURVE',
+                category: 'Transform',
+                color: '#3498db',
+                width: 250,
+                description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time.',
+                inputs: [
+                    {
+                        id: 'curveData',
+                        label: '',
+                        type: 'curve',
+                        fieldType: 'animationCurve',
+                        inline: true,
+                        hideSocket: true,
+                        hideLabel: true,
+                        defaultValue: {
+                            keys: [
+                                { time: 0, value: 0 },
+                                { time: 1, value: 1 }
+                            ],
+                            selectedKeyIndex: 0
+                        }
+                    },
+                    {
+                        id: 'duration',
+                        label: 'Time (s)',
+                        type: 'float',
+                        inline: true,
+                        defaultValue: 2,
+                        min: 0.01,
+                        step: 0.1,
+                        description: 'Animation duration in seconds.'
+                    },
+                    {
+                        id: 'loop',
+                        label: 'Loop',
+                        type: 'toggle',
+                        inline: true,
+                        defaultValue: true
+                    }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Value', type: 'float' }
+                ]
+            },
             'EDGE-apply-impulse': {
                 type: 'EDGE-apply-impulse',
                 title: 'APPLY IMPULSE',
@@ -336,151 +382,6 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'actionName', label: 'Action', type: 'string' }
-                ]
-            },
-            'EDGE-set-2d-animation': {
-                type: 'EDGE-set-2d-animation',
-                title: 'SET ANIMATION',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-2d-frame-range': {
-                type: 'EDGE-set-2d-frame-range',
-                title: 'FRAME RANGE',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
-                    { id: 'startFrame', label: 'Start', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 },
-                    { id: 'endFrame', label: 'End', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'startFrame', label: 'Start', type: 'int' },
-                    { id: 'endFrame', label: 'End', type: 'int' }
-                ]
-            },
-            'EDGE-set-2d-fps': {
-                type: 'EDGE-set-2d-fps',
-                title: 'ANIMATION FPS',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
-                    { id: 'fps', label: 'FPS', type: 'float', inline: true, defaultValue: 8, min: 0.1, step: 0.1 }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'fps', label: 'FPS', type: 'float' }
-                ]
-            },
-            'EDGE-set-2d-loop': {
-                type: 'EDGE-set-2d-loop',
-                title: 'SET LOOP',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
-                    { id: 'loop', label: 'Loop', type: 'toggle', inline: true, defaultValue: true }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-2d-flip': {
-                type: 'EDGE-set-2d-flip',
-                title: 'SPRITE FLIP',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'flipX', label: 'Flip X', type: 'toggle', inline: true, defaultValue: false },
-                    { id: 'flipY', label: 'Flip Y', type: 'toggle', inline: true, defaultValue: false }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-get-2d-current-frame': {
-                type: 'EDGE-get-2d-current-frame',
-                title: 'GET CURRENT FRAME',
-                category: '2D Animation',
-                color: '#1abc9c',
-                inputs: [
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' }
-                ],
-                outputs: [
-                    { id: 'frame', label: 'Frame', type: 'int' }
-                ]
-            },
-            'EDGE-set-2d-frame': {
-                type: 'EDGE-set-2d-frame',
-                title: 'SET FRAME',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'idle' },
-                    { id: 'frame', label: 'Frame', type: 'int', inline: true, defaultValue: 1, min: 1, step: 1 }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'frame', label: 'Frame', type: 'int' }
-                ]
-            },
-            'EDGE-stop-2d-animation': {
-                type: 'EDGE-stop-2d-animation',
-                title: 'STOP ANIMATION',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Leave empty for current animation' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
-                ]
-            },
-            'EDGE-set-2d-animation-playback': {
-                type: 'EDGE-set-2d-animation-playback',
-                title: 'PAUSE / RESUME',
-                category: '2D Animation',
-                color: '#16a085',
-                inputs: [
-                    { id: 'execIn', label: '', type: 'exec' },
-                    { id: 'targetName', label: 'Object', type: 'object', description: 'Optional owner object. Use this when the material animation is unsynchronized.' },
-                    { id: 'materialName', label: 'Material', type: 'material', inline: true, placeholder: 'materials/MyMaterial.mat' },
-                    { id: 'animationName', label: 'Animation', type: 'string', inline: true, placeholder: 'Leave empty for current animation' },
-                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['Pause', 'Resume'], defaultValue: 'Pause' }
-                ],
-                outputs: [
-                    { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
             'EDGE-play-sound': {
@@ -929,7 +830,7 @@ export class NodeRegistry {
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'Object whose material slot base color will be updated.' },
                     { id: 'slotIndex', label: 'Slot', type: 'int', inline: true, defaultValue: 0, min: 0, step: 1 },
-                    { id: 'color', label: 'Color', type: 'vec3', inline: true, defaultValue: { x: 1, y: 1, z: 1 } },
+                    { id: 'color', label: 'Color', type: 'vec3', fieldType: 'color', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, description: 'Pick the material color to apply.' },
                     { id: 'influence', label: 'Influence', type: 'float', inline: true, defaultValue: 1, min: 0, max: 1, step: 0.01 }
                 ],
                 outputs: [
@@ -947,6 +848,25 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'color', label: 'Color', type: 'vec3' }
+                ]
+            },
+            'EDGE-3d-text': {
+                type: 'EDGE-3d-text',
+                title: '3D TEXT',
+                category: 'Object',
+                color: '#e67e22',
+                description: 'Set the color and text of the 3D object.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: '3D Text object to update. Uses Self when empty.' },
+                    { id: 'text', label: 'Text', type: 'string', inline: true, defaultValue: '', description: 'New text displayed by the 3D Text object.' },
+                    { id: 'setColor', label: 'Set Color', type: 'toggle', inline: true, defaultValue: false, rerenderOnChange: true, description: 'Enable to also change the 3D text color.' },
+                    { id: 'color', label: 'Color', type: 'vec3', fieldType: 'color', inline: true, defaultValue: { x: 1, y: 1, z: 1 }, visibleFor: { field: 'setColor', values: [true, 'true'] }, description: 'Pick the new text color when Set Color is enabled.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'text', label: 'Text', type: 'string' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
                 ]
             },
             'EDGE-get-owner': {
@@ -1130,6 +1050,18 @@ export class NodeRegistry {
                     { id: 'output', label: 'Grounded', type: 'boolean' }
                 ]
             },
+            'EDGE-is-moving': {
+                type: 'EDGE-is-moving',
+                title: 'IS MOVING',
+                category: 'Character',
+                color: '#3498db',
+                inputs: [
+                    { id: 'target', label: 'Object', type: 'object', description: 'Object to check movement state.' }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Moving', type: 'boolean' }
+                ]
+            },
             'EDGE-raycast': {
                 type: 'EDGE-raycast',
                 title: 'RAYCAST',
@@ -1158,9 +1090,16 @@ export class NodeRegistry {
                 title: 'MOTION SENSOR',
                 category: 'Scene',
                 color: '#3498db',
+                warning: 'Returns true if it is moving in one or more directions.',
                 inputs: [
                     { id: 'target', label: 'Object', type: 'object' },
-                    { id: 'axis', label: 'Axis', type: 'select', inline: true, options: ['All axis', '+X axis', '-X axis', '+Y axis', '-Y axis', '+Z axis', '-Z axis'], defaultValue: 'All axis' },
+                    { id: 'dirAny', label: 'Any', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'dirPosX', label: '+X', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegX', label: '-X', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirPosY', label: '+Y', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegY', label: '-Y', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirPosZ', label: '+Z', type: 'toggle', inline: true, defaultValue: false },
+                    { id: 'dirNegZ', label: '-Z', type: 'toggle', inline: true, defaultValue: false },
                     { id: 'threshold', label: 'Threshold', type: 'float', inline: true, defaultValue: 0.1, min: 0 }
                 ],
                 outputs: [
@@ -1227,6 +1166,18 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Value', type: 'string' }
+                ]
+            },
+            'EDGE-concat-text': {
+                type: 'EDGE-concat-text',
+                title: 'CONCAT TEXT',
+                category: 'Utils',
+                color: '#95a5a6',
+                dynamic: true,
+                dynamicPort: { side: 'input', type: 'any', label: '', inline: true, defaultValue: '' },
+                description: 'Combines all connected inputs into one text value, in order. Useful for labels like "HP: " + current + "/" + max, item counts, widget IDs, and any UI text built from multiple values.',
+                outputs: [
+                    { id: 'output', label: 'Text', type: 'string' }
                 ]
             },
             'EDGE-const-float': {
@@ -1303,9 +1254,10 @@ export class NodeRegistry {
             },
             'EDGE-frame': {
                 type: 'EDGE-frame',
-                title: 'FRAME',
+                title: 'CONTAINER',
                 category: 'Utils',
                 color: '#95a5a6',
+                description: 'Visual container used to organize logic nodes. Drag nodes into it or press Ctrl+G with nodes selected.',
                 inputs: [],
                 outputs: []
             },
@@ -1496,14 +1448,35 @@ export class NodeRegistry {
             'EDGE-mouse-look': {
                 type: 'EDGE-mouse-look',
                 title: 'MOUSE LOOK',
-                category: 'Events',
+                category: 'Input',
                 color: '#e67e22',
-                inputs: [],
+                warning: 'Pivot only: yaw + pitch on Pivot. Pivot + Camera: yaw on Pivot, pitch on Camera.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Pivot', type: 'object', description: 'Object that receives yaw. If no Camera is connected, it also receives pitch.' },
+                    { id: 'camera', label: 'Camera', type: 'object', description: 'Optional camera that receives pitch. Leave empty to rotate only the Pivot.' },
+                    { id: 'axisX', label: 'Axis X', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Input axis name or float link for horizontal look.' },
+                    { id: 'axisY', label: 'Axis Y', type: 'object', inline: true, inputMappingPicker: true, inputMappingKind: 'Axis', description: 'Input axis name or float link for vertical look.' },
+                    { id: 'mouseEnabled', label: 'Mouse', type: 'toggle', inline: true, defaultValue: true, description: 'Adds raw mouse movement to the look input.' },
+                    { id: 'requireLock', label: 'Require Lock', type: 'toggle', inline: true, defaultValue: true, description: 'Only reads mouse movement while the pointer is locked to the game canvas.' },
+                    { id: 'stickEnabled', label: 'Stick', type: 'toggle', inline: true, defaultValue: true, description: 'Uses Look X/Y as analog/controller input.' },
+                    { id: 'mouseSensitivity', label: 'Mouse Sens', type: 'float', inline: true, defaultValue: 0.002, description: 'Radians added per pixel of mouse movement.' },
+                    { id: 'stickSensitivity', label: 'Stick Sens', type: 'float', inline: true, defaultValue: 3.0, description: 'Radians per second added from Look X/Y.' },
+                    { id: 'deadzone', label: 'Deadzone', type: 'float', inline: true, defaultValue: 0.05, description: 'Analog deadzone for Look X/Y, remapped smoothly after the threshold.' },
+                    { id: 'invertX', label: 'Invert X', type: 'toggle', inline: true, defaultValue: false, description: 'Flips horizontal look direction.' },
+                    { id: 'invertY', label: 'Invert Y', type: 'toggle', inline: true, defaultValue: false, description: 'Flips vertical look direction.' },
+                    { id: 'minPitch', label: 'Min Pitch', type: 'float', inline: true, defaultValue: -1.2, description: 'Minimum vertical angle in radians.' },
+                    { id: 'maxPitch', label: 'Max Pitch', type: 'float', inline: true, defaultValue: 1.2, description: 'Maximum vertical angle in radians.' },
+                    { id: 'reset', label: 'Reset', type: 'boolean', inline: true, defaultValue: false, description: 'Reinitializes yaw and pitch from the current target/camera rotation.' },
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision tag for camera anti-clipping, usually walls or level geometry.' }
+                ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
-                    { id: 'x', label: 'X', type: 'float' },
-                    { id: 'y', label: 'Y', type: 'float' },
-                    { id: 'any', label: 'Any', type: 'boolean' }
+                    { id: 'yaw', label: 'Yaw', type: 'float' },
+                    { id: 'pitch', label: 'Pitch', type: 'float' },
+                    { id: 'deltaX', label: 'Delta X', type: 'float' },
+                    { id: 'deltaY', label: 'Delta Y', type: 'float' },
+                    { id: 'active', label: 'Active', type: 'boolean' }
                 ]
             },
             'EDGE-mouse-over': {
@@ -1582,6 +1555,24 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-send-widget-message': {
+                type: 'EDGE-send-widget-message',
+                title: 'SEND WIDGET MESSAGE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sends a message directly to widget logic by widget ID, name, or logic name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widgetId', label: 'Widget ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'messageName', label: 'Message', type: 'string', inline: true, defaultValue: '' },
+                    { id: 'content', label: 'Content', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'count', label: 'Count', type: 'int' }
+                ]
+            },
             'EDGE-receive-message': {
                 type: 'EDGE-receive-message',
                 title: 'RECEIVE MESSAGE',
@@ -1595,6 +1586,50 @@ export class NodeRegistry {
                     { id: 'content', label: 'Content', type: 'any' },
                     { id: 'sender', label: 'Sender', type: 'object' },
                     { id: 'messageName', label: 'Message', type: 'string' }
+                ]
+            },
+            'EDGE-on-variable-changed': {
+                type: 'EDGE-on-variable-changed',
+                title: 'ON VARIABLE CHANGED',
+                category: 'Events',
+                color: '#e74c3c',
+                description: 'Runs when the selected object or global variable changes. Also detects array and dictionary edits made through logic nodes.',
+                inputs: [
+                    {
+                        id: 'scope',
+                        label: 'Scope',
+                        type: 'select',
+                        inline: true,
+                        options: ['Object', 'Global'],
+                        defaultValue: 'Object',
+                        rerenderOnChange: true,
+                        description: 'Choose Object for a variable on this object or a connected target, or Global for project variables.'
+                    },
+                    {
+                        id: 'target',
+                        label: 'Object',
+                        type: 'object',
+                        visibleFor: { field: 'scope', values: ['Object'] },
+                        description: 'Object that owns the watched variable. Leave empty to watch Self.'
+                    },
+                    {
+                        id: 'varName',
+                        label: 'Name',
+                        type: 'string',
+                        inline: true,
+                        description: 'Variable to watch. The picker follows the selected scope.'
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'value', label: 'Value', type: 'object' },
+                    { id: 'previousValue', label: 'Previous', type: 'object' },
+                    { id: 'variableName', label: 'Name', type: 'string' },
+                    { id: 'target', label: 'Target', type: 'object' },
+                    { id: 'changeType', label: 'Type', type: 'string' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'key', label: 'Key', type: 'string' },
+                    { id: 'path', label: 'Path', type: 'object' }
                 ]
             },
             'EDGE-on-screen': {
@@ -1763,7 +1798,7 @@ export class NodeRegistry {
             },
             'EDGE-array-get': {
                 type: 'EDGE-array-get',
-                title: 'ARRAY GET',
+                title: 'GET ARRAY ITEM',
                 category: 'Array',
                 description: 'Reads an item from the array by index.',
                 color: '#16a085',
@@ -1773,6 +1808,23 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Item', type: 'object' }
+                ]
+            },
+            'EDGE-array-get-safe': {
+                type: 'EDGE-array-get-safe',
+                title: 'GET ARRAY ITEM IF EXISTS',
+                category: 'Array',
+                description: 'Reads an array item and tells if the index exists.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0, step: 1 }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Item', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Found', type: 'boolean' }
                 ]
             },
             'EDGE-array-set': {
@@ -1844,6 +1896,30 @@ export class NodeRegistry {
                     { id: 'length', label: 'Length', type: 'int' }
                 ]
             },
+            'EDGE-array-upsert-by-key': {
+                type: 'EDGE-array-upsert-by-key',
+                title: 'ADD OR UPDATE ARRAY ITEM',
+                category: 'Array',
+                description: 'Finds an item by field; updates it or adds a new item.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'key', label: 'Match Field', type: 'string', inline: true, defaultValue: 'id' },
+                    { id: 'value', label: 'Match Value', type: 'object', inline: true },
+                    { id: 'item', label: 'Item Data', type: 'object', inline: true },
+                    { id: 'merge', label: 'Merge Fields', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'arrayOut', label: 'Array', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Updated', type: 'boolean' },
+                    { id: 'created', label: 'Created', type: 'boolean' },
+                    { id: 'length', label: 'Length', type: 'int' }
+                ]
+            },
             'EDGE-array-remove-at': {
                 type: 'EDGE-array-remove-at',
                 title: 'ARRAY REMOVE AT',
@@ -1904,6 +1980,24 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-array-find-by-key': {
+                type: 'EDGE-array-find-by-key',
+                title: 'ARRAY FIND BY KEY',
+                category: 'Array',
+                description: 'Finds a dictionary item in an array where Key equals Value.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'array', label: 'Array', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'id' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                ],
+                outputs: [
+                    { id: 'output', label: 'Item', type: 'object' },
+                    { id: 'item', label: 'Item', type: 'object' },
+                    { id: 'index', label: 'Index', type: 'int' },
+                    { id: 'found', label: 'Found', type: 'boolean' }
                 ]
             },
             'EDGE-array-slice': {
@@ -2034,14 +2128,14 @@ export class NodeRegistry {
             },
             'EDGE-dict-get': {
                 type: 'EDGE-dict-get',
-                title: 'DICT GET',
+                title: 'DICT FIND BY KEY',
                 category: 'Dictionary',
-                description: 'Gets a value from a dictionary by key.',
+                description: 'Reads one value from a dictionary/object using the key name. Example: key "qty" returns the item quantity. If the key is missing, Default is returned.',
                 color: '#16a085',
                 inputs: [
                     { id: 'dict', label: 'Dict', type: 'object' },
-                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
-                    { id: 'defaultValue', label: 'Default', type: 'object', inline: true }
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '', placeholder: 'id, name, qty...', dictKeyPicker: true, dictInputId: 'dict', description: 'Dictionary field name to read. When possible, connected dictionary keys are suggested.' },
+                    { id: 'defaultValue', label: 'Default', type: 'object', inline: true, description: 'Value returned when the key does not exist.' }
                 ],
                 outputs: [
                     { id: 'output', label: 'Value', type: 'object' }
@@ -2049,20 +2143,39 @@ export class NodeRegistry {
             },
             'EDGE-dict-set': {
                 type: 'EDGE-dict-set',
-                title: 'DICT SET',
+                title: 'DICT SET BY KEY',
                 category: 'Dictionary',
-                description: 'Sets a dictionary key to a value.',
+                description: 'Creates or updates one field in a dictionary/object using the key name. Example: key "qty" with value 3 stores qty = 3 and outputs the updated dictionary.',
                 color: '#16a085',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'dict', label: 'Dict', type: 'object' },
-                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '' },
-                    { id: 'value', label: 'Value', type: 'object', inline: true }
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: '', placeholder: 'id, name, qty...', dictKeyPicker: true, dictInputId: 'dict', description: 'Dictionary field name to create or update. When possible, connected dictionary keys are suggested.' },
+                    { id: 'value', label: 'Value', type: 'object', inline: true, description: 'Value to store in the selected key.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
                     { id: 'dictOut', label: 'Dict', type: 'object' },
                     { id: 'valueOut', label: 'Value', type: 'object' }
+                ]
+            },
+            'EDGE-dict-increment': {
+                type: 'EDGE-dict-increment',
+                title: 'DICT INCREMENT',
+                category: 'Dictionary',
+                description: 'Adds Amount to a numeric dictionary key.',
+                color: '#16a085',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'dict', label: 'Dict', type: 'object' },
+                    { id: 'key', label: 'Key', type: 'string', inline: true, defaultValue: 'qty' },
+                    { id: 'amount', label: 'Amount', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'dictOut', label: 'Dict', type: 'object' },
+                    { id: 'value', label: 'Value', type: 'float' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
                 ]
             },
             'EDGE-dict-has-key': {
@@ -2597,7 +2710,7 @@ export class NodeRegistry {
                 category: 'GUI',
                 color: '#d97706',
                 inputs: [
-                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released'] },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['click', 'hold', 'released', 'focus', 'blur', 'input', 'change', 'submit'] },
                     { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
                 ],
                 outputs: [
@@ -2616,6 +2729,1058 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-get-current-widget': {
+                type: 'EDGE-get-current-widget',
+                title: 'GET CURRENT WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget currently running this widget logic or handling the current GUI event.',
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'id', label: 'ID', type: 'string' },
+                    { id: 'name', label: 'Name', type: 'string' },
+                    { id: 'logicName', label: 'Logic Name', type: 'string' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
+            'EDGE-get-widget-var': {
+                type: 'EDGE-get-widget-var',
+                title: 'GET WIDGET VAR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a variable stored on a GUI widget. Uses the current widget automatically when no Widget or ID is provided.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object', description: 'Widget reference. Leave empty inside widget logic to use the current widget.' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true, description: 'Optional widget ID/logic name when no Widget reference is connected.' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, widgetVariablePicker: true, description: 'Widget variable name. Picker lists variables from the connected or selected widget.' },
+                    { id: 'defaultValue', label: 'Default', type: 'any', inline: true, description: 'Value returned when the widget or variable is not found.' }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'any' },
+                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
+            'EDGE-set-widget-var': {
+                type: 'EDGE-set-widget-var',
+                title: 'SET WIDGET VAR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a variable stored on a GUI widget. Supports assign, numeric operations, string append, and boolean toggle.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object', description: 'Widget reference. Leave empty inside widget logic to use the current widget.' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true, description: 'Optional widget ID/logic name when no Widget reference is connected.' },
+                    { id: 'varName', label: 'Name', type: 'string', inline: true, widgetVariablePicker: true, description: 'Widget variable name. Picker lists variables from the connected or selected widget.' },
+                    {
+                        id: 'operation',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Assign', 'Add', 'Subtract', 'Multiply', 'Toggle'],
+                        defaultValue: 'Assign',
+                        description: 'How the input value should change the existing variable.'
+                    },
+                    { id: 'value', label: 'Value', type: 'any', inline: true, description: 'New value, amount, appended text, or toggle input depending on Mode and variable type.' },
+                    { id: 'createMissing', label: 'Create Missing', type: 'toggle', inline: true, defaultValue: false, description: 'Create the variable if it does not exist on the widget.' },
+                    {
+                        id: 'varType',
+                        label: 'Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        defaultValue: 'Float',
+                        visibleFor: { field: 'createMissing', values: [true, 'true'] },
+                        description: 'Type used only when Create Missing is enabled.'
+                    }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'found', label: 'Found', type: 'boolean' },
+                    { id: 'created', label: 'Created', type: 'boolean' },
+                    { id: 'value', label: 'Value', type: 'any' },
+                    { id: 'type', label: 'Type', type: 'string' }
+                ]
+            },
+            'EDGE-get-widget-parent': {
+                type: 'EDGE-get-widget-parent',
+                title: 'GET WIDGET PARENT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the direct parent of a GUI widget.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'parent', label: 'Parent', type: 'object' }
+                ]
+            },
+            'EDGE-get-widget-children': {
+                type: 'EDGE-get-widget-children',
+                title: 'GET WIDGET CHILD',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns one direct child widget by index or name.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    {
+                        id: 'mode',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        rerenderOnChange: true,
+                        options: ['By Index', 'By Name'],
+                        defaultValue: 'By Index'
+                    },
+                    {
+                        id: 'index',
+                        label: 'Index',
+                        type: 'int',
+                        inline: true,
+                        defaultValue: 0,
+                        visibleFor: { field: 'mode', values: ['By Index'] }
+                    },
+                    {
+                        id: 'name',
+                        label: 'Name',
+                        type: 'string',
+                        inline: true,
+                        visibleFor: { field: 'mode', values: ['By Name'] }
+                    }
+                ],
+                outputs: [
+                    { id: 'child', label: 'Child', type: 'object' }
+                ]
+            },
+            'EDGE-get-widget-child-list': {
+                type: 'EDGE-get-widget-child-list',
+                title: 'GET WIDGET CHILD LIST',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns all direct children of a GUI widget.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'children', label: 'Children', type: 'array' },
+                    { id: 'count', label: 'Count', type: 'int' }
+                ]
+            },
+            'EDGE-create-widget': {
+                type: 'EDGE-create-widget',
+                title: 'CREATE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Creates a new runtime GUI widget under an optional parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    {
+                        id: 'widgetType',
+                        label: 'Type',
+                        type: 'select',
+                        inline: true,
+                        options: ['panel', 'button', 'label', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'],
+                        defaultValue: 'panel'
+                    },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'name', label: 'Name', type: 'string', inline: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-widget' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-create-widget-from-template': {
+                type: 'EDGE-create-widget-from-template',
+                title: 'CREATE WIDGET FROM TEMPLATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Instantiates a saved widget template, including its child widgets.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'template', label: 'Template', type: 'string', inline: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-template' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Root', type: 'object' },
+                    { id: 'widgets', label: 'Widgets', type: 'array' }
+                ]
+            },
+            'EDGE-clone-widget': {
+                type: 'EDGE-clone-widget',
+                title: 'CLONE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Duplicates an existing widget and its child hierarchy at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Source', type: 'object' },
+                    { id: 'widgetId', label: 'Source ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-clone' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'clone', label: 'Clone', type: 'object' },
+                    { id: 'widgets', label: 'Widgets', type: 'array' }
+                ]
+            },
+            'EDGE-destroy-widget': {
+                type: 'EDGE-destroy-widget',
+                title: 'DESTROY WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Removes a runtime widget and all of its children.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-clear-widget-children': {
+                type: 'EDGE-clear-widget-children',
+                title: 'CLEAR WIDGET CHILDREN',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Removes child widgets from a container, useful before rebuilding a dynamic list.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'onlyRuntime', label: 'Only Runtime', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'includeHidden', label: 'Include Hidden', type: 'toggle', inline: true, defaultValue: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'count', label: 'Removed', type: 'int' }
+                ]
+            },
+            'EDGE-set-widget-parent': {
+                type: 'EDGE-set-widget-parent',
+                title: 'SET WIDGET PARENT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a widget under another GUI widget as its new parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'parent', label: 'Parent', type: 'object' },
+                    { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-sibling-index': {
+                type: 'EDGE-get-widget-sibling-index',
+                title: 'GET WIDGET SIBLING INDEX',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget position among children with the same parent.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'index', label: 'Index', type: 'int' }
+                ]
+            },
+            'EDGE-set-widget-sibling-index': {
+                type: 'EDGE-set-widget-sibling-index',
+                title: 'SET WIDGET SIBLING INDEX',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a widget to a new position among siblings with the same parent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'index', label: 'Index', type: 'int', inline: true, defaultValue: 0 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-grid-layout-settings': {
+                type: 'EDGE-set-grid-layout-settings',
+                title: 'SET GRID LAYOUT SETTINGS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Updates Grid Layout columns, spacing, padding and sizing at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Grid', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'constraint', label: 'Constraint', type: 'select', inline: true, options: ['fixed-columns', 'fixed-rows', 'flexible'], defaultValue: 'fixed-columns' },
+                    { id: 'constraintCount', label: 'Count', type: 'int', inline: true, defaultValue: 4, min: 1 },
+                    { id: 'startAxis', label: 'Axis', type: 'select', inline: true, options: ['horizontal', 'vertical'], defaultValue: 'horizontal' },
+                    { id: 'startCorner', label: 'Corner', type: 'select', inline: true, options: ['top-left', 'top-right', 'bottom-left', 'bottom-right'], defaultValue: 'top-left' },
+                    { id: 'childSizing', label: 'Sizing', type: 'select', inline: true, options: ['stretch', 'contain', 'none'], defaultValue: 'contain' },
+                    { id: 'spacingX', label: 'Gap X', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'spacingY', label: 'Gap Y', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingLeft', label: 'Pad L', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingTop', label: 'Pad T', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingRight', label: 'Pad R', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'paddingBottom', label: 'Pad B', type: 'float', inline: true, defaultValue: 8 },
+                    { id: 'containWidth', label: 'Cell W', type: 'float', inline: true, defaultValue: 100 },
+                    { id: 'containHeight', label: 'Cell H', type: 'float', inline: true, defaultValue: 100 },
+                    { id: 'scrollbarSide', label: 'Scroll', type: 'select', inline: true, options: ['none', 'right', 'left', 'up', 'down'], defaultValue: 'right' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-refresh-widget-layout': {
+                type: 'EDGE-refresh-widget-layout',
+                title: 'REFRESH WIDGET LAYOUT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Forces the GUI layout to rebuild after runtime changes.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-data': {
+                type: 'EDGE-set-widget-data',
+                title: 'SET WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores custom runtime data on a widget, such as slot index or item ID.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true },
+                    { id: 'value', label: 'Value', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-data': {
+                type: 'EDGE-get-widget-data',
+                title: 'GET WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads custom runtime data stored on a widget.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true },
+                    { id: 'defaultValue', label: 'Default', type: 'any', inline: true }
+                ],
+                outputs: [
+                    { id: 'value', label: 'Value', type: 'any' }
+                ]
+            },
+            'EDGE-clear-widget-data': {
+                type: 'EDGE-clear-widget-data',
+                title: 'CLEAR WIDGET DATA',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Clears one custom data key, or all custom data when Key is empty.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'key', label: 'Key', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-rect': {
+                type: 'EDGE-get-widget-rect',
+                title: 'GET WIDGET RECT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns a widget local rect in GUI space.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'rect', label: 'Rect', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'size', label: 'Size', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'width', label: 'Width', type: 'float' },
+                    { id: 'height', label: 'Height', type: 'float' }
+                ]
+            },
+            'EDGE-get-widget-screen-rect': {
+                type: 'EDGE-get-widget-screen-rect',
+                title: 'GET WIDGET SCREEN RECT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns a widget rect after runtime layout and scrolling.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'rect', label: 'Rect', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'size', label: 'Size', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' },
+                    { id: 'width', label: 'Width', type: 'float' },
+                    { id: 'height', label: 'Height', type: 'float' }
+                ]
+            },
+            'EDGE-scroll-widget-to-child': {
+                type: 'EDGE-scroll-widget-to-child',
+                title: 'SCROLL WIDGET TO CHILD',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Scrolls a container until a child widget is visible.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Container', type: 'object' },
+                    { id: 'widgetId', label: 'Container ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'child', label: 'Child', type: 'object' },
+                    { id: 'childId', label: 'Child ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'align', label: 'Align', type: 'select', inline: true, options: ['nearest', 'center'], defaultValue: 'nearest' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-scroll-widget-by': {
+                type: 'EDGE-scroll-widget-by',
+                title: 'SCROLL WIDGET BY',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves a scrollable widget by pixels or pages.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['pixels', 'page'], defaultValue: 'pixels' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-widget-scroll': {
+                type: 'EDGE-get-widget-scroll',
+                title: 'GET WIDGET SCROLL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns scroll position, maximum scroll and percentages.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'scroll', label: 'Scroll', type: 'object' },
+                    { id: 'position', label: 'Position', type: 'vec2' },
+                    { id: 'max', label: 'Max', type: 'vec2' },
+                    { id: 'percent', label: 'Percent', type: 'vec2' }
+                ]
+            },
+            'EDGE-set-widget-scroll': {
+                type: 'EDGE-set-widget-scroll',
+                title: 'SET WIDGET SCROLL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets a scrollable widget position in pixels or percent.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'y', label: 'Y', type: 'float', inline: true, defaultValue: 0 },
+                    { id: 'mode', label: 'Mode', type: 'select', inline: true, options: ['pixels', 'percent'], defaultValue: 'pixels' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-visible-child-range': {
+                type: 'EDGE-get-visible-child-range',
+                title: 'GET VISIBLE CHILD RANGE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns which direct children are visible inside a scroll viewport.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'start', label: 'Start', type: 'int' },
+                    { id: 'end', label: 'End', type: 'int' },
+                    { id: 'count', label: 'Count', type: 'int' },
+                    { id: 'visible', label: 'Visible', type: 'array' }
+                ]
+            },
+            'EDGE-bind-widget-field': {
+                type: 'EDGE-bind-widget-field',
+                title: 'BIND WIDGET FIELD',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Maps a data key to a widget field for later Apply Data.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'sourceKey', label: 'Source', type: 'string', inline: true },
+                    { id: 'targetField', label: 'Field', type: 'string', inline: true, defaultValue: 'text' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-apply-data-to-widget': {
+                type: 'EDGE-apply-data-to-widget',
+                title: 'APPLY DATA TO WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Applies dictionary data to widget fields or saved bindings.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'data', label: 'Data', type: 'object' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-style-state': {
+                type: 'EDGE-set-widget-style-state',
+                title: 'SET WIDGET STYLE STATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores a style state name on a widget for CSS or logic.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'state', label: 'State', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-color': {
+                type: 'EDGE-set-widget-color',
+                title: 'SET WIDGET COLOR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a widget color field at runtime.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'field', label: 'Field', type: 'select', inline: true, options: ['backgroundColor', 'color', 'borderColor', 'fillColor', 'checkedColor', 'uncheckedColor'], defaultValue: 'backgroundColor' },
+                    { id: 'color', label: 'Color', type: 'string', inline: true, defaultValue: '#ffffff' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-opacity': {
+                type: 'EDGE-set-widget-opacity',
+                title: 'SET WIDGET OPACITY',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Changes a widget opacity from 0 to 1.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'opacity', label: 'Opacity', type: 'float', inline: true, defaultValue: 1 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-sprite-tint': {
+                type: 'EDGE-set-widget-sprite-tint',
+                title: 'SET WIDGET SPRITE TINT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores and applies a runtime tint color for sprite widgets.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Sprite', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'color', label: 'Color', type: 'string', inline: true, defaultValue: '#ffffff' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-widget-class': {
+                type: 'EDGE-set-widget-class',
+                title: 'SET WIDGET CLASS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Assigns custom CSS classes to a widget element.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'className', label: 'Class', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-animate-widget': {
+                type: 'EDGE-animate-widget',
+                title: 'ANIMATE WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Animates widget position, scale or opacity over time.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'x', label: 'X', type: 'float', inline: true },
+                    { id: 'y', label: 'Y', type: 'float', inline: true },
+                    { id: 'opacity', label: 'Opacity', type: 'float', inline: true },
+                    { id: 'scaleX', label: 'Scale X', type: 'float', inline: true },
+                    { id: 'scaleY', label: 'Scale Y', type: 'float', inline: true },
+                    { id: 'duration', label: 'Duration', type: 'float', inline: true, defaultValue: 0.25 },
+                    { id: 'easing', label: 'Easing', type: 'select', inline: true, options: ['linear', 'smooth'], defaultValue: 'smooth' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-focused-widget': {
+                type: 'EDGE-set-focused-widget',
+                title: 'SET FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets the current GUI keyboard/gamepad focus.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focused-widget': {
+                type: 'EDGE-get-focused-widget',
+                title: 'GET FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the widget currently selected by GUI focus.',
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-move-gui-focus': {
+                type: 'EDGE-move-gui-focus',
+                title: 'MOVE GUI FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Moves GUI focus in a direction for keyboard/gamepad navigation.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'direction', label: 'Direction', type: 'select', inline: true, options: ['left', 'right', 'up', 'down'], defaultValue: 'right' },
+                    { id: 'wrap', label: 'Wrap', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-set-default-focus': {
+                type: 'EDGE-set-default-focus',
+                title: 'SET DEFAULT FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Stores the widget that should receive focus first.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-clear-gui-focus': {
+                type: 'EDGE-clear-gui-focus',
+                title: 'CLEAR GUI FOCUS',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Clears the current GUI keyboard/gamepad focus.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-is-widget-focused': {
+                type: 'EDGE-is-widget-focused',
+                title: 'IS WIDGET FOCUSED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Checks whether a widget is the current GUI focus.',
+                inputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'focused', label: 'Focused', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focus-neighbor': {
+                type: 'EDGE-get-focus-neighbor',
+                title: 'GET FOCUS NEIGHBOR',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Finds the next focusable widget in a direction without moving focus.',
+                inputs: [
+                    { id: 'direction', label: 'Direction', type: 'select', inline: true, options: ['left', 'right', 'up', 'down'], defaultValue: 'right' },
+                    { id: 'wrap', label: 'Wrap', type: 'toggle', inline: true, defaultValue: true },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'widget', label: 'Widget', type: 'object' }
+                ]
+            },
+            'EDGE-activate-focused-widget': {
+                type: 'EDGE-activate-focused-widget',
+                title: 'ACTIVATE FOCUSED WIDGET',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Submits or activates the currently focused widget.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['submit', 'click', 'cancel'], defaultValue: 'submit' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-on-gui-submit': {
+                type: 'EDGE-on-gui-submit',
+                title: 'ON GUI SUBMIT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when a focused widget is submitted by keyboard/gamepad logic.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-gui-cancel': {
+                type: 'EDGE-on-gui-cancel',
+                title: 'ON GUI CANCEL',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI logic sends a cancel action.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-gui-focus-changed': {
+                type: 'EDGE-on-gui-focus-changed',
+                title: 'ON GUI FOCUS CHANGED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI focus changes to another widget.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'previousWidget', label: 'Previous', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-set-focus-navigation': {
+                type: 'EDGE-set-focus-navigation',
+                title: 'SET FOCUS NAVIGATION',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets explicit focus neighbors for keyboard/gamepad navigation.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'left', label: 'Left', type: 'object' },
+                    { id: 'leftId', label: 'Left ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'right', label: 'Right', type: 'object' },
+                    { id: 'rightId', label: 'Right ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'up', label: 'Up', type: 'object' },
+                    { id: 'upId', label: 'Up ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'down', label: 'Down', type: 'object' },
+                    { id: 'downId', label: 'Down ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-focus-scope': {
+                type: 'EDGE-set-focus-scope',
+                title: 'SET FOCUS SCOPE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Limits GUI focus movement to one widget hierarchy.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scope', label: 'Scope', type: 'object' },
+                    { id: 'scopeId', label: 'Scope ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-get-focus-scope': {
+                type: 'EDGE-get-focus-scope',
+                title: 'GET FOCUS SCOPE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the current GUI focus scope widget.',
+                outputs: [
+                    { id: 'scope', label: 'Scope', type: 'object' }
+                ]
+            },
+            'EDGE-on-gui-navigate': {
+                type: 'EDGE-on-gui-navigate',
+                title: 'ON GUI NAVIGATE',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires when GUI focus moves by navigation logic.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'previousWidget', label: 'Previous', type: 'object' },
+                    { id: 'action', label: 'Direction', type: 'string' }
+                ]
+            },
+            'EDGE-on-widget-created': {
+                type: 'EDGE-on-widget-created',
+                title: 'ON WIDGET CREATED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires after a runtime widget is created.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-on-widget-destroyed': {
+                type: 'EDGE-on-widget-destroyed',
+                title: 'ON WIDGET DESTROYED',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Fires before a runtime widget is removed.',
+                inputs: [
+                    { id: 'logicName', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'action', label: 'Action', type: 'string' }
+                ]
+            },
+            'EDGE-input-action': {
+                type: 'EDGE-input-action',
+                title: 'INPUT ACTION',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a named input action or common UI action alias.',
+                inputs: [
+                    { id: 'action', label: 'Action', type: 'string', inline: true, defaultValue: 'submit' },
+                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['down', 'pressed', 'released'], defaultValue: 'pressed' }
+                ],
+                outputs: [
+                    { id: 'active', label: 'Active', type: 'boolean' }
+                ]
+            },
+            'EDGE-input-axis-2d': {
+                type: 'EDGE-input-axis-2d',
+                title: 'INPUT AXIS 2D',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Reads a 2D input axis for menu navigation.',
+                inputs: [
+                    { id: 'axis', label: 'Axis', type: 'string', inline: true },
+                    { id: 'left', label: 'Left', type: 'string', inline: true, defaultValue: 'left' },
+                    { id: 'right', label: 'Right', type: 'string', inline: true, defaultValue: 'right' },
+                    { id: 'up', label: 'Up', type: 'string', inline: true, defaultValue: 'up' },
+                    { id: 'down', label: 'Down', type: 'string', inline: true, defaultValue: 'down' }
+                ],
+                outputs: [
+                    { id: 'axis', label: 'Axis', type: 'vec2' },
+                    { id: 'x', label: 'X', type: 'float' },
+                    { id: 'y', label: 'Y', type: 'float' }
+                ]
+            },
+            'EDGE-repeat-input': {
+                type: 'EDGE-repeat-input',
+                title: 'REPEAT INPUT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Creates repeat pulses while an input action is held.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'action', label: 'Action', type: 'string', inline: true, defaultValue: 'down' },
+                    { id: 'initialDelay', label: 'Delay ms', type: 'float', inline: true, defaultValue: 350 },
+                    { id: 'interval', label: 'Interval ms', type: 'float', inline: true, defaultValue: 80 }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Pulse', type: 'exec' },
+                    { id: 'active', label: 'Active', type: 'boolean' },
+                    { id: 'pulse', label: 'Pulse', type: 'boolean' }
+                ]
+            },
+            'EDGE-set-input-context': {
+                type: 'EDGE-set-input-context',
+                title: 'SET INPUT CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Sets the current UI input context name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string', inline: true, defaultValue: 'default' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-get-input-context': {
+                type: 'EDGE-get-input-context',
+                title: 'GET INPUT CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the current UI input context name.',
+                outputs: [
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-push-ui-context': {
+                type: 'EDGE-push-ui-context',
+                title: 'PUSH UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Pushes a UI context on the active context stack.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
+                ]
+            },
+            'EDGE-pop-ui-context': {
+                type: 'EDGE-pop-ui-context',
+                title: 'POP UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Pops the active UI context, optionally matching a name.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'context', label: 'Expected', type: 'string', inline: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-get-active-ui-context': {
+                type: 'EDGE-get-active-ui-context',
+                title: 'GET ACTIVE UI CONTEXT',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Returns the top UI context on the stack.',
+                outputs: [
+                    { id: 'context', label: 'Context', type: 'string' }
+                ]
+            },
+            'EDGE-lock-widget-group': {
+                type: 'EDGE-lock-widget-group',
+                title: 'LOCK WIDGET GROUP',
+                category: 'GUI',
+                color: '#d97706',
+                description: 'Locks focus navigation to one widget group.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'scope', label: 'Group', type: 'object' },
+                    { id: 'scopeId', label: 'Group ID', type: 'string', inline: true, guiWidgetIdPicker: true }
+                ],
+                outputs: [
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' }
                 ]
             },
             'EDGE-gui-world-position': {
@@ -2731,6 +3896,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'visible', label: 'Visible', type: 'toggle', inline: true, defaultValue: true }
                 ],
                 outputs: [
@@ -2745,6 +3911,7 @@ export class NodeRegistry {
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'widget', label: 'Widget', type: 'object' },
+                    { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'enabled', label: 'Enabled', type: 'toggle', inline: true, defaultValue: true }
                 ],
                 outputs: [
@@ -2763,7 +3930,7 @@ export class NodeRegistry {
                         type: 'exec',
                         visibleFor: {
                             field: 'action',
-                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                            values: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
                         }
                     },
                     {
@@ -2772,11 +3939,20 @@ export class NodeRegistry {
                         type: 'select',
                         inline: true,
                         rerenderOnChange: true,
-                        options: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME'],
+                        options: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'GET CURRENT FRAME', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME'],
                         defaultValue: 'SET ANIMATION'
                     },
                     { id: 'widget', label: 'Widget', type: 'object' },
                     { id: 'widgetId', label: 'ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    {
+                        id: 'spritePath',
+                        label: 'Sprite',
+                        type: 'string',
+                        inline: true,
+                        placeholder: 'textures/ui/sprite.png',
+                        guiTexturePicker: true,
+                        visibleFor: { field: 'action', values: ['SET SPRITE'] }
+                    },
                     {
                         id: 'animationName',
                         label: 'Animation',
@@ -2869,7 +4045,7 @@ export class NodeRegistry {
                         type: 'exec',
                         visibleFor: {
                             field: 'action',
-                            values: ['SET ANIMATION', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
+                            values: ['SET ANIMATION', 'SET SPRITE', 'FRAME RANGE', 'ANIMATION FPS', 'SET LOOP', 'SPRITE FLIP', 'SET FRAME', 'STOP ANIMATION', 'PAUSE / RESUME']
                         }
                     },
                     { id: 'startFrame', label: 'Start', type: 'int', visibleFor: { field: 'action', values: ['FRAME RANGE'] } },
@@ -3429,6 +4605,39 @@ export class NodeRegistry {
                 ],
                 outputs: [
                     { id: 'output', label: 'Result', type: 'boolean' }
+                ]
+            },
+            'EDGE-run-logic': {
+                type: 'EDGE-run-logic',
+                title: 'RUN LOGIC',
+                category: 'Logic',
+                color: '#2c7be5',
+                description: 'Runs another .logic asset once on this object or an optional target object. The logic asset is cached per node and target.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: 'Optional object that should run the logic. Empty uses this object.' },
+                    { id: 'logicPath', label: 'Logic', type: 'logic', inline: true, placeholder: 'logics/action.logic', description: 'Project .logic file to execute.' }
+                ],
+                outputs: [
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'execOut', label: '', type: 'exec' }
+                ]
+            },
+            'EDGE-run-script': {
+                type: 'EDGE-run-script',
+                title: 'RUN SCRIPT',
+                category: 'Logic',
+                color: '#2c7be5',
+                description: 'Runs a function from a project .js script once on this object or an optional target object. The script is cached per node and target.',
+                inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
+                    { id: 'target', label: 'Target', type: 'object', description: 'Optional object used as the script host. Empty uses this object.' },
+                    { id: 'scriptPath', label: 'Script', type: 'script', inline: true, placeholder: 'scripts/action.js', description: 'Project .js file to execute.' },
+                    { id: 'methodName', label: 'Function', type: 'string', inline: true, defaultValue: 'start', placeholder: 'start', scriptFunctionPicker: true, description: 'Function to call from the selected script. The picker lists functions found in the .js file.' }
+                ],
+                outputs: [
+                    { id: 'success', label: 'Success', type: 'boolean' },
+                    { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
             'EDGE-and-flow': {

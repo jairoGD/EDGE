@@ -3,6 +3,25 @@ export class AnimationAPI {
         this.engine = engine;
     }
 
+    _coerceBoolean(value, fallback = false) {
+        if (value === undefined || value === null) return !!fallback;
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : !!fallback;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return !!fallback;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
+    }
+
     _resolveGameObject(reference) {
         if (!reference) return null;
         if (reference.mesh || reference.body || reference.isBone) return reference;
@@ -62,11 +81,12 @@ export class AnimationAPI {
     setActionLoop(targetReference, actionName = '', loop = true) {
         const target = this._resolveGameObject(targetReference);
         if (!target || typeof target.setActionLoop !== 'function') return false;
+        const loopEnabled = this._coerceBoolean(loop, true);
 
         if (typeof actionName === 'boolean' && loop === true) {
             return !!target.setActionLoop('', actionName);
         }
-        return !!target.setActionLoop(actionName, !!loop);
+        return !!target.setActionLoop(actionName, loopEnabled);
     }
 
     setActionPlayback(targetReference, actionName = '', isPlaying = true) {
@@ -84,4 +104,3 @@ export class AnimationAPI {
         return !!target.setActionPlayback(actionName, !!isPlaying);
     }
 }
-

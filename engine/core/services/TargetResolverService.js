@@ -3,6 +3,88 @@ export class TargetResolverService {
         this.engine = engine;
     }
 
+    inferTargetCapability(node, fieldId, options = {}) {
+        if (options && options.capability) return String(options.capability || '');
+        if (options && options.requiredCapability) return String(options.requiredCapability || '');
+
+        const type = String(node && node.type || '');
+        const field = String(fieldId || '');
+        if (!type || !field) return '';
+
+        if (type === 'EDGE-set-camera') return field === 'target' ? 'camera' : '';
+        if (type === 'EDGE-3rd-person-camera') {
+            if (field === 'target') return 'camera';
+            if (field === 'player') return 'mesh';
+            if (field === 'relativeBy') return 'transform';
+        }
+        if (type === 'EDGE-character-controller') {
+            if (field === 'target') return 'character';
+            if (field === 'relativeBy') return 'transform';
+        }
+        if (type === 'EDGE-mouse-look') {
+            if (field === 'target') return 'transform';
+            if (field === 'camera') return 'camera';
+        }
+
+        const physicsTargetTypes = new Set([
+            'EDGE-is-ground',
+            'EDGE-set-velocity',
+            'EDGE-jump',
+            'EDGE-set-angular-velocity',
+            'EDGE-apply-impulse',
+            'EDGE-add-force'
+        ]);
+        if (physicsTargetTypes.has(type) && (field === 'target' || field === 'targetName')) {
+            return 'body';
+        }
+
+        const transformTargetTypes = new Set([
+            'EDGE-apply-movement',
+            'EDGE-move-to',
+            'EDGE-rotate',
+            'EDGE-look-at',
+            'EDGE-face-target',
+            'EDGE-set-position',
+            'EDGE-set-rotation',
+            'EDGE-set-scale',
+            'EDGE-is-moving',
+            'EDGE-motion-sensor'
+        ]);
+        if (transformTargetTypes.has(type) && (field === 'target' || field === 'targetName' || field === 'origin')) {
+            return 'transform';
+        }
+
+        const meshTargetTypes = new Set([
+            'EDGE-set-visibility',
+            'EDGE-set-active',
+            'EDGE-set-dynamics',
+            'EDGE-set-material',
+            'EDGE-set-color',
+            'EDGE-3d-text',
+            'EDGE-replace-mesh',
+            'EDGE-raycast'
+        ]);
+        if (meshTargetTypes.has(type) && (field === 'target' || field === 'targetName' || field === 'origin')) {
+            return 'mesh';
+        }
+
+        if (type === 'EDGE-play-action' && (field === 'target' || field === 'targetName')) return 'animation';
+        return '';
+    }
+
+    applyTargetCapability(reference, node, fieldId, options = {}) {
+        const capability = this.inferTargetCapability(node, fieldId, options);
+        if (!capability) return reference;
+        if (this.engine && typeof this.engine.resolveGameObjectTarget === 'function') {
+            return this.engine.resolveGameObjectTarget(reference, {
+                capability,
+                includeDescendants: options.includeDescendants !== false,
+                allowTagLookup: !!options.allowTagLookup
+            }) || reference;
+        }
+        return reference;
+    }
+
     hasInputLink(node, fieldId, index) {
         if (!node || !fieldId || !index || !index.linksByTarget) return false;
         const targetMap = index.linksByTarget.get(node.id);
@@ -12,8 +94,10 @@ export class TargetResolverService {
     hasExplicitTargetValue(targetValue) {
         if (targetValue === undefined || targetValue === null) return false;
         if (typeof targetValue === 'string') return targetValue.trim() !== '';
+        if (Array.isArray(targetValue)) return targetValue.length > 0;
         if (typeof targetValue === 'object') {
             if (!targetValue) return false;
+            if (targetValue.isBone || targetValue.isObject3D || typeof targetValue.getWorldPosition === 'function') return true;
             if (targetValue.uuid) return true;
             if (targetValue.name && typeof targetValue.name === 'string') return targetValue.name.trim() !== '';
             if (targetValue.mesh || targetValue.body) return true;
@@ -39,6 +123,17 @@ export class TargetResolverService {
             return fallbackTarget;
         }
 
+        if (Array.isArray(targetName)) {
+            for (let i = 0; i < targetName.length; i++) {
+                const resolved = this.resolveTarget(targetName[i], {
+                    ...options,
+                    fallbackTarget: null
+                });
+                if (resolved) return resolved;
+            }
+            return fallbackTarget;
+        }
+
         if (typeof targetName === 'string') {
             const trimmed = targetName.trim();
             if (!trimmed) return fallbackTarget;
@@ -51,7 +146,12 @@ export class TargetResolverService {
 
         if (typeof targetName === 'object') {
             if (!targetName) return fallbackTarget;
+            const capability = String(options.capability || options.requiredCapability || '').trim().toLowerCase();
+            const wantsDirectTransform = capability === 'transform' || capability === 'object3d';
             if (targetName.isBone) return targetName;
+            if (wantsDirectTransform && (targetName.isObject3D || typeof targetName.getWorldPosition === 'function')) {
+                return targetName;
+            }
             if (targetName.userData && targetName.userData.gameObject) {
                 return targetName.userData.gameObject;
             }
@@ -81,19 +181,22 @@ export class TargetResolverService {
 
     resolveTargetFromInput(node, fieldId, targetValue, index, options = {}) {
         const fallbackToSelfWhenUnset = options.fallbackToSelfWhenUnset !== false;
+        const capability = this.inferTargetCapability(node, fieldId, options);
         const fallbackTarget = Object.prototype.hasOwnProperty.call(options, 'fallbackTarget')
             ? options.fallbackTarget
             : null;
         const hasLink = this.hasInputLink(node, fieldId, index);
         const hasExplicitTarget = this.hasExplicitTargetValue(targetValue);
         const allowSelfFallback = !!fallbackToSelfWhenUnset && !hasLink && !hasExplicitTarget;
-        const resolved = this.resolveTarget(targetValue, {
+        const rawResolved = this.resolveTarget(targetValue, {
             fallbackTarget: allowSelfFallback ? fallbackTarget : null,
             selfTarget: options.selfTarget,
             selfToken: options.selfToken || '[Self]',
             cameraToken: options.cameraToken || '@camera',
-            cameraTargetFactory: options.cameraTargetFactory
+            cameraTargetFactory: options.cameraTargetFactory,
+            capability
         });
+        const resolved = this.applyTargetCapability(rawResolved || targetValue, node, fieldId, { ...options, capability }) || rawResolved;
 
         const hint = typeof targetValue === 'string' && targetValue.trim()
             ? targetValue.trim()

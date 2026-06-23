@@ -8,12 +8,13 @@
     getWidgetLocalRect,
     getWidgetLocalRectFromOffsetXY,
     getWidgetOffsetXY,
+    normalizeGUIScaleMode,
     normalizeWidgetAnchor,
     normalizeWidgetPivot,
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=32';
+} from '../../shared/GUIAsset.js?v=36';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
@@ -157,6 +158,21 @@ class ProjectGUIEditor {
             width: Number(this.asset.metadata.viewportWidth) || 1280,
             height: Number(this.asset.metadata.viewportHeight) || 720
         };
+    }
+
+    getViewportScaleMode() {
+        return normalizeGUIScaleMode(this.asset?.metadata?.viewportScaleMode, 'constant-pixel-size');
+    }
+
+    setViewportScaleMode(mode, markDirty = true) {
+        const nextMode = normalizeGUIScaleMode(mode, 'constant-pixel-size');
+        if (!this.asset.metadata || typeof this.asset.metadata !== 'object') {
+            this.asset.metadata = {};
+        }
+        if (this.getViewportScaleMode() === nextMode) return false;
+        this.asset.metadata.viewportScaleMode = nextMode;
+        if (markDirty) this.markDirty();
+        return true;
     }
 
     getSortedInterfaces() {

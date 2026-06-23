@@ -33,6 +33,8 @@ export class CreateObjectCommand {
             obj = this.engine.createCamera(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'Speaker') {
             obj = this.engine.createSpeaker(this.objectName, this.createdObjectUUID, parent);
+        } else if (this.type === 'Text3D') {
+            obj = this.engine.createText3D(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'GlobalLight' || this.type === 'DirectionalLight') {
             obj = this.engine.createDirectionalLight(this.objectName, this.createdObjectUUID, parent);
         } else if (this.type === 'PointLight') {
@@ -196,6 +198,8 @@ export class DeleteObjectCommand {
                 obj = this.engine.createCamera(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'Speaker') {
                 obj = this.engine.createSpeaker(this.serializedObject.name, this.serializedObject.uuid);
+            } else if (this.serializedObject.type === 'Text3D') {
+                obj = this.engine.createText3D(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'GlobalLight' || this.serializedObject.type === 'DirectionalLight') {
                 obj = this.engine.createDirectionalLight(this.serializedObject.name, this.serializedObject.uuid);
             } else if (this.serializedObject.type === 'PointLight') {
@@ -210,6 +214,10 @@ export class DeleteObjectCommand {
                 obj = this.engine.createEmpty(this.serializedObject.name, this.serializedObject.uuid);
             } else {
                 obj = this.engine.createGameObject(this.serializedObject.name, this.serializedObject.uuid);
+            }
+
+            if (obj && this.serializedObject.type === 'Text3D' && typeof obj.fromJSON === 'function') {
+                obj.fromJSON(this.serializedObject);
             }
 
             // Restore Transform

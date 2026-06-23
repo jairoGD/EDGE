@@ -9,6 +9,9 @@ export class ObjectQueryNodeExecutionService {
     }
 
     _getGameObjects() {
+        if (this.engine && typeof this.engine.getAllGameObjects === 'function') {
+            return this.engine.getAllGameObjects();
+        }
         return Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
     }
 
@@ -33,6 +36,50 @@ export class ObjectQueryNodeExecutionService {
         const dz = az - bz;
         if (is2D) return Math.sqrt((dx * dx) + (dz * dz));
         return Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    }
+
+    _getTargetLinearSpeed(target) {
+        if (!target || !target.body || typeof target.body.linvel !== 'function') return null;
+        const velocity = target.body.linvel();
+        const vx = Number(velocity && velocity.x) || 0;
+        const vy = Number(velocity && velocity.y) || 0;
+        const vz = Number(velocity && velocity.z) || 0;
+        return Math.sqrt((vx * vx) + (vy * vy) + (vz * vz));
+    }
+
+    _isTargetMovingByTransform(target, node, runtime = {}, speedThreshold = 0.01) {
+        if (!target || !runtime || typeof runtime.getWorldPositionVector !== 'function') return false;
+
+        const worldPos = runtime.getWorldPositionVector(target);
+        if (!worldPos) return false;
+
+        const data = this._ensureNodeData(node);
+        const px = Number(worldPos.x) || 0;
+        const py = Number(worldPos.y) || 0;
+        const pz = Number(worldPos.z) || 0;
+
+        const previous = data.__isMovingPrevPos || null;
+        data.__isMovingPrevPos = { x: px, y: py, z: pz };
+
+        if (!previous) return false;
+
+        const dx = px - (Number(previous.x) || 0);
+        const dy = py - (Number(previous.y) || 0);
+        const dz = pz - (Number(previous.z) || 0);
+        const distance = Math.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+
+        const dtRaw = runtime && typeof runtime.getDeltaTime === 'function'
+            ? Number(runtime.getDeltaTime())
+            : 0;
+        const dt = Number.isFinite(dtRaw) && dtRaw > 0 ? dtRaw : (1 / 60);
+        const minDistance = Math.max(0, Number(speedThreshold) || 0) * dt;
+        return distance >= minDistance;
+    }
+
+    _isTargetMoving(target, node, runtime = {}, speedThreshold = 0.01) {
+        const linearSpeed = this._getTargetLinearSpeed(target);
+        if (linearSpeed !== null) return linearSpeed >= speedThreshold;
+        return this._isTargetMovingByTransform(target, node, runtime, speedThreshold);
     }
 
     _findBone(object3d, boneName) {
@@ -225,7 +272,15 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-motion-sensor') {
             const targetName = runtime.resolveData(node, 'target');
-            const axis = runtime.resolveData(node, 'axis') || 'All axis';
+            const legacyAxis = String(runtime.resolveData(node, 'axis') || 'All axis').trim();
+            const boolOrFallback = (value, fallback) => (value === undefined || value === null) ? !!fallback : !!value;
+            const dirAny = boolOrFallback(runtime.resolveData(node, 'dirAny'), legacyAxis === 'All axis');
+            const dirPosX = boolOrFallback(runtime.resolveData(node, 'dirPosX'), legacyAxis === '+X axis');
+            const dirNegX = boolOrFallback(runtime.resolveData(node, 'dirNegX'), legacyAxis === '-X axis');
+            const dirPosY = boolOrFallback(runtime.resolveData(node, 'dirPosY'), legacyAxis === '+Y axis');
+            const dirNegY = boolOrFallback(runtime.resolveData(node, 'dirNegY'), legacyAxis === '-Y axis');
+            const dirPosZ = boolOrFallback(runtime.resolveData(node, 'dirPosZ'), legacyAxis === '+Z axis');
+            const dirNegZ = boolOrFallback(runtime.resolveData(node, 'dirNegZ'), legacyAxis === '-Z axis');
             const threshold = parseFloat(runtime.resolveData(node, 'threshold')) || 0.1;
             const target = runtime.resolveTargetFromInput(node, 'target', targetName, true);
 
@@ -235,15 +290,25 @@ export class ObjectQueryNodeExecutionService {
                 const vx = Number(vel && vel.x) || 0;
                 const vy = Number(vel && vel.y) || 0;
                 const vz = Number(vel && vel.z) || 0;
-                switch (axis) {
-                    case 'All axis': isMoving = Math.sqrt((vx * vx) + (vy * vy) + (vz * vz)) >= threshold; break;
-                    case '+X axis': isMoving = vx >= threshold; break;
-                    case '-X axis': isMoving = vx <= -threshold; break;
-                    case '+Y axis': isMoving = vy >= threshold; break;
-                    case '-Y axis': isMoving = vy <= -threshold; break;
-                    case '+Z axis': isMoving = vz >= threshold; break;
-                    case '-Z axis': isMoving = vz <= -threshold; break;
-                }
+                const safeThreshold = Math.max(0, Number(threshold) || 0.1);
+                const selectedCount =
+                    (dirAny ? 1 : 0) +
+                    (dirPosX ? 1 : 0) +
+                    (dirNegX ? 1 : 0) +
+                    (dirPosY ? 1 : 0) +
+                    (dirNegY ? 1 : 0) +
+                    (dirPosZ ? 1 : 0) +
+                    (dirNegZ ? 1 : 0);
+                const useAny = dirAny || selectedCount === 0;
+                const speed = Math.sqrt((vx * vx) + (vy * vy) + (vz * vz));
+                isMoving =
+                    (useAny && speed >= safeThreshold) ||
+                    (dirPosX && vx >= safeThreshold) ||
+                    (dirNegX && vx <= -safeThreshold) ||
+                    (dirPosY && vy >= safeThreshold) ||
+                    (dirNegY && vy <= -safeThreshold) ||
+                    (dirPosZ && vz >= safeThreshold) ||
+                    (dirNegZ && vz <= -safeThreshold);
             }
 
             const data = this._ensureNodeData(node);
@@ -251,12 +316,11 @@ export class ObjectQueryNodeExecutionService {
             return { handled: true, stop: false };
         }
 
-        if (node.type === 'EDGE-get-2d-current-frame') {
-            const materialName = runtime.resolveData(node, 'materialName');
-            const animationName = runtime.resolveData(node, 'animationName');
-            const ownerObject = runtime.resolve2DAnimationOwner(node);
+        if (node.type === 'EDGE-is-moving') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const data = this._ensureNodeData(node);
-            data.frame = runtime.read2DAnimationCurrentFrame(materialName, animationName, 0, ownerObject);
+            data.output = this._isTargetMoving(target, node, runtime, 0.01);
             return { handled: true, stop: false };
         }
 
@@ -311,6 +375,14 @@ export class ObjectQueryNodeExecutionService {
             if (target && Array.isArray(target.vars)) {
                 const entry = target.vars.find((variable) => variable && variable.name === varName);
                 value = entry ? entry.value : 0;
+                if (entry && typeof runtime.registerVariableValueOwner === 'function') {
+                    runtime.registerVariableValueOwner(value, {
+                        scope: 'object',
+                        varName,
+                        variable: entry,
+                        target
+                    });
+                }
             }
             const data = this._ensureNodeData(node);
             data.value = value;

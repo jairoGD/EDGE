@@ -166,9 +166,27 @@ export class CharacterAPI {
     }
 
     thirdPersonCamera(cameraReference, playerReference, options = {}) {
-        const camGo = this._resolveTarget(cameraReference);
+        const rawCamGo = this._resolveTarget(cameraReference) || cameraReference;
+        const camGo = this.engine && typeof this.engine.resolveCameraGameObject === 'function'
+            ? (this.engine.resolveCameraGameObject(rawCamGo) || rawCamGo)
+            : rawCamGo;
         const playerGo = this._resolveTarget(playerReference);
         if (!camGo || !playerGo || !camGo.mesh || !playerGo.mesh) return false;
+
+        if (this.engine && typeof this.engine.setActiveCamera === 'function') {
+            const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
+            const controlId = String(options && (options.controlId || options.controllerId) || 'script:thirdPersonCamera');
+            const canAutoActivate = typeof this.engine.canCameraControllerAutoActivate === 'function'
+                ? this.engine.canCameraControllerAutoActivate(controlId, camGo)
+                : true;
+            if (cameraObject && this.engine.camera !== cameraObject && canAutoActivate) {
+                this.engine.setActiveCamera(camGo, {
+                    source: 'camera-controller',
+                    controlId,
+                    explicit: false
+                });
+            }
+        }
 
         const opts = options && typeof options === 'object' ? options : {};
         const yOffsetRaw = Number(opts.yOffset);
@@ -238,7 +256,9 @@ export class CharacterAPI {
                 baseDir.divideScalar(baseDistance);
 
                 const collidableMeshes = [];
-                const allObjects = Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+                const allObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
+                    ? this.engine.getAllGameObjects()
+                    : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : []);
                 for (let i = 0; i < allObjects.length; i++) {
                     const go = allObjects[i];
                     if (!go || go === camGo || go === playerGo || !go.mesh || !Array.isArray(go.tags)) continue;

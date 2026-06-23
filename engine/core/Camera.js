@@ -543,8 +543,28 @@ export class Camera {
         const data = this.toJSON();
         delete data.uuid;
         delete data.parentUUID;
+
+        const serializeChildForPrefab = (child) => {
+            if (!child) return null;
+            if (typeof child.toPrefabJSON === 'function') return child.toPrefabJSON();
+            if (typeof child.toJSON === 'function') {
+                const childData = child.toJSON();
+                delete childData.uuid;
+                delete childData.parentUUID;
+                if (Array.isArray(child.children) && child.children.length > 0) {
+                    childData.children = child.children
+                        .map(serializeChildForPrefab)
+                        .filter(Boolean);
+                }
+                return childData;
+            }
+            return null;
+        };
+
         if (this.children.length > 0) {
-            data.children = this.children.map(child => child.toPrefabJSON());
+            data.children = this.children
+                .map(serializeChildForPrefab)
+                .filter(Boolean);
         }
         return data;
     }

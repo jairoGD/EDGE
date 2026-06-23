@@ -18,16 +18,17 @@ import { DirectionalLight } from './DirectionalLight.js?v=105';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
 import { PointLight } from './PointLight.js?v=104';
 import { SpotLight } from './SpotLight.js?v=105';
-import { ParticleEmitter } from './ParticleEmitter.js?v=9';
+import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=5'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=14'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
-import { LogicRunner } from './LogicRunner.js?v=198';
-import { AssetPreloader } from './AssetPreloader.js?v=3';
-import { GUIManager } from './GUIManager.js?v=59';
+import { Text3D } from './Text3D.js?v=7';
+import { LogicRunner } from './LogicRunner.js?v=223';
+import { AssetPreloader } from './AssetPreloader.js?v=4';
+import { GUIManager } from './GUIManager.js?v=73';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
@@ -42,15 +43,197 @@ import {
     normalizeScenePostProcessEntry
 } from './postprocess/PostProcessRegistry.js';
 import {
-    MAX_LAYER_RAMP_COLOR_COUNT,
-    flattenTextureLayerTree,
-    normalizeTextureLayerTree,
-    textureLayerPathToString
-} from '../shared/TextureLayerTree.js?v=1';
+    applyShaderGraphMaterialState,
+    clearMaterialShaderGraphGpuBackend,
+    clearMaterialShaderGraphRuntimeUserData,
+    createMaterialShaderGraphFromTexturePaths,
+    getMaterialShaderGraphOpticsCaptureSettings,
+    getMaterialShaderGraphNativeTexturePaths,
+    updateMaterialShaderGraphCameraDataUniforms,
+    updateMaterialShaderGraphObjectInfoUniforms,
+    updateMaterialShaderGraphOpticsUniforms,
+    updateMaterialShaderGraphTimeUniforms,
+    updateMaterialShaderGraphVideoTextures,
+    updateMaterialShaderGraphVectorTransformUniforms,
+    updateMaterialShaderGraphZDepthUniforms,
+    updateMaterialShaderGraphVariableUniforms,
+    shouldRefreshMaterialShaderGraphGpuBackend,
+} from '../shared/MaterialShaderGraph.js?v=28';
 
 const GIZMO_LAYER = 1;
 
 const DEFAULT_POST_PROCESS_CONFIG = createDefaultPostProcessConfig();
+const MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS = [
+    'layerUniforms',
+    '_compiledLayerShader',
+    '_runtimeTextureLayerEntries',
+    '_runtimeTextureLayers',
+    '_runtimeLayerPathToIndex',
+    '_runtimeTextureFolderEntries',
+    '_runtimeTextureFolders',
+    '_runtimeFolderPathToIndex',
+    '_layerTextureCache',
+    '_textureLayerTreeInitialized',
+    '_layerAnimationConfigs',
+    '_layerAnimationRuntime',
+    '_layerMotionConfigs',
+    '_layerMotionRuntime',
+    '_hasAnimatedTextureLayers',
+    '_hasDepthFactorLayerSource',
+    '_baseRenderState',
+    '_basePolygonOffsetState',
+    '_layerCount',
+    '_layerVersion',
+    '_layerSceneColorCaptureMaterial',
+    '_layerSceneColorCaptureMaterialSignature',
+    '_isLitPatched',
+    'textureLayers',
+    'layerTransparencyMode',
+    'importedTextureLayers',
+    'importedTextureLayersVersion'
+];
+
+function clearSerializedMaterialRuntimeUserData(target) {
+    const userData = target && target.userData ? target.userData : target;
+    if (!userData || typeof userData !== 'object') return false;
+    let changed = false;
+    MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(userData, key)) {
+            delete userData[key];
+            changed = true;
+        }
+    });
+    return changed;
+}
+
+function flattenLegacyTextureLayerNodes(nodes, out = []) {
+    if (!Array.isArray(nodes)) return out;
+    nodes.forEach((node) => {
+        if (!node || typeof node !== 'object') return;
+        out.push(node);
+        if (Array.isArray(node.children) && node.children.length > 0) {
+            flattenLegacyTextureLayerNodes(node.children, out);
+        }
+    });
+    return out;
+}
+
+function flattenTextureLayerTree(nodes, options = {}, out = [], parentPathArray = []) {
+    if (!Array.isArray(nodes)) return out;
+    const includeFolders = options.includeFolders !== false;
+    const includeLayers = options.includeLayers !== false;
+    const includeCollapsedChildren = options.includeCollapsedChildren === true;
+
+    nodes.forEach((node, index) => {
+        if (!node || typeof node !== 'object') return;
+        const pathArray = [...parentPathArray, index];
+        const path = pathArray.join('.');
+        const isFolder = !!(node.isFolder || Array.isArray(node.children));
+        if ((isFolder && includeFolders) || (!isFolder && includeLayers)) {
+            out.push({
+                node,
+                path,
+                pathArray,
+                parentPath: parentPathArray.join('.'),
+                parentPathArray: [...parentPathArray],
+                depth: parentPathArray.length,
+                isFolder
+            });
+        }
+        const children = Array.isArray(node.children) ? node.children : [];
+        const isCollapsed = node.collapsed === true;
+        if (children.length > 0 && (!isCollapsed || includeCollapsedChildren)) {
+            flattenTextureLayerTree(children, options, out, pathArray);
+        }
+    });
+
+    return out;
+}
+
+function extractLegacyTextureLayerStandardTexturePaths(layerTree = []) {
+    const paths = {};
+    const flatLayers = flattenLegacyTextureLayerNodes(layerTree, []);
+    for (let index = 0; index < flatLayers.length; index += 1) {
+        const layer = flatLayers[index];
+        if (!layer || layer.isFolder || Array.isArray(layer.children)) continue;
+
+        const path = String(layer.path || layer.texturePath || '').replace(/\\/g, '/').trim();
+        if (!path) continue;
+
+        const blendMode = Number(layer.blendMode);
+        const layerName = String(layer.name || '').trim().toLowerCase();
+
+        if (!paths.map && (!Number.isFinite(blendMode) || blendMode === 0 || blendMode === 1 || blendMode === 2 || blendMode === 3)) {
+            paths.map = path;
+        }
+        if (!paths.normalMap && blendMode === 5) {
+            paths.normalMap = path;
+        }
+        if (!paths.alphaMap && blendMode === 4) {
+            paths.alphaMap = path;
+        }
+        if (!paths.emissiveMap && layerName === 'emissive') {
+            paths.emissiveMap = path;
+        }
+        if (!paths.roughnessMap && layerName.includes('roughness')) {
+            paths.roughnessMap = path;
+        }
+        if (!paths.metalnessMap && layerName.includes('metal')) {
+            paths.metalnessMap = path;
+        }
+        if (!paths.aoMap && (layerName === 'ao' || layerName.includes('ambient occlusion'))) {
+            paths.aoMap = path;
+        }
+    }
+    return paths;
+}
+
+function clearLegacyTextureLayerUserData(userData) {
+    if (!userData || typeof userData !== 'object') return false;
+    let changed = false;
+    [
+        'layerUniforms',
+        '_compiledLayerShader',
+        'textureLayers',
+        'textureLayerTree',
+        'layerTransparencyMode',
+        '_textureLayerTreeInitialized',
+        '_runtimeTextureLayerEntries',
+        '_runtimeTextureLayers',
+        '_runtimeLayerPathToIndex',
+        '_runtimeTextureFolderEntries',
+        '_runtimeTextureFolders',
+        '_runtimeFolderPathToIndex',
+        '_layerTextureCache',
+        '_layerAnimationConfigs',
+        '_layerAnimationRuntime',
+        '_layerMotionConfigs',
+        '_layerMotionRuntime',
+        '_hasAnimatedTextureLayers',
+        '_hasLocalAnimatedTextureLayers',
+        '_hasDepthFactorLayerSource',
+        '_hasOpticsSceneCapture',
+        '_hasOpticsRefraction',
+        '_hasVertexPaintLayerSource',
+        '_baseVertexColors',
+        '_baseRenderState',
+        '_basePolygonOffsetState',
+        '_layerCount',
+        '_layerVersion',
+        '_layerSignature',
+        '_layerSceneColorCaptureMaterial',
+        '_layerSceneColorCaptureMaterialSignature',
+        '_isLitPatched',
+        'importedTextureLayers',
+        'importedTextureLayersVersion'
+    ].forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(userData, key)) {
+            delete userData[key];
+            changed = true;
+        }
+    });
+    return changed;
+}
 
 export class Engine {
     constructor(canvas, isEditorMode = false, options = {}) {
@@ -87,10 +270,13 @@ export class Engine {
 
         this._editorPointerWindowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this._editorPointerPageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
+        this._editorPointerWasLocked = false;
+        this._editorOutlinerRefreshPending = false;
         this._boundEditorPointerDown = this._handleEditorPointerDown.bind(this);
         this._boundEditorPointerFocus = this._handleEditorPointerFocus.bind(this);
         this._boundEditorPointerBlur = this._handleEditorPointerBlur.bind(this);
         this._boundEditorPointerVisibilityChange = this._handleEditorPointerVisibilityChange.bind(this);
+        this._boundEditorPointerLockChange = this._handleEditorPointerLockChange.bind(this);
         this._boundHandleFullscreenChange = this._handleFullscreenChange.bind(this);
 
         // Modules
@@ -112,6 +298,8 @@ export class Engine {
         this.pendingLogicGroupLibraryLoad = null;
         this.assetCache = new Map(); // Cache for GLTF/FBX/OBJ
         this.materialCache = new Map(); // Cache for .mat files
+        this.managedTextureVersionByPath = new Map(); // Absolute texture path -> monotonically increasing cache-buster
+        this.managedTextureAssetCache = new Map(); // Stable managed texture cache for editor/runtime material graph updates
         this.pendingMaterials = new Map(); // Race Condition Fix: Track in-progress material loads
         this.pendingLoads = new Map(); // Track in-progress loads
         this.activeMeshOperations = new Set(); // Track active promises
@@ -119,11 +307,37 @@ export class Engine {
         this._expandPrefabsPromise = null; // Avoid concurrent prefab expansion runs
         this.logicRunner = new LogicRunner(this);
         this.preloader = new AssetPreloader(this);
+        this._activeCameraSwitchSerial = 0;
+        this._activeCameraSwitchInfo = {
+            serial: 0,
+            source: 'engine-default',
+            controlId: '',
+            explicit: false,
+            time: 0
+        };
         this.prefabRuntimeReady = new Set(); // Prefab path -> runtime assets warmed (scripts + models + nested refs)
         this.pendingPrefabRuntimeReady = new Map(); // Prefab path -> Promise
+        this.prefabRenderReady = new Set(); // Prefab path -> render-ready for hitch/flick-safe spawn reveal
+        this.pendingPrefabRenderReady = new Map(); // Prefab path -> Promise
+        this.prefabSpawnMetrics = new Map(); // Prefab path -> lightweight runtime telemetry
+        this.prefabSpawnUsageCount = new Map(); // Prefab path -> runtime spawn frequency
+        this.debugSpawnPrefabProfile = false;
+        this.spawnPrefabWarmupConfig = {
+            enabled: true,
+            instancesPerPrefab: 1,
+            maxPrefabs: 16,
+            maxMillisPerTick: 4,
+            tickDelayMs: 0,
+            warmupOnPrefabChange: true
+        };
+        this.debugSpawnPrefabWarmup = false;
+        this._spawnPrefabWarmupTask = null;
+        this._spawnPrefabWarmupRunId = 0;
+        this._spawnPrefabWarmupQueuePromise = Promise.resolve();
         this.directionalShadowOptimizer = new DirectionalShadowOptimizer(this);
         this.globalLogicHost = this._createGlobalLogicHost();
         this.globalLogicRuntime = null;
+        this.widgetLogicRuntimeByKey = new Map();
         this._globalLogicPath = '';
         this._displayMode = 'windowed';
         this._savedWindowedBounds = null;
@@ -147,6 +361,18 @@ export class Engine {
         this._faceOrientationShadowWorldQuaternion = new THREE.Quaternion().setFromEuler(
             new THREE.Euler(-Math.PI * 0.5, 0, 0, 'XYZ')
         );
+        this._shrinkwrapRaycaster = new THREE.Raycaster();
+        this._shrinkwrapRayDirection = new THREE.Vector3(0, -1, 0);
+        this._shrinkwrapRayOrigin = new THREE.Vector3();
+        this._shrinkwrapRayWorldVertex = new THREE.Vector3();
+        this._shrinkwrapRayTargetWorld = new THREE.Vector3();
+        this._shrinkwrapRayTargetLocal = new THREE.Vector3();
+        this._shrinkwrapRayLocalVertex = new THREE.Vector3();
+        this._shrinkwrapHitNormalWorld = new THREE.Vector3(0, 1, 0);
+        this._shrinkwrapHitNormalMatrix = new THREE.Matrix3();
+        this._shrinkwrapIntersections = [];
+        this._shrinkwrapRaycastCandidateCache = [];
+        this._shrinkwrapRaycastCandidateCacheTime = -1;
 
 
         // API Registration
@@ -296,6 +522,7 @@ export class Engine {
         this.cacheBuster = Date.now();
         this.materialCache = new Map(); // Path -> Material
         this.assetCache = new Map();    // Path -> Loaded Asset (FBX/GLTF)
+        this.managedTextureAssetCache = this.managedTextureAssetCache || new Map(); // Path/options -> Texture
         this.pendingLoads = new Map();  // Path -> Promise (deduplication)
         this.pendingMaterials = new Map(); // Path -> Promise (material deduplication)
         this.materialDiscoveryCache = new Map(); // Path -> { slots, names } for .model slot discovery
@@ -326,7 +553,9 @@ export class Engine {
             window.addEventListener('pointerdown', this._boundEditorPointerDown, true);
             window.addEventListener('focus', this._boundEditorPointerFocus);
             window.addEventListener('blur', this._boundEditorPointerBlur);
+            document.addEventListener('pointerlockchange', this._boundEditorPointerLockChange);
             document.addEventListener('visibilitychange', this._boundEditorPointerVisibilityChange);
+            this._editorPointerWasLocked = document.pointerLockElement === this.canvas;
             this._syncEditorPointerLockState();
         }
 
@@ -361,15 +590,287 @@ export class Engine {
         return /\.gif(?:$|[?#])/i.test(normalizedPath);
     }
 
+    isManagedVideoTexturePath(path) {
+        const normalizedPath = String(path || '').trim();
+        if (!normalizedPath) return false;
+        return /\.(mp4|webm|ogv|ogg|m4v|mov)(?:$|[?#])/i.test(normalizedPath);
+    }
+
+    _getManagedTextureVersionByAbsolutePath(absolutePath) {
+        if (!absolutePath || !this.managedTextureVersionByPath) return 0;
+        const key = String(absolutePath || '').replace(/\\/g, '/');
+        const value = Number(this.managedTextureVersionByPath.get(key));
+        return Number.isFinite(value) ? value : 0;
+    }
+
+    setManagedTextureAssetVersion(path, version = Date.now()) {
+        if (!path || !this.managedTextureVersionByPath) return 0;
+        const absolutePath = String(this.absolutizePath(path) || path).replace(/\\/g, '/');
+        if (!absolutePath) return 0;
+
+        const numeric = Number(version);
+        const nextValue = Number.isFinite(numeric)
+            ? Math.max(1, Math.floor(numeric))
+            : Math.max(1, Date.now());
+
+        this.managedTextureVersionByPath.set(absolutePath, nextValue);
+        this._invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath);
+        return nextValue;
+    }
+
+    _getManagedTextureCacheKey(absolutePath, options = {}) {
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return '';
+        const version = this._getManagedTextureVersionByAbsolutePath(normalizedAbsolutePath);
+        const flipY = options.flipY === true ? 1 : 0;
+        const repeatWrapping = options.repeatWrapping === true ? 1 : 0;
+        const mipmaps = this.useMipmaps ? 1 : 0;
+        const role = String(options.textureRole || options.role || options.mapProp || '').trim();
+        const mediaType = String(options.mediaType || (this.isManagedVideoTexturePath(normalizedAbsolutePath) ? 'video' : 'image')).trim();
+        const autoplay = options.autoplay === true ? 1 : 0;
+        const loop = options.loop === false ? 0 : 1;
+        const mediaScope = String(options.mediaScope || options.shaderGraphNodeId || '').trim();
+        return `${normalizedAbsolutePath}|v=${version}|flipY=${flipY}|repeat=${repeatWrapping}|mip=${mipmaps}|role=${role}|media=${mediaType}|autoplay=${autoplay}|loop=${loop}|scope=${mediaScope}`;
+    }
+
+    _invalidateManagedTextureAssetCacheForAbsolutePath(absolutePath) {
+        if (!this.managedTextureAssetCache || this.managedTextureAssetCache.size === 0) return 0;
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return 0;
+        let removed = 0;
+        this.managedTextureAssetCache.forEach((texture, key) => {
+            if (!String(key).startsWith(`${normalizedAbsolutePath}|`)) return;
+            this.managedTextureAssetCache.delete(key);
+            removed += 1;
+        });
+        return removed;
+    }
+
+    _buildManagedTextureRequestUrl(absolutePath) {
+        const normalizedAbsolutePath = String(absolutePath || '').replace(/\\/g, '/').trim();
+        if (!normalizedAbsolutePath) return '';
+
+        const version = this._getManagedTextureVersionByAbsolutePath(normalizedAbsolutePath);
+        const baseUrl = `/fs/read?path=${encodeURIComponent(normalizedAbsolutePath)}`;
+        return version > 0 ? `${baseUrl}&v=${version}` : baseUrl;
+    }
+
+    _configureManagedVideoElement(video, options = {}) {
+        if (!video) return;
+        video.preload = 'auto';
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        video.defaultMuted = true;
+        if ('volume' in video) video.volume = 0;
+        video.loop = options.loop !== false;
+        video.autoplay = options.autoplay === true;
+        video.playsInline = true;
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.setAttribute('muted', '');
+    }
+
+    _ensureManagedVideoPlayback(video, options = {}) {
+        if (!video || options.autoplay !== true || typeof video.play !== 'function') return;
+        this._configureManagedVideoElement(video, options);
+
+        const attemptPlay = () => {
+            try {
+                const playPromise = video.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {});
+                }
+            } catch (_error) {}
+        };
+
+        attemptPlay();
+
+        if (video.__shaderGraphPlaybackRetryTimer) {
+            clearTimeout(video.__shaderGraphPlaybackRetryTimer);
+            video.__shaderGraphPlaybackRetryTimer = null;
+        }
+
+        let attempts = 0;
+        const scheduleRetry = () => {
+            if (!video.paused) return;
+            if (attempts >= 24) return;
+            attempts += 1;
+            video.__shaderGraphPlaybackRetryTimer = setTimeout(() => {
+                video.__shaderGraphPlaybackRetryTimer = null;
+                attemptPlay();
+                scheduleRetry();
+            }, 125);
+        };
+
+        const retryOnReady = () => {
+            if (video.paused) attemptPlay();
+        };
+
+        video.addEventListener('loadedmetadata', retryOnReady, { once: true });
+        video.addEventListener('loadeddata', retryOnReady, { once: true });
+        video.addEventListener('canplay', retryOnReady, { once: true });
+        video.addEventListener('canplaythrough', retryOnReady, { once: true });
+        scheduleRetry();
+    }
+
+    _createManagedVideoTextureAsset(normalizedPath, absPath, cacheKey, options = {}, notifyTextureLoaded = null) {
+        if (typeof document === 'undefined') {
+            return null;
+        }
+
+        const requestUrl = this._buildManagedTextureRequestUrl(absPath);
+        const video = document.createElement('video');
+        this._configureManagedVideoElement(video, options);
+        video.src = requestUrl;
+
+        const createTexture = () => {
+            if (typeof THREE.VideoTexture === 'function') {
+                return new THREE.VideoTexture(video);
+            }
+            if (typeof THREE.CanvasTexture === 'function') {
+                const fallbackCanvas = document.createElement('canvas');
+                fallbackCanvas.width = 1;
+                fallbackCanvas.height = 1;
+                return new THREE.CanvasTexture(fallbackCanvas);
+            }
+            return null;
+        };
+
+        const tex = createTexture();
+        if (!tex) return null;
+
+        tex.name = normalizedPath.split('/').pop();
+        tex.flipY = options.flipY === true;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        if ('colorSpace' in tex && THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+        if ('encoding' in tex && THREE.sRGBEncoding !== undefined) tex.encoding = THREE.sRGBEncoding;
+
+        if (options.repeatWrapping === true) {
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
+        }
+
+        tex.userData = tex.userData || {};
+        tex.userData.isAnimatedGif = false;
+        tex.userData.isManagedVideoTexture = true;
+        tex.userData.sourcePath = normalizedPath;
+        tex.userData.managedTextureCacheKey = cacheKey;
+        tex.userData.shaderGraphNodeId = String(options.shaderGraphNodeId || '');
+        tex.userData.shaderGraphVideoAutoplay = options.autoplay === true;
+        tex.userData.shaderGraphVideoLoop = options.loop !== false;
+        tex.userData.shaderGraphMediaScope = String(options.mediaScope || '');
+        tex.userData.sourceVideo = video;
+        tex.userData.forceVideoRedraw = true;
+        tex.userData.lastDrawnVideoTime = Number.NaN;
+
+        const canvas = tex.image && typeof tex.image.getContext === 'function' ? tex.image : null;
+        const context = canvas && typeof canvas.getContext === 'function'
+            ? canvas.getContext('2d', { alpha: true, willReadFrequently: false })
+            : null;
+        const resizeCanvasToVideo = () => {
+            if (!canvas) return false;
+            const width = Math.max(1, Math.floor(Number(video.videoWidth) || 0));
+            const height = Math.max(1, Math.floor(Number(video.videoHeight) || 0));
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
+            return true;
+        };
+        const redrawVideoFrame = () => {
+            if (!canvas || !context) return false;
+            if (!resizeCanvasToVideo()) return false;
+            const width = Math.max(1, Math.floor(Number(video.videoWidth) || canvas.width || 0));
+            const height = Math.max(1, Math.floor(Number(video.videoHeight) || canvas.height || 0));
+            if (width <= 0 || height <= 0) return false;
+            try {
+                context.clearRect(0, 0, width, height);
+                context.drawImage(video, 0, 0, width, height);
+            } catch (_error) {
+                return false;
+            }
+            tex.userData.lastDrawnVideoTime = Number(video.currentTime);
+            tex.needsUpdate = true;
+            return true;
+        };
+        tex.userData.videoCanvas = canvas;
+        tex.userData.videoCanvasContext = context;
+        tex.userData.redrawVideoFrame = redrawVideoFrame;
+
+        const finishLoad = () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+            tex.needsUpdate = true;
+            if (typeof notifyTextureLoaded === 'function') notifyTextureLoaded(tex);
+            this._ensureManagedVideoPlayback(video, options);
+        };
+
+        video.addEventListener('loadedmetadata', () => {
+            resizeCanvasToVideo();
+            tex.userData.forceVideoRedraw = true;
+        }, { once: true });
+        video.addEventListener('loadeddata', finishLoad, { once: true });
+        video.addEventListener('canplay', finishLoad, { once: true });
+        video.addEventListener('seeked', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('timeupdate', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('playing', () => {
+            tex.userData.forceVideoRedraw = true;
+            redrawVideoFrame();
+        });
+        video.addEventListener('loadedmetadata', () => {
+            this._ensureManagedVideoPlayback(video, options);
+        }, { once: true });
+        try {
+            video.load();
+        } catch (_error) {}
+        this._ensureManagedVideoPlayback(video, options);
+
+        if (cacheKey && this.managedTextureAssetCache) {
+            this.managedTextureAssetCache.set(cacheKey, tex);
+        }
+        return tex;
+    }
+
     loadManagedTextureAsset(path, options = {}) {
         if (!path) return null;
         const normalizedPath = String(path || '').replace(/\\/g, '/').trim();
         if (!normalizedPath) return null;
 
         const absPath = this.absolutizePath(normalizedPath);
+        const cacheKey = this._getManagedTextureCacheKey(absPath, options);
+        const notifyTextureLoaded = (loadedTexture = null) => {
+            const readyTexture = loadedTexture || null;
+            this._primeManagedTextureOnGPU(readyTexture);
+            if (typeof options.onLoad === 'function') options.onLoad(readyTexture);
+        };
+        if (cacheKey && this.managedTextureAssetCache && this.managedTextureAssetCache.has(cacheKey)) {
+            const cachedTexture = this.managedTextureAssetCache.get(cacheKey);
+            if (typeof options.onLoad === 'function') {
+                this._notifyWhenManagedTextureReady(cachedTexture, notifyTextureLoaded);
+            }
+            return cachedTexture;
+        }
+
+        const requestUrl = this._buildManagedTextureRequestUrl(absPath);
+        const mediaType = String(options.mediaType || (this.isManagedVideoTexturePath(normalizedPath) ? 'video' : 'image')).trim().toLowerCase();
+        if (mediaType === 'video') {
+            const videoTexture = this._createManagedVideoTextureAsset(normalizedPath, absPath, cacheKey, options, notifyTextureLoaded);
+            if (videoTexture) return videoTexture;
+        }
         const tex = new THREE.TextureLoader().load(
-            `/fs/read?path=${encodeURIComponent(absPath)}`,
-            typeof options.onLoad === 'function' ? options.onLoad : undefined
+            requestUrl,
+            typeof options.onLoad === 'function'
+                ? ((loadedTexture) => notifyTextureLoaded(loadedTexture || tex))
+                : ((loadedTexture) => {
+                    this._primeManagedTextureOnGPU(loadedTexture || tex);
+                })
         );
 
         tex.name = normalizedPath.split('/').pop();
@@ -378,6 +879,7 @@ export class Engine {
         if (options.repeatWrapping === true) {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
         }
 
         if (!this.useMipmaps) {
@@ -388,8 +890,214 @@ export class Engine {
 
         tex.userData = tex.userData || {};
         tex.userData.isAnimatedGif = this.isAnimatedGifTexturePath(normalizedPath);
+        tex.userData.isManagedVideoTexture = false;
         tex.userData.sourcePath = normalizedPath;
+        tex.userData.managedTextureCacheKey = cacheKey;
+        tex.userData.shaderGraphNodeId = String(options.shaderGraphNodeId || '');
+        if (cacheKey && this.managedTextureAssetCache) {
+            this.managedTextureAssetCache.set(cacheKey, tex);
+        }
         return tex;
+    }
+
+    _isManagedTextureReady(texture) {
+        if (!texture || texture.isTexture !== true) return true;
+        const image = texture.userData && texture.userData.isManagedVideoTexture === true
+            ? (texture.userData.sourceVideo || texture.image)
+            : texture.image;
+        if (!image) return false;
+
+        // HTML image/canvas/video-like sources.
+        if (typeof image.complete === 'boolean') {
+            if (image.complete !== true) return false;
+            if (typeof image.naturalWidth === 'number' && image.naturalWidth <= 0) return false;
+            if (typeof image.naturalHeight === 'number' && image.naturalHeight <= 0) return false;
+            return true;
+        }
+
+        if (typeof image.readyState === 'number') {
+            const hasVideoDims = (Number(image.videoWidth) || 0) > 0 && (Number(image.videoHeight) || 0) > 0;
+            return image.readyState >= 2 || hasVideoDims;
+        }
+
+        if (typeof image.width === 'number' && typeof image.height === 'number') {
+            return image.width > 0 && image.height > 0;
+        }
+
+        return true;
+    }
+
+    _notifyWhenManagedTextureReady(texture, callback, options = {}) {
+        if (typeof callback !== 'function') return false;
+        if (!texture || texture.isTexture !== true) {
+            callback(texture);
+            return true;
+        }
+        if (this._isManagedTextureReady(texture)) {
+            callback(texture);
+            return true;
+        }
+
+        const timeoutMsRaw = Number(options.timeoutMs);
+        const timeoutMs = Number.isFinite(timeoutMsRaw) ? Math.max(0, Math.floor(timeoutMsRaw)) : 10000;
+        const pollMsRaw = Number(options.pollMs);
+        const pollMs = Number.isFinite(pollMsRaw) ? Math.max(8, Math.floor(pollMsRaw)) : 16;
+        const startedAt = Date.now();
+        let done = false;
+        let timer = null;
+
+        const image = texture.userData && texture.userData.isManagedVideoTexture === true
+            ? (texture.userData.sourceVideo || texture.image)
+            : texture.image;
+        const cleanup = () => {
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            if (image && typeof image.removeEventListener === 'function') {
+                image.removeEventListener('load', finish);
+                image.removeEventListener('loadeddata', finish);
+                image.removeEventListener('error', cleanup);
+            }
+        };
+        const finish = () => {
+            if (done) return;
+            if (!this._isManagedTextureReady(texture)) {
+                schedulePoll();
+                return;
+            }
+            done = true;
+            cleanup();
+            callback(texture);
+        };
+        const schedulePoll = () => {
+            if (done) return;
+            if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
+                cleanup();
+                return;
+            }
+            if (timer !== null) return;
+            timer = setTimeout(() => {
+                timer = null;
+                finish();
+            }, pollMs);
+        };
+
+        if (image && typeof image.addEventListener === 'function') {
+            image.addEventListener('load', finish, { once: true });
+            image.addEventListener('loadeddata', finish, { once: true });
+            image.addEventListener('error', cleanup, { once: true });
+        }
+        schedulePoll();
+        return true;
+    }
+
+    _primeManagedTextureOnGPU(texture) {
+        if (!texture || texture.isTexture !== true) return false;
+        if (!this.renderer || typeof this.renderer.initTexture !== 'function') return false;
+        if (!this._isManagedTextureReady(texture)) return false;
+        try {
+            this.renderer.initTexture(texture);
+            return true;
+        } catch (_error) {
+            return false;
+        }
+    }
+
+    _collectMaterialManagedTextures(material) {
+        if (!material) return [];
+        const textures = [];
+        const pushTexture = (tex) => {
+            if (!tex || tex.isTexture !== true) return;
+            textures.push(tex);
+        };
+
+        const stdProps = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'lightMap', 'bumpMap', 'envMap'];
+        stdProps.forEach((prop) => pushTexture(material[prop]));
+
+        const layerUniforms = material.userData && material.userData.layerUniforms;
+        const layeredTextures = layerUniforms && layerUniforms.uLayers && Array.isArray(layerUniforms.uLayers.value)
+            ? layerUniforms.uLayers.value
+            : null;
+        if (layeredTextures) layeredTextures.forEach((tex) => pushTexture(tex));
+
+        return textures;
+    }
+
+    async _waitForMaterialTexturesReady(material, options = {}) {
+        if (!material) return true;
+        const timeoutMsRaw = Number(options.timeoutMs);
+        const timeoutMs = Number.isFinite(timeoutMsRaw) ? Math.max(0, Math.floor(timeoutMsRaw)) : 5000;
+        const pollMsRaw = Number(options.pollMs);
+        const pollMs = Number.isFinite(pollMsRaw) ? Math.max(8, Math.floor(pollMsRaw)) : 16;
+        const deadline = Date.now() + timeoutMs;
+
+        const textures = this._collectMaterialManagedTextures(material);
+        if (textures.length === 0) return true;
+
+        while (true) {
+            let allReady = true;
+            for (let i = 0; i < textures.length; i++) {
+                if (!this._isManagedTextureReady(textures[i])) {
+                    allReady = false;
+                    break;
+                }
+            }
+            if (allReady) return true;
+            if (Date.now() >= deadline) return false;
+            await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+    }
+
+    async _prewarmMaterialForRuntime(materialPath, options = {}) {
+        const material = await this.loadMaterial(materialPath).catch(() => null);
+        if (!material) return null;
+        await this._waitForMaterialTexturesReady(material, {
+            timeoutMs: options.textureTimeoutMs
+        }).catch(() => false);
+        this._primeMaterialTexturesOnGPU(material);
+        return material;
+    }
+
+    _primeMaterialTexturesOnGPU(material) {
+        if (!material || !this.renderer || typeof this.renderer.initTexture !== 'function') return false;
+        const textures = this._collectMaterialManagedTextures(material);
+        if (textures.length === 0) return false;
+
+        let primedAny = false;
+        for (let i = 0; i < textures.length; i++) {
+            const texture = textures[i];
+            if (this._primeManagedTextureOnGPU(texture)) primedAny = true;
+        }
+        return primedAny;
+    }
+
+    primeRenderableTexturesForRoots(roots = []) {
+        if (!Array.isArray(roots) || roots.length === 0) return 0;
+        if (!this.renderer || typeof this.renderer.initTexture !== 'function') return 0;
+
+        let primedCount = 0;
+        const seenMaterials = new Set();
+        const traverseGameObject = (go) => {
+            if (!go || !go.mesh || typeof go.mesh.traverse !== 'function') return;
+            go.mesh.traverse((node) => {
+                if (!node || !node.material || (!node.isMesh && !node.isSkinnedMesh)) return;
+                if (node.userData && node.userData.gameObject && node.userData.gameObject !== go) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((material) => {
+                    if (!material || !material.uuid || seenMaterials.has(material.uuid)) return;
+                    seenMaterials.add(material.uuid);
+                    if (this._primeMaterialTexturesOnGPU(material)) primedCount += 1;
+                });
+            });
+        };
+
+        roots.forEach((root) => {
+            const hierarchy = this._collectGameObjectHierarchy(root);
+            hierarchy.forEach((go) => traverseGameObject(go));
+        });
+
+        return primedCount;
     }
 
     _refreshAnimatedGifTexture(texture) {
@@ -421,11 +1129,22 @@ export class Engine {
 
     async start() {
         if (!this.isPlaying) {
+            this._cancelSpawnPrefabWarmupTask();
+            if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
+                this.prefabSpawnUsageCount.clear();
+            }
+            this._clearWidgetLogicRuntime();
             await this.expandPrefabs();
+            this._resetSceneLogicRuntimeStateForPlay();
+            this.activateSceneCamera(this.currentSceneInitialCamera || '', {
+                fallbackToFirst: true,
+                keepExistingSceneCamera: true
+            });
             this.syncInputConfigs(); // Sync once before playing
             await this._ensureRuntimeGUIReadyForPlay();
             await this._prepareGlobalLogicForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
+            await this._warmupSpawnPrefabPoolBeforePlay();
             this._syncRuntimePhysicsStateBeforePlay();
 
 
@@ -598,6 +1317,28 @@ export class Engine {
         this._syncEditorPointerLockState();
     }
 
+    _handleEditorPointerLockChange() {
+        if (!this.isEditorMode || typeof document === 'undefined') return;
+
+        const isLockedToCanvas = document.pointerLockElement === this.canvas;
+        const wasLockedToCanvas = this._editorPointerWasLocked === true;
+        this._editorPointerWasLocked = isLockedToCanvas;
+
+        this._syncEditorPointerLockState();
+
+        // In in-editor play, ESC usually first unlocks pointer lock.
+        // Treat that unlock as a stop request so one ESC is enough.
+        if (this.isPlaying && wasLockedToCanvas && !isLockedToCanvas && typeof window !== 'undefined') {
+            if (typeof window.stopGameInEditor === 'function') {
+                try { window.stopGameInEditor(); } catch (_error) { /* ignore */ }
+                return;
+            }
+            if (typeof window.stopEditorSimulation === 'function') {
+                try { window.stopEditorSimulation(); } catch (_error) { /* ignore */ }
+            }
+        }
+    }
+
     _syncEditorPointerLockState() {
         if (!this.isEditorMode || typeof document === 'undefined') return;
 
@@ -606,6 +1347,29 @@ export class Engine {
 
         if (!wantsLock && typeof document.exitPointerLock === 'function' && document.pointerLockElement === this.canvas) {
             document.exitPointerLock();
+        }
+    }
+
+    _requestEditorOutlinerRefresh() {
+        if (!this.isEditorMode || typeof window === 'undefined') return;
+        if (this._editorOutlinerRefreshPending) return;
+        this._editorOutlinerRefreshPending = true;
+
+        const flush = () => {
+            this._editorOutlinerRefreshPending = false;
+            if (typeof window.refreshOutliner === 'function') {
+                window.refreshOutliner();
+                return;
+            }
+            if (typeof window.refreshEntityList === 'function') {
+                window.refreshEntityList();
+            }
+        };
+
+        if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(flush);
+        } else {
+            setTimeout(flush, 0);
         }
     }
     print(message) {
@@ -707,12 +1471,21 @@ export class Engine {
     }
 
     stop() {
+        this._cancelSpawnPrefabWarmupTask();
         this.isPlaying = false;
+        if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
+            this.prefabSpawnUsageCount.clear();
+        }
+        if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
+            this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
+        }
+        this._resetSceneLogicRuntimeStateForPlay();
         this.gameObjects.forEach((go) => {
             if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                 go.resetParticleEmitterRuntime(true);
             }
         });
+        this._clearWidgetLogicRuntime();
         this.updateLighting(); // Restore editor visuals
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
@@ -762,6 +1535,13 @@ export class Engine {
             if (this.globalLogicRuntime && this.globalLogicHost) {
                 recipients.push(this.globalLogicHost);
             }
+            if (this.widgetLogicRuntimeByKey && this.widgetLogicRuntimeByKey.size > 0) {
+                this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
+                    if (!runtimeEntry || !runtimeEntry.host || !Array.isArray(runtimeEntry.host.scripts)) return;
+                    if (runtimeEntry.host.scripts.length === 0) return;
+                    recipients.push(runtimeEntry.host);
+                });
+            }
         } else if (target) {
             recipients.push(target);
         }
@@ -784,6 +1564,79 @@ export class Engine {
         return payload;
     }
 
+    _resetScriptRuntimeStateForPlay(script) {
+        if (!script || typeof script !== 'object') return;
+        script.instance = null;
+        script._started = false;
+        script._loading = false;
+        script.state = {};
+        if (Array.isArray(script._pendingLogicMessages)) script._pendingLogicMessages.length = 0;
+        else script._pendingLogicMessages = [];
+        if (script._loadedModules instanceof Set) script._loadedModules.clear();
+        else script._loadedModules = new Set();
+        script._callBridge = null;
+    }
+
+    _resetLogicHostRuntimeStateForPlay(host) {
+        if (!host || typeof host !== 'object') return;
+        host._logicStates = new Map();
+        host._EDGE_timers = new Map();
+        host._EDGE_node_data = new Map();
+        if (!Array.isArray(host.scripts)) return;
+        host.scripts.forEach((script) => this._resetScriptRuntimeStateForPlay(script));
+    }
+
+    _resetSceneLogicRuntimeStateForPlay() {
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects({ includeRemoved: false })
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        const visited = new Set();
+
+        objects.forEach((gameObject) => {
+            if (!gameObject || visited.has(gameObject)) return;
+            visited.add(gameObject);
+            this._resetLogicHostRuntimeStateForPlay(gameObject);
+        });
+    }
+
+    sendWidgetLogicMessage(widgetReference, messageName, content, options = {}) {
+        const normalizedWidgetReference = String(widgetReference == null ? '' : widgetReference).trim();
+        if (!normalizedWidgetReference) return { success: false, count: 0, payloads: [] };
+
+        const lowered = normalizedWidgetReference.toLowerCase();
+        const entries = [];
+        if (this.widgetLogicRuntimeByKey && this.widgetLogicRuntimeByKey.size > 0) {
+            this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
+                if (!runtimeEntry || !runtimeEntry.host) return;
+                const widget = runtimeEntry.widget || null;
+                const candidates = [
+                    runtimeEntry.widgetId,
+                    widget && widget.id,
+                    widget && widget.name,
+                    widget && widget.logicName
+                ]
+                    .map((value) => String(value || '').trim().toLowerCase())
+                    .filter(Boolean);
+                if (candidates.includes(lowered)) entries.push(runtimeEntry);
+            });
+        }
+
+        const sender = options && options.sender ? options.sender : null;
+        const payloads = entries
+            .map((runtimeEntry) => this.sendLogicMessage(runtimeEntry.host, messageName, content, {
+                sender,
+                widgetTarget: normalizedWidgetReference,
+                broadcast: false
+            }))
+            .filter(Boolean);
+
+        return {
+            success: payloads.length > 0,
+            count: payloads.length,
+            payloads
+        };
+    }
+
     _drainLogicMessages(script) {
         if (!script || !Array.isArray(script._pendingLogicMessages) || script._pendingLogicMessages.length === 0) {
             return [];
@@ -804,6 +1657,11 @@ export class Engine {
     }
 
     _resolveActiveCameraReference(cameraRef) {
+        const cameraGameObject = this.resolveCameraGameObject(cameraRef);
+        if (cameraGameObject && cameraGameObject.cameraComponent) {
+            return { gameObject: cameraGameObject, camera: cameraGameObject.cameraComponent };
+        }
+
         if (!cameraRef) return null;
 
         if (cameraRef.userData && cameraRef.userData.gameObject) {
@@ -819,15 +1677,235 @@ export class Engine {
         }
 
         if (cameraRef.isCamera) {
-            const gameObject = Array.isArray(this.gameObjects)
-                ? this.gameObjects.find((go) => go && go.cameraComponent === cameraRef) || null
-                : null;
+            const objects = typeof this.getAllGameObjects === 'function'
+                ? this.getAllGameObjects()
+                : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+            const gameObject = objects.find((go) => go && go.cameraComponent === cameraRef) || null;
             return { gameObject, camera: cameraRef };
         }
 
         if (cameraRef.mesh && cameraRef.mesh.userData && cameraRef.mesh.userData.gameObject && cameraRef.mesh.userData.gameObject.cameraComponent) {
             const gameObject = cameraRef.mesh.userData.gameObject;
             return { gameObject, camera: gameObject.cameraComponent };
+        }
+
+        return null;
+    }
+
+    _isCameraGameObject(gameObject) {
+        return !!(
+            gameObject
+            && gameObject.type === 'Camera'
+            && gameObject.cameraComponent
+            && gameObject.cameraComponent.isCamera
+        );
+    }
+
+    _findCameraInGameObjectHierarchy(root) {
+        if (!root) return null;
+        const hierarchy = typeof this._collectGameObjectHierarchy === 'function'
+            ? this._collectGameObjectHierarchy(root, [])
+            : [root];
+        return hierarchy.find((gameObject) => this._isCameraGameObject(gameObject)) || null;
+    }
+
+    _findCameraByTag(tag) {
+        const normalizedTag = String(tag || '').trim();
+        if (!normalizedTag) return null;
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+
+        const directCamera = objects.find((gameObject) => (
+            this._isCameraGameObject(gameObject)
+            && Array.isArray(gameObject.tags)
+            && gameObject.tags.some((entry) => String(entry || '').trim() === normalizedTag)
+        ));
+        if (directCamera) return directCamera;
+
+        const taggedRoot = objects.find((gameObject) => (
+            gameObject
+            && Array.isArray(gameObject.tags)
+            && gameObject.tags.some((entry) => String(entry || '').trim() === normalizedTag)
+        ));
+        return taggedRoot ? this._findCameraInGameObjectHierarchy(taggedRoot) : null;
+    }
+
+    _gameObjectMatchesCapability(gameObject, capability = '') {
+        if (!gameObject) return false;
+        const normalizedCapability = String(capability || '').trim().toLowerCase();
+        const isObject3DLike = !!(
+            gameObject.isBone === true
+            || gameObject.isObject3D === true
+            || typeof gameObject.updateMatrixWorld === 'function'
+            || typeof gameObject.getWorldPosition === 'function'
+        );
+        const hasTransform = !!(gameObject.mesh || isObject3DLike);
+        if (!normalizedCapability || normalizedCapability === 'object' || normalizedCapability === 'gameobject') {
+            return !!(hasTransform || gameObject.body || gameObject.cameraComponent || Array.isArray(gameObject.children));
+        }
+        if (normalizedCapability === 'camera') return this._isCameraGameObject(gameObject);
+        if (normalizedCapability === 'mesh') return !!gameObject.mesh;
+        if (normalizedCapability === 'transform' || normalizedCapability === 'object3d') return hasTransform;
+        if (normalizedCapability === 'body' || normalizedCapability === 'physics') return !!gameObject.body;
+        if (normalizedCapability === 'character-strict') {
+            return !!(
+                gameObject.mesh
+                && gameObject.body
+                && (gameObject.physicsType === 'CHARACTER' || gameObject.characterController || gameObject._kccDesiredVelocity || gameObject._ctrlState)
+            );
+        }
+        if (normalizedCapability === 'character') return !!(gameObject.mesh && gameObject.body);
+        if (normalizedCapability === 'animation') {
+            return !!(
+                gameObject.mixer
+                || (gameObject.actions && Object.keys(gameObject.actions).length > 0)
+                || (Array.isArray(gameObject.animationClips) && gameObject.animationClips.length > 0)
+            );
+        }
+        return !!gameObject.mesh;
+    }
+
+    _normalizeGameObjectTargetSeeds(reference, options = {}) {
+        const allowTagLookup = !!options.allowTagLookup;
+        const seeds = [];
+        const pushSeed = (value) => {
+            if (value === undefined || value === null) return;
+            if (Array.isArray(value)) {
+                value.forEach(pushSeed);
+                return;
+            }
+            if (typeof value === 'string') {
+                const trimmed = value.trim();
+                if (!trimmed) return;
+                const byReference = this.getGameObjectByUUID(trimmed, { refreshOnMiss: true })
+                    || this.getGameObjectByName(trimmed, { refreshOnMiss: true });
+                if (byReference) {
+                    seeds.push(byReference);
+                    return;
+                }
+                if (allowTagLookup) {
+                    const objects = typeof this.getAllGameObjects === 'function'
+                        ? this.getAllGameObjects()
+                        : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+                    objects.forEach((gameObject) => {
+                        if (!gameObject || !Array.isArray(gameObject.tags)) return;
+                        if (gameObject.tags.some((entry) => String(entry || '').trim() === trimmed)) {
+                            seeds.push(gameObject);
+                        }
+                    });
+                }
+                return;
+            }
+            if (value.isBone === true || value.isObject3D === true || typeof value.getWorldPosition === 'function') {
+                seeds.push(value);
+                return;
+            }
+            if (value.userData && value.userData.gameObject) {
+                seeds.push(value.userData.gameObject);
+                return;
+            }
+            if (value.uuid || value.name) {
+                const key = String(value.uuid || value.name || '').trim();
+                const byReference = key
+                    ? (this.getGameObjectByUUID(key, { refreshOnMiss: true })
+                        || this.getGameObjectByName(key, { refreshOnMiss: true }))
+                    : null;
+                if (byReference) {
+                    seeds.push(byReference);
+                    return;
+                }
+            }
+            seeds.push(value);
+        };
+        pushSeed(reference);
+        return seeds;
+    }
+
+    resolveGameObjectTarget(reference, options = {}) {
+        const capability = String(options.capability || options.requiredCapability || '').trim();
+        const includeDescendants = options.includeDescendants !== false;
+        const seeds = this._normalizeGameObjectTargetSeeds(reference, options);
+        const visited = new Set();
+
+        const findMatch = (matchCapability) => {
+            for (let i = 0; i < seeds.length; i++) {
+                const seed = seeds[i];
+                if (!seed || visited.has(seed)) continue;
+                visited.add(seed);
+
+                const candidates = includeDescendants && Array.isArray(seed.children)
+                    ? this._collectGameObjectHierarchy(seed, [])
+                    : [seed];
+                for (let c = 0; c < candidates.length; c++) {
+                    const candidate = candidates[c];
+                    if (!candidate || candidate.__removedFromEngine === true) continue;
+                    if (this._gameObjectMatchesCapability(candidate, matchCapability)) {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
+        };
+
+        if (capability.toLowerCase() === 'character') {
+            const strictCharacter = findMatch('character-strict');
+            if (strictCharacter) return strictCharacter;
+            visited.clear();
+        }
+
+        const matched = findMatch(capability);
+        if (matched) return matched;
+
+        return null;
+    }
+
+    resolveCameraGameObject(cameraRef, options = {}) {
+        const allowTagLookup = options.allowTagLookup !== false;
+        if (!cameraRef) return null;
+
+        const gameObjectTarget = this.resolveGameObjectTarget(cameraRef, {
+            ...options,
+            capability: 'camera',
+            allowTagLookup
+        });
+        if (gameObjectTarget) return gameObjectTarget;
+
+        if (typeof cameraRef === 'string') {
+            const trimmed = cameraRef.trim();
+            if (!trimmed) return null;
+            const namedTarget = this.getGameObjectByUUID(trimmed, { refreshOnMiss: true })
+                || this.getGameObjectByName(trimmed, { refreshOnMiss: true });
+            const namedCamera = this._isCameraGameObject(namedTarget)
+                ? namedTarget
+                : this._findCameraInGameObjectHierarchy(namedTarget);
+            if (namedCamera) return namedCamera;
+            return allowTagLookup ? this._findCameraByTag(trimmed) : null;
+        }
+
+        if (cameraRef.userData && cameraRef.userData.gameObject) {
+            return this.resolveCameraGameObject(cameraRef.userData.gameObject, options);
+        }
+
+        if (cameraRef.cameraComponent || cameraRef.mesh || cameraRef.body || cameraRef.children) {
+            if (this._isCameraGameObject(cameraRef)) return cameraRef;
+            const childCamera = this._findCameraInGameObjectHierarchy(cameraRef);
+            if (childCamera) return childCamera;
+        }
+
+        if (cameraRef.isCamera) {
+            const objects = typeof this.getAllGameObjects === 'function'
+                ? this.getAllGameObjects()
+                : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+            return objects.find((gameObject) => (
+                this._isCameraGameObject(gameObject)
+                && gameObject.cameraComponent === cameraRef
+            )) || null;
+        }
+
+        if (cameraRef.uuid || cameraRef.name) {
+            const key = String(cameraRef.uuid || cameraRef.name || '').trim();
+            if (key) return this.resolveCameraGameObject(key, options);
         }
 
         return null;
@@ -862,11 +1940,55 @@ export class Engine {
         }
     }
 
-    setActiveCamera(cameraRef) {
+    _normalizeCameraSwitchOptions(options = {}) {
+        const normalized = options && typeof options === 'object' ? options : {};
+        const source = String(normalized.source || normalized.reason || 'unknown').trim() || 'unknown';
+        const controlId = String(normalized.controlId || normalized.controllerId || normalized.nodeId || '').trim();
+        const explicit = normalized.explicit === true
+            || source === 'logic-set-camera'
+            || source === 'api-set-camera'
+            || source === 'script-set-camera'
+            || source === 'manual-set-camera';
+        return { source, controlId, explicit };
+    }
+
+    getActiveCameraSwitchInfo() {
+        return this._activeCameraSwitchInfo ? { ...this._activeCameraSwitchInfo } : null;
+    }
+
+    canCameraControllerAutoActivate(controlId, cameraRef) {
+        const normalizedControlId = String(controlId || '').trim();
+        const targetReference = this._resolveActiveCameraReference(cameraRef);
+        if (!targetReference || !targetReference.camera) return false;
+        if (this.camera === targetReference.camera) return true;
+
+        const info = this._activeCameraSwitchInfo || {};
+        if (info.explicit === true) return false;
+        if (info.source === 'camera-controller' && info.controlId && info.controlId !== normalizedControlId) return false;
+        return true;
+    }
+
+    setActiveCamera(cameraRef, options = {}) {
         const resolved = this._resolveActiveCameraReference(cameraRef);
         if (!resolved || !resolved.camera) return false;
 
         this.camera = resolved.camera;
+        const switchOptions = this._normalizeCameraSwitchOptions(options);
+        this._activeCameraSwitchSerial = (Number(this._activeCameraSwitchSerial) || 0) + 1;
+        this._activeCameraSwitchInfo = {
+            serial: this._activeCameraSwitchSerial,
+            source: switchOptions.source,
+            controlId: switchOptions.controlId,
+            explicit: switchOptions.explicit,
+            time: (this.time && Number.isFinite(this.time.elapsedTime)) ? this.time.elapsedTime : 0
+        };
+
+        if (resolved.gameObject && resolved.gameObject.mesh && typeof resolved.gameObject.mesh.updateMatrixWorld === 'function') {
+            resolved.gameObject.mesh.updateMatrixWorld(true);
+        }
+        if (this.camera && typeof this.camera.updateMatrixWorld === 'function') {
+            this.camera.updateMatrixWorld(true);
+        }
 
         if (this.isEditorMode && this.camera.layers && typeof this.camera.layers.enable === 'function') {
             this.camera.layers.enable(GIZMO_LAYER);
@@ -874,6 +1996,29 @@ export class Engine {
 
         this._syncActiveCameraDependencies();
         return true;
+    }
+
+    activateSceneCamera(preferredCameraName = '', options = {}) {
+        const preferredName = String(preferredCameraName || '').trim();
+        if (preferredName && this.setActiveCamera(preferredName, {
+            source: 'scene-initial-camera',
+            explicit: false
+        })) return true;
+
+        if (options.keepExistingSceneCamera !== false) {
+            const currentCameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
+            if (currentCameraObject) return true;
+        }
+
+        if (options.fallbackToFirst === false) return false;
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        const firstCamera = objects.find((gameObject) => this._isCameraGameObject(gameObject)) || null;
+        return firstCamera ? this.setActiveCamera(firstCamera, {
+            source: 'scene-first-camera',
+            explicit: false
+        }) : false;
     }
 
     _normalizeDisplayMode(mode) {
@@ -1069,8 +2214,6 @@ export class Engine {
         }
         if (this.editorCamera) this.editorCamera.update(this.time.deltaTime);
         if (this.directionalShadowOptimizer) this.directionalShadowOptimizer.update(this.camera);
-        this._updateManagedMaterialLayerAnimations(this.time.deltaTime);
-        this._updateGameObjectMaterialLayerAnimations(this.time.deltaTime);
         if (this.guiManager && this.guiManager.update) {
             this.guiManager.update();
         }
@@ -1116,29 +2259,29 @@ export class Engine {
 
             const fpsEl = document.getElementById('fps-counter');
             if (fpsEl) {
+                fpsEl.style.maxHeight = 'calc(100vh - 20px)';
+                fpsEl.style.maxWidth = 'calc(100vw - 20px)';
+                fpsEl.style.overflowY = 'auto';
+                fpsEl.style.overflowX = 'hidden';
+                fpsEl.style.pointerEvents = 'auto';
+                fpsEl.style.boxSizing = 'border-box';
                 const debugRows = this._collectDebugStatsVariableRows();
-                const maxDebugRows = 18;
                 const debugRowsHtml = debugRows
-                    .slice(0, maxDebugRows)
                     .map((entry) => (
-                        `<div style="grid-column: span 2; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">` +
+                        `<div style="grid-column: span 2; min-width:0; white-space:normal; overflow-wrap:anywhere; word-break:break-word;">` +
                         `<span style="color:#9fd6ff;">${this._escapeDebugStatsHtml(entry.owner)}:</span> ` +
-                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(entry.value)}</span>` +
+                        `<span>${this._escapeDebugStatsHtml(entry.name)} = ${this._escapeDebugStatsHtml(this._wrapDebugStatsText(entry.value))}</span>` +
                         `</div>`
                     ))
                     .join('');
-                const debugOverflowHtml = debugRows.length > maxDebugRows
-                    ? `<div style="grid-column: span 2; color: rgba(255,255,255,0.6); font-size: 11px;">+${debugRows.length - maxDebugRows} more...</div>`
-                    : '';
                 const debugSectionHtml = debugRowsHtml
                     ? `
                         <div style="grid-column: span 2; margin-top: 4px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 4px; color: rgba(255,255,255,0.85); font-size: 11px; font-weight: bold;">Vars</div>
                         ${debugRowsHtml}
-                        ${debugOverflowHtml}
                     `
                     : '';
                 fpsEl.innerHTML = `
-                    <div style="display: grid; grid-template-columns: 80px 1fr; gap: 4px;">
+                    <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 4px; min-width: 0;">
                         ${this._cachedStatsPanelMainHtml}
                         ${debugSectionHtml}
                     </div>
@@ -1193,6 +2336,52 @@ export class Engine {
                     }
                 });
             });
+
+            const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+            if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
+                widgetRuntimeEntries.forEach((runtimeEntry) => {
+                    const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
+                    const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
+                    if (!host || !script || !script.enabled) return;
+
+                    if (!script.instance && !script._loading) {
+                        script._loading = true;
+                        const normalizedPath = String(script.path || '').replace(/\\/g, '/');
+
+                        if (normalizedPath.startsWith('engine/') || normalizedPath.startsWith('/engine/')) {
+                            const importPath = normalizedPath.startsWith('/') ? normalizedPath : '/' + normalizedPath;
+                            import(importPath + '?t=' + Date.now())
+                                .then((module) => {
+                                    script.instance = module;
+                                    script._loading = false;
+                                })
+                                .catch((err) => {
+                                    console.error(`Failed to load engine widget script ${script.path}:`, err);
+                                    script._loading = false;
+                                });
+                        } else {
+                            this.loadProjectScriptAsset(script.path)
+                                .then((loadedAsset) => {
+                                    if (!loadedAsset) return;
+                                    this._applyLoadedProjectScript(host, script, loadedAsset, {
+                                        getContext: (runtimeContext = null) => this._buildWidgetLogicExecutionContext(runtimeEntry, runtimeContext)
+                                    });
+                                    this._tryStartScript(host, script);
+                                })
+                                .catch((err) => {
+                                    console.error(`Failed to load widget script ${script.path}:`, err);
+                                })
+                                .finally(() => {
+                                    script._loading = false;
+                                });
+                        }
+                    }
+
+                    if (script.instance && !script._started && !host._isMeshLoading) {
+                        this._tryStartScript(host, script);
+                    }
+                });
+            }
         }
         // 2. Physics & FixedUpdate
         if (this.physicsWorld && this.isPlaying) {
@@ -1258,6 +2447,17 @@ export class Engine {
                     });
                 }
             });
+
+            const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+            if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
+                widgetRuntimeEntries.forEach((runtimeEntry) => {
+                    const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
+                    const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
+                    if (!host || !script || !script.enabled || !script.instance || !script._started) return;
+                    const runtimeContext = this._buildWidgetLogicExecutionContext(runtimeEntry, { deltaTime: rawDeltaTime });
+                    this.executeScript(host, script, 'fixedUpdate', runtimeContext);
+                });
+            }
 
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
                 this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'fixedUpdate', { deltaTime: rawDeltaTime });
@@ -1779,6 +2979,28 @@ export class Engine {
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
                 }
             });
+
+            const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+            if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
+                widgetRuntimeEntries.forEach((runtimeEntry) => {
+                    const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
+                    const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
+                    if (!host || !script || !script.enabled || !script.instance || !script._started) return;
+
+                    const scStart = performance.now();
+                    const runtimeContext = this._buildWidgetLogicExecutionContext(runtimeEntry, {
+                        deltaTime: this.time.deltaTime,
+                        elapsedTime: this.time.elapsedTime
+                    });
+                    this.executeScript(host, script, 'update', runtimeContext);
+
+                    if (this._isLogicScriptPath(script.path)) {
+                        lTime += (performance.now() - scStart);
+                    } else {
+                        sTime += (performance.now() - scStart);
+                    }
+                });
+            }
             this.stats.animations = aTime;
             this.stats.logic = lTime;
             this.stats.scripts = sTime;
@@ -1789,12 +3011,24 @@ export class Engine {
             const dt = (Number.isFinite(this.time.deltaTime) && this.time.deltaTime > 0)
                 ? this.time.deltaTime
                 : (1 / 60);
+            const emittersPendingRemoval = [];
             this.gameObjects.forEach((go) => {
                 if (!go || go.enabled === false) return;
                 if (typeof go.updateParticleEmitter === 'function') {
                     go.updateParticleEmitter(dt, this);
+                    if (go._destroyRequested === true) {
+                        emittersPendingRemoval.push(go);
+                    }
                 }
             });
+            if (emittersPendingRemoval.length > 0) {
+                const uniqueEmitters = [...new Set(emittersPendingRemoval)];
+                uniqueEmitters.forEach((emitter) => {
+                    if (!emitter || emitter.__removedFromEngine === true) return;
+                    emitter._destroyRequested = false;
+                    this.removeGameObject(emitter);
+                });
+            }
         }
 
         this.gameObjects.forEach(go => {
@@ -1832,6 +3066,17 @@ export class Engine {
         if (this.isEditorMode) {
             this.gameObjects.forEach(go => {
                 if (go.enabled === false) return;
+                if (this.isPlaying) {
+                    // While playing inside editor, editor helpers must stay hidden.
+                    if (go.editorHelper) go.editorHelper.visible = false;
+                    if (go.type === 'PrefabActor' && Array.isArray(go.visualHelpers)) {
+                        go.visualHelpers.forEach((helper) => {
+                            if (helper) helper.visible = false;
+                        });
+                    }
+                    return;
+                }
+
                 if (typeof go.updateEditorViewportSuppression === 'function') {
                     go.updateEditorViewportSuppression(this);
                 }
@@ -1859,6 +3104,8 @@ export class Engine {
                 }
             });
         }
+
+        this._updateShrinkwrapFaceOrientationInScene();
     }
 
     executeScript(gameObject, script, methodName, extraContext = {}) {
@@ -1868,7 +3115,7 @@ export class Engine {
         try {
             // Provide some basics still as arguments if they want them, 
             // but the goal is to use 'this' or globals injected in runScriptSource
-            script.instance[methodName].call(gameObject, gameObject);
+            script.instance[methodName].call(gameObject, gameObject, extraContext);
         } catch (e) {
             console.error(`[EDGE Error] script: ${script.path} [${methodName}]\nObject: ${gameObject.name}\nError:`, e);
         }
@@ -2615,6 +3862,31 @@ export class Engine {
             });
         });
 
+        const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
+        if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
+            widgetRuntimeEntries.forEach((runtimeEntry) => {
+                const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
+                const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
+                if (!host || !script || !script.enabled || !script.instance) return;
+
+                if (!guiEvent.logicOnly && typeof script.instance.onGUIClick === 'function') {
+                    try {
+                        script.instance.onGUIClick(guiEvent);
+                    } catch (e) {
+                        console.error('Error in onGUIClick for widget logic ' + script.path + ':', e);
+                    }
+                }
+                if (this._isLogicScriptPath(script.path)) {
+                    const runtimeContext = this._buildWidgetLogicExecutionContext(runtimeEntry, { guiEvent });
+                    this.logicRunner.execute(host, script.instance._json || {}, 'on-gui-click', {
+                        guiEvent,
+                        script,
+                        ...runtimeContext
+                    });
+                }
+            });
+        }
+
         if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance) {
             if (!guiEvent.logicOnly && typeof this.globalLogicRuntime.instance.onGUIClick === 'function') {
                 try {
@@ -2800,6 +4072,13 @@ export class Engine {
     }
 
     _getMaterialLayerOpticsSceneCaptureSettings(material) {
+        const settings = {
+            usesSceneCapture: false,
+            usesCubeCapture: false,
+            usesPlanarCapture: false,
+            resolution: 128,
+            updateMode: 1
+        };
         const tree = Array.isArray(material && material.userData && material.userData.textureLayers)
             ? material.userData.textureLayers
             : [];
@@ -2829,8 +4108,23 @@ export class Engine {
             resolution = Math.max(resolution, this._getLayerOpticsSceneResolution(layer));
             updateMode = Math.min(updateMode, this._getLayerOpticsSceneUpdateMode(layer));
         }
+        settings.usesSceneCapture = usesSceneCapture;
+        settings.usesCubeCapture = usesCubeCapture;
+        settings.usesPlanarCapture = usesPlanarCapture;
+        settings.resolution = resolution;
+        settings.updateMode = updateMode;
 
-        return { usesSceneCapture, usesCubeCapture, usesPlanarCapture, resolution, updateMode };
+        const shaderGraph = material && material.userData ? material.userData.shaderGraph : null;
+        if (shaderGraph) {
+            const shaderGraphSettings = getMaterialShaderGraphOpticsCaptureSettings(shaderGraph);
+            settings.usesSceneCapture = settings.usesSceneCapture || shaderGraphSettings.usesSceneCapture;
+            settings.usesCubeCapture = settings.usesCubeCapture || shaderGraphSettings.usesCubeCapture;
+            settings.usesPlanarCapture = settings.usesPlanarCapture || shaderGraphSettings.usesPlanarCapture;
+            settings.resolution = Math.max(settings.resolution, shaderGraphSettings.resolution || 128);
+            settings.updateMode = Math.min(settings.updateMode, Number.isFinite(shaderGraphSettings.updateMode) ? shaderGraphSettings.updateMode : 1);
+        }
+
+        return settings;
     }
 
     _ensureLayerOpticsSceneCaptureBinding(node) {
@@ -4176,6 +5470,7 @@ export class Engine {
     }
 
     _getLayerSceneColorCaptureMaterial(sourceMaterial) {
+        return null;
         if (!sourceMaterial || sourceMaterial.isMeshBasicMaterial === true) return sourceMaterial;
         const textureLayers = Array.isArray(sourceMaterial.userData && sourceMaterial.userData.textureLayers)
             ? sourceMaterial.userData.textureLayers
@@ -4232,10 +5527,18 @@ export class Engine {
             delete captureMaterial.userData._basePolygonOffsetState;
             delete captureMaterial.userData._layerSceneColorCaptureMaterial;
             delete captureMaterial.userData._layerSceneColorCaptureMaterialSignature;
-            this.rebuildMaterialLayers(captureMaterial);
+            delete captureMaterial.userData.shaderGraph;
+            delete captureMaterial.userData.shaderGraphDiagnostics;
+            clearMaterialShaderGraphRuntimeUserData(captureMaterial.userData);
+            this.rebuildMaterialLayers(captureMaterial, { skipShaderGraph: true });
 
             sourceMaterial._layerSceneColorCaptureMaterial = captureMaterial;
             sourceMaterial._layerSceneColorCaptureMaterialSignature = signature;
+        } else if (captureMaterial && captureMaterial.userData && captureMaterial.userData.shaderGraph) {
+            delete captureMaterial.userData.shaderGraph;
+            delete captureMaterial.userData.shaderGraphDiagnostics;
+            clearMaterialShaderGraphRuntimeUserData(captureMaterial.userData);
+            clearMaterialShaderGraphGpuBackend(captureMaterial);
         }
 
         return captureMaterial;
@@ -4929,7 +6232,7 @@ export class Engine {
         const pass = this.editorSelectionOutlinePass;
         if ('renderScene' in pass) pass.renderScene = this.scene;
         if ('renderCamera' in pass) pass.renderCamera = this.camera;
-        if ('downSampleRatio' in pass) pass.downSampleRatio = 1;
+        if ('downSampleRatio' in pass) pass.downSampleRatio = 2;
         if (typeof pass.setSize === 'function') pass.setSize(width, height);
         if ('edgeStrength' in pass) pass.edgeStrength = 2.4;
         if ('edgeThickness' in pass) pass.edgeThickness = 2.0;
@@ -5149,18 +6452,12 @@ export class Engine {
         let activeCameraObject = null;
         if (shouldActivateInitialCamera) {
             const requestedCameraName = String(sceneData && sceneData.initialCamera || '').trim();
-            if (requestedCameraName) {
-                activeCameraObject = (this.gameObjects || []).find((go) => (
-                    go && go.type === 'Camera' && go.cameraComponent && go.name === requestedCameraName
-                )) || null;
-            }
-            if (!activeCameraObject) {
-                activeCameraObject = (this.gameObjects || []).find((go) => (
-                    go && go.type === 'Camera' && go.cameraComponent
-                )) || null;
-            }
-            if (activeCameraObject) this.setActiveCamera(activeCameraObject);
-            else this._syncActiveCameraDependencies();
+            this.activateSceneCamera(requestedCameraName, {
+                fallbackToFirst: true,
+                keepExistingSceneCamera: false
+            });
+            activeCameraObject = this.resolveCameraGameObject(this.camera, { allowTagLookup: false });
+            if (!activeCameraObject) this._syncActiveCameraDependencies();
         }
 
         return {
@@ -5256,13 +6553,15 @@ export class Engine {
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
         this._updateLayerDepthFactorUniformsForFrame();
-        this._updateLayerOpticsSceneCaptureUniformsForFrame();
         this._updateLayerSceneColorUniformsForFrame();
+        this._updateLayerOpticsSceneCaptureUniformsForFrame();
         this.renderer.clear();
         this._renderMainScene();
 
-        // Render gizmos (either in editor mode or if we have debug visuals)
-        if (this.isEditorMode || this.debugLineCount > 0) {
+        // Render gizmos only when not playing inside editor.
+        // Runtime in-editor play should hide gizmos/helpers.
+        const shouldRenderGizmoScene = this.isEditorMode ? !this.isPlaying : (this.debugLineCount > 0);
+        if (shouldRenderGizmoScene) {
             this.renderer.clearDepth();
             // Ensure the camera can see the gizmo layer
             const wasEnabled = this.camera.layers.isEnabled(GIZMO_LAYER);
@@ -5623,6 +6922,12 @@ export class Engine {
         return this._initGameObject(obj, parent);
     }
 
+    createText3D(name, uuid = null, parent = null) {
+        const uniqueName = this.getUniqueName(name, parent);
+        const obj = new Text3D(uniqueName, uuid);
+        return this._initGameObject(obj, parent);
+    }
+
     normalizePrefabData(data) {
         const prefabData = typeof data === 'string' ? JSON.parse(data) : data;
 
@@ -5781,6 +7086,26 @@ export class Engine {
         return result;
     }
 
+    getAllGameObjects(options = {}) {
+        const includeRemoved = !!(options && options.includeRemoved);
+        const result = [];
+        const visited = new Set();
+        const visit = (gameObject) => {
+            if (!gameObject || visited.has(gameObject)) return;
+            visited.add(gameObject);
+            if (includeRemoved || gameObject.__removedFromEngine !== true) {
+                result.push(gameObject);
+            }
+            if (Array.isArray(gameObject.children)) {
+                gameObject.children.forEach(visit);
+            }
+        };
+        if (Array.isArray(this.gameObjects)) {
+            this.gameObjects.forEach(visit);
+        }
+        return result;
+    }
+
     _collectRenderableMeshCandidatesFromRoots(roots = []) {
         const candidates = [];
         const rootList = Array.isArray(roots) ? roots.filter(Boolean) : [];
@@ -5932,6 +7257,8 @@ export class Engine {
             go = new Empty(name);
         } else if (prefabData.type === 'Speaker') {
             go = new Speaker(name);
+        } else if (prefabData.type === 'Text3D') {
+            go = new Text3D(name);
         } else if (prefabData.type === 'ParticleEmitter') {
             go = new ParticleEmitter(name);
         } else {
@@ -6085,6 +7412,8 @@ export class Engine {
         const absolutePath = this.absolutizePath(normalizedPath);
         if (this.prefabRuntimeReady) this.prefabRuntimeReady.delete(normalizedPath);
         if (this.pendingPrefabRuntimeReady) this.pendingPrefabRuntimeReady.delete(normalizedPath);
+        if (this.prefabRenderReady) this.prefabRenderReady.delete(normalizedPath);
+        if (this.pendingPrefabRenderReady) this.pendingPrefabRenderReady.delete(normalizedPath);
 
         if (typeof this.preloader.invalidateAsset === 'function') {
             return this.preloader.invalidateAsset(absolutePath, options);
@@ -6112,6 +7441,12 @@ export class Engine {
         if (!normalizedPath) return;
 
         this.invalidatePrefabDefinition(normalizedPath, { clearPending: true });
+        if (this.logicRunner && typeof this.logicRunner.invalidateSpawnPrefabPoolPath === 'function') {
+            this.logicRunner.invalidateSpawnPrefabPoolPath(normalizedPath, {
+                removeIdleInstances: true,
+                detachActiveEntries: true
+            });
+        }
 
         const shouldPrewarm = options && options.prewarm !== false;
         if (shouldPrewarm) {
@@ -6120,6 +7455,16 @@ export class Engine {
 
         if (this.isEditorMode && options && options.refreshProxyVisuals !== false) {
             await this.refreshAllPrefabProxyVisuals();
+        }
+
+        if (
+            this.isPlaying
+            && this.spawnPrefabWarmupConfig
+            && this.spawnPrefabWarmupConfig.warmupOnPrefabChange !== false
+            && options
+            && options.runtimeWarmup !== false
+        ) {
+            this._queueSpawnPrefabWarmupPaths([normalizedPath]);
         }
     }
 
@@ -6150,6 +7495,31 @@ export class Engine {
         const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
         if (!normalizedPath || !this.prefabRuntimeReady) return false;
         return this.prefabRuntimeReady.has(normalizedPath);
+    }
+
+    isPrefabRenderReady(prefabRef) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabRenderReady) return false;
+        return this.prefabRenderReady.has(normalizedPath);
+    }
+
+    markPrefabRenderReady(prefabRef, ready = true) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabRenderReady) return false;
+        if (ready) this.prefabRenderReady.add(normalizedPath);
+        else this.prefabRenderReady.delete(normalizedPath);
+        return true;
+    }
+
+    recordSpawnPrefabUsage(prefabRef, amount = 1) {
+        const normalizedPath = this.normalizePrefabAssetPath(prefabRef);
+        if (!normalizedPath || !this.prefabSpawnUsageCount) return 0;
+        const increment = Math.max(0, Number(amount) || 0);
+        if (increment <= 0) return this.prefabSpawnUsageCount.get(normalizedPath) || 0;
+        const current = this.prefabSpawnUsageCount.get(normalizedPath) || 0;
+        const next = current + increment;
+        this.prefabSpawnUsageCount.set(normalizedPath, next);
+        return next;
     }
 
     ensurePrefabRuntimeReady(prefabRef, options = {}) {
@@ -6315,7 +7685,9 @@ export class Engine {
     _rebuildGameObjectLookupMaps() {
         const nextByUUID = new Map();
         const nextByName = new Map();
-        const objects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+        const objects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
         objects.forEach((gameObject) => {
             if (!gameObject) return;
             const uuid = typeof gameObject.uuid === 'string' ? gameObject.uuid.trim() : '';
@@ -6361,7 +7733,10 @@ export class Engine {
 
     getGameObjectByReference(gameObjectRef, options = {}) {
         if (!gameObjectRef) return null;
-        if (!Array.isArray(this.gameObjects) || this.gameObjects.length === 0) return null;
+        const allObjects = typeof this.getAllGameObjects === 'function'
+            ? this.getAllGameObjects()
+            : (Array.isArray(this.gameObjects) ? this.gameObjects : []);
+        if (!Array.isArray(allObjects) || allObjects.length === 0) return null;
 
         if (typeof gameObjectRef === 'object' && gameObjectRef) {
             if (gameObjectRef.userData && gameObjectRef.userData.gameObject) {
@@ -6369,7 +7744,7 @@ export class Engine {
             }
             if (gameObjectRef.isBone) return gameObjectRef;
             if (gameObjectRef.mesh || gameObjectRef.body) {
-                const directInstance = this.gameObjects.find((gameObject) => gameObject === gameObjectRef);
+                const directInstance = allObjects.find((gameObject) => gameObject === gameObjectRef);
                 if (directInstance) return directInstance;
             }
         }
@@ -6388,7 +7763,7 @@ export class Engine {
                 if (foundByUuid) return foundByUuid;
             }
             if (gameObjectRef.mesh || gameObjectRef.body) {
-                const foundByInstance = this.gameObjects.find((gameObject) => gameObject && (
+                const foundByInstance = allObjects.find((gameObject) => gameObject && (
                     (gameObjectRef.mesh && gameObject.mesh === gameObjectRef.mesh) ||
                     (gameObjectRef.body && gameObject.body === gameObjectRef.body)
                 ));
@@ -6481,7 +7856,7 @@ export class Engine {
         };
 
         go.mesh.traverse((node) => {
-            if (hasRenderable || !node || node === go.mesh) return;
+            if (hasRenderable || !node) return;
             if (isInsideForeignGameObjectSubtree(node)) return;
 
             const userData = node.userData || {};
@@ -6506,32 +7881,50 @@ export class Engine {
     }
 
     _createEditorEmptyGizmo() {
-        const axisLength = 1.0;
-        const axisThickness = 0.01;
+        const axisLength = 0.6;
         const helper = new THREE.Group();
         helper.name = 'EmptyGizmo';
+        helper.userData = helper.userData || {};
+        helper.userData.isHelper = true;
+        helper.userData._emptyGizmo = true;
+        helper.userData._emptyGizmoVersion = 2;
 
-        const buildAxis = (color, axis) => {
-            const sx = axis === 'x' ? axisLength : axisThickness;
-            const sy = axis === 'y' ? axisLength : axisThickness;
-            const sz = axis === 'z' ? axisLength : axisThickness;
-            const geometry = new THREE.BoxGeometry(sx, sy, sz);
-            const material = new THREE.MeshBasicMaterial({
-                color,
-                transparent: true,
-                opacity: 0.96,
-                depthWrite: false,
-                depthTest: false,
-                toneMapped: false
-            });
-            const mesh = new THREE.Mesh(geometry, material);
-            mesh.renderOrder = 9000;
-            helper.add(mesh);
-        };
+        const wireMaterial = new THREE.LineBasicMaterial({
+            color: 0x000000,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false,
+            depthTest: false,
+            toneMapped: false
+        });
 
-        buildAxis(0x000000, 'x');
-        buildAxis(0x000000, 'y');
-        buildAxis(0x000000, 'z');
+        const crossGeometry = new THREE.BufferGeometry();
+        crossGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+            -axisLength, 0, 0, axisLength, 0, 0,
+            0, -axisLength, 0, 0, axisLength, 0,
+            0, 0, -axisLength, 0, 0, axisLength
+        ], 3));
+        const crossLines = new THREE.LineSegments(crossGeometry, wireMaterial);
+        crossLines.renderOrder = 9000;
+        helper.add(crossLines);
+
+        const cubeSize = 0.28;
+        const cubeEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize));
+        const cubeLines = new THREE.LineSegments(cubeEdges, wireMaterial.clone());
+        cubeLines.renderOrder = 9000;
+        helper.add(cubeLines);
+
+        // Invisible picking proxy to improve clickability (same pattern as camera/lights).
+        const proxyGeo = new THREE.SphereGeometry(0.32, 8, 8);
+        const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+        const pickingProxy = new THREE.Mesh(proxyGeo, proxyMat);
+        pickingProxy.name = '__EmptyGizmoPickProxy';
+        pickingProxy.userData = pickingProxy.userData || {};
+        pickingProxy.userData.isHelper = true;
+        pickingProxy.userData._emptyGizmo = true;
+        pickingProxy.userData._emptyGizmoPickProxy = true;
+        pickingProxy.renderOrder = 8999;
+        helper.add(pickingProxy);
 
         helper.traverse((node) => {
             if (!node.userData) node.userData = {};
@@ -6546,7 +7939,7 @@ export class Engine {
     _syncEditorEmptyGizmo(go) {
         if (!this.isEditorMode || !go || !go.mesh) return;
 
-        const existingHelper = go.mesh.getObjectByName('EmptyGizmo');
+        let existingHelper = go.mesh.getObjectByName('EmptyGizmo');
         const supportsHelper = this._supportsEditorEmptyGizmo(go);
         const type = String(go.type || '');
         const hasConfiguredGeometry = type === 'PrefabActor'
@@ -6558,6 +7951,12 @@ export class Engine {
         if (!shouldShow) {
             if (existingHelper) existingHelper.visible = false;
             return;
+        }
+
+        const helperVersion = Number(existingHelper && existingHelper.userData && existingHelper.userData._emptyGizmoVersion);
+        if (existingHelper && helperVersion < 2) {
+            go.mesh.remove(existingHelper);
+            existingHelper = null;
         }
 
         if (!existingHelper) {
@@ -6628,7 +8027,8 @@ export class Engine {
         if (!go) return null;
         if (!go.__runtimeOwnedVisibilityCache) {
             go.__runtimeOwnedVisibilityCache = {
-                materialVisible: new Map()
+                materialVisible: new Map(),
+                nodeVisible: new Map()
             };
         }
         return go.__runtimeOwnedVisibilityCache;
@@ -6642,6 +8042,13 @@ export class Engine {
             material.visible = wasVisible !== false;
         });
         cache.materialVisible.clear();
+        if (cache.nodeVisible instanceof Map) {
+            cache.nodeVisible.forEach((wasVisible, node) => {
+                if (!node) return;
+                node.visible = wasVisible !== false;
+            });
+            cache.nodeVisible.clear();
+        }
     }
 
     _setOwnedRenderablesRuntimeVisible(go, visible) {
@@ -6661,16 +8068,13 @@ export class Engine {
         if (!cache) return;
 
         ownedNodes.forEach((node) => {
-            if (!node || !node.material) return;
-            node.visible = true;
-            const materials = Array.isArray(node.material) ? node.material : [node.material];
-            materials.forEach((material) => {
-                if (!material) return;
-                if (!cache.materialVisible.has(material)) {
-                    cache.materialVisible.set(material, material.visible !== false);
-                }
-                material.visible = false;
-            });
+            if (!node) return;
+            if (!cache.nodeVisible.has(node)) {
+                cache.nodeVisible.set(node, node.visible !== false);
+            }
+            // Runtime visibility must be per-object. Do not toggle material.visible here
+            // because materials are shared across many spawned instances/prefabs.
+            node.visible = false;
         });
     }
 
@@ -6938,8 +8342,8 @@ export class Engine {
         this._syncEditorEmptyGizmo(go);
 
         if (this.physicsWorld && go.initPhysicsBody) go.initPhysicsBody(this);
-        // Refresh Inspector/Hierarchy if in editor mode
-        if (this.isEditorMode && window.refreshEntityList) window.refreshEntityList();
+        // Refresh hierarchy if in editor mode.
+        this._requestEditorOutlinerRefresh();
     }
 
     _clearCollisionPairsForGameObject(go) {
@@ -7204,6 +8608,9 @@ export class Engine {
     removeGameObject(go) {
         if (typeof go === 'string') go = this.getGameObjectByUUID(go) || this.getGameObjectByName(go);
         if (!go) return;
+        if (this.logicRunner && typeof this.logicRunner.onGameObjectRemoved === 'function') {
+            this.logicRunner.onGameObjectRemoved(go);
+        }
         go.__removedFromEngine = true;
         go._meshLoadToken = (Number(go._meshLoadToken) || 0) + 1;
 
@@ -7248,8 +8655,8 @@ export class Engine {
             go.onRemove();
         }
 
-        // Refresh Inspector/Hierarchy if in editor mode
-        if (this.isEditorMode && window.refreshEntityList) window.refreshEntityList();
+        // Refresh hierarchy if in editor mode.
+        this._requestEditorOutlinerRefresh();
     }
 
     removeGameObjectRecursive(go) {
@@ -7296,6 +8703,9 @@ export class Engine {
     }
 
     clearScene() {
+        if (this.logicRunner && typeof this.logicRunner.clearSpawnPrefabPool === 'function') {
+            this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
+        }
         // Correctly remove all GameObjects using removeGameObject to trigger cleanup hooks
         const objectsToRemove = [...this.gameObjects];
         objectsToRemove.forEach(go => {
@@ -7761,6 +9171,8 @@ export class Engine {
                             }
                             mesh.castShadow = true;
                             mesh.receiveShadow = true;
+                            this._ensureMaterialFaceOrientationRenderBinding(mesh);
+                            this._ensureShaderGraphObjectInfoRenderBinding(mesh);
                             group.add(mesh);
                         } else if (ext === 'fbx') {
                             await new Promise((resolve) => {
@@ -7773,6 +9185,8 @@ export class Engine {
                                         if (c.isMesh) {
                                             c.castShadow = true;
                                             c.receiveShadow = true;
+                                            this._ensureMaterialFaceOrientationRenderBinding(c);
+                                            this._ensureShaderGraphObjectInfoRenderBinding(c);
                                         }
                                     });
                                     group.add(fbx);
@@ -7831,6 +9245,9 @@ export class Engine {
                                     });
                                     await Promise.all(loadPromises);
                                 }
+                                obj.traverse(c => {
+                                    if (c.isMesh) this._ensureMaterialFaceOrientationRenderBinding(c);
+                                });
                                 group.add(obj);
                             } catch (e) {
                                 console.warn("Proxy Model Error:", url, e);
@@ -8100,6 +9517,7 @@ export class Engine {
                 if (!node.isMesh || !node.material) return;
                 if (node.userData.gameObject && node.userData.gameObject !== gameObject) return;
                 this._ensureMaterialFaceOrientationRenderBinding(node);
+                this._ensureShaderGraphObjectInfoRenderBinding(node);
             });
         };
         if (slots.length === 0) {
@@ -8276,6 +9694,7 @@ export class Engine {
             panoramicTexturePath: ''
         });
         this.setScenePostProcessStack([]);
+        this.currentSceneInitialCamera = String(json && json.initialCamera || '').trim();
 
         // Global Scene Settings
         if (json.gravity !== undefined) {
@@ -8309,6 +9728,8 @@ export class Engine {
                     go = new PrefabActor(data.name, data.uuid);
                 } else if (data.type === 'Speaker') {
                     go = new Speaker(data.name, data.uuid);
+                } else if (data.type === 'Text3D') {
+                    go = new Text3D(data.name, data.uuid);
                 } else if (data.type === 'ParticleEmitter') {
                     go = new ParticleEmitter(data.name, data.uuid);
                 } else if (data.type === 'Empty') {
@@ -8524,7 +9945,12 @@ export class Engine {
             mesh.userData.isPrimitive = true; // Mark as primitive for inspector/logic
 
             // Replace the entire mesh hierarchy of the GameObject
-            this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            const applied = this._applyMeshLoadResult(gameObject, mesh, meshLoadToken);
+            if (applied) {
+                if (gameObject.physicsType !== 'NONE') gameObject.initPhysicsBody(this);
+                await this.applyMaterialsToMesh(gameObject);
+                if (window.refreshInspector) window.refreshInspector();
+            }
             this._finalizeMeshLoadToken(gameObject, meshLoadToken);
             return;
         }
@@ -9087,6 +10513,16 @@ export class Engine {
         return Math.min(Math.max(safeValue, 1), Math.max(1, totalFrames));
     }
 
+    _normalizeTextureLayerAnimationFps(value, fallback = 8) {
+        const numericValue = Number(value);
+        if (!Number.isFinite(numericValue)) return fallback;
+        const absValue = Math.abs(numericValue);
+        if (absValue >= 0.1) return numericValue;
+        if (numericValue < 0) return -0.1;
+        if (numericValue > 0) return 0.1;
+        return fallback;
+    }
+
     _sanitizeTextureLayerAnimation(layer) {
         const columns = Math.max(1, Math.floor(Number(layer && layer.spriteSheetColumns) || 1));
         const rows = Math.max(1, Math.floor(Number(layer && layer.spriteSheetRows) || 1));
@@ -9096,13 +10532,12 @@ export class Engine {
         const animations = rawAnimations.map((anim, index) => {
             const startFrame = this._clampTextureLayerFrame(anim && anim.startFrame, totalFrames, 1);
             const requestedEndFrame = this._clampTextureLayerFrame(anim && anim.endFrame, totalFrames, startFrame);
-            const endFrame = Math.max(startFrame, requestedEndFrame);
-            const fpsValue = Number(anim && anim.fps);
+            const endFrame = requestedEndFrame;
             return {
                 name: (anim && typeof anim.name === 'string' && anim.name.trim()) ? anim.name.trim() : `Animation ${index + 1}`,
                 startFrame,
                 endFrame,
-                fps: Number.isFinite(fpsValue) ? Math.max(0.1, fpsValue) : 8,
+                fps: this._normalizeTextureLayerAnimationFps(anim && anim.fps, 8),
                 loop: anim && anim.loop !== undefined ? !!anim.loop : true
             };
         });
@@ -9161,7 +10596,11 @@ export class Engine {
             : Number(animationIndex);
         const safeIndex = Math.min(Math.max(Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0, 0), animations.length - 1);
         const animation = animations[safeIndex];
-        return animation ? Math.max(0, this._clampTextureLayerFrame(animation.startFrame, config.totalFrames, 1) - 1) : 0;
+        if (!animation) return 0;
+        const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(animation.startFrame, config.totalFrames, 1) - 1);
+        const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(animation.endFrame, config.totalFrames, 1) - 1);
+        const fps = this._normalizeTextureLayerAnimationFps(animation.fps, 8);
+        return fps < 0 ? animationEndFrame : animationStartFrame;
     }
 
     _resolveTextureLayerAnimationIndex(config, animationRef, fallbackIndex = null) {
@@ -9239,14 +10678,17 @@ export class Engine {
             nextRuntime.useManualFrame = false;
 
             if (options.randomizeStart === true && config.autoPlay === true && selectedAnimation && selectedAnimation.loop) {
-                const animationStartFrame = Math.max(0, selectedAnimation.startFrame - 1);
-                const animationEndFrame = Math.max(animationStartFrame, selectedAnimation.endFrame - 1);
-                const frameCount = Math.max(1, animationEndFrame - animationStartFrame + 1);
+                const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.startFrame, config.totalFrames, 1) - 1);
+                const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.endFrame, config.totalFrames, 1) - 1);
+                const frameDirection = animationEndFrame >= animationStartFrame ? 1 : -1;
+                const frameCount = Math.max(1, Math.abs(animationEndFrame - animationStartFrame) + 1);
                 if (frameCount > 1) {
                     const frameOffset = Math.floor(Math.random() * frameCount);
-                    const fps = Math.max(0.1, selectedAnimation.fps);
-                    nextRuntime.elapsed = frameOffset / fps;
-                    nextRuntime.currentFrame = animationStartFrame + frameOffset;
+                    const fps = this._normalizeTextureLayerAnimationFps(selectedAnimation.fps, 8);
+                    const absFps = Math.max(0.1, Math.abs(fps));
+                    const stepFromTime = fps < 0 ? (frameCount - 1 - frameOffset) : frameOffset;
+                    nextRuntime.elapsed = stepFromTime / absFps;
+                    nextRuntime.currentFrame = animationStartFrame + (frameDirection * frameOffset);
                     nextRuntime.manualFrame = nextRuntime.currentFrame;
                 }
             }
@@ -9292,32 +10734,38 @@ export class Engine {
                 ? Math.min(Math.max(Math.floor(runtime.manualFrame), 0), Math.max(0, config.totalFrames - 1))
                 : nextFrame;
         } else if (config.enabled && selectedAnimation) {
-            const animationStartFrame = Math.max(0, selectedAnimation.startFrame - 1);
-            const animationEndFrame = Math.max(animationStartFrame, selectedAnimation.endFrame - 1);
-            const frameCount = Math.max(1, animationEndFrame - animationStartFrame + 1);
-            const fps = Math.max(0.1, selectedAnimation.fps);
+            const animationStartFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.startFrame, config.totalFrames, 1) - 1);
+            const animationEndFrame = Math.max(0, this._clampTextureLayerFrame(selectedAnimation.endFrame, config.totalFrames, 1) - 1);
+            const frameDirection = animationEndFrame >= animationStartFrame ? 1 : -1;
+            const frameCount = Math.max(1, Math.abs(animationEndFrame - animationStartFrame) + 1);
+            const fps = this._normalizeTextureLayerAnimationFps(selectedAnimation.fps, 8);
+            const absFps = Math.max(0.1, Math.abs(fps));
+            const playsBackward = fps < 0;
 
             if (runtime.isPlaying) {
                 if (frameCount > 1) {
                     runtime.elapsed += safeDeltaTime;
-                    const frameStep = Math.floor(runtime.elapsed * fps + 1e-6);
-                    let frameOffset = 0;
+                    const frameStep = Math.floor(runtime.elapsed * absFps + 1e-6);
+                    let sequenceIndex = 0;
                     if (selectedAnimation.loop) {
-                        frameOffset = frameStep % frameCount;
+                        sequenceIndex = frameStep % frameCount;
                     } else {
-                        frameOffset = Math.min(frameStep, frameCount - 1);
+                        sequenceIndex = Math.min(frameStep, frameCount - 1);
                         if (frameStep >= frameCount - 1) {
                             runtime.isPlaying = false;
-                            runtime.elapsed = (frameCount - 1) / fps;
+                            runtime.elapsed = (frameCount - 1) / absFps;
                         }
                     }
-                    nextFrame = animationStartFrame + frameOffset;
+                    const indexInRange = playsBackward ? (frameCount - 1 - sequenceIndex) : sequenceIndex;
+                    nextFrame = animationStartFrame + (frameDirection * indexInRange);
                 } else {
                     nextFrame = animationStartFrame;
                     if (!selectedAnimation.loop) runtime.isPlaying = false;
                 }
             } else {
-                nextFrame = Math.min(Math.max(nextFrame, animationStartFrame), animationEndFrame);
+                const rangeMin = Math.min(animationStartFrame, animationEndFrame);
+                const rangeMax = Math.max(animationStartFrame, animationEndFrame);
+                nextFrame = Math.min(Math.max(nextFrame, rangeMin), rangeMax);
             }
         } else if (selectedAnimation) {
             nextFrame = startFrame;
@@ -9387,54 +10835,7 @@ export class Engine {
     }
 
     setGameObjectMaterialLayerActiveAnimation(gameObjectRef, materialRef, layerIndex, animationRef, options = {}) {
-        const gameObject = this._resolveGameObjectReference(gameObjectRef);
-        const material = this._resolveManagedMaterialReference(materialRef) || materialRef;
-        if (!gameObject || !material || !this._gameObjectUsesMaterial(gameObject, material)) return false;
-
-        const sharedContext = this._getMaterialLayerAnimationContext(material, layerIndex);
-        if (!sharedContext || !sharedContext.config || sharedContext.config.enabled !== true) return false;
-
-        const localState = this._ensureGameObjectMaterialLayerAnimationState(gameObject, material, {
-            resetPlayback: options.resetPlayback === true,
-            forceLayerIndex: sharedContext.layerIndex
-        });
-        if (!localState || !Array.isArray(localState.runtimeEntries)) return false;
-
-        let runtime = localState.runtimeEntries[sharedContext.layerIndex];
-        if (!runtime) {
-            const storedSelectionIndex = Array.isArray(localState.selectionEntries)
-                ? Number(localState.selectionEntries[sharedContext.layerIndex])
-                : NaN;
-            runtime = this._reconcileTextureLayerAnimationRuntime(sharedContext.config, null, {
-                resetPlayback: true,
-                fallbackSelectionIndex: Number.isFinite(storedSelectionIndex)
-                    ? Math.floor(storedSelectionIndex)
-                    : sharedContext.config.activeAnimationIndex
-            });
-            localState.runtimeEntries[sharedContext.layerIndex] = runtime;
-        }
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            sharedContext.config,
-            animationRef,
-            runtime.selectedAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(sharedContext.config, animationIndex);
-        runtime.selectedAnimationIndex = animationIndex;
-        runtime.activeAnimationIndex = animationIndex;
-        runtime.useManualFrame = false;
-        runtime.manualFrame = startFrame;
-        if (options.resetPlayback !== false) runtime.elapsed = 0;
-        runtime.currentFrame = startFrame;
-        runtime.isPlaying = options.play !== false && sharedContext.config.enabled;
-
-        if (!Array.isArray(localState.selectionEntries)) {
-            localState.selectionEntries = this._createMaterialLayerSelectionEntries(sharedContext.layerIndex + 1);
-        }
-        localState.selectionEntries[sharedContext.layerIndex] = animationIndex;
-        return true;
+        return false;
     }
 
     _ensureGameObjectMaterialLayerAnimationState(gameObjectRef, materialRef, options = {}) {
@@ -9629,6 +11030,29 @@ export class Engine {
         };
         node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
             this._applyGameObjectMaterialLayerAnimationFrameOverrides(node, material, group, renderer, program);
+            if (previousOnBeforeMaterialDraw) {
+                previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);
+            }
+        };
+    }
+
+    _ensureShaderGraphObjectInfoRenderBinding(node) {
+        if (!node) return;
+        node.userData = node.userData || {};
+        if (node.userData._shaderGraphObjectInfoRenderBindingInstalled) return;
+
+        const previousOnBeforeMaterialDraw = typeof node.onBeforeMaterialDraw === 'function' ? node.onBeforeMaterialDraw : null;
+        node.userData._shaderGraphObjectInfoRenderBindingInstalled = true;
+        node.userData._shaderGraphObjectInfoPreviousOnBeforeMaterialDraw = previousOnBeforeMaterialDraw;
+        node.onBeforeMaterialDraw = (renderer, scene, camera, geometry, material, group, program) => {
+            updateMaterialShaderGraphTimeUniforms(material, this.time && this.time.elapsedTime, this.time && this.time.deltaTime, renderer, program, { THREE });
+            updateMaterialShaderGraphVideoTextures(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
+            updateMaterialShaderGraphCameraDataUniforms(material, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphObjectInfoUniforms(material, node, camera, group, renderer, program, { THREE });
+            updateMaterialShaderGraphVectorTransformUniforms(material, node, camera, renderer, program, { THREE });
+            updateMaterialShaderGraphZDepthUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
+            updateMaterialShaderGraphOpticsUniforms(material, node, camera, group, renderer, program, { THREE, engine: this });
+            updateMaterialShaderGraphVariableUniforms(material, node, camera, group, renderer, program, { THREE, engine: this, elapsedTime: this.time && this.time.elapsedTime, deltaTime: this.time && this.time.deltaTime });
             if (previousOnBeforeMaterialDraw) {
                 previousOnBeforeMaterialDraw.call(node, renderer, scene, camera, geometry, material, group, program);
             }
@@ -9991,6 +11415,7 @@ export class Engine {
                 binding.node.material = runtimeMaterial;
             }
             this._ensureMaterialFaceOrientationRenderBinding(binding.node);
+            this._ensureShaderGraphObjectInfoRenderBinding(binding.node);
             if (runtimeMaterial.customDepthMaterial) binding.node.customDepthMaterial = runtimeMaterial.customDepthMaterial;
             else if (binding.node.customDepthMaterial) delete binding.node.customDepthMaterial;
             if (runtimeMaterial.customDistanceMaterial) binding.node.customDistanceMaterial = runtimeMaterial.customDistanceMaterial;
@@ -10099,122 +11524,36 @@ export class Engine {
     }
 
     _setMaterialRuntimeTextureLayers(material, layerTree) {
-        if (!material) return [];
-        const tree = normalizeTextureLayerTree(Array.isArray(layerTree) ? layerTree : []);
-        const runtimeEntries = flattenTextureLayerTree(tree, {
-            includeFolders: false,
-            includeLayers: true,
-            includeCollapsedChildren: true
-        });
-        const runtimeFolderEntries = flattenTextureLayerTree(tree, {
-            includeFolders: true,
-            includeLayers: false,
-            includeCollapsedChildren: true
-        });
-        const runtimePathToIndex = {};
-        const runtimeFolderPathToIndex = {};
-        runtimeEntries.forEach((entry, index) => {
-            runtimePathToIndex[entry.path] = index;
-        });
-        runtimeFolderEntries.forEach((entry, index) => {
-            runtimeFolderPathToIndex[entry.path] = index;
-        });
-
-        material.userData = material.userData || {};
-        material.userData.textureLayers = tree;
-        material.userData._textureLayerTreeInitialized = true;
-        material.userData._runtimeTextureLayerEntries = runtimeEntries;
-        material.userData._runtimeTextureLayers = runtimeEntries.map((entry) => entry.node);
-        material.userData._runtimeLayerPathToIndex = runtimePathToIndex;
-        material.userData._runtimeTextureFolderEntries = runtimeFolderEntries;
-        material.userData._runtimeTextureFolders = runtimeFolderEntries.map((entry) => entry.node);
-        material.userData._runtimeFolderPathToIndex = runtimeFolderPathToIndex;
-        return runtimeEntries;
+        if (material && material.userData) clearLegacyTextureLayerUserData(material.userData);
+        return [];
     }
 
     _getRuntimeTextureLayerEntries(material) {
-        if (!material || !material.userData) return [];
-        if (Array.isArray(material.userData._runtimeTextureLayerEntries)) {
-            return material.userData._runtimeTextureLayerEntries;
-        }
-        return this._setMaterialRuntimeTextureLayers(material, material.userData.textureLayers || []);
+        return [];
     }
 
     _getRuntimeTextureLayers(material) {
-        return this._getRuntimeTextureLayerEntries(material).map((entry) => entry.node);
+        return [];
     }
 
     _getRuntimeTextureFolderEntries(material) {
-        if (!material || !material.userData) return [];
-        if (Array.isArray(material.userData._runtimeTextureFolderEntries)) {
-            return material.userData._runtimeTextureFolderEntries;
-        }
-        this._setMaterialRuntimeTextureLayers(material, material.userData.textureLayers || []);
-        return Array.isArray(material.userData._runtimeTextureFolderEntries) ? material.userData._runtimeTextureFolderEntries : [];
+        return [];
     }
 
     _resolveRuntimeTextureLayerIndex(material, layerRef) {
-        if (!material || !material.userData) return -1;
-        const runtimeEntries = this._getRuntimeTextureLayerEntries(material);
-        if (runtimeEntries.length === 0) return -1;
-
-        const numericRef = Number(layerRef);
-        // Important: path refs like "1" or "0/2" come from the layer tree UI as strings.
-        // Treat only non-string refs as numeric indexes; string refs must resolve by path.
-        if (typeof layerRef !== 'string' && Number.isFinite(numericRef)) {
-            const layerIndex = Math.floor(numericRef);
-            if (layerIndex >= 0 && layerIndex < runtimeEntries.length) return layerIndex;
-        }
-
-        const pathRef = textureLayerPathToString(layerRef);
-        if (!pathRef) return -1;
-
-        const map = material.userData._runtimeLayerPathToIndex || {};
-        if (Object.prototype.hasOwnProperty.call(map, pathRef)) {
-            const mapped = Number(map[pathRef]);
-            if (Number.isFinite(mapped)) return mapped;
-        }
-
-        const fallbackIndex = runtimeEntries.findIndex((entry) => entry.path === pathRef);
-        return fallbackIndex >= 0 ? fallbackIndex : -1;
+        return -1;
     }
 
     _resolveRuntimeTextureFolderIndex(material, layerRef) {
-        if (!material || !material.userData) return -1;
-        const runtimeEntries = this._getRuntimeTextureFolderEntries(material);
-        if (runtimeEntries.length === 0) return -1;
-
-        const numericRef = Number(layerRef);
-        // Important: path refs like "1" or "0/2" come from the layer tree UI as strings.
-        // Treat only non-string refs as numeric indexes; string refs must resolve by path.
-        if (typeof layerRef !== 'string' && Number.isFinite(numericRef)) {
-            const layerIndex = Math.floor(numericRef);
-            if (layerIndex >= 0 && layerIndex < runtimeEntries.length) return layerIndex;
-        }
-
-        const pathRef = textureLayerPathToString(layerRef);
-        if (!pathRef) return -1;
-
-        const map = material.userData._runtimeFolderPathToIndex || {};
-        if (Object.prototype.hasOwnProperty.call(map, pathRef)) {
-            const mapped = Number(map[pathRef]);
-            if (Number.isFinite(mapped)) return mapped;
-        }
-
-        const fallbackIndex = runtimeEntries.findIndex((entry) => entry.path === pathRef);
-        return fallbackIndex >= 0 ? fallbackIndex : -1;
+        return -1;
     }
 
     getMaterialTextureLayerRuntimeIndex(materialRef, layerRef) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material) return -1;
-        return this._resolveRuntimeTextureLayerIndex(material, layerRef);
+        return -1;
     }
 
     getMaterialTextureFolderRuntimeIndex(materialRef, layerRef) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material) return -1;
-        return this._resolveRuntimeTextureFolderIndex(material, layerRef);
+        return -1;
     }
 
     getMaterialVertexColorAttributeOptions(materialRef) {
@@ -10250,21 +11589,6 @@ export class Engine {
                 });
             }
         };
-        const visitLayerNodes = (nodes) => {
-            if (!Array.isArray(nodes)) return;
-            nodes.forEach((node) => {
-                if (!node || typeof node !== 'object') return;
-                if (Number(node.sourceType) === 2) {
-                    registerOption(node.vertexColorAttribute || 'color', 4);
-                }
-                if (Array.isArray(node.children)) visitLayerNodes(node.children);
-            });
-        };
-
-        if (material && material.userData && Array.isArray(material.userData.textureLayers)) {
-            visitLayerNodes(material.userData.textureLayers);
-        }
-
         if (this.scene && material) {
             this.scene.traverse((node) => {
                 if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material || !node.geometry || !node.geometry.attributes) return;
@@ -10298,32 +11622,74 @@ export class Engine {
         });
     }
 
-    _getMaterialLayerAnimationContext(materialRef, layerIndex) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material || !material.userData) return null;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const resolvedLayerIndex = this._resolveRuntimeTextureLayerIndex(material, layerIndex);
-        if (resolvedLayerIndex < 0 || resolvedLayerIndex >= layers.length) return null;
-
-        const configs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : null;
-        const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : null;
-        const needsRefresh = !configs || !runtimeEntries || configs.length !== layers.length || runtimeEntries.length !== layers.length;
-        if (needsRefresh) this.refreshMaterialLayerAnimationState(material, false);
-
-        const refreshedConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-        const refreshedRuntime = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-        const config = refreshedConfigs[resolvedLayerIndex] || null;
-        const runtime = refreshedRuntime[resolvedLayerIndex] || null;
-        if (!config || !runtime) return null;
-
-        return {
-            material,
-            layer: layers[resolvedLayerIndex],
-            layerIndex: resolvedLayerIndex,
-            config,
-            runtime
+    getMaterialGeometryAttributeOptions(materialRef) {
+        const material = this._resolveManagedMaterialReference(materialRef) || materialRef;
+        const optionMap = new Map();
+        const normalizeName = (value) => {
+            const raw = typeof value === 'string' ? value.trim() : '';
+            if (!raw) return '';
+            return /^[A-Za-z_][A-Za-z0-9_]*$/.test(raw) ? raw : '';
         };
+        const buildLabel = (name, itemSize = 0) => {
+            const size = Number.isFinite(Number(itemSize)) ? Math.max(1, Math.floor(Number(itemSize))) : 0;
+            if (name === 'position') return size > 0 ? `position (vec${size})` : 'position';
+            if (name === 'normal') return size > 0 ? `normal (vec${size})` : 'normal';
+            if (name === 'tangent') return size > 0 ? `tangent (vec${size})` : 'tangent';
+            if (name === 'uv') return size > 0 ? `uv (vec${size})` : 'uv';
+            if (name === 'uv1') return size > 0 ? `uv1 (vec${size})` : 'uv1';
+            if (name === 'uv2') return size > 0 ? `uv2 (vec${size})` : 'uv2';
+            if (name === 'uv3') return size > 0 ? `uv3 (vec${size})` : 'uv3';
+            if (name === 'color') return size > 0 ? `color (vec${size})` : 'color';
+            return size > 0 ? `${name} (vec${size})` : name;
+        };
+        const registerOption = (name, itemSize = 0) => {
+            const normalizedName = normalizeName(name);
+            if (!normalizedName) return;
+            const existing = optionMap.get(normalizedName);
+            const safeItemSize = Number.isFinite(Number(itemSize)) ? Math.max(1, Math.floor(Number(itemSize))) : 0;
+            if (!existing || safeItemSize > existing.itemSize) {
+                optionMap.set(normalizedName, {
+                    name: normalizedName,
+                    itemSize: safeItemSize,
+                    label: buildLabel(normalizedName, safeItemSize)
+                });
+            }
+        };
+
+        if (this.scene && material) {
+            this.scene.traverse((node) => {
+                if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material || !node.geometry || !node.geometry.attributes) return;
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                if (!mats.includes(material)) return;
+                const attributes = node.geometry.attributes;
+                Object.keys(attributes).forEach((key) => {
+                    const attribute = attributes[key];
+                    registerOption(key, attribute && attribute.itemSize);
+                });
+            });
+        }
+
+        if (!optionMap.has('color')) {
+            optionMap.set('color', { name: 'color', itemSize: 4, label: 'color (vec4)' });
+        }
+
+        const preferredOrder = ['color', 'position', 'normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3'];
+        const sortKey = (entry) => {
+            const preferredIndex = preferredOrder.indexOf(entry.name);
+            return [preferredIndex >= 0 ? 0 : 1, preferredIndex >= 0 ? preferredIndex : 999, entry.name];
+        };
+
+        return Array.from(optionMap.values()).sort((a, b) => {
+            const keyA = sortKey(a);
+            const keyB = sortKey(b);
+            if (keyA[0] !== keyB[0]) return keyA[0] - keyB[0];
+            if (keyA[1] !== keyB[1]) return keyA[1] - keyB[1];
+            return String(keyA[2]).localeCompare(String(keyB[2]));
+        });
+    }
+
+    _getMaterialLayerAnimationContext(materialRef, layerIndex) {
+        return null;
     }
 
     _setMaterialLayerAnimationFrameValue(material, layerIndex, frame) {
@@ -10355,417 +11721,53 @@ export class Engine {
     }
 
     _getMaterialLayerMotionContext(materialRef, layerIndex) {
-        const material = this._resolveManagedMaterialReference(materialRef);
-        if (!material || !material.userData) return null;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const resolvedLayerIndex = this._resolveRuntimeTextureLayerIndex(material, layerIndex);
-        if (resolvedLayerIndex < 0 || resolvedLayerIndex >= layers.length) return null;
-
-        const configs = Array.isArray(material.userData._layerMotionConfigs) ? material.userData._layerMotionConfigs : null;
-        const runtimeEntries = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : null;
-        const needsRefresh = !configs || !runtimeEntries || configs.length !== layers.length || runtimeEntries.length !== layers.length;
-        if (needsRefresh) this.refreshMaterialLayerMotionState(material, false);
-
-        const refreshedConfigs = Array.isArray(material.userData._layerMotionConfigs) ? material.userData._layerMotionConfigs : [];
-        const refreshedRuntime = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : [];
-        const config = refreshedConfigs[resolvedLayerIndex] || null;
-        const runtime = refreshedRuntime[resolvedLayerIndex] || null;
-        if (!config || !runtime) return null;
-
-        return {
-            material,
-            layer: layers[resolvedLayerIndex],
-            layerIndex: resolvedLayerIndex,
-            config,
-            runtime
-        };
+        return null;
     }
 
     refreshMaterialLayerMotionState(material, syncFromLayer = false) {
         if (!material || !material.userData) return;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const layerUniforms = material.userData.layerUniforms;
-        if (!layerUniforms || !layerUniforms.uLayerUvMotionEnabled || !layerUniforms.uLayerUvScrollSpeeds || !layerUniforms.uLayerUvRotationSpeeds) {
-            material.userData._layerMotionConfigs = [];
-            material.userData._layerMotionRuntime = [];
-            return;
-        }
-
-        const motionEnabled = layerUniforms.uLayerUvMotionEnabled.value;
-        const scrollSpeeds = layerUniforms.uLayerUvScrollSpeeds.value;
-        const rotationSpeeds = layerUniforms.uLayerUvRotationSpeeds.value;
-        const previousRuntime = Array.isArray(material.userData._layerMotionRuntime) ? material.userData._layerMotionRuntime : [];
-        const motionConfigs = [];
-        const motionRuntime = [];
-
-        for (let i = 0; i < layers.length; i++) {
-            const config = this._sanitizeTextureLayerMotion(layers[i]);
-            const existingRuntime = previousRuntime[i] || null;
-            const runtime = (!existingRuntime || syncFromLayer)
-                ? {
-                    enabled: config.enabled,
-                    speedX: config.speedX,
-                    speedY: config.speedY,
-                    rotationDegrees: config.rotationDegrees
-                }
-                : {
-                    enabled: existingRuntime.enabled !== undefined ? !!existingRuntime.enabled : config.enabled,
-                    speedX: Number.isFinite(Number(existingRuntime.speedX)) ? Number(existingRuntime.speedX) : config.speedX,
-                    speedY: Number.isFinite(Number(existingRuntime.speedY)) ? Number(existingRuntime.speedY) : config.speedY,
-                    rotationDegrees: Number.isFinite(Number(existingRuntime.rotationDegrees)) ? Number(existingRuntime.rotationDegrees) : config.rotationDegrees
-                };
-
-            motionConfigs.push(config);
-            motionRuntime.push(runtime);
-            motionEnabled[i] = runtime.enabled ? 1 : 0;
-            scrollSpeeds[i * 2] = runtime.speedX;
-            scrollSpeeds[i * 2 + 1] = runtime.speedY;
-            rotationSpeeds[i] = (runtime.rotationDegrees * Math.PI) / 180.0;
-        }
-
-        material.userData._layerMotionConfigs = motionConfigs;
-        material.userData._layerMotionRuntime = motionRuntime;
-        this._touchMaterialLayerAnimationUniforms(material);
+        material.userData._layerMotionConfigs = [];
+        material.userData._layerMotionRuntime = [];
     }
 
     getMaterialLayerTextureMotionState(materialRef, layerIndex) {
-        const context = this._getMaterialLayerMotionContext(materialRef, layerIndex);
-        if (!context) return null;
-
-        return {
-            enabled: context.runtime.enabled === true,
-            moveTexture: context.runtime.enabled === true,
-            supportsTextureMotion: context.config.supportsTextureMotion,
-            speedX: context.runtime.speedX,
-            speedY: context.runtime.speedY,
-            rotation: context.runtime.rotationDegrees,
-            rotationDegrees: context.runtime.rotationDegrees,
-            defaultEnabled: context.config.enabled,
-            defaultSpeedX: context.config.speedX,
-            defaultSpeedY: context.config.speedY,
-            defaultRotation: context.config.rotationDegrees
-        };
+        return null;
     }
 
     setMaterialLayerTextureMotion(materialRef, layerIndex, motion = {}, options = {}) {
-        const context = this._getMaterialLayerMotionContext(materialRef, layerIndex);
-        if (!context) return false;
-
-        const hasEnabled = motion.enabled !== undefined || motion.moveTexture !== undefined;
-        const hasSpeedX = motion.speedX !== undefined || motion.x !== undefined || motion.moveSpeedX !== undefined;
-        const hasSpeedY = motion.speedY !== undefined || motion.y !== undefined || motion.moveSpeedY !== undefined;
-        const hasRotation = motion.rotation !== undefined || motion.rotationDegrees !== undefined || motion.moveRotation !== undefined;
-
-        if (hasEnabled) {
-            context.runtime.enabled = motion.enabled !== undefined ? !!motion.enabled : !!motion.moveTexture;
-        }
-        if (hasSpeedX) {
-            const speedXValue = Number(motion.speedX !== undefined ? motion.speedX : (motion.x !== undefined ? motion.x : motion.moveSpeedX));
-            context.runtime.speedX = Number.isFinite(speedXValue) ? speedXValue : 0;
-        }
-        if (hasSpeedY) {
-            const speedYValue = Number(motion.speedY !== undefined ? motion.speedY : (motion.y !== undefined ? motion.y : motion.moveSpeedY));
-            context.runtime.speedY = Number.isFinite(speedYValue) ? speedYValue : 0;
-        }
-        if (hasRotation) {
-            const rotationValue = Number(motion.rotationDegrees !== undefined ? motion.rotationDegrees : (motion.rotation !== undefined ? motion.rotation : motion.moveRotation));
-            context.runtime.rotationDegrees = Number.isFinite(rotationValue) ? rotationValue : 0;
-        }
-
-        if (options.persist === true) {
-            context.layer.moveTexture = context.runtime.enabled;
-            context.layer.moveSpeedX = context.runtime.speedX;
-            context.layer.moveSpeedY = context.runtime.speedY;
-            context.layer.moveRotation = context.runtime.rotationDegrees;
-            context.material._unsaved = true;
-        }
-
-        const motionEnabled = context.material.userData.layerUniforms.uLayerUvMotionEnabled.value;
-        const scrollSpeeds = context.material.userData.layerUniforms.uLayerUvScrollSpeeds.value;
-        const rotationSpeeds = context.material.userData.layerUniforms.uLayerUvRotationSpeeds.value;
-        const runtimeLayerIndex = context.layerIndex;
-        motionEnabled[runtimeLayerIndex] = context.runtime.enabled ? 1 : 0;
-        scrollSpeeds[runtimeLayerIndex * 2] = context.runtime.speedX;
-        scrollSpeeds[runtimeLayerIndex * 2 + 1] = context.runtime.speedY;
-        rotationSpeeds[runtimeLayerIndex] = (context.runtime.rotationDegrees * Math.PI) / 180.0;
-        this._touchMaterialLayerAnimationUniforms(context.material);
-        return true;
+        return false;
     }
 
     getMaterialLayerAnimationState(materialRef, layerIndex, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return null;
-
-        const selectedAnimationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            context.runtime.selectedAnimationIndex,
-            context.config.activeAnimationIndex
-        );
-        const selectedAnimation = selectedAnimationIndex >= 0 ? context.config.animations[selectedAnimationIndex] : null;
-        const currentFrameZeroBased = Number.isFinite(context.runtime.currentFrame)
-            ? Math.min(Math.max(Math.floor(context.runtime.currentFrame), 0), Math.max(0, context.config.totalFrames - 1))
-            : this._getTextureLayerAnimationStartFrame(context.config, selectedAnimationIndex);
-
-        return {
-            enabled: context.config.enabled,
-            supportsSpriteAnimation: context.config.supportsSpriteAnimation,
-            animateTexture: context.config.animateTexture,
-            syncAnimation: context.config.syncAnimation,
-            columns: context.config.columns,
-            rows: context.config.rows,
-            totalFrames: context.config.totalFrames,
-            defaultAnimationIndex: context.config.activeAnimationIndex,
-            selectedAnimationIndex,
-            selectedAnimationName: selectedAnimation ? selectedAnimation.name : null,
-            currentFrame: currentFrameZeroBased + 1,
-            currentFrameZeroBased,
-            isPlaying: context.runtime.isPlaying === true && context.config.enabled,
-            usesLocalRuntime: context.usesLocalRuntime === true,
-            hasManualFrameOverride: context.runtime.useManualFrame === true,
-            animations: context.config.animations.map((animation, index) => ({
-                index,
-                name: animation.name,
-                startFrame: animation.startFrame,
-                endFrame: animation.endFrame,
-                fps: animation.fps,
-                loop: animation.loop
-            }))
-        };
+        return null;
     }
 
     getMaterialLayerSpriteFlipState(materialRef, layerIndex, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return null;
-
-        const localFlipEntry = context.localState && Array.isArray(context.localState.spriteFlipEntries)
-            ? context.localState.spriteFlipEntries[context.layerIndex] || null
-            : null;
-
-        return {
-            flipX: localFlipEntry ? !!localFlipEntry.flipX : !!(context.layer && context.layer.flipX),
-            flipY: localFlipEntry ? !!localFlipEntry.flipY : !!(context.layer && context.layer.flipY),
-            usesLocalOverride: !!localFlipEntry,
-            usesLocalRuntime: context.usesLocalRuntime === true
-        };
+        return null;
     }
 
     setMaterialLayerActiveAnimation(materialRef, layerIndex, animationRef, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            animationRef,
-            context.runtime.selectedAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        let targetMaterial = context.material;
-        let targetLayer = context.layer;
-
-        if (options.persistSelection === true && context.usesLocalRuntime !== true) {
-            targetLayer.activeAnimationIndex = animationIndex;
-            targetMaterial._unsaved = true;
-            this.refreshMaterialLayerAnimationState(targetMaterial, true);
-        }
-
-        const refreshedContext = this._getResolvedMaterialLayerAnimationContext(targetMaterial, layerIndex, options);
-        if (!refreshedContext) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(refreshedContext.config, animationIndex);
-        refreshedContext.runtime.selectedAnimationIndex = animationIndex;
-        refreshedContext.runtime.activeAnimationIndex = animationIndex;
-        refreshedContext.runtime.useManualFrame = false;
-        refreshedContext.runtime.manualFrame = startFrame;
-        if (options.resetPlayback !== false) {
-            refreshedContext.runtime.elapsed = 0;
-        }
-        refreshedContext.runtime.currentFrame = startFrame;
-        refreshedContext.runtime.isPlaying = options.play !== false && refreshedContext.config.enabled;
-        if (refreshedContext.usesLocalRuntime === true && refreshedContext.localState && Array.isArray(refreshedContext.localState.selectionEntries)) {
-            refreshedContext.localState.selectionEntries[refreshedContext.layerIndex] = animationIndex;
-        }
-        if (refreshedContext.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(refreshedContext.material, refreshedContext.layerIndex, startFrame);
-        }
-        return true;
+        return false;
     }
 
     setMaterialLayerAnimationPlaying(materialRef, layerIndex, isPlaying = true, options = {}) {
-        if (options.animationRef !== undefined) {
-            return this.setMaterialLayerActiveAnimation(materialRef, layerIndex, options.animationRef, {
-                play: isPlaying,
-                resetPlayback: options.restart !== false,
-                persistSelection: options.persistSelection === true,
-                forceLocalOverride: options.forceLocalOverride === true,
-                gameObjectRef: options.gameObjectRef,
-                targetObject: options.targetObject,
-                ownerGameObject: options.ownerGameObject
-            });
-        }
-
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const animationIndex = this._resolveTextureLayerAnimationIndex(
-            context.config,
-            context.runtime.selectedAnimationIndex,
-            context.config.activeAnimationIndex
-        );
-        if (animationIndex < 0) return false;
-
-        const startFrame = this._getTextureLayerAnimationStartFrame(context.config, animationIndex);
-        context.runtime.selectedAnimationIndex = animationIndex;
-        context.runtime.activeAnimationIndex = animationIndex;
-
-        if (isPlaying) {
-            context.runtime.useManualFrame = false;
-            context.runtime.manualFrame = startFrame;
-            if (options.restart === true) {
-                context.runtime.elapsed = 0;
-                context.runtime.currentFrame = startFrame;
-            }
-            context.runtime.isPlaying = context.config.enabled;
-        } else {
-            context.runtime.isPlaying = false;
-            if (options.resetToStart === true) {
-                context.runtime.elapsed = 0;
-                context.runtime.useManualFrame = false;
-                context.runtime.manualFrame = startFrame;
-                context.runtime.currentFrame = startFrame;
-            }
-        }
-
-        if (context.usesLocalRuntime === true && context.localState && Array.isArray(context.localState.selectionEntries)) {
-            context.localState.selectionEntries[context.layerIndex] = animationIndex;
-        }
-        if (context.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(context.material, context.layerIndex, context.runtime.currentFrame);
-        }
-        return true;
+        return false;
     }
 
     setMaterialLayerAnimationFrame(materialRef, layerIndex, frame, options = {}) {
-        const context = this._getResolvedMaterialLayerAnimationContext(materialRef, layerIndex, options);
-        if (!context) return false;
-
-        const totalFrames = Math.max(1, context.config.totalFrames);
-        const clampedFrame = options.zeroBased === true
-            ? Math.min(Math.max(Math.floor(Number(frame) || 0), 0), totalFrames - 1)
-            : Math.max(0, this._clampTextureLayerFrame(frame, totalFrames, 1) - 1);
-
-        context.runtime.useManualFrame = true;
-        context.runtime.manualFrame = clampedFrame;
-        context.runtime.currentFrame = clampedFrame;
-        if (options.pause !== false) {
-            context.runtime.isPlaying = false;
-        }
-        if (options.resetElapsed !== false) {
-            context.runtime.elapsed = 0;
-        }
-
-        if (context.usesLocalRuntime !== true) {
-            this._setMaterialLayerAnimationFrameValue(context.material, context.layerIndex, clampedFrame);
-        }
-        return true;
+        return false;
     }
 
     refreshMaterialLayerAnimationState(material, resetPlayback = false) {
         if (!material || !material.userData) return;
-
-        const layers = this._getRuntimeTextureLayers(material);
-        const layerUniforms = material.userData.layerUniforms;
-        if (!layerUniforms || !layerUniforms.uLayerSpriteEnabled || !layerUniforms.uLayerSpriteGrids || !layerUniforms.uLayerSpriteFrames) {
-            material.userData._layerAnimationConfigs = [];
-            material.userData._layerAnimationRuntime = [];
-            material.userData._hasAnimatedTextureLayers = false;
-            material.userData._hasLocalAnimatedTextureLayers = false;
-            return;
-        }
-
-        const spriteEnabled = layerUniforms.uLayerSpriteEnabled.value;
-        const spriteGrids = layerUniforms.uLayerSpriteGrids.value;
-        const spriteFlips = layerUniforms.uLayerSpriteFlips ? layerUniforms.uLayerSpriteFlips.value : null;
-        const spriteFrames = layerUniforms.uLayerSpriteFrames.value;
-        const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-        const animationConfigs = [];
-        let hasAnimatedTextureLayers = false;
-        let hasLocalAnimatedTextureLayers = false;
-
-        for (let i = 0; i < layers.length; i++) {
-            const config = this._sanitizeTextureLayerAnimation(layers[i]);
-            animationConfigs.push(config);
-            spriteEnabled[i] = config.enabled ? 1 : 0;
-            spriteGrids[i * 2] = config.columns;
-            spriteGrids[i * 2 + 1] = config.rows;
-            if (spriteFlips) {
-                spriteFlips[i * 2] = layers[i] && layers[i].flipX ? 1 : 0;
-                spriteFlips[i * 2 + 1] = layers[i] && layers[i].flipY ? 1 : 0;
-            }
-
-            const runtime = this._reconcileTextureLayerAnimationRuntime(config, runtimeEntries[i], {
-                resetPlayback
-            });
-
-            spriteFrames[i] = runtime.useManualFrame ? runtime.manualFrame : runtime.currentFrame;
-            runtimeEntries[i] = runtime;
-            if (config.enabled) hasAnimatedTextureLayers = true;
-            if (config.enabled && config.syncAnimation === false) hasLocalAnimatedTextureLayers = true;
-        }
-
-        runtimeEntries.length = layers.length;
-        material.userData._layerAnimationConfigs = animationConfigs;
-        material.userData._layerAnimationRuntime = runtimeEntries;
-        material.userData._hasAnimatedTextureLayers = hasAnimatedTextureLayers;
-        material.userData._hasLocalAnimatedTextureLayers = hasLocalAnimatedTextureLayers;
-        this._touchMaterialLayerAnimationUniforms(material);
+        material.userData._layerAnimationConfigs = [];
+        material.userData._layerAnimationRuntime = [];
+        material.userData._hasAnimatedTextureLayers = false;
+        material.userData._hasLocalAnimatedTextureLayers = false;
     }
 
     _updateManagedMaterialLayerAnimations(deltaTime) {
-        const safeDeltaTime = Number.isFinite(deltaTime) ? Math.max(0, deltaTime) : 0;
-        if (!this.managedMaterials || this.managedMaterials.size === 0) return;
-
-        this.managedMaterials.forEach((material) => {
-            if (!material || !material.userData || material.userData._hasAnimatedTextureLayers !== true) return;
-
-            const layerUniforms = material.userData.layerUniforms;
-            const animationConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-            const runtimeEntries = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-            if (!layerUniforms || !layerUniforms.uLayerSpriteFrames || animationConfigs.length === 0 || runtimeEntries.length !== animationConfigs.length) {
-                this.refreshMaterialLayerAnimationState(material, true);
-            }
-
-            const spriteFrames = material.userData.layerUniforms && material.userData.layerUniforms.uLayerSpriteFrames
-                ? material.userData.layerUniforms.uLayerSpriteFrames.value
-                : null;
-            const refreshedConfigs = Array.isArray(material.userData._layerAnimationConfigs) ? material.userData._layerAnimationConfigs : [];
-            const refreshedRuntime = Array.isArray(material.userData._layerAnimationRuntime) ? material.userData._layerAnimationRuntime : [];
-            if (!spriteFrames || refreshedConfigs.length === 0) return;
-
-            let uniformsChanged = false;
-
-            for (let i = 0; i < refreshedConfigs.length; i++) {
-                const config = refreshedConfigs[i];
-                const runtime = this._reconcileTextureLayerAnimationRuntime(config, refreshedRuntime[i], {
-                    resetPlayback: false
-                });
-                const nextFrame = this._stepTextureLayerAnimationRuntime(config, runtime, safeDeltaTime);
-
-                if (spriteFrames[i] !== nextFrame) {
-                    spriteFrames[i] = nextFrame;
-                    uniformsChanged = true;
-                }
-
-                runtime.currentFrame = nextFrame;
-                refreshedRuntime[i] = runtime;
-            }
-
-            if (uniformsChanged) {
-                this._touchMaterialLayerAnimationUniforms(material);
-            }
-        });
+        return;
     }
 
     _applyLayeredTextures(material, layers, allowLayerInjection = true, loadTextureFn = null) {
@@ -13272,15 +14274,21 @@ export class Engine {
         material.needsUpdate = true;
     }
 
-    rebuildMaterialLayers(material) {
+    rebuildMaterialLayers(material, options = {}) {
         if (!material) return;
-        const layers = (material.userData && material.userData.textureLayers) ? material.userData.textureLayers : [];
-        this._applyLayeredTextures(material, layers, true, null);
+        material.userData = material.userData || {};
+        clearLegacyTextureLayerUserData(material.userData);
+        this._applyManagedMaterialRuntimeState(material, {
+            shaderGraphLoadTexture: typeof options.loadTexture === 'function' ? options.loadTexture : null,
+            shaderGraphOptions: options.shaderGraphOptions || null,
+            skipShaderGraph: options.skipShaderGraph === true
+        });
     }
 
     _normalizeMaterialFaceOrientation(value) {
         const raw = String(value || 'normal').toLowerCase();
-        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow') return raw;
+        if (raw === 'srinkwrap') return 'shrinkwrap';
+        if (raw === 'billboard' || raw === 'halo' || raw === 'shadow' || raw === 'shrinkwrap') return raw;
         return 'normal';
     }
 
@@ -13291,8 +14299,281 @@ export class Engine {
         return this._normalizeMaterialFaceOrientation(fromUserData !== undefined ? fromUserData : fromMaterial);
     }
 
-    _applyFaceOrientationToNodeForRender(node, camera, mode) {
+    _getMaterialShrinkwrapRayDistance(material) {
+        if (!material) return 1.0;
+        const fromUserData = Number(material.userData && material.userData.shrinkwrapRayDistance);
+        const fromMaterial = Number(material.shrinkwrapRayDistance);
+        const raw = Number.isFinite(fromUserData)
+            ? fromUserData
+            : (Number.isFinite(fromMaterial) ? fromMaterial : 1.0);
+        return Math.max(0.001, raw);
+    }
+
+    _getMaterialShrinkwrapOffset(material) {
+        if (!material) return 0.02;
+        const fromUserData = Number(material.userData && material.userData.shrinkwrapOffset);
+        const fromMaterial = Number(material.shrinkwrapOffset);
+        const raw = Number.isFinite(fromUserData)
+            ? fromUserData
+            : (Number.isFinite(fromMaterial) ? fromMaterial : 0.02);
+        return raw;
+    }
+
+    _getMaterialShrinkwrapTag(material) {
+        if (!material) return '';
+        const raw = (
+            (material.userData && material.userData.shrinkwrapTag)
+            ?? material.shrinkwrapTag
+            ?? ''
+        );
+        return String(raw || '').trim();
+    }
+
+    _nodeMatchesShrinkwrapTag(node, requiredTag = '') {
+        const safeTag = String(requiredTag || '').trim();
+        if (!safeTag) return true;
+
+        const lowerTag = safeTag.toLowerCase();
+        let cursor = node;
+        while (cursor) {
+            const go = cursor.userData && cursor.userData.gameObject;
+            if (go && Array.isArray(go.tags) && go.tags.length > 0) {
+                return go.tags.some((entry) => String(entry || '').trim().toLowerCase() === lowerTag);
+            }
+            cursor = cursor.parent || null;
+        }
+
+        const nodeTags = node && node.userData && Array.isArray(node.userData.tags) ? node.userData.tags : null;
+        if (nodeTags && nodeTags.length > 0) {
+            return nodeTags.some((entry) => String(entry || '').trim().toLowerCase() === lowerTag);
+        }
+        return false;
+    }
+
+    _getNodeShrinkwrapMaterial(node, fallbackMaterial = null) {
+        if (!node || !node.material) return fallbackMaterial;
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (let i = 0; i < mats.length; i += 1) {
+            const mat = mats[i];
+            if (this._getMaterialFaceOrientation(mat) === 'shrinkwrap') return mat;
+        }
+        return fallbackMaterial;
+    }
+
+    _getNodeFaceOrientationMode(node, fallbackMaterial = null) {
+        if (!node || !node.material) return this._getMaterialFaceOrientation(fallbackMaterial);
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        for (let i = 0; i < mats.length; i += 1) {
+            if (this._getMaterialFaceOrientation(mats[i]) === 'shrinkwrap') {
+                return 'shrinkwrap';
+            }
+        }
+        return this._getMaterialFaceOrientation(fallbackMaterial);
+    }
+
+    _isShrinkwrapRaycastCandidate(node, skipNode) {
+        if (!node || !node.isMesh) return false;
+        if (skipNode && (node === skipNode || (typeof skipNode.getObjectById === 'function' && skipNode.getObjectById(node.id)))) return false;
+        if (node.userData && node.userData.isHelper) return false;
+        if (node.visible === false) return false;
+        if (!node.geometry || typeof node.raycast !== 'function') return false;
+        if (node.material) {
+            const mats = Array.isArray(node.material) ? node.material : [node.material];
+            const hasVisibleMaterial = mats.some((mat) => !!mat && mat.visible !== false);
+            if (!hasVisibleMaterial) return false;
+        }
+        return true;
+    }
+
+    _getShrinkwrapRaycastCandidates(skipNode, requiredTag = '') {
+        if (!this.scene) return [];
+        const cacheTime = Number(this.time && this.time.elapsedTime);
+        const canReuse = Number.isFinite(cacheTime) && Math.abs(cacheTime - this._shrinkwrapRaycastCandidateCacheTime) < 1e-9;
+        if (!canReuse) {
+            this._shrinkwrapRaycastCandidateCacheTime = Number.isFinite(cacheTime) ? cacheTime : 0;
+            this._shrinkwrapRaycastCandidateCache.length = 0;
+            this.scene.traverse((node) => {
+                if (this._isShrinkwrapRaycastCandidate(node, null)) {
+                    this._shrinkwrapRaycastCandidateCache.push(node);
+                }
+            });
+        }
+
+        const requiredTagText = String(requiredTag || '').trim();
+        if (!skipNode && !requiredTagText) return this._shrinkwrapRaycastCandidateCache;
+
+        return this._shrinkwrapRaycastCandidateCache.filter((candidate) => {
+            if (skipNode) {
+                if (candidate === skipNode) return false;
+                if (typeof skipNode.getObjectById === 'function' && skipNode.getObjectById(candidate.id)) return false;
+            }
+            if (requiredTagText && !this._nodeMatchesShrinkwrapTag(candidate, requiredTagText)) return false;
+            return true;
+        });
+    }
+
+    _ensureShrinkwrapGeometryState(node) {
+        if (!node || !node.geometry || !node.geometry.isBufferGeometry) return null;
+        node.userData = node.userData || {};
+
+        const currentGeometry = node.geometry;
+        const needsOwnGeometry = node.userData._materialFaceOrientationShrinkwrapOwnGeometry !== true;
+        const geometryChangedExternally = (
+            node.userData._materialFaceOrientationShrinkwrapGeometryUuid
+            && node.userData._materialFaceOrientationShrinkwrapGeometryUuid !== currentGeometry.uuid
+        );
+        if (needsOwnGeometry || geometryChangedExternally) {
+            if (typeof currentGeometry.clone !== 'function') return null;
+            const clonedGeometry = currentGeometry.clone();
+            node.geometry = clonedGeometry;
+            node.userData._materialFaceOrientationShrinkwrapOwnGeometry = true;
+            node.userData._materialFaceOrientationShrinkwrapGeometryUuid = clonedGeometry.uuid;
+            node.userData._materialFaceOrientationShrinkwrapBasePositions = null;
+        }
+
+        const geometry = node.geometry;
+        const positionAttr = geometry.getAttribute('position');
+        if (!positionAttr || !positionAttr.array || positionAttr.itemSize < 3) return null;
+        const vertexCount = Number(positionAttr.count) || 0;
+        if (vertexCount <= 0) return null;
+
+        const basePositions = node.userData._materialFaceOrientationShrinkwrapBasePositions;
+        if (!(basePositions instanceof Float32Array) || basePositions.length !== positionAttr.array.length) {
+            node.userData._materialFaceOrientationShrinkwrapBasePositions = new Float32Array(positionAttr.array);
+        }
+
+        return {
+            geometry,
+            positionAttr,
+            vertexCount,
+            basePositions: node.userData._materialFaceOrientationShrinkwrapBasePositions
+        };
+    }
+
+    _restoreShrinkwrapNodeGeometry(node) {
+        if (!node || !node.userData || !node.userData._materialFaceOrientationShrinkwrapActive) return;
+        const geometry = node.geometry;
+        if (!geometry || !geometry.isBufferGeometry) {
+            node.userData._materialFaceOrientationShrinkwrapActive = false;
+            return;
+        }
+        const positionAttr = geometry.getAttribute('position');
+        const basePositions = node.userData._materialFaceOrientationShrinkwrapBasePositions;
+        if (!positionAttr || !positionAttr.array || !(basePositions instanceof Float32Array)) {
+            node.userData._materialFaceOrientationShrinkwrapActive = false;
+            return;
+        }
+        if (basePositions.length === positionAttr.array.length) {
+            positionAttr.array.set(basePositions);
+            positionAttr.needsUpdate = true;
+            if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+            if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        }
+        node.userData._materialFaceOrientationShrinkwrapActive = false;
+    }
+
+    _applyShrinkwrapToNodeForRender(node, material) {
+        const state = this._ensureShrinkwrapGeometryState(node);
+        if (!state) return;
+        const { geometry, positionAttr, vertexCount, basePositions } = state;
+
+        const rayDistance = this._getMaterialShrinkwrapRayDistance(material);
+        const contactOffset = this._getMaterialShrinkwrapOffset(material);
+        const requiredTag = this._getMaterialShrinkwrapTag(material);
+        const candidates = this._getShrinkwrapRaycastCandidates(node, requiredTag);
+
+        const raycaster = this._shrinkwrapRaycaster;
+        raycaster.near = 0;
+        raycaster.far = rayDistance;
+        raycaster.ray.direction.copy(this._shrinkwrapRayDirection);
+
+        const localVertex = this._shrinkwrapRayLocalVertex;
+        const worldVertex = this._shrinkwrapRayWorldVertex;
+        const origin = this._shrinkwrapRayOrigin;
+        const targetWorld = this._shrinkwrapRayTargetWorld;
+        const targetLocal = this._shrinkwrapRayTargetLocal;
+        const intersections = this._shrinkwrapIntersections;
+        intersections.length = 0;
+
+        node.updateMatrixWorld(true);
+
+        for (let i = 0; i < vertexCount; i += 1) {
+            const offset = i * 3;
+            localVertex.set(basePositions[offset], basePositions[offset + 1], basePositions[offset + 2]);
+            worldVertex.copy(localVertex).applyMatrix4(node.matrixWorld);
+
+            origin.copy(worldVertex);
+            origin.y += 0.001;
+            raycaster.ray.origin.copy(origin);
+
+            if (candidates.length > 0) {
+                intersections.length = 0;
+                raycaster.intersectObjects(candidates, true, intersections);
+            } else {
+                intersections.length = 0;
+            }
+
+            if (intersections.length > 0) {
+                const hit = intersections[0];
+                targetWorld.copy(hit.point);
+                if (Math.abs(contactOffset) > 1e-9) {
+                    const hitObject = hit.object || null;
+                    const hitFace = hit.face || null;
+                    const hitNormalWorld = this._shrinkwrapHitNormalWorld;
+                    const hitNormalMatrix = this._shrinkwrapHitNormalMatrix;
+                    if (hitObject && hitFace && hitFace.normal) {
+                        hitNormalMatrix.getNormalMatrix(hitObject.matrixWorld);
+                        hitNormalWorld.copy(hitFace.normal).applyMatrix3(hitNormalMatrix).normalize();
+                        if (hitNormalWorld.dot(raycaster.ray.direction) > 0) {
+                            hitNormalWorld.multiplyScalar(-1);
+                        }
+                        targetWorld.addScaledVector(hitNormalWorld, contactOffset);
+                    } else {
+                        targetWorld.y += contactOffset;
+                    }
+                }
+            } else {
+                targetWorld.copy(origin);
+                targetWorld.y -= rayDistance;
+                if (Math.abs(contactOffset) > 1e-9) targetWorld.y += contactOffset;
+            }
+
+            targetLocal.copy(targetWorld);
+            node.worldToLocal(targetLocal);
+            positionAttr.setXYZ(i, targetLocal.x, targetLocal.y, targetLocal.z);
+        }
+
+        positionAttr.needsUpdate = true;
+        if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+        if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        node.userData._materialFaceOrientationShrinkwrapActive = true;
+    }
+
+    _updateShrinkwrapFaceOrientationInScene() {
+        if (!this.scene) return;
+        const frameMarkerRaw = Number(this.time && this.time.elapsedTime);
+        const frameMarker = Number.isFinite(frameMarkerRaw) ? frameMarkerRaw : 0;
+
+        this.scene.traverse((node) => {
+            if (!node || !node.isMesh || !node.material) return;
+            const mode = this._getNodeFaceOrientationMode(node, null);
+            if (mode === 'shrinkwrap') {
+                node.userData = node.userData || {};
+                if (node.userData._materialFaceOrientationShrinkwrapLastFrame === frameMarker) return;
+                const shrinkwrapMaterial = this._getNodeShrinkwrapMaterial(node, null);
+                this._applyShrinkwrapToNodeForRender(node, shrinkwrapMaterial);
+                node.userData._materialFaceOrientationShrinkwrapLastFrame = frameMarker;
+            } else {
+                this._restoreShrinkwrapNodeGeometry(node);
+            }
+        });
+    }
+
+    _applyFaceOrientationToNodeForRender(node, camera, mode, material = null) {
         if (!node || !camera || mode === 'normal') return;
+        if (mode === 'shrinkwrap') {
+            return;
+        }
 
         const worldPosition = this._faceOrientationWorldPosition;
         const targetPosition = this._faceOrientationTargetPosition;
@@ -13349,15 +14630,25 @@ export class Engine {
         node.userData._materialFaceOrientationPreviousOnAfterRender = previousOnAfterRender;
         node.userData._materialFaceOrientationBackupQuaternion = new THREE.Quaternion();
         node.userData._materialFaceOrientationBackupActive = false;
+        node.userData._materialFaceOrientationShrinkwrapActive = false;
+        node.userData._materialFaceOrientationShrinkwrapLastFrame = -1;
+        node.userData._materialFaceOrientationShrinkwrapBasePositions = null;
+        node.userData._materialFaceOrientationShrinkwrapOwnGeometry = false;
+        node.userData._materialFaceOrientationShrinkwrapGeometryUuid = null;
 
         node.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
-            const mode = this._getMaterialFaceOrientation(material);
+            const mode = this._getNodeFaceOrientationMode(node, material);
             if (mode !== 'normal') {
-                if (!node.userData._materialFaceOrientationBackupActive) {
+                if (mode !== 'shrinkwrap') {
+                    if (node.userData._materialFaceOrientationShrinkwrapActive) {
+                        this._restoreShrinkwrapNodeGeometry(node);
+                    }
                     node.userData._materialFaceOrientationBackupQuaternion.copy(node.quaternion);
                     node.userData._materialFaceOrientationBackupActive = true;
+                    this._applyFaceOrientationToNodeForRender(node, camera, mode, material);
                 }
-                this._applyFaceOrientationToNodeForRender(node, camera, mode);
+            } else if (node.userData._materialFaceOrientationShrinkwrapActive) {
+                this._restoreShrinkwrapNodeGeometry(node);
             }
 
             if (previousOnBeforeRender) {
@@ -13487,6 +14778,169 @@ export class Engine {
         });
     }
 
+    _createMaterialShaderGraphTextureLoader(material, customLoadTexture = null) {
+        if (typeof customLoadTexture === 'function') return customLoadTexture;
+        const textureFlipY = !!(material && material.userData && material.userData.textureFlipY);
+        return (texturePath, textureRole = '', textureOptions = {}) => {
+            if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
+            return this.loadManagedTextureAsset(texturePath, {
+                ...textureOptions,
+                flipY: textureFlipY,
+                textureRole
+            });
+        };
+    }
+
+    _applyManagedMaterialRuntimeState(material, options = {}) {
+        if (!material) return false;
+        material.userData = material.userData || {};
+        const skipShaderGraph = options.skipShaderGraph === true;
+        clearLegacyTextureLayerUserData(material.userData);
+
+        if (!skipShaderGraph && (material.userData.shaderGraph || (options.shaderGraphOptions && options.shaderGraphOptions.graph))) {
+            applyShaderGraphMaterialState(material, {
+                THREE,
+                disposeTextures: false,
+                loadTexture: this._createMaterialShaderGraphTextureLoader(material, options.shaderGraphLoadTexture),
+                ...((options.shaderGraphOptions && typeof options.shaderGraphOptions === 'object')
+                    ? options.shaderGraphOptions
+                    : {})
+            });
+        } else if (skipShaderGraph) {
+            clearMaterialShaderGraphGpuBackend(material);
+            clearMaterialShaderGraphRuntimeUserData(material.userData);
+        }
+
+        this.applyMaterialRenderPriority(material);
+        material.uniformsNeedUpdate = true;
+        return true;
+    }
+
+    syncMaterialAssetInstancesInScene(materialRef, sourceMaterial = null, options = {}) {
+        const normalizedRef = this._normalizeMaterialAssetInput(materialRef)
+            || (typeof materialRef === 'string' ? String(materialRef).replace(/\\/g, '/').trim() : '');
+        if (!normalizedRef) return 0;
+
+        const absolutePath = this.absolutizePath(normalizedRef);
+        if (!absolutePath) return 0;
+
+        const material = sourceMaterial
+            || this.materialCache.get(absolutePath)
+            || this.materialCache.get(normalizedRef)
+            || null;
+        if (!material) return 0;
+
+        const normalizeComparablePath = (value) => String(value || '').replace(/\\/g, '/').trim().toLowerCase();
+        const targetAbsolutePath = normalizeComparablePath(absolutePath);
+        const textureFlipY = !!(material.userData && material.userData.textureFlipY);
+        const graph = material.userData && material.userData.shaderGraph ? material.userData.shaderGraph : null;
+        const standardTexturePaths = (material.userData && material.userData.standardTexturePaths && typeof material.userData.standardTexturePaths === 'object')
+            ? JSON.parse(JSON.stringify(material.userData.standardTexturePaths))
+            : null;
+        const materialRenderPriority = Number(material.userData && material.userData.renderPriority);
+        const materialCastShadow = material.userData && material.userData.materialCastShadow;
+        const materialReceiveShadow = material.userData && material.userData.materialReceiveShadow;
+        const faceOrientation = material.userData && material.userData.faceOrientation;
+
+        const syncedMaterials = new Set();
+        const touchedNodes = new Set();
+        const loadTexture = (texturePath, mapProp = '', textureOptions = {}) => {
+            if (!texturePath || typeof this.loadManagedTextureAsset !== 'function') return null;
+            return this.loadManagedTextureAsset(texturePath, {
+                ...textureOptions,
+                flipY: textureFlipY,
+                textureRole: mapProp
+            });
+        };
+
+        const syncLiveMaterial = (liveMaterial, node = null) => {
+            if (!liveMaterial) return false;
+            if (node) touchedNodes.add(node);
+            if (syncedMaterials.has(liveMaterial)) return false;
+            syncedMaterials.add(liveMaterial);
+
+            if (liveMaterial !== material) {
+                liveMaterial.userData = liveMaterial.userData || {};
+                clearLegacyTextureLayerUserData(liveMaterial.userData);
+                if (standardTexturePaths) liveMaterial.userData.standardTexturePaths = JSON.parse(JSON.stringify(standardTexturePaths));
+                else if (liveMaterial.userData.standardTexturePaths) delete liveMaterial.userData.standardTexturePaths;
+                if (graph) liveMaterial.userData.shaderGraph = JSON.parse(JSON.stringify(graph));
+                else delete liveMaterial.userData.shaderGraph;
+                liveMaterial.userData.textureFlipY = textureFlipY;
+                if (Number.isFinite(materialRenderPriority)) liveMaterial.userData.renderPriority = materialRenderPriority;
+                if (materialCastShadow !== undefined) liveMaterial.userData.materialCastShadow = !!materialCastShadow;
+                if (materialReceiveShadow !== undefined) liveMaterial.userData.materialReceiveShadow = !!materialReceiveShadow;
+                if (faceOrientation !== undefined) {
+                    liveMaterial.userData.faceOrientation = faceOrientation;
+                    liveMaterial.faceOrientation = faceOrientation;
+                }
+                this._applyManagedMaterialRuntimeState(liveMaterial, {
+                    shaderGraphLoadTexture: loadTexture,
+                    shaderGraphOptions: {
+                        disposeTextures: false,
+                        graph,
+                        ...options
+                    }
+                });
+            }
+
+            this.applyMaterialRenderPriority(liveMaterial);
+            liveMaterial.uniformsNeedUpdate = true;
+            return true;
+        };
+
+        const matchesSlotPath = (value) => normalizeComparablePath(this.absolutizePath(value)) === targetAbsolutePath;
+        const gameObjects = Array.isArray(this.gameObjects) ? this.gameObjects : [];
+        gameObjects.forEach((gameObject) => {
+            if (!gameObject || !gameObject.mesh) return;
+            const matchedSlotIndexes = [];
+            if (Array.isArray(gameObject.materialSlots)) {
+                gameObject.materialSlots.forEach((slotPath, slotIndex) => {
+                    if (slotPath && matchesSlotPath(slotPath)) matchedSlotIndexes.push(slotIndex);
+                });
+            } else if (gameObject.materialPath && matchesSlotPath(gameObject.materialPath)) {
+                matchedSlotIndexes.push(0);
+            }
+            if (matchedSlotIndexes.length === 0) return;
+
+            matchedSlotIndexes.forEach((slotIndex) => {
+                const bindings = this._collectGameObjectMaterialSlotBindings(gameObject, slotIndex);
+                bindings.forEach((binding) => {
+                    if (!binding) return;
+                    syncLiveMaterial(binding.material, binding.node || null);
+                });
+            });
+        });
+
+        if (syncedMaterials.size === 0 && this.scene && typeof this.scene.traverse === 'function') {
+            this.scene.traverse((node) => {
+                if (!node || !node.isMesh || !node.material) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((liveMaterial) => {
+                    if (!liveMaterial || !liveMaterial.userData) return;
+                    const sourcePath = normalizeComparablePath(liveMaterial.userData._EDGERuntimeSourcePath);
+                    if (sourcePath && sourcePath === normalizeComparablePath(normalizedRef)) {
+                        syncLiveMaterial(liveMaterial, node);
+                    }
+                });
+            });
+        }
+
+        touchedNodes.forEach((node) => {
+            if (!node) return;
+            this._applyNodeShadowStateFromMaterials(node);
+            this._applyNodeRenderPriorityFromMaterials(node);
+            this._ensureMaterialFaceOrientationRenderBinding(node);
+            this._ensureShaderGraphObjectInfoRenderBinding(node);
+        });
+
+        if (options.refreshLighting === true && syncedMaterials.size > 0 && typeof this.updateLighting === 'function') {
+            this.updateLighting();
+        }
+
+        return syncedMaterials.size;
+    }
+
     async loadMaterial(path, gameObject = null) {
         if (!path) return null;
 
@@ -13497,6 +14951,11 @@ export class Engine {
         // Check Cache
         if (this.materialCache.has(absolutePath)) {
             const cached = this.materialCache.get(absolutePath);
+            if (shouldRefreshMaterialShaderGraphGpuBackend(cached)) {
+                clearMaterialShaderGraphGpuBackend(cached);
+                clearMaterialShaderGraphRuntimeUserData(cached.userData);
+                this._applyManagedMaterialRuntimeState(cached);
+            }
             this.applyMaterialRenderPriority(cached);
             return cached;
         }
@@ -13514,49 +14973,17 @@ export class Engine {
                     throw new Error(`Failed to load material file: ${path}`);
                 }
                 const json = await response.json();
-                const importedTextureLayersVersion = Number(
-                    json && json.userData ? json.userData.importedTextureLayersVersion : 0
-                );
-                if (importedTextureLayersVersion === 1) {
-                    const sourceLayerTree = Array.isArray(json.textureLayerTree)
-                        ? json.textureLayerTree
-                        : (Array.isArray(json.textureLayers) ? json.textureLayers : []);
-                    const legacyEmissiveIndex = sourceLayerTree.findIndex((layer) => {
-                        if (!layer || layer.isFolder) return false;
-                        const layerName = String(layer.name || '').trim().toLowerCase();
-                        const layerBlendMode = Number(layer.blendMode);
-                        const layerSourceType = Number(layer.sourceType);
-                        const layerPath = typeof layer.path === 'string' ? layer.path.trim() : '';
-                        return layerName === 'emissive'
-                            && layerBlendMode === 2
-                            && (layerSourceType === 0 || !Number.isFinite(layerSourceType))
-                            && layerPath.length > 0;
-                    });
-                    if (legacyEmissiveIndex >= 0) {
-                        const legacyEmissiveLayer = sourceLayerTree[legacyEmissiveIndex];
-                        const legacyEmissivePath = String(legacyEmissiveLayer.path || '').replace(/\\/g, '/').trim();
-                        if (legacyEmissivePath && !json.emissiveMap) {
-                            json.emissiveMap = legacyEmissivePath;
-                        }
-                        if (!Number.isFinite(Number(json.emissiveIntensity)) || Number(json.emissiveIntensity) <= 0) {
-                            json.emissiveIntensity = 1;
-                        }
-                        if (json.emissive === undefined) {
-                            json.emissive = 0xffffff;
-                        }
-
-                        const removeAtIndex = (collection) => (
-                            Array.isArray(collection)
-                                ? collection.filter((_entry, index) => index !== legacyEmissiveIndex)
-                                : collection
-                        );
-                        json.textureLayerTree = removeAtIndex(json.textureLayerTree);
-                        json.textureLayers = removeAtIndex(json.textureLayers);
-                        if (json.userData && Array.isArray(json.userData.textureLayers)) {
-                            json.userData.textureLayers = removeAtIndex(json.userData.textureLayers);
-                        }
-                    }
-                }
+                const legacyTextureLayers = Array.isArray(json.textureLayerTree)
+                    ? json.textureLayerTree
+                    : (Array.isArray(json.textureLayers)
+                        ? json.textureLayers
+                        : (json.userData && Array.isArray(json.userData.textureLayers)
+                            ? json.userData.textureLayers
+                            : []));
+                const legacyTexturePaths = extractLegacyTextureLayerStandardTexturePaths(legacyTextureLayers);
+                delete json.textureLayerTree;
+                delete json.textureLayers;
+                delete json.layerTransparencyMode;
                 const normalizeAssetPath = (value) => String(value).replace(/\\/g, '/');
                 const isAssetPath = (value) => typeof value === 'string' && value.length > 0 && (value.includes('/') || value.includes('\\') || /\.[a-z0-9]+$/i.test(value));
                 const standardTexturePathProps = [
@@ -13573,12 +15000,26 @@ export class Engine {
                 const savedStandardTexturePaths = (json.userData && typeof json.userData.standardTexturePaths === 'object' && json.userData.standardTexturePaths)
                     ? json.userData.standardTexturePaths
                     : {};
+                const savedShaderGraph = json.userData && json.userData.shaderGraph ? json.userData.shaderGraph : null;
+                if (json.userData) {
+                    clearSerializedMaterialRuntimeUserData(json.userData);
+                    clearMaterialShaderGraphRuntimeUserData(json.userData);
+                    clearLegacyTextureLayerUserData(json.userData);
+                }
+                const shaderGraphTexturePaths = savedShaderGraph ? getMaterialShaderGraphNativeTexturePaths(savedShaderGraph) : null;
                 const resolvedStandardTexturePaths = {};
                 standardTexturePathProps.forEach((prop) => {
+                    if (shaderGraphTexturePaths) {
+                        if (isAssetPath(shaderGraphTexturePaths[prop])) {
+                            resolvedStandardTexturePaths[prop] = normalizeAssetPath(shaderGraphTexturePaths[prop]);
+                        }
+                        return;
+                    }
                     const rootValue = isAssetPath(json[prop]) ? normalizeAssetPath(json[prop]) : null;
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
-                    if (rootValue || savedValue) {
-                        resolvedStandardTexturePaths[prop] = rootValue || savedValue;
+                    const legacyValue = isAssetPath(legacyTexturePaths[prop]) ? normalizeAssetPath(legacyTexturePaths[prop]) : null;
+                    if (rootValue || savedValue || legacyValue) {
+                        resolvedStandardTexturePaths[prop] = rootValue || savedValue || legacyValue;
                     }
                 });
 
@@ -13589,16 +15030,29 @@ export class Engine {
 
                 // Track textures by path to avoid redundant loads
                 const textureCache = new Map();
-                const loadTexture = (path) => {
+                const loadTexture = (path, _mapProp = '', textureOptions = {}) => {
                     if (!path) return null;
                     const absPath = this.absolutizePath(path);
-                    if (textureCache.has(absPath)) return textureCache.get(absPath);
+                    const textureCacheKey = this._getManagedTextureCacheKey(absPath, {
+                        ...textureOptions,
+                        flipY: textureFlipY,
+                        textureRole: _mapProp
+                    }) || absPath;
+                    if (textureCache.has(textureCacheKey)) {
+                        const cachedTexture = textureCache.get(textureCacheKey);
+                        if (typeof textureOptions.onLoad === 'function') {
+                            this._notifyWhenManagedTextureReady(cachedTexture, textureOptions.onLoad);
+                        }
+                        return cachedTexture;
+                    }
 
                     const tex = this.loadManagedTextureAsset(path, {
-                        flipY: textureFlipY
+                        ...textureOptions,
+                        flipY: textureFlipY,
+                        textureRole: _mapProp
                     });
 
-                    textureCache.set(absPath, tex);
+                    textureCache.set(textureCacheKey, tex);
                     return tex;
                 };
 
@@ -13615,6 +15069,8 @@ export class Engine {
                 standardTexturePathProps.forEach((prop) => {
                     if (resolvedStandardTexturePaths[prop]) {
                         json[prop] = resolvedStandardTexturePaths[prop];
+                    } else if (shaderGraphTexturePaths) {
+                        delete json[prop];
                     }
                 });
                 standardTexturePathProps.forEach((prop) => {
@@ -13698,7 +15154,9 @@ export class Engine {
                 standardTexturePathProps.forEach((prop) => {
                     const savedValue = isAssetPath(savedStandardTexturePaths[prop]) ? normalizeAssetPath(savedStandardTexturePaths[prop]) : null;
                     const resolvedValue = resolvedStandardTexturePaths[prop] || null;
-                    const nextValue = resolvedValue || savedValue;
+                    const nextValue = shaderGraphTexturePaths
+                        ? resolvedValue
+                        : (resolvedValue || savedValue);
                     if (nextValue) normalizedStandardTexturePaths[prop] = nextValue;
                 });
                 if (Object.keys(normalizedStandardTexturePaths).length > 0) {
@@ -13706,24 +15164,60 @@ export class Engine {
                 } else if (material.userData.standardTexturePaths) {
                     delete material.userData.standardTexturePaths;
                 }
-                // 2. Handle Layered Textures System
-                const layers = json.textureLayerTree || json.textureLayers || [];
-                const allowLayerInjection = true;
-                const savedTransparencyMode = String(json.layerTransparencyMode || json.transparencyMode || "classic").toLowerCase();
+                if (savedShaderGraph) {
+                    material.userData.shaderGraph = savedShaderGraph;
+                } else if (Object.keys(normalizedStandardTexturePaths).length > 0) {
+                    material.userData.shaderGraph = createMaterialShaderGraphFromTexturePaths(
+                        normalizedStandardTexturePaths,
+                        {
+                            baseColor: material.color,
+                            roughness: material.roughness,
+                            metalness: material.metalness,
+                            alpha: material.opacity
+                        }
+                    );
+                }
                 const savedRenderPriority = Number(json.renderPriority !== undefined ? json.renderPriority : (json.zOffset !== undefined ? json.zOffset : 0));
                 const savedFaceOrientation = this._normalizeMaterialFaceOrientation(
                     json.faceOrientation !== undefined
                         ? json.faceOrientation
                         : (json.userData && json.userData.faceOrientation !== undefined ? json.userData.faceOrientation : 'normal')
                 );
-                material.userData.textureLayers = normalizeTextureLayerTree(layers); // Persist in memory
-                material.userData.layerTransparencyMode = (savedTransparencyMode === "hash" || savedTransparencyMode === "auto") ? savedTransparencyMode : "classic";
+                const savedShrinkwrapRayDistance = (() => {
+                    const fromTopLevel = Number(json.shrinkwrapRayDistance);
+                    const fromUserData = Number(json.userData && json.userData.shrinkwrapRayDistance);
+                    const raw = Number.isFinite(fromTopLevel)
+                        ? fromTopLevel
+                        : (Number.isFinite(fromUserData) ? fromUserData : 1.0);
+                    return Math.max(0.001, raw);
+                })();
+                const savedShrinkwrapOffset = (() => {
+                    const fromTopLevel = Number(json.shrinkwrapOffset);
+                    const fromUserData = Number(json.userData && json.userData.shrinkwrapOffset);
+                    const raw = Number.isFinite(fromTopLevel)
+                        ? fromTopLevel
+                        : (Number.isFinite(fromUserData) ? fromUserData : 0.02);
+                    return raw;
+                })();
+                const savedShrinkwrapTag = (() => {
+                    const fromTopLevel = String(json.shrinkwrapTag || '').trim();
+                    const fromUserData = String(json.userData && json.userData.shrinkwrapTag || '').trim();
+                    return fromTopLevel || fromUserData || '';
+                })();
                 material.userData.renderPriority = Number.isFinite(savedRenderPriority) ? savedRenderPriority : 0;
                 material.userData.faceOrientation = savedFaceOrientation;
                 material.faceOrientation = savedFaceOrientation;
+                material.userData.shrinkwrapRayDistance = savedShrinkwrapRayDistance;
+                material.shrinkwrapRayDistance = savedShrinkwrapRayDistance;
+                material.userData.shrinkwrapOffset = savedShrinkwrapOffset;
+                material.shrinkwrapOffset = savedShrinkwrapOffset;
+                material.userData.shrinkwrapTag = savedShrinkwrapTag;
+                material.shrinkwrapTag = savedShrinkwrapTag;
+                clearLegacyTextureLayerUserData(material.userData);
 
-                this._applyLayeredTextures(material, material.userData.textureLayers, allowLayerInjection, loadTexture);
-                this.applyMaterialRenderPriority(material);
+                this._applyManagedMaterialRuntimeState(material, {
+                    shaderGraphLoadTexture: loadTexture
+                });
 
                 // Global Management
                 this.managedMaterials.add(material);
@@ -13794,6 +15288,15 @@ export class Engine {
             gameObject.mesh.rotation.copy(gameObject.rotation);
             gameObject.mesh.scale.copy(gameObject.scale);
         }
+
+        // IMPORTANT: Clear stale ownership links copied from cached/serialized models.
+        // Prefab/runtime instances can clone nodes that still carry userData.gameObject
+        // from another instance, which breaks per-object material animation state.
+        gameObject.mesh.traverse((node) => {
+            if (!node) return;
+            node.userData = node.userData || {};
+            node.userData.gameObject = gameObject;
+        });
 
         // 4. Re-attach to Parent
         if (gameObject.parent) {
@@ -14007,6 +15510,214 @@ export class Engine {
         this.globalLogicRuntime = null;
     }
 
+    _clearWidgetLogicRuntime() {
+        if (!this.widgetLogicRuntimeByKey || this.widgetLogicRuntimeByKey.size === 0) return;
+        this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
+            if (runtimeEntry && runtimeEntry.host) {
+                runtimeEntry.host.scripts = [];
+            }
+        });
+        this.widgetLogicRuntimeByKey.clear();
+    }
+
+    _buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath) {
+        const safeInterfaceId = String(interfaceId || '').trim().toLowerCase();
+        const safeWidgetId = String(widgetId || '').trim().toLowerCase();
+        const safePath = String(scriptPath || '').replace(/\\/g, '/').trim().toLowerCase();
+        return `${safeInterfaceId}::${safeWidgetId}::${safePath}`;
+    }
+
+    _createWidgetLogicHost(interfaceId, widget) {
+        const safeInterfaceId = String(interfaceId || '').trim();
+        const safeWidgetId = String(widget && widget.id || '').trim();
+        const safeWidgetName = String(widget && widget.name || safeWidgetId || 'Widget').trim();
+        return {
+            name: `[GUI Widget] ${safeWidgetName}`,
+            uuid: `__gui_widget_logic_host__:${safeInterfaceId}:${safeWidgetId}`,
+            type: 'GUIWidgetLogicHost',
+            vars: [],
+            tags: [],
+            scripts: [],
+            children: [],
+            parent: null,
+            parentBoneName: null,
+            physicsType: 'NONE',
+            invisible: false,
+            runtimeInvisible: false,
+            _isMeshLoading: false,
+            _logicStates: new Map(),
+            _EDGE_timers: new Map(),
+            _EDGE_node_data: new Map(),
+            _widgetInterfaceId: safeInterfaceId,
+            _widgetId: safeWidgetId,
+            _widgetLogicName: String(widget && widget.logicName || '').trim()
+        };
+    }
+
+    _refreshWidgetLogicHost(host, interfaceId, widget) {
+        if (!host) return null;
+        const safeInterfaceId = String(interfaceId || '').trim();
+        const safeWidgetId = String(widget && widget.id || '').trim();
+        const safeWidgetName = String(widget && widget.name || safeWidgetId || 'Widget').trim();
+        host.name = `[GUI Widget] ${safeWidgetName}`;
+        host.uuid = `__gui_widget_logic_host__:${safeInterfaceId}:${safeWidgetId}`;
+        host.type = 'GUIWidgetLogicHost';
+        if (!Array.isArray(host.vars)) host.vars = [];
+        if (!Array.isArray(host.tags)) host.tags = [];
+        if (!Array.isArray(host.scripts)) host.scripts = [];
+        host.children = [];
+        host.parent = null;
+        host.parentBoneName = null;
+        host.physicsType = 'NONE';
+        host.invisible = false;
+        host.runtimeInvisible = false;
+        host._isMeshLoading = false;
+        if (!(host._logicStates instanceof Map)) host._logicStates = new Map();
+        if (!(host._EDGE_timers instanceof Map)) host._EDGE_timers = new Map();
+        if (!(host._EDGE_node_data instanceof Map)) host._EDGE_node_data = new Map();
+        host._widgetInterfaceId = safeInterfaceId;
+        host._widgetId = safeWidgetId;
+        host._widgetLogicName = String(widget && widget.logicName || '').trim();
+        return host;
+    }
+
+    _collectWidgetLogicRuntimeDescriptors() {
+        const manager = this.guiManager;
+        const interfaces = Array.isArray(manager && manager.asset && manager.asset.interfaces)
+            ? manager.asset.interfaces
+            : [];
+        if (interfaces.length === 0) return [];
+
+        const descriptors = [];
+        const seenKeys = new Set();
+
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            if (!guiInterface || typeof guiInterface !== 'object') return;
+            const interfaceId = String(guiInterface.id || guiInterface.name || `interface_${interfaceIndex}`).trim();
+            const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widget, widgetIndex) => {
+                if (!widget || typeof widget !== 'object') return;
+                const widgetId = String(widget.id || widget.logicName || widget.name || `widget_${widgetIndex}`).trim();
+                if (!widgetId) return;
+                const scripts = Array.isArray(widget.scripts) ? widget.scripts : [];
+                scripts.forEach((scriptEntry) => {
+                    if (!scriptEntry || typeof scriptEntry !== 'object') return;
+                    const scriptPath = String(scriptEntry.path || '').replace(/\\/g, '/').trim();
+                    if (!scriptPath) return;
+                    const key = this._buildWidgetLogicRuntimeKey(interfaceId, widgetId, scriptPath);
+                    if (seenKeys.has(key)) return;
+                    seenKeys.add(key);
+                    descriptors.push({
+                        key,
+                        interfaceId,
+                        widgetId,
+                        widget,
+                        path: scriptPath,
+                        enabled: scriptEntry.enabled !== false
+                    });
+                });
+            });
+        });
+
+        return descriptors;
+    }
+
+    _resolveWidgetLogicRuntimeWidgetRef(runtimeEntry) {
+        const widget = runtimeEntry && runtimeEntry.widget ? runtimeEntry.widget : null;
+        if (!widget) return runtimeEntry ? String(runtimeEntry.widgetId || '').trim() : '';
+        const manager = this.guiManager;
+        if (manager && typeof manager.createWidgetRef === 'function') {
+            const ref = manager.createWidgetRef(widget);
+            if (ref) return ref;
+        }
+        return String(widget.id || runtimeEntry.widgetId || '').trim();
+    }
+
+    _buildWidgetLogicExecutionContext(runtimeEntry, extraContext = null) {
+        const widgetRef = this._resolveWidgetLogicRuntimeWidgetRef(runtimeEntry);
+        const widget = runtimeEntry && runtimeEntry.widget ? runtimeEntry.widget : null;
+        const baseContext = {
+            widgetRef,
+            widget: widgetRef,
+            interfaceId: runtimeEntry ? String(runtimeEntry.interfaceId || '').trim() : '',
+            widgetId: runtimeEntry ? String(runtimeEntry.widgetId || '').trim() : '',
+            widgetLogicName: String(widget && widget.logicName || '').trim(),
+            widgetName: String(widget && widget.name || '').trim()
+        };
+        if (!extraContext || typeof extraContext !== 'object') return baseContext;
+        return {
+            ...baseContext,
+            ...extraContext
+        };
+    }
+
+    _syncWidgetLogicRuntimes() {
+        if (!this.widgetLogicRuntimeByKey) {
+            this.widgetLogicRuntimeByKey = new Map();
+        }
+
+        const descriptors = this._collectWidgetLogicRuntimeDescriptors();
+        const descriptorKeys = new Set(descriptors.map((entry) => entry.key));
+
+        Array.from(this.widgetLogicRuntimeByKey.keys()).forEach((key) => {
+            if (!descriptorKeys.has(key)) {
+                const runtimeEntry = this.widgetLogicRuntimeByKey.get(key);
+                if (runtimeEntry && runtimeEntry.host) runtimeEntry.host.scripts = [];
+                this.widgetLogicRuntimeByKey.delete(key);
+            }
+        });
+
+        descriptors.forEach((descriptor) => {
+            let runtimeEntry = this.widgetLogicRuntimeByKey.get(descriptor.key) || null;
+            if (!runtimeEntry) {
+                const host = this._createWidgetLogicHost(descriptor.interfaceId, descriptor.widget);
+                const script = {
+                    path: descriptor.path,
+                    enabled: descriptor.enabled !== false,
+                    instance: null,
+                    _started: false,
+                    _loading: false,
+                    _isWidgetLogic: true
+                };
+                host.scripts = [script];
+                runtimeEntry = {
+                    key: descriptor.key,
+                    interfaceId: descriptor.interfaceId,
+                    widgetId: descriptor.widgetId,
+                    scriptPath: descriptor.path,
+                    host,
+                    script,
+                    widget: descriptor.widget
+                };
+                this.widgetLogicRuntimeByKey.set(descriptor.key, runtimeEntry);
+                return;
+            }
+
+            runtimeEntry.interfaceId = descriptor.interfaceId;
+            runtimeEntry.widgetId = descriptor.widgetId;
+            runtimeEntry.scriptPath = descriptor.path;
+            runtimeEntry.widget = descriptor.widget;
+            this._refreshWidgetLogicHost(runtimeEntry.host, descriptor.interfaceId, descriptor.widget);
+
+            if (!runtimeEntry.script || typeof runtimeEntry.script !== 'object') {
+                runtimeEntry.script = {
+                    path: descriptor.path,
+                    enabled: descriptor.enabled !== false,
+                    instance: null,
+                    _started: false,
+                    _loading: false,
+                    _isWidgetLogic: true
+                };
+            }
+
+            runtimeEntry.script.path = descriptor.path;
+            runtimeEntry.script.enabled = descriptor.enabled !== false;
+            runtimeEntry.host.scripts = [runtimeEntry.script];
+        });
+
+        return Array.from(this.widgetLogicRuntimeByKey.values());
+    }
+
     _isLogicScriptPath(scriptPath) {
         const normalized = String(scriptPath || '').trim().toLowerCase();
         return normalized.endsWith('.logic') || normalized.endsWith('.logics');
@@ -14056,9 +15767,7 @@ export class Engine {
             } else if (type === 'Boolean') {
                 value = this._coerceLogicVariableBooleanValue(value);
             } else if (type === 'Object') {
-                value = value && typeof value === 'object'
-                    ? { uuid: value.uuid || '', name: value.name || '' }
-                    : null;
+                value = this._cloneLogicVariableValue('Object', value);
             } else if (type === 'Prefab') {
                 value = String(value || '').replace(/\\/g, '/');
             } else if (type === 'Float' || type === 'Int') {
@@ -14112,9 +15821,20 @@ export class Engine {
         }
         if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);
         if (type === 'Object') {
-            return value && typeof value === 'object'
-                ? { uuid: String(value.uuid || ''), name: String(value.name || '') }
-                : null;
+            if (value == null) return null;
+            if (typeof value !== 'object') return value;
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(value);
+                } catch (_error) {
+                    // Fall back to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(value));
+            } catch (_error) {
+                return Array.isArray(value) ? [...value] : { ...value };
+            }
         }
         if (type === 'Prefab') return String(value || '').replace(/\\/g, '/');
         if (type === 'Float' || type === 'Int') return Number(value) || 0;
@@ -14161,6 +15881,22 @@ export class Engine {
             .replace(/'/g, '&#39;');
     }
 
+    _wrapDebugStatsText(value, maxLineLength = 120) {
+        const text = String(value == null ? '' : value);
+        const limit = Math.max(20, Math.trunc(Number(maxLineLength)) || 120);
+        return text
+            .split(/\r?\n/)
+            .map((line) => {
+                if (line.length <= limit) return line;
+                const chunks = [];
+                for (let offset = 0; offset < line.length; offset += limit) {
+                    chunks.push(line.slice(offset, offset + limit));
+                }
+                return chunks.join('\n');
+            })
+            .join('\n');
+    }
+
     _formatLogicVariableValueForDebugStats(type, value) {
         const formatNumber = (raw) => {
             const n = Number(raw);
@@ -14168,11 +15904,9 @@ export class Engine {
             const rounded = Math.round(n * 1000) / 1000;
             return String(rounded);
         };
-        const stringifyWithLimit = (raw, maxLength = 160) => {
+        const stringifyForDebug = (raw) => {
             try {
-                const serialized = JSON.stringify(raw);
-                if (serialized.length <= maxLength) return serialized;
-                return `${serialized.slice(0, Math.max(0, maxLength - 3))}...`;
+                return JSON.stringify(raw);
             } catch (_error) {
                 return null;
             }
@@ -14193,7 +15927,7 @@ export class Engine {
 
         if (type === 'Array') {
             const list = Array.isArray(value) ? value : [];
-            const serialized = stringifyWithLimit(list);
+            const serialized = stringifyForDebug(list);
             if (serialized !== null) return serialized;
             return `[${list.length}]`;
         }
@@ -14201,10 +15935,10 @@ export class Engine {
         if (type === 'Object') {
             if (!value || typeof value !== 'object') return 'null';
             const objectName = String(value.name || '').trim();
-            if (objectName) return objectName;
+            if (objectName && this._isDebugStatsGameObjectLike(value)) return objectName;
             const objectUUID = String(value.uuid || '').trim();
-            if (objectUUID) return `#${objectUUID.slice(0, 8)}`;
-            const serialized = stringifyWithLimit(value);
+            if (objectUUID && this._isDebugStatsGameObjectLike(value)) return `#${objectUUID.slice(0, 8)}`;
+            const serialized = stringifyForDebug(value);
             if (serialized !== null) return serialized;
             return 'Object';
         }
@@ -14222,8 +15956,21 @@ export class Engine {
         if (typeof value === 'number') return formatNumber(value);
         if (typeof value === 'boolean') return value ? 'true' : 'false';
 
-        const serialized = stringifyWithLimit(value, 60);
+        const serialized = stringifyForDebug(value);
         return serialized === null ? '[Object]' : serialized;
+    }
+
+    _isDebugStatsGameObjectLike(value) {
+        return !!(
+            value &&
+            typeof value === 'object' &&
+            (
+                value.mesh ||
+                value.body ||
+                (Array.isArray(value.vars) && (value.uuid || value.name)) ||
+                (value.uuid && (value.name !== undefined || value.tags !== undefined || value.children !== undefined))
+            )
+        );
     }
 
     _collectDebugStatsVariableRows() {
@@ -14246,6 +15993,26 @@ export class Engine {
         (this.gameObjects || []).forEach((gameObject) => {
             if (!gameObject) return;
             pushRows(gameObject.name || 'Object', gameObject.vars);
+        });
+
+        const interfaces = Array.isArray(this.guiManager?.asset?.interfaces)
+            ? this.guiManager.asset.interfaces
+            : [];
+        const seenWidgetIds = new Set();
+        interfaces.forEach((guiInterface, interfaceIndex) => {
+            const interfaceName = String(guiInterface?.name || `Interface ${interfaceIndex + 1}`).trim() || 'Interface';
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widget, widgetIndex) => {
+                if (!widget || !Array.isArray(widget.vars)) return;
+                const widgetId = String(widget.id || '').trim();
+                if (widgetId) {
+                    const dedupeKey = `${interfaceName}:${widgetId}`;
+                    if (seenWidgetIds.has(dedupeKey)) return;
+                    seenWidgetIds.add(dedupeKey);
+                }
+                const widgetName = String(widget.logicName || widget.name || widget.id || `Widget ${widgetIndex + 1}`).trim() || 'Widget';
+                pushRows(`GUI/${interfaceName}/${widgetName}`, widget.vars);
+            });
         });
 
         return rows;
@@ -14343,6 +16110,167 @@ export class Engine {
                 return null;
             })
         )));
+    }
+
+    _collectSpawnPrefabUsageFromLogicJson(logicJson, usageMap = new Map()) {
+        if (!logicJson || typeof logicJson !== 'object') return usageMap;
+
+        let nodes = [];
+        if (Array.isArray(logicJson.states)) {
+            logicJson.states.forEach((state) => {
+                if (state && Array.isArray(state.nodes)) nodes.push(...state.nodes);
+            });
+        } else if (Array.isArray(logicJson.nodes)) {
+            nodes = logicJson.nodes;
+        }
+
+        nodes.forEach((node) => {
+            if (!node || node.type !== 'EDGE-add-objects') return;
+            const rawPath = node && node.data ? node.data.prefabPath : '';
+            if (typeof rawPath !== 'string') return;
+            const normalizedPath = this.normalizePrefabAssetPath(rawPath);
+            if (!normalizedPath) return;
+            const current = usageMap.get(normalizedPath) || 0;
+            usageMap.set(normalizedPath, current + 1);
+        });
+
+        return usageMap;
+    }
+
+    _collectAutoSpawnPrefabWarmupCandidates() {
+        const usageMap = new Map();
+
+        (this.gameObjects || []).forEach((go) => {
+            if (!go || !Array.isArray(go.scripts)) return;
+            go.scripts.forEach((script) => {
+                const logicJson = script && script.instance && script.instance._json ? script.instance._json : null;
+                if (!logicJson) return;
+                this._collectSpawnPrefabUsageFromLogicJson(logicJson, usageMap);
+            });
+        });
+
+        const globalLogicJson = this.globalLogicRuntime
+            && this.globalLogicRuntime.instance
+            && this.globalLogicRuntime.instance._json
+            ? this.globalLogicRuntime.instance._json
+            : null;
+        if (globalLogicJson) {
+            this._collectSpawnPrefabUsageFromLogicJson(globalLogicJson, usageMap);
+        }
+
+        const runtimeUsage = this.prefabSpawnUsageCount || new Map();
+        const telemetry = this.prefabSpawnMetrics || new Map();
+        const allPaths = new Set([
+            ...Array.from(usageMap.keys()),
+            ...Array.from(runtimeUsage.keys())
+        ]);
+
+        const ranked = Array.from(allPaths)
+            .map((path) => {
+                const logicCount = usageMap.get(path) || 0;
+                const runtimeCount = runtimeUsage.get(path) || 0;
+                const metric = telemetry.get(path) || null;
+                const sampleCount = Number(metric && metric.samples) || 0;
+                const score = (logicCount * 1000000) + (runtimeCount * 1000) + sampleCount;
+                return { path, score };
+            })
+            .sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return String(a.path).localeCompare(String(b.path));
+            })
+            .map((entry) => entry.path);
+
+        return ranked;
+    }
+
+    _cancelSpawnPrefabWarmupTask() {
+        if (this._spawnPrefabWarmupTask && typeof this._spawnPrefabWarmupTask === 'object') {
+            this._spawnPrefabWarmupTask.cancelled = true;
+        }
+        this._spawnPrefabWarmupTask = null;
+        this._spawnPrefabWarmupQueuePromise = Promise.resolve();
+    }
+
+    _queueSpawnPrefabWarmupPaths(prefabPaths = []) {
+        const normalizedPaths = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+        if (normalizedPaths.length === 0) return;
+        if (!this.isPlaying) return;
+
+        const queueRun = async () => {
+            if (!this.isPlaying) return null;
+            const cfg = this.spawnPrefabWarmupConfig || {};
+            if (cfg.enabled === false) return null;
+            return this._warmupSpawnPrefabPoolForPaths(normalizedPaths, {
+                maxPrefabs: normalizedPaths.length
+            });
+        };
+
+        const previous = this._spawnPrefabWarmupQueuePromise || Promise.resolve();
+        const next = previous
+            .catch(() => null)
+            .then(queueRun)
+            .catch((error) => {
+                console.warn('[EDGE] Spawn prefab warmup queue failed:', error);
+                return null;
+            });
+        this._spawnPrefabWarmupQueuePromise = next;
+    }
+
+    async _warmupSpawnPrefabPoolForPaths(prefabPaths = [], options = {}) {
+        if (!this.logicRunner || typeof this.logicRunner.prewarmSpawnPrefabPool !== 'function') return null;
+
+        const cfg = this.spawnPrefabWarmupConfig || {};
+        if (cfg.enabled === false) return null;
+
+        const candidates = Array.from(new Set(
+            (Array.isArray(prefabPaths) ? prefabPaths : [])
+                .map((path) => this.normalizePrefabAssetPath(path))
+                .filter((path) => !!path)
+        ));
+        if (candidates.length === 0) return {
+            runId: this._spawnPrefabWarmupRunId,
+            candidates: 0,
+            selected: 0,
+            warmedInstances: 0,
+            skippedInstances: 0,
+            failedInstances: 0
+        };
+
+        this._cancelSpawnPrefabWarmupTask();
+        const runId = ++this._spawnPrefabWarmupRunId;
+        const cancelToken = { cancelled: false, runId };
+        this._spawnPrefabWarmupTask = cancelToken;
+
+        const result = await this.logicRunner.prewarmSpawnPrefabPool(candidates, {
+            instancesPerPrefab: options.instancesPerPrefab != null ? options.instancesPerPrefab : cfg.instancesPerPrefab,
+            maxPrefabs: options.maxPrefabs != null ? options.maxPrefabs : cfg.maxPrefabs,
+            maxMillisPerTick: options.maxMillisPerTick != null ? options.maxMillisPerTick : cfg.maxMillisPerTick,
+            tickDelayMs: options.tickDelayMs != null ? options.tickDelayMs : cfg.tickDelayMs,
+            cancelToken
+        });
+
+        if (this._spawnPrefabWarmupTask === cancelToken) {
+            this._spawnPrefabWarmupTask = null;
+        }
+
+        if (this.debugSpawnPrefabWarmup) {
+            console.debug('[EDGE][SpawnPrefabWarmup]', {
+                runId,
+                candidates: candidates.length,
+                ...result
+            });
+        }
+
+        return { runId, ...result };
+    }
+
+    async _warmupSpawnPrefabPoolBeforePlay() {
+        const candidates = this._collectAutoSpawnPrefabWarmupCandidates();
+        return this._warmupSpawnPrefabPoolForPaths(candidates);
     }
 
     _getSaveStorageRoot() {
@@ -14556,38 +16484,54 @@ export class Engine {
         return runtime;
     }
 
-    _createLogicScriptInstance(gameObject, script, logicJson) {
+    _createLogicScriptInstance(gameObject, script, logicJson, options = {}) {
         const perInstanceJson = typeof globalThis.structuredClone === 'function'
             ? globalThis.structuredClone(logicJson)
             : JSON.parse(JSON.stringify(logicJson));
+        const resolveContext = typeof options.getContext === 'function'
+            ? options.getContext
+            : null;
+        const buildContext = (runtimeContext = null) => {
+            const baseContext = resolveContext
+                ? (resolveContext(runtimeContext, script, gameObject) || {})
+                : {};
+            if (!runtimeContext || typeof runtimeContext !== 'object') return baseContext;
+            return {
+                ...baseContext,
+                ...runtimeContext
+            };
+        };
 
         return {
             _json: perInstanceJson,
-            update: () => {
-                this.logicRunner.execute(gameObject, perInstanceJson, 'update', { script });
-                this.logicRunner.execute(gameObject, perInstanceJson, 'on-timer', { script });
-                this.logicRunner.execute(gameObject, perInstanceJson, 'on-input', { script });
-                this.logicRunner.execute(gameObject, perInstanceJson, 'on-action-finished', { script });
+            update: (_self = null, runtimeContext = null) => {
+                const context = buildContext(runtimeContext);
+                this.logicRunner.execute(gameObject, perInstanceJson, 'update', { script, ...context });
+                this.logicRunner.execute(gameObject, perInstanceJson, 'on-timer', { script, ...context });
+                this.logicRunner.execute(gameObject, perInstanceJson, 'on-input', { script, ...context });
+                this.logicRunner.execute(gameObject, perInstanceJson, 'on-action-finished', { script, ...context });
                 const pendingMessages = this._drainLogicMessages(script);
                 pendingMessages.forEach((message) => {
                     this.logicRunner.execute(gameObject, perInstanceJson, 'receive-message', {
                         script,
-                        message
+                        message,
+                        ...context
                     });
                 });
-                this.logicRunner.execute(gameObject, perInstanceJson, 'mouse', { script });
+                this.logicRunner.execute(gameObject, perInstanceJson, 'mouse', { script, ...context });
             },
-            start: () => {
-                this.logicRunner.execute(gameObject, perInstanceJson, 'start', { script });
+            start: (_self = null, runtimeContext = null) => {
+                const context = buildContext(runtimeContext);
+                this.logicRunner.execute(gameObject, perInstanceJson, 'start', { script, ...context });
             }
         };
     }
 
-    _applyLoadedProjectScript(gameObject, script, loadedAsset) {
+    _applyLoadedProjectScript(gameObject, script, loadedAsset, options = {}) {
         if (!loadedAsset || script.instance) return script.instance || null;
 
         if (loadedAsset.kind === 'logic') {
-            script.instance = this._createLogicScriptInstance(gameObject, script, loadedAsset.data);
+            script.instance = this._createLogicScriptInstance(gameObject, script, loadedAsset.data, options);
             return script.instance;
         }
 
@@ -14611,6 +16555,7 @@ export class Engine {
         const projectScriptPaths = new Set();
         const engineScriptLoads = [];
         const prefabVariablePaths = new Set();
+        const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
 
         this.gameObjects.forEach((go) => {
             if (go && Array.isArray(go.vars)) {
@@ -14650,6 +16595,36 @@ export class Engine {
             });
         });
 
+        if (Array.isArray(widgetRuntimeEntries) && widgetRuntimeEntries.length > 0) {
+            widgetRuntimeEntries.forEach((runtimeEntry) => {
+                const host = runtimeEntry && runtimeEntry.host ? runtimeEntry.host : null;
+                const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
+                if (!host || !script || !script.enabled || script.instance || script._loading || !script.path) return;
+
+                runtimeRefs.push({ gameObject: host, script, runtimeEntry });
+
+                const normalizedPath = String(script.path).replace(/\\/g, '/');
+                if (normalizedPath.startsWith('engine/') || normalizedPath.startsWith('/engine/')) {
+                    script._loading = true;
+                    const importPath = normalizedPath.startsWith('/') ? normalizedPath : '/' + normalizedPath;
+                    const loadPromise = import(importPath + '?t=' + Date.now())
+                        .then((module) => {
+                            script.instance = module;
+                        })
+                        .catch((err) => {
+                            console.error(`Failed to preload engine widget script ${script.path}:`, err);
+                        })
+                        .finally(() => {
+                            script._loading = false;
+                        });
+                    engineScriptLoads.push(loadPromise);
+                    return;
+                }
+
+                projectScriptPaths.add(normalizedPath);
+            });
+        }
+
         if (projectScriptPaths.size > 0) {
             await Promise.all(Array.from(projectScriptPaths, (scriptPath) => this.loadProjectScriptAsset(scriptPath)));
         }
@@ -14677,7 +16652,7 @@ export class Engine {
             )));
         }
 
-        runtimeRefs.forEach(({ gameObject, script }) => {
+        runtimeRefs.forEach(({ gameObject, script, runtimeEntry = null }) => {
             if (!script || script.instance || script._loading || !script.path) return;
 
             const normalizedPath = String(script.path).replace(/\\/g, '/');
@@ -14685,8 +16660,12 @@ export class Engine {
 
             const loadedAsset = this.getCachedProjectScriptAsset(normalizedPath);
             if (!loadedAsset) return;
-
-            this._applyLoadedProjectScript(gameObject, script, loadedAsset);
+            const scriptOptions = runtimeEntry
+                ? {
+                    getContext: (runtimeContext = null) => this._buildWidgetLogicExecutionContext(runtimeEntry, runtimeContext)
+                }
+                : {};
+            this._applyLoadedProjectScript(gameObject, script, loadedAsset, scriptOptions);
         });
     }
 
@@ -14920,7 +16899,9 @@ export class Engine {
                 await Promise.all(
                     persistedSlots.slots.map((slotPath) => {
                         if (typeof slotPath !== 'string' || !slotPath.trim()) return null;
-                        return this.loadMaterial(slotPath).catch(() => null);
+                        return this._prewarmMaterialForRuntime(slotPath, {
+                            textureTimeoutMs: 5000
+                        }).catch(() => null);
                     })
                 );
             }
@@ -15034,7 +17015,11 @@ export class Engine {
             if (materialPaths.size > 0) {
                 preloadJobs.push(
                     Promise.all(
-                        Array.from(materialPaths, (materialPath) => this.loadMaterial(materialPath).catch(() => null))
+                        Array.from(materialPaths, (materialPath) => (
+                            this._prewarmMaterialForRuntime(materialPath, {
+                                textureTimeoutMs: 5000
+                            }).catch(() => null)
+                        ))
                     )
                 );
             }
@@ -15122,6 +17107,9 @@ export class Engine {
     transformBGESource(source) {
         // Transform top-level declarations to bind to 'this' (shared scope)
         let transformed = source;
+
+        transformed = transformed.replace(/^\s*export\s+(?=function|let|const|var)/gm, '');
+        transformed = transformed.replace(/^\s*export\s+default\s+/gm, '');
 
         // 1. Transform: function Name() { ... }  =>  this.Name = function Name() { ... }
         transformed = transformed.replace(/^(function)\s+([a-zA-Z0-9_]+)/gm, 'this.$2 = $1 $2');
@@ -15236,10 +17224,18 @@ export class Engine {
             // Execute with scopeProxy as 'this'
             runner.call(scopeProxy, this.EDGE, gameObject, params.call);
 
-            // Capture start/update from the object scope
+            // Capture start/update and other lifecycle hooks from the object scope
             return {
                 start: typeof script._scope.start === 'function' ? script._scope.start : null,
-                update: typeof script._scope.update === 'function' ? script._scope.update : null
+                update: typeof script._scope.update === 'function' ? script._scope.update : null,
+                onMessage: typeof script._scope.onMessage === 'function' ? script._scope.onMessage : null,
+                onCollision: typeof script._scope.onCollision === 'function' ? script._scope.onCollision : null,
+                onCollisionEnter: typeof script._scope.onCollisionEnter === 'function' ? script._scope.onCollisionEnter : null,
+                onCollisionExit: typeof script._scope.onCollisionExit === 'function' ? script._scope.onCollisionExit : null,
+                onTrigger: typeof script._scope.onTrigger === 'function' ? script._scope.onTrigger : null,
+                onTriggerEnter: typeof script._scope.onTriggerEnter === 'function' ? script._scope.onTriggerEnter : null,
+                onTriggerExit: typeof script._scope.onTriggerExit === 'function' ? script._scope.onTriggerExit : null,
+                onGUIClick: typeof script._scope.onGUIClick === 'function' ? script._scope.onGUIClick : null
             };
         } catch (e) {
             console.error(`[EDGE Error] Script logic error in ${script.path}:`, e);

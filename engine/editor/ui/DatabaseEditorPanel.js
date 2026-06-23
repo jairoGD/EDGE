@@ -1,4 +1,142 @@
-const DATABASE_FIELD_TYPES = Object.freeze(['Float', 'Int', 'String', 'Boolean', 'Array', 'Object']);
+const DATABASE_FIELD_TYPES = Object.freeze([
+    'String',
+    'Text',
+    'Int',
+    'Float',
+    'Boolean',
+    'Texture',
+    'Sound',
+    'Prefab',
+    'Model',
+    'Material',
+    'Scene',
+    'Logic',
+    'Action',
+    'Script',
+    'Color',
+    'URL',
+    'Date',
+    'Time',
+    'DateTime',
+    'Vector2',
+    'Vector3',
+    'Database',
+    'Font',
+    'Video',
+    'File',
+    'Array',
+    'Object',
+    'JSON',
+    'Any'
+]);
+
+const DATABASE_ASSET_FIELD_CONFIGS = Object.freeze({
+    Texture: Object.freeze({
+        label: 'Texture',
+        folder: 'textures',
+        placeholder: 'textures/items/icon.png',
+        title: 'Select Texture',
+        extensions: Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.ktx2']),
+        preview: 'image'
+    }),
+    Sound: Object.freeze({
+        label: 'Sound',
+        folder: 'sounds',
+        placeholder: 'sounds/pickup.wav',
+        title: 'Select Sound',
+        extensions: Object.freeze(['.wav', '.mp3', '.ogg', '.m4a', '.flac', '.aac', '.opus']),
+        preview: 'audio'
+    }),
+    Prefab: Object.freeze({
+        label: 'Prefab',
+        folder: 'prefabs',
+        placeholder: 'prefabs/item.prefab',
+        title: 'Select Prefab',
+        extensions: Object.freeze(['.prefab'])
+    }),
+    Model: Object.freeze({
+        label: 'Model',
+        folder: 'models',
+        placeholder: 'models/item.model',
+        title: 'Select Model',
+        extensions: Object.freeze(['.model', '.glb', '.gltf', '.fbx', '.obj'])
+    }),
+    Material: Object.freeze({
+        label: 'Material',
+        folder: 'materials',
+        placeholder: 'materials/item.mat',
+        title: 'Select Material',
+        extensions: Object.freeze(['.mat'])
+    }),
+    Scene: Object.freeze({
+        label: 'Scene',
+        folder: 'scenes',
+        placeholder: 'scenes/mainScene.scene',
+        title: 'Select Scene',
+        extensions: Object.freeze(['.scene'])
+    }),
+    Logic: Object.freeze({
+        label: 'Logic',
+        folder: 'logics',
+        placeholder: 'logics/item.logic',
+        title: 'Select Logic',
+        extensions: Object.freeze(['.logic'])
+    }),
+    Action: Object.freeze({
+        label: 'Action',
+        folder: 'actions',
+        placeholder: 'actions/player/run.action',
+        title: 'Select Action',
+        extensions: Object.freeze(['.action'])
+    }),
+    Script: Object.freeze({
+        label: 'Script',
+        folder: 'scripts',
+        placeholder: 'scripts/item.js',
+        title: 'Select Script',
+        extensions: Object.freeze(['.js', '.mjs', '.cjs', '.ts'])
+    }),
+    Database: Object.freeze({
+        label: 'Database',
+        folder: 'others',
+        placeholder: 'others/items.db',
+        title: 'Select Database',
+        extensions: Object.freeze(['.db'])
+    }),
+    Font: Object.freeze({
+        label: 'Font',
+        folder: 'others',
+        placeholder: 'others/fonts/main.ttf',
+        title: 'Select Font',
+        extensions: Object.freeze(['.ttf', '.otf', '.woff', '.woff2'])
+    }),
+    Video: Object.freeze({
+        label: 'Video',
+        folder: 'others',
+        placeholder: 'others/video/intro.mp4',
+        title: 'Select Video',
+        extensions: Object.freeze(['.mp4', '.webm', '.mov', '.m4v']),
+        preview: 'video'
+    }),
+    File: Object.freeze({
+        label: 'File',
+        folder: '',
+        placeholder: 'textures/icon.png',
+        title: 'Select Project File',
+        extensions: null
+    })
+});
+
+const DATABASE_INTERNAL_FIELD_NAMES = Object.freeze(['id']);
+const DATABASE_REQUIRED_FIELD_DEFINITIONS = Object.freeze([
+    Object.freeze({ name: 'name', type: 'String' })
+]);
+const DATABASE_RESERVED_FIELD_NAMES = Object.freeze([
+    ...DATABASE_INTERNAL_FIELD_NAMES,
+    ...DATABASE_REQUIRED_FIELD_DEFINITIONS.map((field) => field.name),
+    'itemId',
+    'itemid'
+]);
 
 function getWindowRef() {
     return typeof window !== 'undefined' ? window : globalThis.window;
@@ -51,10 +189,37 @@ function defaultValueForType(type) {
             return 0;
         case 'Boolean':
             return false;
+        case 'Color':
+            return '#ffffff';
+        case 'Vector2':
+            return { x: 0, y: 0 };
+        case 'Vector3':
+            return { x: 0, y: 0, z: 0 };
         case 'Array':
             return [];
         case 'Object':
             return {};
+        case 'JSON':
+        case 'Any':
+            return null;
+        case 'Text':
+        case 'URL':
+        case 'Date':
+        case 'Time':
+        case 'DateTime':
+        case 'Texture':
+        case 'Sound':
+        case 'Prefab':
+        case 'Model':
+        case 'Material':
+        case 'Scene':
+        case 'Logic':
+        case 'Action':
+        case 'Script':
+        case 'Database':
+        case 'Font':
+        case 'Video':
+        case 'File':
         case 'String':
         default:
             return '';
@@ -75,10 +240,54 @@ function normalizeValueForType(value, type) {
             return typeof value === 'string'
                 ? value.trim().toLowerCase() === 'true'
                 : !!value;
+        case 'Color': {
+            const text = String(value || '').trim();
+            if (/^#[0-9a-f]{6}$/i.test(text)) return text;
+            if (/^#[0-9a-f]{3}$/i.test(text)) {
+                return '#' + text.slice(1).split('').map((part) => part + part).join('');
+            }
+            return '#ffffff';
+        }
+        case 'Vector2': {
+            const source = isPlainObject(value) ? value : {};
+            return {
+                x: Number.isFinite(Number(source.x)) ? Number(source.x) : 0,
+                y: Number.isFinite(Number(source.y)) ? Number(source.y) : 0
+            };
+        }
+        case 'Vector3': {
+            const source = isPlainObject(value) ? value : {};
+            return {
+                x: Number.isFinite(Number(source.x)) ? Number(source.x) : 0,
+                y: Number.isFinite(Number(source.y)) ? Number(source.y) : 0,
+                z: Number.isFinite(Number(source.z)) ? Number(source.z) : 0
+            };
+        }
         case 'Array':
             return Array.isArray(value) ? cloneValue(value) : [];
         case 'Object':
             return isPlainObject(value) ? cloneValue(value) : {};
+        case 'JSON':
+        case 'Any':
+            return value === undefined ? null : cloneValue(value);
+        case 'Text':
+        case 'URL':
+        case 'Date':
+        case 'Time':
+        case 'DateTime':
+        case 'Texture':
+        case 'Sound':
+        case 'Prefab':
+        case 'Model':
+        case 'Material':
+        case 'Scene':
+        case 'Logic':
+        case 'Action':
+        case 'Script':
+        case 'Database':
+        case 'Font':
+        case 'Video':
+        case 'File':
         case 'String':
         default:
             return value === null || value === undefined ? '' : String(value);
@@ -87,9 +296,30 @@ function normalizeValueForType(value, type) {
 
 function inferFieldType(value) {
     if (Array.isArray(value)) return 'Array';
-    if (isPlainObject(value)) return 'Object';
+    if (isPlainObject(value)) {
+        const keys = Object.keys(value).sort().join(',');
+        if (keys === 'x,y') return 'Vector2';
+        if (keys === 'x,y,z') return 'Vector3';
+        return 'Object';
+    }
     if (typeof value === 'boolean') return 'Boolean';
     if (typeof value === 'number') return Number.isInteger(value) ? 'Int' : 'Float';
+    if (typeof value === 'string') {
+        const lower = value.trim().toLowerCase();
+        if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(lower)) return 'Color';
+        if (/\.(png|jpe?g|webp|gif|bmp|svg|ico|ktx2)$/i.test(lower)) return 'Texture';
+        if (/\.(wav|mp3|ogg|m4a|flac|aac|opus)$/i.test(lower)) return 'Sound';
+        if (/\.prefab$/i.test(lower)) return 'Prefab';
+        if (/\.(model|glb|gltf|fbx|obj)$/i.test(lower)) return 'Model';
+        if (/\.mat$/i.test(lower)) return 'Material';
+        if (/\.scene$/i.test(lower)) return 'Scene';
+        if (/\.logic$/i.test(lower)) return 'Logic';
+        if (/\.action$/i.test(lower)) return 'Action';
+        if (/\.(js|mjs|cjs|ts)$/i.test(lower)) return 'Script';
+        if (/\.db$/i.test(lower)) return 'Database';
+        if (/\.(ttf|otf|woff2?)$/i.test(lower)) return 'Font';
+        if (/\.(mp4|webm|mov|m4v)$/i.test(lower)) return 'Video';
+    }
     return 'String';
 }
 
@@ -157,12 +387,28 @@ function ensureSequentialIds(items) {
     });
 }
 
+function isReservedDatabaseFieldName(name) {
+    const normalized = String(name || '').trim().toLowerCase();
+    return DATABASE_RESERVED_FIELD_NAMES.some((reserved) => String(reserved).toLowerCase() === normalized);
+}
+
+function ensureRequiredItemFields(item) {
+    if (!isPlainObject(item)) return;
+    if (Object.prototype.hasOwnProperty.call(item, 'itemId')) delete item.itemId;
+    if (Object.prototype.hasOwnProperty.call(item, 'itemid')) delete item.itemid;
+    if (item.name === undefined || item.name === null) {
+        item.name = '';
+    } else {
+        item.name = String(item.name);
+    }
+}
+
 function inferSchema(items) {
     const fieldMap = new Map();
     (Array.isArray(items) ? items : []).forEach((item) => {
         if (!isPlainObject(item)) return;
         Object.keys(item).forEach((key) => {
-            if (key === 'id') return;
+            if (isReservedDatabaseFieldName(key)) return;
             const inferredType = inferFieldType(item[key]);
             if (!fieldMap.has(key)) {
                 fieldMap.set(key, { name: key, type: inferredType });
@@ -183,7 +429,7 @@ function normalizeSchema(schema) {
 
     schema.forEach((field) => {
         const rawName = String(field && field.name ? field.name : '').trim();
-        if (!rawName || rawName === 'id' || usedNames.has(rawName)) return;
+        if (!rawName || isReservedDatabaseFieldName(rawName) || usedNames.has(rawName)) return;
         usedNames.add(rawName);
         normalized.push({
             name: rawName,
@@ -200,6 +446,7 @@ function normalizeItemsToSchema(state) {
 
     state.items.forEach((item) => {
         if (!isPlainObject(item)) return;
+        ensureRequiredItemFields(item);
 
         state.schema.forEach((field) => {
             if (!Object.prototype.hasOwnProperty.call(item, field.name)) {
@@ -210,10 +457,23 @@ function normalizeItemsToSchema(state) {
         });
 
         Object.keys(item).forEach((key) => {
-            if (key === 'id') return;
+            if (isReservedDatabaseFieldName(key)) return;
             const exists = state.schema.some((field) => field.name === key);
             if (!exists) delete item[key];
         });
+
+        const orderedItem = {};
+        DATABASE_INTERNAL_FIELD_NAMES.forEach((key) => {
+            if (Object.prototype.hasOwnProperty.call(item, key)) orderedItem[key] = item[key];
+        });
+        DATABASE_REQUIRED_FIELD_DEFINITIONS.forEach((field) => {
+            orderedItem[field.name] = item[field.name];
+        });
+        state.schema.forEach((field) => {
+            orderedItem[field.name] = item[field.name];
+        });
+        Object.keys(item).forEach((key) => delete item[key]);
+        Object.assign(item, orderedItem);
     });
 }
 
@@ -336,6 +596,74 @@ function createToolbarButton(label) {
     return button;
 }
 
+function getProjectRootPath() {
+    const windowRef = getWindowRef();
+    if (!windowRef || !windowRef.projectRoot) return '';
+    return normalizePath(windowRef.projectRoot).replace(/\/$/, '');
+}
+
+function isPathInsideRoot(path, root) {
+    const normalizedPath = normalizePath(path).replace(/\/$/, '');
+    const normalizedRoot = normalizePath(root).replace(/\/$/, '');
+    if (!normalizedPath || !normalizedRoot) return false;
+    const lowerPath = normalizedPath.toLowerCase();
+    const lowerRoot = normalizedRoot.toLowerCase();
+    return lowerPath === lowerRoot || lowerPath.startsWith(lowerRoot + '/');
+}
+
+function getAssetFieldConfig(type) {
+    return DATABASE_ASSET_FIELD_CONFIGS[normalizeFieldType(type)] || null;
+}
+
+function getFieldAssetRoot(config) {
+    const projectRoot = getProjectRootPath();
+    if (!projectRoot) return 'C:/';
+    const folder = String(config && config.folder ? config.folder : '').replace(/^\/+|\/+$/g, '');
+    return folder ? `${projectRoot}/${folder}` : projectRoot;
+}
+
+function toProjectRelativePath(path) {
+    const windowRef = getWindowRef();
+    if (windowRef && typeof windowRef.relativizePath === 'function') {
+        return windowRef.relativizePath(path);
+    }
+    const projectRoot = getProjectRootPath();
+    const normalized = normalizePath(path);
+    if (projectRoot && isPathInsideRoot(normalized, projectRoot)) {
+        return normalized.slice(projectRoot.length).replace(/^\/+/, '');
+    }
+    return normalized;
+}
+
+function createSmallButton(label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    Object.assign(button.style, {
+        minWidth: '28px',
+        minHeight: '34px',
+        padding: '0 8px',
+        border: '1px solid var(--editor-border)',
+        background: 'var(--editor-surface-3)',
+        color: 'var(--editor-text)',
+        cursor: 'pointer',
+        fontSize: '11px'
+    });
+    return button;
+}
+
+function getAssetPreviewSrc(value) {
+    const path = String(value || '').trim();
+    if (!path) return '';
+    if (/^(https?:|data:|blob:)/i.test(path)) return path;
+    const projectRoot = getProjectRootPath();
+    let absolutePath = path;
+    if (projectRoot && !/^[a-z]:\//i.test(path) && !path.startsWith('/')) {
+        absolutePath = `${projectRoot}/${path}`;
+    }
+    return `/fs/read?path=${encodeURIComponent(normalizePath(absolutePath))}`;
+}
+
 function createMainEditorState(panel) {
     if (!panel.state) panel.state = {};
     return Object.assign(panel.state, {
@@ -352,7 +680,7 @@ function createMainEditorState(panel) {
 function validateFieldRename(state, fieldIndex, nextName) {
     const trimmed = String(nextName || '').trim();
     if (!trimmed) return { valid: false, message: 'Field name cannot be empty.' };
-    if (trimmed === 'id') return { valid: false, message: 'Field name "id" is reserved.' };
+    if (isReservedDatabaseFieldName(trimmed)) return { valid: false, message: `Field "${trimmed}" is required and cannot be edited here.` };
     const duplicateIndex = state.schema.findIndex((field, index) => index !== fieldIndex && field.name === trimmed);
     if (duplicateIndex !== -1) return { valid: false, message: `Field "${trimmed}" already exists.` };
     return { valid: true, name: trimmed };
@@ -486,6 +814,63 @@ function renderDatabaseEditorPanel(panel) {
         if (typeof runtime.refreshFields === 'function') runtime.refreshFields();
     };
 
+    const moveItem = (fromIndex, delta) => {
+        if (fromIndex < 0 || fromIndex >= state.items.length) return;
+        const toIndex = fromIndex + delta;
+        if (toIndex < 0 || toIndex >= state.items.length) return;
+        const [item] = state.items.splice(fromIndex, 1);
+        state.items.splice(toIndex, 0, item);
+        state.selectedIndex = toIndex;
+        markDirty();
+        renderAll();
+    };
+
+    const deleteItem = async (itemIndex) => {
+        if (itemIndex < 0 || itemIndex >= state.items.length) return;
+        const item = state.items[itemIndex];
+        const itemName = getItemDisplayName(item, state.schema);
+        const modal = getEditorModal();
+        const shouldDelete = modal && typeof modal.confirm === 'function'
+            ? await modal.confirm('Delete Item', `Delete item "${itemName}"?`, true)
+            : true;
+        if (!shouldDelete) return;
+
+        state.items.splice(itemIndex, 1);
+        if (state.selectedIndex >= state.items.length) state.selectedIndex = state.items.length - 1;
+        if (state.selectedIndex < 0) state.selectedIndex = 0;
+        markDirty();
+        renderAll();
+    };
+
+    const showItemContextMenu = (event, itemIndex) => {
+        if (!windowRef || typeof windowRef.showContextMenu !== 'function') return;
+        state.selectedIndex = itemIndex;
+        renderAll();
+        windowRef.showContextMenu(event, [
+            {
+                label: 'Delete',
+                action: () => {
+                    deleteItem(itemIndex);
+                }
+            },
+            { separator: true },
+            {
+                label: 'Move Up',
+                disabled: itemIndex <= 0,
+                action: () => {
+                    moveItem(itemIndex, -1);
+                }
+            },
+            {
+                label: 'Move Down',
+                disabled: itemIndex >= state.items.length - 1,
+                action: () => {
+                    moveItem(itemIndex, 1);
+                }
+            }
+        ]);
+    };
+
     const renderItemList = () => {
         listContainer.innerHTML = '';
         const filteredItems = state.items.filter((item) => matchesSearch(item, state.schema, state.searchTerm));
@@ -523,6 +908,9 @@ function renderDatabaseEditorPanel(panel) {
                 state.selectedIndex = actualIndex;
                 renderAll();
             };
+            row.oncontextmenu = (event) => {
+                showItemContextMenu(event, actualIndex);
+            };
             listContainer.appendChild(row);
         });
     };
@@ -550,9 +938,15 @@ function renderDatabaseEditorPanel(panel) {
         row.appendChild(label);
 
         const value = item[field.name];
+        const fieldType = normalizeFieldType(field.type);
+        const commitFieldValue = (nextValue, { refresh = true } = {}) => {
+            item[field.name] = normalizeValueForType(nextValue, fieldType);
+            markDirty();
+            if (refresh) renderItemList();
+        };
         let control = null;
 
-        if (field.type === 'Boolean') {
+        if (fieldType === 'Boolean') {
             const checkboxWrap = document.createElement('div');
             Object.assign(checkboxWrap.style, {
                 display: 'flex',
@@ -567,13 +961,115 @@ function renderDatabaseEditorPanel(panel) {
             input.type = 'checkbox';
             input.checked = !!value;
             input.onchange = () => {
-                item[field.name] = input.checked;
-                markDirty();
-                renderItemList();
+                commitFieldValue(input.checked);
             };
             checkboxWrap.appendChild(input);
             control = checkboxWrap;
-        } else if (field.type === 'Array' || field.type === 'Object') {
+        } else if (fieldType === 'Text') {
+            const textarea = document.createElement('textarea');
+            textarea.value = String(value ?? '');
+            Object.assign(textarea.style, {
+                width: '100%',
+                minHeight: '80px',
+                resize: 'vertical',
+                padding: '8px 10px',
+                fontSize: '11px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-1)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box',
+                fontFamily: 'inherit'
+            });
+            textarea.addEventListener('input', () => commitFieldValue(textarea.value));
+            control = textarea;
+        } else if (fieldType === 'Color') {
+            const colorWrap = document.createElement('div');
+            Object.assign(colorWrap.style, {
+                display: 'flex',
+                gap: '6px',
+                alignItems: 'center'
+            });
+
+            const colorInput = document.createElement('input');
+            colorInput.type = 'color';
+            colorInput.value = normalizeValueForType(value, 'Color');
+            Object.assign(colorInput.style, {
+                width: '44px',
+                minHeight: '34px',
+                padding: '2px',
+                border: '1px solid var(--editor-border)',
+                background: 'var(--editor-surface-1)'
+            });
+
+            const textInput = document.createElement('input');
+            textInput.type = 'text';
+            textInput.value = colorInput.value;
+            Object.assign(textInput.style, {
+                flex: '1',
+                minHeight: '34px',
+                padding: '8px 10px',
+                fontSize: '11px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-1)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box'
+            });
+
+            const setColor = (nextColor) => {
+                const normalized = normalizeValueForType(nextColor, 'Color');
+                colorInput.value = normalized;
+                textInput.value = normalized;
+                commitFieldValue(normalized);
+            };
+            colorInput.addEventListener('input', () => setColor(colorInput.value));
+            textInput.addEventListener('change', () => setColor(textInput.value));
+            colorWrap.appendChild(colorInput);
+            colorWrap.appendChild(textInput);
+            control = colorWrap;
+        } else if (fieldType === 'Vector2' || fieldType === 'Vector3') {
+            const vector = normalizeValueForType(value, fieldType);
+            const axes = fieldType === 'Vector2' ? ['x', 'y'] : ['x', 'y', 'z'];
+            const vectorWrap = document.createElement('div');
+            Object.assign(vectorWrap.style, {
+                display: 'grid',
+                gridTemplateColumns: `repeat(${axes.length}, minmax(0, 1fr))`,
+                gap: '6px'
+            });
+            axes.forEach((axis) => {
+                const axisWrap = document.createElement('label');
+                Object.assign(axisWrap.style, {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                    fontSize: '10px',
+                    color: 'var(--editor-text-soft)'
+                });
+                axisWrap.textContent = axis.toUpperCase();
+
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.step = '0.01';
+                input.value = String(vector[axis] ?? 0);
+                Object.assign(input.style, {
+                    width: '100%',
+                    minHeight: '34px',
+                    padding: '8px 10px',
+                    fontSize: '11px',
+                    color: 'var(--editor-text)',
+                    background: 'var(--editor-surface-1)',
+                    border: '1px solid var(--editor-border)',
+                    boxSizing: 'border-box'
+                });
+                input.addEventListener('input', () => {
+                    const nextVector = normalizeValueForType(item[field.name], fieldType);
+                    nextVector[axis] = Number.isFinite(Number(input.value)) ? Number(input.value) : 0;
+                    commitFieldValue(nextVector);
+                });
+                axisWrap.appendChild(input);
+                vectorWrap.appendChild(axisWrap);
+            });
+            control = vectorWrap;
+        } else if (fieldType === 'Array' || fieldType === 'Object' || fieldType === 'JSON' || fieldType === 'Any') {
             const textarea = document.createElement('textarea');
             textarea.value = JSON.stringify(value, null, 2);
             Object.assign(textarea.style, {
@@ -591,17 +1087,15 @@ function renderDatabaseEditorPanel(panel) {
 
             const commitJsonValue = () => {
                 try {
-                    const parsed = JSON.parse(textarea.value || (field.type === 'Array' ? '[]' : '{}'));
-                    if (field.type === 'Array' && !Array.isArray(parsed)) {
+                    const parsed = JSON.parse(textarea.value || (fieldType === 'Array' ? '[]' : (fieldType === 'Object' ? '{}' : 'null')));
+                    if (fieldType === 'Array' && !Array.isArray(parsed)) {
                         throw new Error('Value must be a JSON array.');
                     }
-                    if (field.type === 'Object' && !isPlainObject(parsed)) {
+                    if (fieldType === 'Object' && !isPlainObject(parsed)) {
                         throw new Error('Value must be a JSON object.');
                     }
                     textarea.style.borderColor = 'var(--editor-border)';
-                    item[field.name] = parsed;
-                    markDirty();
-                    renderItemList();
+                    commitFieldValue(parsed);
                     return true;
                 } catch (_error) {
                     textarea.style.borderColor = 'var(--editor-danger)';
@@ -619,12 +1113,129 @@ function renderDatabaseEditorPanel(panel) {
                 }
             });
             control = textarea;
+        } else if (getAssetFieldConfig(fieldType)) {
+            const config = getAssetFieldConfig(fieldType);
+            const assetWrap = document.createElement('div');
+            Object.assign(assetWrap.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px'
+            });
+
+            const inputRow = document.createElement('div');
+            Object.assign(inputRow.style, {
+                display: 'flex',
+                gap: '6px'
+            });
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = String(value ?? '');
+            input.placeholder = config.placeholder || '';
+            Object.assign(input.style, {
+                flex: '1',
+                minWidth: '0',
+                minHeight: '34px',
+                padding: '8px 10px',
+                fontSize: '11px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-1)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box'
+            });
+            input.addEventListener('input', () => {
+                commitFieldValue(input.value);
+            });
+
+            const browseBtn = createSmallButton('...');
+            browseBtn.title = `Pick ${config.label || fieldType} from project`;
+            browseBtn.onclick = () => {
+                const windowRef = getWindowRef();
+                if (!windowRef || typeof windowRef.showPicker !== 'function') return;
+
+                const rootPath = getFieldAssetRoot(config);
+                windowRef.showPicker(config.title || `Select ${fieldType}`, rootPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    const normalizedPickedPath = normalizePath(pickedPath);
+                    if (!isPathInsideRoot(normalizedPickedPath, rootPath)) {
+                        showToast(`Only files inside ${config.folder || 'the project'} can be selected.`, 'warning');
+                        return;
+                    }
+                    const extensions = Array.isArray(config.extensions) ? config.extensions : null;
+                    if (extensions && extensions.length) {
+                        const lower = normalizedPickedPath.toLowerCase();
+                        const allowed = extensions.some((extension) => lower.endsWith(String(extension).toLowerCase()));
+                        if (!allowed) {
+                            showToast(`Select a valid ${config.label || fieldType} file.`, 'warning');
+                            return;
+                        }
+                    }
+                    const finalPath = toProjectRelativePath(normalizedPickedPath);
+                    commitFieldValue(finalPath);
+                    renderAll();
+                }, config.extensions || null, { rootPath });
+            };
+
+            const clearBtn = createSmallButton('×');
+            clearBtn.title = 'Clear value';
+            clearBtn.onclick = () => {
+                commitFieldValue('');
+                renderAll();
+            };
+
+            inputRow.appendChild(input);
+            inputRow.appendChild(browseBtn);
+            inputRow.appendChild(clearBtn);
+            assetWrap.appendChild(inputRow);
+
+            const previewSrc = getAssetPreviewSrc(value);
+            if (previewSrc && config.preview === 'image') {
+                const preview = document.createElement('img');
+                preview.src = previewSrc;
+                preview.alt = String(value || '');
+                Object.assign(preview.style, {
+                    width: '48px',
+                    height: '48px',
+                    objectFit: 'contain',
+                    border: '1px solid var(--editor-border)',
+                    background: 'var(--editor-surface-2)'
+                });
+                preview.onerror = () => {
+                    preview.style.display = 'none';
+                };
+                assetWrap.appendChild(preview);
+            } else if (previewSrc && config.preview === 'audio') {
+                const audio = document.createElement('audio');
+                audio.controls = true;
+                audio.src = previewSrc;
+                Object.assign(audio.style, {
+                    width: '100%',
+                    height: '32px'
+                });
+                assetWrap.appendChild(audio);
+            } else if (previewSrc && config.preview === 'video') {
+                const video = document.createElement('video');
+                video.controls = true;
+                video.src = previewSrc;
+                Object.assign(video.style, {
+                    width: '160px',
+                    maxWidth: '100%',
+                    maxHeight: '90px',
+                    border: '1px solid var(--editor-border)',
+                    background: '#000'
+                });
+                assetWrap.appendChild(video);
+            }
+
+            control = assetWrap;
         } else {
             const input = document.createElement('input');
-            input.type = field.type === 'Float' || field.type === 'Int' ? 'number' : 'text';
-            if (field.type === 'Float') input.step = '0.01';
-            if (field.type === 'Int') input.step = '1';
-            input.value = field.type === 'String' ? String(value ?? '') : String(value ?? 0);
+            input.type = fieldType === 'Float' || fieldType === 'Int'
+                ? 'number'
+                : (fieldType === 'Date' ? 'date' : (fieldType === 'Time' ? 'time' : (fieldType === 'DateTime' ? 'datetime-local' : (fieldType === 'URL' ? 'url' : 'text'))));
+            if (fieldType === 'Float') input.step = '0.01';
+            if (fieldType === 'Int') input.step = '1';
+            input.value = (fieldType === 'Float' || fieldType === 'Int') ? String(value ?? 0) : String(value ?? '');
             Object.assign(input.style, {
                 width: '100%',
                 minHeight: '34px',
@@ -637,19 +1248,15 @@ function renderDatabaseEditorPanel(panel) {
             });
 
             const commitInputValue = (finalize = false) => {
-                if (field.type === 'String') {
-                    item[field.name] = input.value;
-                    markDirty();
-                    renderItemList();
+                if (fieldType !== 'Float' && fieldType !== 'Int') {
+                    commitFieldValue(input.value);
                     return;
                 }
 
                 if (input.value === '' && !finalize) return;
-                const nextValue = normalizeValueForType(input.value, field.type);
-                item[field.name] = nextValue;
+                const nextValue = normalizeValueForType(input.value, fieldType);
+                commitFieldValue(nextValue);
                 if (finalize) input.value = String(nextValue);
-                markDirty();
-                renderItemList();
             };
 
             input.addEventListener('input', () => commitInputValue(false));
@@ -714,9 +1321,13 @@ function renderDatabaseEditorPanel(panel) {
         `;
         detailContainer.appendChild(idRow);
 
+        DATABASE_REQUIRED_FIELD_DEFINITIONS.forEach((field) => {
+            detailContainer.appendChild(renderFieldEditor(field, item));
+        });
+
         if (!state.schema.length) {
             const noFields = document.createElement('div');
-            noFields.textContent = 'No editable fields yet. Use "Edit Fields" to add one.';
+            noFields.textContent = 'No custom fields yet. Use "Edit Fields" to add one.';
             Object.assign(noFields.style, {
                 padding: '12px',
                 border: '1px dashed var(--editor-border)',
@@ -745,7 +1356,10 @@ function renderDatabaseEditorPanel(panel) {
         if (!state.openFilePath) return;
         normalizeItemsToSchema(state);
         const nextId = state.items.reduce((maxValue, item) => Math.max(maxValue, Number(item && item.id) || 0), -1) + 1;
-        const nextItem = { id: nextId };
+        const nextItem = {
+            id: nextId,
+            name: `Item ${nextId}`
+        };
         state.schema.forEach((field) => {
             nextItem[field.name] = cloneValue(defaultValueForType(field.type));
         });
@@ -914,6 +1528,16 @@ function renderDatabaseFieldsPanel(panel) {
         refreshViews();
     };
 
+    const moveFieldAt = (fieldIndex, delta) => {
+        const state = getActiveState();
+        if (!state || !state.schema[fieldIndex]) return;
+        const toIndex = fieldIndex + delta;
+        if (toIndex < 0 || toIndex >= state.schema.length) return;
+        const [field] = state.schema.splice(fieldIndex, 1);
+        state.schema.splice(toIndex, 0, field);
+        refreshViews();
+    };
+
     const renderFields = () => {
         const state = getActiveState();
         content.innerHTML = '';
@@ -1031,9 +1655,24 @@ function renderDatabaseFieldsPanel(panel) {
                 if (!windowRef || typeof windowRef.showContextMenu !== 'function') return;
                 windowRef.showContextMenu(event, [
                     {
-                        label: 'Remove Field',
+                        label: 'Delete',
                         action: () => {
                             removeFieldAt(fieldIndex);
+                        }
+                    },
+                    { separator: true },
+                    {
+                        label: 'Move Up',
+                        disabled: fieldIndex <= 0,
+                        action: () => {
+                            moveFieldAt(fieldIndex, -1);
+                        }
+                    },
+                    {
+                        label: 'Move Down',
+                        disabled: fieldIndex >= state.schema.length - 1,
+                        action: () => {
+                            moveFieldAt(fieldIndex, 1);
                         }
                     }
                 ]);

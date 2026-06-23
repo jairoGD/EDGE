@@ -1,0 +1,100 @@
+{
+  "initialScene": "scenes/mainScene.scene",
+  "globalLogicPath": "logics/global.logic",
+  "useInterfaceMipmaps": false,
+  "projectTags": [
+    "Untagged",
+    "Player",
+    "Enemy",
+    "Projectile",
+    "Obstacle",
+    "Pickup",
+    "playerCam"
+  ],
+  "globalVars": [
+    {
+      "name": "inventoryItems",
+      "type": "Array",
+      "value": [],
+      "saveEnabled": false,
+      "debugEnabled": false
+    },
+    {
+      "name": "shaderTest",
+      "type": "Float",
+      "value": 0.1,
+      "saveEnabled": false,
+      "debugEnabled": true
+    }
+  ],
+  "actions": [
+    {
+      "name": "up",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "w"
+        }
+      ]
+    },
+    {
+      "name": "down",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "s"
+        }
+      ]
+    },
+    {
+      "name": "right",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "d"
+        }
+      ]
+    },
+    {
+      "name": "left",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "a"
+        }
+      ]
+    }
+  ],
+  "axes": [
+    {
+      "name": "mouseX",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaX",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    },
+    {
+      "name": "mouseY",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaY",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    }
+  ],
+  "axis2": [],
+  "useMipmaps": false,
+  "windowWidth": 1280,
+  "windowHeight": 720,
+  "internalRes": 1,
+  "fpsLimit": 60,
+  "antialias": false,
+  "vsync": true
+}

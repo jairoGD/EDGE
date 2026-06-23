@@ -489,6 +489,7 @@ class WebGLRenderer {
 			 * @type {Object}
 			 */
 			_this.properties = properties;
+			_this.textures = textures;
 
 			/**
 			 * Manages the render lists of the renderer.

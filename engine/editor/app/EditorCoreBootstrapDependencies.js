@@ -1,7 +1,7 @@
 import { initializeEditorContext, getEditorContext, setEditorContextValue } from './EditorContext.js?v=1';
-import { startEditorBootstrap } from './EditorBootstrap.js?v=60';
+import { startEditorBootstrap } from './EditorBootstrap.js?v=125';
 import { createEditorFeedbackController } from '../ui/EditorFeedbackController.js?v=1';
-import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=3';
+import { createDebugDisplayController } from '../ui/DebugDisplayController.js?v=9';
 import { createWorkspaceLayoutController } from '../ui/WorkspaceLayoutController.js?v=2';
 import { createThemePreferencesBootstrapController } from '../theme/ThemePreferencesBootstrapController.js?v=1';
 import {
@@ -15,7 +15,7 @@ import {
     clearEditorThemeColorOverride,
     resetEditorThemeOverrides
 } from '../theme/ThemeController.js?v=2';
-import { loadEditorPreferences, saveEditorPreferences } from '../state/PreferencesStore.js?v=11';
+import { loadEditorPreferences, saveEditorPreferences } from '../state/PreferencesStore.js?v=12';
 import {
     getSelectedObjectUUIDs,
     replaceSelectedObjectUUIDs,

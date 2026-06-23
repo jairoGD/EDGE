@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "8a040fdd-b4d1-4924-8f54-4d6b4d9c8984",
+  "type": "MeshStandardMaterial",
+  "name": "Meat Pickup Material",
+  "color": 11947322,
+  "emissive": 11947322,
+  "emissiveIntensity": 0.15,
+  "roughness": 0.55,
+  "metalness": 0.05,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "reflectivity": 1,
+  "refractionRatio": 0.98,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}

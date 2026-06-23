@@ -62,6 +62,7 @@ export function createEditorHotkeysController(options = {}) {
         mode_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyR']) }]),
         modal_translate: Object.freeze([]),
         modal_rotate: Object.freeze([]),
+        modal_rotate_trackball: Object.freeze([]),
         modal_scale: Object.freeze([]),
         modal_confirm: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Enter']) }]),
         modal_cancel: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Escape']) }]),
@@ -89,6 +90,9 @@ export function createEditorHotkeysController(options = {}) {
         unlock_selection_lock_all: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyL']) }]),
         duplicate_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyD']) }]),
         delete_selected: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Delete']) }]),
+        play_game_external: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Alt', 'KeyP']) }]),
+        play_game_embedded: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['KeyP']) }]),
+        stop_game_embedded: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Escape']) }]),
         reset_position: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyW']) }]),
         reset_rotation: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyE']) }]),
         reset_scale: Object.freeze([{ trigger: 'press', tokens: Object.freeze(['Shift', 'KeyR']) }])
@@ -355,6 +359,22 @@ export function createEditorHotkeysController(options = {}) {
             if (typeof windowRef.startViewportModalTransform !== 'function') return false;
             return windowRef.startViewportModalTransform(mode, event) === true;
         };
+        const beginRotateTrackballModal = () => {
+            if (typeof windowRef.startViewportModalTransform !== 'function'
+                || typeof windowRef.setViewportModalTransformAxisRaw !== 'function') {
+                return false;
+            }
+            const started = windowRef.startViewportModalTransform('rotate', event) === true;
+            const modalActive = typeof windowRef.isViewportModalTransformActive === 'function'
+                ? windowRef.isViewportModalTransformActive() === true
+                : false;
+            if (!started && !modalActive) return false;
+            return windowRef.setViewportModalTransformAxisRaw('ROTATE_CENTER') === true;
+        };
+        if (isViewportHotkeyActionTriggered(event, 'modal_rotate_trackball', 'press')) {
+            event.preventDefault();
+            if (beginRotateTrackballModal()) return true;
+        }
         if (isViewportHotkeyActionTriggered(event, 'modal_translate', 'press')) {
             event.preventDefault();
             if (beginModal('translate')) return true;
@@ -598,6 +618,70 @@ export function createEditorHotkeysController(options = {}) {
         return true;
     }
 
+    function isViewportPanelHovered() {
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr && layoutMgr.hoveredPanel
+            ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
+            : '';
+        return hoveredType === 'viewport';
+    }
+
+    function handleStopEmbeddedGameHotkey(event) {
+        if (!isViewportHotkeyActionTriggered(event, 'stop_game_embedded', 'press')) return false;
+
+        const engine = getEngine();
+        if (!engine || !engine.isPlaying) return false;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (typeof windowRef.stopGameInEditor === 'function') {
+            windowRef.stopGameInEditor();
+            return true;
+        }
+        if (typeof windowRef.stopEditorSimulation === 'function') {
+            windowRef.stopEditorSimulation();
+            return true;
+        }
+        if (typeof windowRef.toggleSimulation === 'function') {
+            windowRef.toggleSimulation();
+            return true;
+        }
+        return false;
+    }
+
+    function handlePlayHotkeys(event) {
+        const playExternal = isViewportHotkeyActionTriggered(event, 'play_game_external', 'press');
+        const playEmbedded = isViewportHotkeyActionTriggered(event, 'play_game_embedded', 'press');
+        if (!playExternal && !playEmbedded) return false;
+        if (!isViewportPanelHovered()) return false;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (playEmbedded) {
+            if (typeof windowRef.playGameInEditor === 'function') {
+                windowRef.playGameInEditor();
+                return true;
+            }
+            if (typeof windowRef.playGame === 'function') {
+                windowRef.playGame({ inEditor: true });
+                return true;
+            }
+            return false;
+        }
+
+        if (typeof windowRef.playGameExternal === 'function') {
+            windowRef.playGameExternal();
+            return true;
+        }
+        if (typeof windowRef.playGame === 'function') {
+            windowRef.playGame({ inEditor: false });
+            return true;
+        }
+        return false;
+    }
+
     function handleDelete(event) {
         if (!isViewportHotkeyActionTriggered(event, 'delete_selected', 'press')) return false;
 
@@ -774,6 +858,7 @@ export function createEditorHotkeysController(options = {}) {
     function handleKeyDown(event) {
         if (!event) return;
         if (handleSaveProjectHotkey(event)) return;
+        if (handleStopEmbeddedGameHotkey(event)) return;
         if (isTypingInInput()) return;
         if (shouldBlockForViewportNavigation(event)) return;
         if (handleModalTransformHotkeys(event)) return;
@@ -785,6 +870,7 @@ export function createEditorHotkeysController(options = {}) {
         if (handleFocusSelected(event)) return;
         if (handleVisibilityHotkeys(event)) return;
         if (handleViewportSelectionLockHotkeys(event)) return;
+        if (handlePlayHotkeys(event)) return;
 
         if (handleDelete(event)) return;
         if (handleFileRename(event)) return;
@@ -793,11 +879,22 @@ export function createEditorHotkeysController(options = {}) {
         handleTransformReset(event);
     }
 
+    function handleKeyDownCapture(event) {
+        if (!event) return;
+        if (handleStopEmbeddedGameHotkey(event)) {
+            if (typeof event.stopImmediatePropagation === 'function') {
+                event.stopImmediatePropagation();
+            }
+        }
+    }
+
+    windowRef.addEventListener('keydown', handleKeyDownCapture, true);
     windowRef.addEventListener('keydown', handleKeyDown);
 
     const controller = {
         handleKeyDown,
         dispose() {
+            windowRef.removeEventListener('keydown', handleKeyDownCapture, true);
             windowRef.removeEventListener('keydown', handleKeyDown);
         }
     };

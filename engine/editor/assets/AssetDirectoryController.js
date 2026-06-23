@@ -207,48 +207,20 @@ export function createAssetDirectoryController(options = {}) {
         return normalized;
     }
 
-    function isTextureLayerFolderNode(node) {
-        if (!node || typeof node !== 'object') return false;
-        if (node.isFolder === true) return true;
-        if (typeof node.type === 'string' && node.type.toLowerCase() === 'folder') return true;
-        return Array.isArray(node.children);
-    }
-
-    function flattenTextureLayerNodes(nodes, out = []) {
-        if (!Array.isArray(nodes)) return out;
-        nodes.forEach((node) => {
-            if (!node || typeof node !== 'object') return;
-            out.push(node);
-            if (Array.isArray(node.children) && node.children.length > 0) {
-                flattenTextureLayerNodes(node.children, out);
-            }
-        });
-        return out;
-    }
-
     function extractMaterialPreviewTexturePath(materialData) {
         if (!materialData || typeof materialData !== 'object') return '';
 
-        const layerTree = Array.isArray(materialData.textureLayerTree)
-            ? materialData.textureLayerTree
-            : (Array.isArray(materialData.textureLayers)
-                ? materialData.textureLayers
-                : (materialData.userData && Array.isArray(materialData.userData.textureLayers)
-                    ? materialData.userData.textureLayers
-                    : []));
-
-        const flatLayers = flattenTextureLayerNodes(layerTree, []);
-        for (let index = 0; index < flatLayers.length; index += 1) {
-            const layer = flatLayers[index];
-            if (!layer || isTextureLayerFolderNode(layer)) continue;
-            const layerPath = normalizeMaterialAssetPath(layer.path || layer.texturePath || '');
-            if (layerPath) return layerPath;
-        }
-
         const fallbackMap = normalizeMaterialAssetPath(materialData.map || '');
         if (fallbackMap) return fallbackMap;
+        const standardTexturePaths = materialData.userData && typeof materialData.userData === 'object'
+            ? materialData.userData.standardTexturePaths
+            : null;
+        const standardMap = normalizeMaterialAssetPath(standardTexturePaths && standardTexturePaths.map);
+        if (standardMap) return standardMap;
         const emissiveMap = normalizeMaterialAssetPath(materialData.emissiveMap || '');
         if (emissiveMap) return emissiveMap;
+        const standardEmissiveMap = normalizeMaterialAssetPath(standardTexturePaths && standardTexturePaths.emissiveMap);
+        if (standardEmissiveMap) return standardEmissiveMap;
         return '';
     }
 
@@ -298,18 +270,12 @@ export function createAssetDirectoryController(options = {}) {
         if (!material) return '';
 
         const userData = (material.userData && typeof material.userData === 'object') ? material.userData : {};
-        const layerUniforms = userData.layerUniforms && typeof userData.layerUniforms === 'object'
-            ? userData.layerUniforms
+        const standardTexturePaths = (userData.standardTexturePaths && typeof userData.standardTexturePaths === 'object')
+            ? userData.standardTexturePaths
+            : {};
+        const shaderGraph = (userData.shaderGraph && typeof userData.shaderGraph === 'object')
+            ? userData.shaderGraph
             : null;
-        const runtimeLayerTextures = layerUniforms && layerUniforms.uLayers && Array.isArray(layerUniforms.uLayers.value)
-            ? layerUniforms.uLayers.value
-            : [];
-        const runtimeLayerTextureKey = runtimeLayerTextures.map((tex, index) => {
-            if (!tex) return `none:${index}`;
-            const image = tex.image && typeof tex.image === 'object' ? tex.image : null;
-            const source = image ? (image.currentSrc || image.src || image.data?.src || '') : '';
-            return tex.uuid || source || `tex:${index}`;
-        }).join('|');
 
         return hashTextFNV1a(serializePreviewValue({
             type: material.type || '',
@@ -321,11 +287,11 @@ export function createAssetDirectoryController(options = {}) {
             transparent: !!material.transparent,
             map: material.map && material.map.uuid ? material.map.uuid : '',
             emissiveMap: material.emissiveMap && material.emissiveMap.uuid ? material.emissiveMap.uuid : '',
-            layerMode: userData.layerTransparencyMode ? String(userData.layerTransparencyMode) : '',
-            layerVersion: Number(userData._layerVersion),
+            standardTexturePaths,
+            shaderGraphNodeCount: Array.isArray(shaderGraph && shaderGraph.nodes) ? shaderGraph.nodes.length : 0,
+            shaderGraphLinkCount: Array.isArray(shaderGraph && shaderGraph.links) ? shaderGraph.links.length : 0,
             previewVersion: Number(userData._materialPreviewVersion),
-            unsaved: !!material._unsaved,
-            runtimeLayerTextureKey
+            unsaved: !!material._unsaved
         }));
     }
 
@@ -1532,9 +1498,7 @@ export function createAssetDirectoryController(options = {}) {
 
     function getCategoryCreateMenuItems(categoryName, targetPath) {
         const normalizedCategory = String(categoryName || '').trim().toLowerCase();
-        const menuItems = [
-            { label: 'New Folder', action: () => windowRef.uiCreateFolder && windowRef.uiCreateFolder(targetPath) }
-        ];
+        const menuItems = [];
 
         if (normalizedCategory === 'materials') {
             menuItems.push({ label: 'New Material', action: () => windowRef.uiAddMaterial && windowRef.uiAddMaterial(targetPath) });
@@ -1548,6 +1512,7 @@ export function createAssetDirectoryController(options = {}) {
             menuItems.push({ label: 'New Database', action: () => windowRef.uiAddDatabase && windowRef.uiAddDatabase(targetPath) });
         }
 
+        menuItems.push({ label: 'New Folder', action: () => windowRef.uiCreateFolder && windowRef.uiCreateFolder(targetPath) });
         return menuItems;
     }
 
@@ -2459,6 +2424,10 @@ export function createAssetDirectoryController(options = {}) {
 
                     if (ext === 'scene') {
                         openScene(file.path);
+                    } else if (ext === 'mat') {
+                        if (typeof windowRef.uiOpenMaterialShaderEditor === 'function') {
+                            windowRef.uiOpenMaterialShaderEditor(filePath);
+                        }
                     } else if (ext === 'prefab') {
                         if (typeof windowRef.uiEditPrefab === 'function') windowRef.uiEditPrefab(file.path);
                     } else if (ext === 'js') {

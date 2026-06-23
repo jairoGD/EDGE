@@ -1,0 +1,275 @@
+{
+    "states": [
+        {
+            "id": "state_inventory_main",
+            "name": "Main",
+            "nodes": [
+                {
+                    "id": "frame_pickup",
+                    "type": "EDGE-frame",
+                    "x": -20,
+                    "y": 230,
+                    "data": {
+                        "frameWidth": 1620,
+                        "frameHeight": 560,
+                        "frameTitle": "2) Pickup: stack item only. Slot widgets redraw themselves."
+                    }
+                },
+                {
+                    "id": "n_start",
+                    "type": "EDGE-start",
+                    "x": -194.5213354193311,
+                    "y": -231.04143948159486,
+                    "data": {}
+                },
+                {
+                    "id": "n_reset_inventory",
+                    "type": "EDGE-set-global-var",
+                    "x": 59.16334396976242,
+                    "y": -251.58757886990946,
+                    "data": {
+                        "varName": "inventoryItems",
+                        "operation": "Assign",
+                        "value": []
+                    }
+                },
+                {
+                    "id": "n_update_required",
+                    "type": "EDGE-update",
+                    "x": 40,
+                    "y": 120,
+                    "data": {}
+                },
+                {
+                    "id": "n_receive",
+                    "type": "EDGE-receive-message",
+                    "x": 40,
+                    "y": 350,
+                    "data": {
+                        "messageName": "inventory.pickup",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_get_inventory",
+                    "type": "EDGE-get-global-var",
+                    "x": 280,
+                    "y": 300,
+                    "data": {
+                        "varName": "inventoryItems",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_pickup_id",
+                    "type": "EDGE-dict-get",
+                    "x": 280,
+                    "y": 460,
+                    "data": {
+                        "key": "itemId",
+                        "defaultValue": "",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_find_stack",
+                    "type": "EDGE-array-find-by-key",
+                    "x": 540,
+                    "y": 350,
+                    "data": {
+                        "key": "itemId",
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_branch_found",
+                    "type": "EDGE-branch",
+                    "x": 800,
+                    "y": 350,
+                    "data": {
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_increment_qty",
+                    "type": "EDGE-dict-increment",
+                    "x": 1060,
+                    "y": 260,
+                    "data": {
+                        "key": "qty",
+                        "amount": 1,
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "n_push_new_item",
+                    "type": "EDGE-array-push",
+                    "x": 1060,
+                    "y": 500,
+                    "data": {
+                        "_frameParentId": "frame_pickup"
+                    }
+                },
+                {
+                    "id": "node_ht2yotgny",
+                    "type": "EDGE-set-camera",
+                    "x": 974.4664929190811,
+                    "y": 2.8332094733276634,
+                    "data": {}
+                },
+                {
+                    "id": "node_8cmivni5z",
+                    "type": "EDGE-get-objects-by-tag",
+                    "x": 755.3564746294992,
+                    "y": 94.1261818544335,
+                    "data": {
+                        "tag": "playerCam"
+                    }
+                },
+                {
+                    "id": "node_z4sfjp363",
+                    "type": "EDGE-wait",
+                    "x": 744.3009985410127,
+                    "y": -52.87370777294399,
+                    "data": {
+                        "time": 1000,
+                        "repeat": false,
+                        "holdTrigger": false,
+                        "once": false
+                    }
+                },
+                {
+                    "id": "node_k70y01hn5",
+                    "type": "EDGE-mouse-look",
+                    "x": 29.9475797994306,
+                    "y": 838.4864450622912,
+                    "data": {
+                        "lookX": 0
+                    }
+                },
+                {
+                    "id": "node_ub5g17vph",
+                    "type": "EDGE-3rd-person-camera",
+                    "x": -203.75291892327743,
+                    "y": 838.6708258935529,
+                    "data": {
+                        "minDist": 2,
+                        "maxDist": 10,
+                        "baseDist": 5,
+                        "sensX": 1,
+                        "sensY": 1,
+                        "yOffset": 1,
+                        "camOffset": {
+                            "x": 0,
+                            "y": 0
+                        },
+                        "invX": false,
+                        "invY": false,
+                        "colTag": ""
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "l_start_reset",
+                    "sNode": "n_start",
+                    "sPort": "execOut",
+                    "tNode": "n_reset_inventory",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "l_receive_branch",
+                    "sNode": "n_receive",
+                    "sPort": "execOut",
+                    "tNode": "n_branch_found",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "l_receive_pickup_dict",
+                    "sNode": "n_receive",
+                    "sPort": "content",
+                    "tNode": "n_pickup_id",
+                    "tPort": "dict"
+                },
+                {
+                    "id": "l_inventory_to_find",
+                    "sNode": "n_get_inventory",
+                    "sPort": "value",
+                    "tNode": "n_find_stack",
+                    "tPort": "array"
+                },
+                {
+                    "id": "l_pickup_id_to_find",
+                    "sNode": "n_pickup_id",
+                    "sPort": "output",
+                    "tNode": "n_find_stack",
+                    "tPort": "value"
+                },
+                {
+                    "id": "l_find_found_to_branch",
+                    "sNode": "n_find_stack",
+                    "sPort": "found",
+                    "tNode": "n_branch_found",
+                    "tPort": "condition"
+                },
+                {
+                    "id": "l_branch_existing",
+                    "sNode": "n_branch_found",
+                    "sPort": "true",
+                    "tNode": "n_increment_qty",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "l_existing_item_to_increment",
+                    "sNode": "n_find_stack",
+                    "sPort": "item",
+                    "tNode": "n_increment_qty",
+                    "tPort": "dict"
+                },
+                {
+                    "id": "l_branch_new",
+                    "sNode": "n_branch_found",
+                    "sPort": "false",
+                    "tNode": "n_push_new_item",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "l_inventory_to_push",
+                    "sNode": "n_get_inventory",
+                    "sPort": "value",
+                    "tNode": "n_push_new_item",
+                    "tPort": "array"
+                },
+                {
+                    "id": "l_pickup_to_push",
+                    "sNode": "n_receive",
+                    "sPort": "content",
+                    "tNode": "n_push_new_item",
+                    "tPort": "value"
+                },
+                {
+                    "id": "link_gy66mun64",
+                    "sNode": "node_8cmivni5z",
+                    "sPort": "output",
+                    "tNode": "node_ht2yotgny",
+                    "tPort": "target"
+                },
+                {
+                    "id": "link_nnuze0v45",
+                    "sNode": "node_z4sfjp363",
+                    "sPort": "execOut",
+                    "tNode": "node_ht2yotgny",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_inventory_main",
+    "startupStateId": "state_inventory_main",
+    "transform": {
+        "x": 70.178961285262,
+        "y": 350.3402579124695,
+        "zoom": 0.6939902524496042
+    }
+}

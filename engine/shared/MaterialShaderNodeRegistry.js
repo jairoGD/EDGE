@@ -1,0 +1,337 @@
+const IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif', '.hdr', '.exr']);
+const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.ogg', '.m4v', '.mov']);
+
+const number = (key, label, value = 0, options = {}) => Object.freeze({ key, label, kind: 'number', value, ...options });
+const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kind: 'color', value });
+const vector = (key, label, value = [0, 0, 0]) => Object.freeze({ key, label, kind: 'vector3', value });
+const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind: 'vector2', value });
+const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
+const checkbox = (key, label, value = false) => Object.freeze({ key, label, kind: 'checkbox', value });
+const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
+const SHADER_BLEND_MODES = Object.freeze(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
+const ramp = (key = 'colorRamp', label = 'Color Ramp') => Object.freeze({
+    key,
+    label,
+    kind: 'colorRamp',
+    height: 156,
+    value: Object.freeze({
+        colorMode: 'RGB',
+        interpolation: 'Linear',
+        hueInterpolation: 'Near',
+        min: 0,
+        max: 1,
+        selectedIndex: 0,
+        stops: Object.freeze([
+            Object.freeze({ position: 0, color: '#000000', alpha: 1 }),
+            Object.freeze({ position: 1, color: '#ffffff', alpha: 1 })
+        ])
+    })
+});
+const texture = (key = 'path', label = 'Image') => Object.freeze({
+    key,
+    label,
+    kind: 'texture',
+    value: '',
+    folder: 'textures',
+    extensions: IMAGE_EXTENSIONS
+});
+
+function node(type, category, title, description, inputs = [], outputs = [], controls = [], options = {}) {
+    return Object.freeze({
+        type,
+        category,
+        title,
+        description,
+        inputs: Object.freeze([...inputs]),
+        outputs: Object.freeze([...outputs]),
+        controls: Object.freeze([...controls]),
+        width: options.width,
+        layout: options.layout ? Object.freeze({ ...options.layout }) : null
+    });
+}
+
+export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
+    node('principledBsdf', 'Shader', 'Principled BSDF', 'Main physically based shader surface for game materials.', ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], ['BSDF'], [
+        color('baseColor', 'Base Color', '#ffffff'),
+        number('metallic', 'Metallic', 0, { min: 0, max: 1, step: 0.01 }),
+        number('roughness', 'Roughness', 1, { min: 0, max: 1, step: 0.01 }),
+        number('ior', 'IOR', 1.5, { min: 1, step: 0.01 }),
+        color('emission', 'Emission', '#000000'),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
+        number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 260, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('opticsBsdf', 'Shader', 'Optics BSDF', 'Legacy-style reflection and refraction shader with environment, scene capture, and planar reflection support.', ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'], ['BSDF'], [
+        color('baseColor', 'Base Color', '#ffffff'),
+        color('reflectionTint', 'Reflection Tint', '#ffffff'),
+        color('refractionTint', 'Refraction Tint', '#ffffff'),
+        number('reflection', 'Reflection', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('refraction', 'Refraction', 0, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('roughness', 'Roughness', 0.1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('ior', 'IOR', 1.45, { min: 1, max: 4, step: 0.01 }),
+        number('fresnelHardness', 'Fresnel', 0.2, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        select('source', 'Source', 'Background', ['Background', 'Scene Capture']),
+        select('reflectionMode', 'Reflect As', 'Local', ['Local', 'Planar']),
+        select('sceneResolution', 'Quality', '128', ['64', '128', '256', '512']),
+        select('sceneUpdateMode', 'Update', 'Realtime', ['Realtime', 'On Move'])
+    ], { width: 320, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('unlit', 'Shader', 'Unlit', 'Simple unlit surface with color and alpha, unaffected by scene lighting.', ['Color', 'Alpha'], ['Shader'], [
+        color('color', 'Color', '#ffffff'),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' })
+    ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('additive', 'Shader', 'Additive', 'Unlit additive surface for glows, fire, impacts, and light FX.', ['Color'], ['Shader'], [
+        color('color', 'Color', '#ffffff')
+    ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    node('mixShader', 'Shader', 'Mix Shader', 'Blend two shader branches with blend modes and a factor control.', ['Factor', 'Shader A', 'Shader B'], ['Shader'], [
+        select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
+        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 })
+    ], { width: 250 }),
+    node('imageTexture', 'Texture', 'Image Texture', 'Sample an image texture and output color, alpha, and channels.', ['Vector', 'Tiling', 'Offset'], ['Color', 'Alpha', 'R', 'G', 'B'], [
+        texture('path', 'Image'),
+        vector2('tiling', 'Tiling', [1, 1]),
+        vector2('offset', 'Offset', [0, 0])
+    ]),
+    node('noiseTexture', 'Texture', 'Noise Texture', 'Generate procedural noise.', ['Vector', 'Scale', 'Detail', 'Roughness', 'Distortion'], ['Factor', 'Color'], [
+        number('scale', 'Scale', 5, { min: 0, step: 0.1 }),
+        number('detail', 'Detail', 8, { min: 0, max: 16, step: 1 }),
+        number('roughness', 'Roughness', 0.5, { min: 0, max: 1, step: 0.01 }),
+        number('distortion', 'Distortion', 0, { min: 0, step: 0.1 })
+    ]),
+    node('voronoiTexture', 'Texture', 'Voronoi Texture', 'Generate cellular procedural patterns.', ['Vector', 'Scale', 'Randomness', 'Smoothness'], ['Distance', 'Color', 'Position'], [
+        number('scale', 'Scale', 5, { min: 0, step: 0.1 }),
+        number('randomness', 'Randomness', 1, { min: 0, max: 1, step: 0.01 }),
+        number('smoothness', 'Smoothness', 0, { min: 0, max: 1, step: 0.01 })
+    ]),
+    node('gradientTexture', 'Texture', 'Gradient Texture', 'Generate linear, radial, spherical, diagonal, or quadratic gradients.', ['Vector'], ['Factor', 'Color'], [
+        select('gradientType', 'Type', 'Linear', ['Linear', 'Radial', 'Spherical', 'Diagonal', 'Quadratic'])
+    ]),
+    node('checkerTexture', 'Texture', 'Checker Texture', 'Generate a checkerboard pattern.', ['Vector', 'Color A', 'Color B', 'Scale'], ['Color', 'Factor'], [
+        color('colorA', 'Color A', '#ffffff'),
+        color('colorB', 'Color B', '#111111'),
+        number('scale', 'Scale', 5, { min: 0, step: 0.1 })
+    ]),
+    node('brickTexture', 'Texture', 'Brick Texture', 'Generate a brick and mortar pattern.', ['Vector', 'Color A', 'Color B', 'Mortar Color', 'Scale', 'Mortar Size'], ['Color', 'Factor'], [
+        color('colorA', 'Color A', '#8d4b32'),
+        color('colorB', 'Color B', '#5c3024'),
+        color('mortarColor', 'Mortar Color', '#2a2a2a'),
+        number('scale', 'Scale', 5, { min: 0, step: 0.1 }),
+        number('mortarSize', 'Mortar Size', 0.02, { min: 0, max: 1, step: 0.01 })
+    ]),
+    node('environmentTexture', 'Texture', 'Environment Texture', 'Sample an environment or sky texture.', ['Vector'], ['Color'], [
+        texture('path', 'Image')
+    ]),
+
+    node('rgb', 'Input', 'RGB', 'Create a manual color with a color picker.', [], ['Color'], [
+        color('color', 'Color', '#ffffff')
+    ]),
+    node('value', 'Input', 'Value', 'Create a numeric scalar value.', [], ['Value'], [
+        number('value', 'Value', 0, { step: 0.01 })
+    ]),
+    node('textureCoordinate', 'Input', 'Texture Coordinate', 'Provide coordinates for texture sampling.', [], ['Generated', 'Normal', 'UV', 'Object', 'World', 'Camera', 'Window', 'Reflection']),
+    node('uvMap', 'Input', 'UV Map', 'Choose which UV channel to use.', [], ['UV'], [
+        select('uvChannel', 'UV Channel', 'UV0', ['UV0', 'UV1', 'UV2', 'UV3'])
+    ]),
+    node('geometry', 'Input', 'Geometry', 'Read surface geometry information.', [], ['Position', 'Normal', 'Tangent', 'True Normal', 'Incoming', 'Backfacing']),
+    node('objectInfo', 'Input', 'Object Info', 'Read data from the object using this material.', [], ['Location', 'Color', 'Object Index', 'Material Index', 'Random']),
+    node('attribute', 'Input', 'Attribute', 'Read mesh attributes such as vertex colors or custom data.', [], ['Color', 'Vector', 'Factor', 'Alpha'], [
+        text('attributeName', 'Attribute Name', 'color', { labelWidth: 108, uiWidget: 'geometryAttributeSelect' })
+    ], { width: 250 }),
+    node('cameraData', 'Input', 'Camera Data', 'Read data related to the active camera.', [], ['View Vector', 'View Z Depth', 'View Distance']),
+
+    node('mixColor', 'Color', 'Mix Color', 'Blend two colors with common blend modes.', ['Factor', 'Color A', 'Color B'], ['Color'], [
+        select('mode', 'Mode', 'Mix', SHADER_BLEND_MODES),
+        number('factor', 'Factor', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', labelWidth: 54 }),
+        color('colorA', 'Color A', '#ffffff'),
+        color('colorB', 'Color B', '#000000')
+    ], { width: 250 }),
+    node('colorRamp', 'Color', 'ColorRamp', 'Remap a grayscale factor into colors or alpha.', ['Factor'], ['Color', 'Alpha'], [
+        ramp('colorRamp', 'Color Ramp')
+    ], { width: 260 }),
+    node('hueSaturation', 'Color', 'Hue/Saturation', 'Adjust hue, saturation, and value of a color.', ['Color', 'Hue', 'Saturation', 'Value', 'Factor'], ['Color'], [
+        number('hue', 'Hue', 0.5, { min: 0, max: 1, step: 0.01 }),
+        number('saturation', 'Saturation', 1, { min: 0, step: 0.01 }),
+        number('value', 'Value', 1, { min: 0, step: 0.01 }),
+        number('factor', 'Factor', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 250 }),
+    node('brightnessContrast', 'Color', 'Brightness/Contrast', 'Adjust brightness and contrast.', ['Color', 'Brightness', 'Contrast'], ['Color'], [
+        number('brightness', 'Brightness', 0, { step: 0.01 }),
+        number('contrast', 'Contrast', 0, { step: 0.01 })
+    ]),
+    node('gamma', 'Color', 'Gamma', 'Apply gamma correction to a color.', ['Color', 'Gamma'], ['Color'], [
+        number('gamma', 'Gamma', 1, { min: 0.001, step: 0.01 })
+    ]),
+    node('invertColor', 'Color', 'Invert Color', 'Invert a color by factor.', ['Color', 'Factor'], ['Color'], [
+        number('factor', 'Factor', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 240 }),
+
+    node('math', 'Converter', 'Math', 'Perform scalar math operations.', ['Value A', 'Value B', 'Value C'], ['Value'], [
+        select('operation', 'Operation', 'Add', ['Add', 'Subtract', 'Multiply', 'Divide', 'Power', 'Square Root', 'Absolute', 'Minimum', 'Maximum', 'Less Than', 'Greater Than', 'Round', 'Floor', 'Ceil', 'Fraction', 'Modulo', 'Sine', 'Cosine', 'Ping Pong', 'Wrap', 'Snap']),
+        number('valueA', 'Value A', 0, { step: 0.01 }),
+        number('valueB', 'Value B', 0, { step: 0.01 }),
+        number('valueC', 'Value C', 0, { step: 0.01 })
+    ]),
+    node('mapRange', 'Converter', 'Map Range', 'Remap a value from one range to another.', ['Value', 'From Min', 'From Max', 'To Min', 'To Max'], ['Result'], [
+        number('fromMin', 'From Min', 0, { step: 0.01 }),
+        number('fromMax', 'From Max', 1, { step: 0.01 }),
+        number('toMin', 'To Min', 0, { step: 0.01 }),
+        number('toMax', 'To Max', 1, { step: 0.01 }),
+        checkbox('clamp', 'Clamp', true),
+        select('mode', 'Mode', 'Linear', ['Linear', 'Smooth Step', 'Smoother Step'])
+    ]),
+    node('clamp', 'Converter', 'Clamp', 'Clamp a value between minimum and maximum.', ['Value', 'Min', 'Max'], ['Result'], [
+        number('min', 'Min', 0, { step: 0.01 }),
+        number('max', 'Max', 1, { step: 0.01 })
+    ]),
+    node('floatCurve', 'Converter', 'Float Curve', 'Remap a factor through a curve.', ['Factor'], ['Value'], [
+        text('curve', 'Curve', '0,0;1,1')
+    ]),
+    node('rgbToBw', 'Converter', 'RGB to BW', 'Convert color to grayscale value.', ['Color'], ['Value']),
+    node('shaderToRgb', 'Converter', 'Shader to RGB', 'Convert a shader or surface branch into RGB color or a scalar mask value.', ['Shader'], ['Color', 'Value']),
+    node('separateColor', 'Converter', 'Separate Color', 'Split a color into channels.', ['Color'], ['Red / Hue', 'Green / Saturation', 'Blue / Value'], [
+        select('mode', 'Mode', 'RGB', ['RGB', 'HSV', 'HSL'])
+    ]),
+    node('combineColor', 'Converter', 'Combine Color', 'Build a color from separate channels.', ['Red/Hue', 'Green/Saturation', 'Blue/Value'], ['Color'], [
+        select('mode', 'Mode', 'RGB', ['RGB', 'HSV', 'HSL'])
+    ]),
+    node('separateXYZ', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z components.', ['Vector'], ['X', 'Y', 'Z']),
+    node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
+    node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Location', 'Rotation', 'Scale'], ['Vector'], [
+        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space']),
+        vector('location', 'Location', [0, 0, 0]),
+        vector('rotation', 'Rotation', [0, 0, 0]),
+        vector('scale', 'Scale', [1, 1, 1])
+    ], { width: 300 }),
+    node('vectorTransform', 'Vector', 'Vector Transform', 'Convert a vector, point, or normal between object, world, and camera spaces.', ['Vector'], ['Vector'], [
+        select('vectorType', 'Type', 'Vector', ['Vector', 'Point', 'Normal']),
+        select('convertFrom', 'Convert From', 'Object', ['World', 'Object', 'Camera']),
+        select('convertTo', 'Convert To', 'World', ['World', 'Object', 'Camera'])
+    ], { width: 300 }),
+    node('vectorRotate', 'Vector', 'Vector Rotate', 'Rotate a vector around a pivot using Blender-style axis, axis-angle, or Euler modes.', ['Vector', 'Center', 'Axis', 'Angle', 'Rotation'], ['Vector'], [
+        select('mode', 'Mode', 'Axis Angle', ['Axis Angle', 'X Axis', 'Y Axis', 'Z Axis', 'Euler']),
+        checkbox('invert', 'Invert', false),
+        vector('center', 'Center', [0, 0, 0]),
+        vector('axis', 'Axis', [0, 0, 1]),
+        number('angle', 'Angle', 0, { step: 0.01 }),
+        vector('rotation', 'Rotation', [0, 0, 0])
+    ], { width: 320 }),
+    node('normalMap', 'Vector', 'Normal Map', 'Convert normal map color into usable normals.', ['Color', 'Strength'], ['Normal'], [
+        number('strength', 'Strength', 1, { min: 0, step: 0.01 }),
+        select('space', 'Space', 'Tangent', ['Tangent', 'Object', 'World'])
+    ]),
+    node('bump', 'Vector', 'Bump', 'Create fake surface relief from a grayscale height.', ['Height', 'Strength', 'Distance', 'Normal'], ['Normal'], [
+        number('strength', 'Strength', 0.1, { min: 0, step: 0.01 }),
+        number('distance', 'Distance', 0.1, { min: 0, step: 0.01 })
+    ]),
+
+    node('time', 'Game Nodes', 'Time', 'Provide time values for animated shaders.', [], ['Time', 'Sine Time', 'Cos Time', 'Delta Time']),
+    node('panner', 'Game Nodes', 'Panner', 'Move UV coordinates over time.', ['UV', 'Speed X', 'Speed Y', 'Time'], ['UV'], [
+        number('speedX', 'Speed X', 0.1, { step: 0.01 }),
+        number('speedY', 'Speed Y', 0, { step: 0.01 })
+    ]),
+    node('flipbook', 'Game Nodes', 'Flipbook', 'Animate a spritesheet texture.', ['UV', 'Columns', 'Rows', 'Speed', 'Frame'], ['Color', 'Alpha', 'UV'], [
+        texture('path', 'Texture'),
+        number('columns', 'Columns', 4, { min: 1, step: 1 }),
+        number('rows', 'Rows', 4, { min: 1, step: 1 }),
+        number('speed', 'Speed', 12, { min: 0, step: 0.1 }),
+        number('frame', 'Frame', 0, { min: 0, step: 1 }),
+        checkbox('loop', 'Loop', true)
+    ]),
+    node('playVideo', 'Game Nodes', 'Play Video', 'Sample a video file as a texture with autoplay, loop, and time control.', ['Vector', 'Tiling', 'Offset', 'Time'], ['Color', 'Alpha', 'R', 'G', 'B'], [
+        Object.freeze({
+            ...texture('path', 'Video'),
+            folder: 'others',
+            extensions: VIDEO_EXTENSIONS
+        }),
+        vector2('tiling', 'Tiling', [1, 1]),
+        vector2('offset', 'Offset', [0, 0]),
+        checkbox('autoplay', 'Autoplay', true),
+        checkbox('loop', 'Loop', true),
+        number('time', 'Time', 0, { min: 0, step: 0.01 })
+    ]),
+    node('zDepth', 'Game Nodes', 'Z Depth', 'Create a screen-space contact/depth mask based on nearby scene geometry behind the current surface.', ['Transition', 'Hardness', 'Radius'], ['Factor', 'Distance', 'Color'], [
+        number('transition', 'Transition', 0.25, { min: 0.0001, step: 0.01 }),
+        number('hardness', 'Hardness', 0.5, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('radius', 'Radius', 1, { min: 0, max: 3, step: 1 })
+    ], { width: 290 }),
+    node('fresnel', 'Game Nodes', 'Fresnel', 'Create a view-angle mask.', ['Power', 'Bias', 'Strength', 'Color'], ['Factor', 'Color'], [
+        number('power', 'Power', 5, { min: 0, step: 0.1 }),
+        number('bias', 'Bias', 0, { step: 0.01 }),
+        number('strength', 'Strength', 1, { step: 0.01 }),
+        color('color', 'Color', '#ffffff')
+    ]),
+    node('getVar', 'Game Nodes', 'Get Var', 'Read an object or global variable and expose it to the shader graph.', [], ['Value', 'Color', 'Vector', 'Alpha'], [
+        select('scope', 'Scope', 'Object', ['Object', 'Global']),
+        text('varName', 'Var Name', 'myVar'),
+        number('defaultValue', 'Default Value', 0, { step: 0.01 }),
+        color('defaultColor', 'Default Color', '#ffffff'),
+        vector('defaultVector', 'Default Vector', [0, 0, 0]),
+        number('defaultAlpha', 'Default Alpha', 1, { min: 0, max: 1, step: 0.01 })
+    ], { width: 280 }),
+    node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'])
+]);
+
+const DEFINITIONS_BY_TYPE = new Map(MATERIAL_SHADER_NODE_DEFINITIONS.map((definition) => [definition.type, definition]));
+
+export function normalizeMaterialShaderNodeType(type) {
+    const normalized = String(type || '').trim();
+    if (normalized === 'texture') return 'imageTexture';
+    if (normalized === 'color') return 'rgb';
+    return normalized;
+}
+
+export function getMaterialShaderNodeDefinition(type) {
+    return DEFINITIONS_BY_TYPE.get(normalizeMaterialShaderNodeType(type)) || null;
+}
+
+export function getMaterialShaderNodeDefinitions() {
+    return MATERIAL_SHADER_NODE_DEFINITIONS;
+}
+
+function cloneDefaultControlValue(value) {
+    if (value === null || value === undefined) return value;
+    if (Array.isArray(value)) return value.map((entry) => cloneDefaultControlValue(entry));
+    if (typeof value === 'object') {
+        const clone = {};
+        Object.keys(value).forEach((key) => {
+            clone[key] = cloneDefaultControlValue(value[key]);
+        });
+        return clone;
+    }
+    return value;
+}
+
+export function createMaterialShaderNodeFromDefinition(type, options = {}) {
+    const normalizedType = normalizeMaterialShaderNodeType(type);
+    const definition = getMaterialShaderNodeDefinition(normalizedType);
+    if (!definition) return null;
+    const data = {};
+    definition.controls.forEach((control) => {
+        data[control.key] = cloneDefaultControlValue(control.value);
+    });
+    return {
+        id: options.id || `${normalizedType}-${Date.now().toString(36)}`,
+        type: normalizedType,
+        title: definition.title,
+        x: Number.isFinite(Number(options.x)) ? Number(options.x) : 0,
+        y: Number.isFinite(Number(options.y)) ? Number(options.y) : 0,
+        inputs: [...definition.inputs],
+        outputs: [...definition.outputs],
+        ...data
+    };
+}
+
+export function normalizeMaterialShaderNode(node) {
+    if (!node || typeof node !== 'object') return node;
+    const definition = getMaterialShaderNodeDefinition(node.type);
+    if (!definition) return node;
+    node.type = definition.type;
+    node.title = node.title || definition.title;
+    node.inputs = [...definition.inputs];
+    node.outputs = [...definition.outputs];
+    definition.controls.forEach((control) => {
+        if (node[control.key] !== undefined) return;
+        node[control.key] = cloneDefaultControlValue(control.value);
+    });
+    return node;
+}

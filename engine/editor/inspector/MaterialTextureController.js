@@ -1,4 +1,8 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    applyShaderGraphMaterialState,
+    syncMaterialTextureNode
+} from '../../shared/MaterialShaderGraph.js?v=28';
 
 export function createMaterialTextureController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -42,54 +46,45 @@ export function createMaterialTextureController(options = {}) {
         if (!material) return;
 
         material.userData = material.userData || {};
-        material.userData.standardTexturePaths = material.userData.standardTexturePaths || {};
+        const relPath = texturePath ? relativizePath(texturePath) : null;
+        syncMaterialTextureNode(material, prop, relPath);
+        applyShaderGraphMaterialState(material, {
+            THREE: THREERef,
+            disposeTextures: false,
+            loadTexture: (path, _mapProp, textureOptions = {}) => {
+                if (!path) return null;
+                const tex = typeof engine.loadManagedTextureAsset === 'function'
+                    ? engine.loadManagedTextureAsset(path, {
+                        ...textureOptions,
+                        flipY: !!material.userData.textureFlipY,
+                        textureRole: _mapProp
+                    })
+                    : new THREERef.TextureLoader().load(
+                        `/fs/read?path=${encodeURIComponent(engine.absolutizePath(path))}`,
+                        textureOptions.onLoad
+                    );
+                tex.name = path.replace(/\\/g, '/').split('/').pop();
+                tex.flipY = !!material.userData.textureFlipY;
 
-        const prevTex = material[prop];
-        if (texturePath) {
-            const relPath = relativizePath(texturePath);
-            const tex = typeof engine.loadManagedTextureAsset === 'function'
-                ? engine.loadManagedTextureAsset(relPath, {
-                    flipY: !!material.userData.textureFlipY
-                })
-                : new THREERef.TextureLoader().load(`/fs/read?path=${encodeURIComponent(engine.absolutizePath(relPath))}`);
-            tex.name = relPath.replace(/\\/g, '/').split('/').pop();
-            tex.flipY = !!material.userData.textureFlipY;
-
-            if (!engine.useMipmaps) {
-                tex.generateMipmaps = false;
-                tex.minFilter = THREERef.NearestFilter;
-                tex.magFilter = THREERef.NearestFilter;
+                if (!engine.useMipmaps) {
+                    tex.generateMipmaps = false;
+                    tex.minFilter = THREERef.NearestFilter;
+                    tex.magFilter = THREERef.NearestFilter;
+                }
+                return tex;
             }
-
-            // NOTE(material-ui): emissiveMap support stays available here on purpose.
-            // The current inspector UI still exposes only roughness/metalness pickers;
-            // a dedicated emissive map control will be added in a future material pass.
-            if (prop === 'map' || prop === 'emissiveMap') {
-                if ('colorSpace' in tex) tex.colorSpace = THREERef.SRGBColorSpace;
-                if ('encoding' in tex && THREERef.sRGBEncoding !== undefined) tex.encoding = THREERef.sRGBEncoding;
-            } else {
-                if ('colorSpace' in tex) tex.colorSpace = THREERef.NoColorSpace;
-                if ('encoding' in tex && THREERef.LinearEncoding !== undefined) tex.encoding = THREERef.LinearEncoding;
-            }
-
-            material.userData.standardTexturePaths[prop] = relPath;
-            material[prop] = tex;
-        } else {
-            delete material.userData.standardTexturePaths[prop];
-            material[prop] = null;
-            if (Object.keys(material.userData.standardTexturePaths).length === 0) {
-                delete material.userData.standardTexturePaths;
-            }
+        });
+        if (typeof engine.syncMaterialAssetInstancesInScene === 'function') {
+            engine.syncMaterialAssetInstancesInScene(matPath, material, {
+                THREE: THREERef,
+                disposeTextures: false
+            });
         }
-
-        if (prevTex && prevTex !== material[prop] && prevTex.isTexture) {
-            prevTex.dispose();
-        }
-
-        material.needsUpdate = true;
-        material.uniformsNeedUpdate = true;
         material._unsaved = true;
         refreshInspector();
+        if (typeof windowRef.refreshShaderEditorPanel === 'function') {
+            windowRef.refreshShaderEditorPanel(matPath);
+        }
         markSceneDirty();
 
         try {

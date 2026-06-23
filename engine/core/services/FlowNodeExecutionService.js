@@ -274,6 +274,41 @@ export class FlowNodeExecutionService {
         return { handled: true, stop: true };
     }
 
+    _resolveOptionalTarget(node, runtime) {
+        const targetValue = runtime.resolveData(node, 'target');
+        if (typeof runtime.resolveTargetFromInput === 'function') {
+            return runtime.resolveTargetFromInput(node, 'target', targetValue, true);
+        }
+        return targetValue || runtime.gameObject || null;
+    }
+
+    _handleRunLogic(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const logicPath = runtime.resolveData(node, 'logicPath');
+        const target = this._resolveOptionalTarget(node, runtime);
+        const success = typeof runtime.runLogicAsset === 'function'
+            ? runtime.runLogicAsset(node, logicPath, target)
+            : false;
+        data.success = !!success;
+        data.output = data.success;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleRunScript(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const scriptPath = runtime.resolveData(node, 'scriptPath');
+        const methodName = runtime.resolveData(node, 'methodName') || 'start';
+        const target = this._resolveOptionalTarget(node, runtime);
+        const success = typeof runtime.runScriptAsset === 'function'
+            ? runtime.runScriptAsset(node, scriptPath, methodName, target)
+            : false;
+        data.success = !!success;
+        data.output = data.success;
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
     _toArrayReference(value) {
         return Array.isArray(value) ? value : null;
     }
@@ -288,14 +323,43 @@ export class FlowNodeExecutionService {
         return String(rawKey);
     }
 
+    _isEqualValue(a, b, runtime) {
+        const aNum = runtime.toComparableNumber(a);
+        const bNum = runtime.toComparableNumber(b);
+        if (aNum !== null && bNum !== null) return aNum === bNum;
+        return runtime.toComparableString(a) === runtime.toComparableString(b);
+    }
+
+    _findArrayDictionaryEntryByKey(array, key, value, runtime) {
+        if (!Array.isArray(array) || !key) return { item: undefined, index: -1, found: false };
+        for (let index = 0; index < array.length; index += 1) {
+            const item = array[index];
+            const dict = this._toDictionaryReference(item);
+            if (!dict || !Object.prototype.hasOwnProperty.call(dict, key)) continue;
+            if (this._isEqualValue(dict[key], value, runtime)) {
+                return { item, index, found: true };
+            }
+        }
+        return { item: undefined, index: -1, found: false };
+    }
+
     _handleArraySet(node, runtime) {
         const data = this._ensureNodeData(node);
         const list = this._toArrayReference(runtime.resolveData(node, 'array'));
         const rawIndex = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
         const value = runtime.resolveData(node, 'value');
+        const previousValue = list && rawIndex >= 0 ? list[rawIndex] : undefined;
         if (list && rawIndex >= 0) {
             list[rawIndex] = value;
             data.arrayOut = list;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'update',
+                    index: rawIndex,
+                    path: [rawIndex],
+                    previousValue
+                });
+            }
         } else {
             data.arrayOut = list || [];
         }
@@ -308,9 +372,17 @@ export class FlowNodeExecutionService {
         const list = this._toArrayReference(runtime.resolveData(node, 'array'));
         const value = runtime.resolveData(node, 'value');
         if (list) {
+            const index = list.length;
             list.push(value);
             data.arrayOut = list;
             data.length = list.length;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'add',
+                    index,
+                    path: [index]
+                });
+            }
         } else {
             data.arrayOut = [];
             data.length = 0;
@@ -323,9 +395,18 @@ export class FlowNodeExecutionService {
         const data = this._ensureNodeData(node);
         const list = this._toArrayReference(runtime.resolveData(node, 'array'));
         if (list && list.length > 0) {
+            const index = list.length - 1;
             data.item = list.pop();
             data.arrayOut = list;
             data.length = list.length;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'remove',
+                    index,
+                    path: [index],
+                    previousValue: data.item
+                });
+            }
         } else {
             data.item = undefined;
             data.arrayOut = list || [];
@@ -345,10 +426,79 @@ export class FlowNodeExecutionService {
             list.splice(index, 0, value);
             data.arrayOut = list;
             data.length = list.length;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'add',
+                    index,
+                    path: [index]
+                });
+            }
         } else {
             data.arrayOut = [];
             data.length = 0;
         }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleArrayUpsertByKey(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const list = this._toArrayReference(runtime.resolveData(node, 'array'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const keyValue = runtime.resolveData(node, 'value');
+        const itemValue = runtime.resolveData(node, 'item');
+        const merge = !!runtime.resolveData(node, 'merge');
+
+        if (!list || !key) {
+            data.arrayOut = list || [];
+            data.item = itemValue;
+            data.index = -1;
+            data.found = false;
+            data.created = false;
+            data.length = list ? list.length : 0;
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        const result = this._findArrayDictionaryEntryByKey(list, key, keyValue, runtime);
+        if (result.found) {
+            const previousValue = this._toDictionaryReference(result.item) ? { ...result.item } : result.item;
+            if (merge && this._toDictionaryReference(result.item) && this._toDictionaryReference(itemValue)) {
+                Object.assign(result.item, itemValue);
+            } else if (itemValue !== undefined) {
+                list[result.index] = itemValue;
+                result.item = itemValue;
+            }
+            data.item = result.item;
+            data.index = result.index;
+            data.found = true;
+            data.created = false;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'update',
+                    index: result.index,
+                    path: [result.index],
+                    previousValue
+                });
+            }
+        } else {
+            const nextItem = itemValue !== undefined ? itemValue : { [key]: keyValue };
+            list.push(nextItem);
+            data.item = nextItem;
+            data.index = list.length - 1;
+            data.found = false;
+            data.created = true;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'add',
+                    index: data.index,
+                    path: [data.index]
+                });
+            }
+        }
+
+        data.arrayOut = list;
+        data.length = list.length;
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
@@ -363,6 +513,14 @@ export class FlowNodeExecutionService {
             data.success = removed.length > 0;
             data.arrayOut = list;
             data.length = list.length;
+            if (data.success && typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'remove',
+                    index: rawIndex,
+                    path: [rawIndex],
+                    previousValue: data.item
+                });
+            }
         } else {
             data.item = undefined;
             data.success = false;
@@ -376,7 +534,16 @@ export class FlowNodeExecutionService {
     _handleArrayClear(node, runtime) {
         const data = this._ensureNodeData(node);
         const list = this._toArrayReference(runtime.resolveData(node, 'array'));
-        if (list) list.length = 0;
+        if (list) {
+            const previousValue = list.slice();
+            list.length = 0;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(list, {
+                    changeType: 'clear',
+                    previousValue
+                });
+            }
+        }
         data.arrayOut = list || [];
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -388,12 +555,53 @@ export class FlowNodeExecutionService {
         const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
         const value = runtime.resolveData(node, 'value');
         if (dict && key) {
+            const existed = Object.prototype.hasOwnProperty.call(dict, key);
+            const previousValue = dict[key];
             dict[key] = value;
             data.dictOut = dict;
             data.valueOut = value;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(dict, {
+                    changeType: existed ? 'update' : 'add',
+                    key,
+                    path: [key],
+                    previousValue
+                });
+            }
         } else {
             data.dictOut = dict || {};
             data.valueOut = value;
+        }
+        runtime.followExec('execOut');
+        return { handled: true, stop: true };
+    }
+
+    _handleDictIncrement(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const dict = this._toDictionaryReference(runtime.resolveData(node, 'dict'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const amountRaw = Number(runtime.resolveData(node, 'amount'));
+        const amount = Number.isFinite(amountRaw) ? amountRaw : 1;
+        if (dict && key) {
+            const currentRaw = Number(dict[key]);
+            const current = Number.isFinite(currentRaw) ? currentRaw : 0;
+            const previousValue = dict[key];
+            dict[key] = current + amount;
+            data.dictOut = dict;
+            data.value = dict[key];
+            data.success = true;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(dict, {
+                    changeType: 'update',
+                    key,
+                    path: [key],
+                    previousValue
+                });
+            }
+        } else {
+            data.dictOut = dict || {};
+            data.value = 0;
+            data.success = false;
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -409,6 +617,14 @@ export class FlowNodeExecutionService {
             removedValue = dict[key];
             delete dict[key];
             removed = true;
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(dict, {
+                    changeType: 'remove',
+                    key,
+                    path: [key],
+                    previousValue: removedValue
+                });
+            }
         }
         data.dictOut = dict || {};
         data.value = removedValue;
@@ -421,9 +637,16 @@ export class FlowNodeExecutionService {
         const data = this._ensureNodeData(node);
         const dict = this._toDictionaryReference(runtime.resolveData(node, 'dict'));
         if (dict) {
+            const previousValue = { ...dict };
             Object.keys(dict).forEach((key) => {
                 delete dict[key];
             });
+            if (typeof runtime.notifyVariableMutationForValue === 'function') {
+                runtime.notifyVariableMutationForValue(dict, {
+                    changeType: 'clear',
+                    previousValue
+                });
+            }
         }
         data.dictOut = dict || {};
         runtime.followExec('execOut');
@@ -444,13 +667,17 @@ export class FlowNodeExecutionService {
         if (node.type === 'EDGE-not-flow') return this._handleNotFlow(runtime);
         if (node.type === 'EDGE-sequence') return this._handleSequence(node, runtime);
         if (node.type === 'EDGE-for-each') return this._handleForEach(node, runtime);
+        if (node.type === 'EDGE-run-logic') return this._handleRunLogic(node, runtime);
+        if (node.type === 'EDGE-run-script') return this._handleRunScript(node, runtime);
         if (node.type === 'EDGE-array-set') return this._handleArraySet(node, runtime);
         if (node.type === 'EDGE-array-push') return this._handleArrayPush(node, runtime);
         if (node.type === 'EDGE-array-pop') return this._handleArrayPop(node, runtime);
         if (node.type === 'EDGE-array-insert') return this._handleArrayInsert(node, runtime);
+        if (node.type === 'EDGE-array-upsert-by-key') return this._handleArrayUpsertByKey(node, runtime);
         if (node.type === 'EDGE-array-remove-at') return this._handleArrayRemoveAt(node, runtime);
         if (node.type === 'EDGE-array-clear') return this._handleArrayClear(node, runtime);
         if (node.type === 'EDGE-dict-set') return this._handleDictSet(node, runtime);
+        if (node.type === 'EDGE-dict-increment') return this._handleDictIncrement(node, runtime);
         if (node.type === 'EDGE-dict-remove') return this._handleDictRemove(node, runtime);
         if (node.type === 'EDGE-dict-clear') return this._handleDictClear(node, runtime);
 

@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=1';
+import { ObjectAPI } from './ObjectAPI.js?v=2';
 import { AudioAPI } from './AudioAPI.js?v=1';
-import { CameraAPI } from './CameraAPI.js?v=1';
+import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
-import { CharacterAPI } from './CharacterAPI.js?v=1';
+import { CharacterAPI } from './CharacterAPI.js?v=5';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { SpriteAPI } from './SpriteAPI.js?v=1';
 
 export class EDGEAPI {
     constructor(engine) {
@@ -17,12 +16,58 @@ export class EDGEAPI {
         this.System = new SystemAPI(engine);
         this.Character = new CharacterAPI(engine);
         this.Animation = new AnimationAPI(engine);
-        this.Sprite = new SpriteAPI(engine);
+        this.Sprite = Object.freeze({
+            set2DAnimation: () => false,
+            set2DFrameRange: (_materialName, _animationName, startFrame = 1, endFrame = 1) => ({
+                changed: false,
+                startFrame: Math.max(1, Math.floor(Number(startFrame) || 1)),
+                endFrame: Math.max(1, Math.floor(Number(endFrame) || 1))
+            }),
+            set2DFps: (_materialName, _animationName, fps = 8) => ({
+                changed: false,
+                fps: Number.isFinite(Number(fps)) ? Number(fps) : 8
+            }),
+            set2DLoop: (_materialName, _animationName, loop = true) => ({
+                changed: false,
+                loop: !!loop
+            }),
+            set2DFlip: (_materialName, flipX = false, flipY = false) => ({
+                changed: false,
+                flipX: !!flipX,
+                flipY: !!flipY
+            }),
+            set2DFrame: (_materialName, _animationName, frame = 1) => ({
+                changed: false,
+                frame: Math.max(1, Math.floor(Number(frame) || 1))
+            }),
+            stop2DAnimation: () => false,
+            set2DAnimationPlayback: () => false,
+            get2DCurrentFrame: () => 0
+        });
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
         this._tmpThreeVec = new THREE.Vector3();
         this._tmpThreeQuat = new THREE.Quaternion();
         this._tmpOffsetVec = new THREE.Vector3();
+    }
+
+    _coerceBoolean(value, fallback = false) {
+        if (value === undefined || value === null) return !!fallback;
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return Number.isFinite(value) ? value !== 0 : !!fallback;
+        if (typeof value === 'bigint') return value !== 0n;
+        if (typeof value === 'string') {
+            const token = value.trim().toLowerCase();
+            if (!token) return !!fallback;
+            if (token === 'true' || token === 'yes' || token === 'on') return true;
+            if (token === 'false' || token === 'no' || token === 'off' || token === 'null' || token === 'undefined') {
+                return false;
+            }
+            const numeric = Number(token);
+            if (Number.isFinite(numeric)) return numeric !== 0;
+            return true;
+        }
+        return !!value;
     }
 
     // --- TRANSFORMS ---
@@ -70,9 +115,10 @@ export class EDGEAPI {
     playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth') {
         if (obj && obj.playAction) {
             const nextSpeed = Number(speed);
+            const loopEnabled = this._coerceBoolean(loop, true);
             return obj.playAction(
                 actionName,
-                !!loop,
+                loopEnabled,
                 Number.isFinite(nextSpeed) ? nextSpeed : 1,
                 parseFloat(blendIn) || 0,
                 parseFloat(blendOut) || 0,
@@ -525,6 +571,206 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
     }
 
+    getWidgetParent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetParent(ref) : null;
+    }
+
+    getWidgetChildCount(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildCount(ref) : 0;
+    }
+
+    getWidgetChildByIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByIndex(ref, index) : null;
+    }
+
+    getWidgetChildByName(ref, name) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByName(ref, name) : null;
+    }
+
+    getWidgetChildList(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
+    }
+
+    getWidgetRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    getWidgetScreenRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScreenRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    scrollWidgetToChild(ref, childRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetToChild(ref, childRef, options || {}) : false;
+    }
+
+    scrollWidgetBy(ref, dx = 0, dy = 0, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetBy(ref, dx, dy, options || {}) : false;
+    }
+
+    getWidgetScroll(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScroll(ref) : { x: 0, y: 0, maxX: 0, maxY: 0, percentX: 0, percentY: 0 };
+    }
+
+    setWidgetScroll(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetScroll(ref, options || {}) : false;
+    }
+
+    getVisibleChildRange(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getVisibleChildRange(ref) : { start: -1, end: -1, count: 0, visible: [] };
+    }
+
+    createWidget(options) {
+        return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
+    }
+
+    createWidgetFromTemplate(templateRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetTemplateRuntime(templateRef, options || {}) : null;
+    }
+
+    cloneWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.cloneWidgetRuntime(ref, options || {}) : null;
+    }
+
+    destroyWidget(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.destroyWidgetRuntime(ref) : false;
+    }
+
+    clearWidgetChildren(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetChildrenRuntime(ref, options || {}) : 0;
+    }
+
+    setWidgetParent(ref, parentRef) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetParentRuntime(ref, parentRef || null) : false;
+    }
+
+    getWidgetSiblingIndex(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetSiblingIndex(ref) : -1;
+    }
+
+    setWidgetSiblingIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetSiblingIndexRuntime(ref, index) : false;
+    }
+
+    setGridLayoutSettings(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setGridLayoutSettingsRuntime(ref, options || {}) : false;
+    }
+
+    refreshWidgetLayout(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
+    }
+
+    setWidgetData(ref, key, value) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetRuntimeData(ref, key, value) : false;
+    }
+
+    getWidgetData(ref, key, fallback = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRuntimeData(ref, key, fallback) : fallback;
+    }
+
+    clearWidgetData(ref, key = '') {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetRuntimeData(ref, key) : false;
+    }
+
+    bindWidgetField(ref, sourceKey, targetField) {
+        return this.engine.guiManager ? this.engine.guiManager.bindWidgetField(ref, sourceKey, targetField) : false;
+    }
+
+    applyDataToWidget(ref, data) {
+        return this.engine.guiManager ? this.engine.guiManager.applyDataToWidget(ref, data || {}) : false;
+    }
+
+    setWidgetStyleState(ref, state) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetStyleState(ref, state) : false;
+    }
+
+    setWidgetColor(ref, field, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetColor(ref, field, color) : false;
+    }
+
+    setWidgetOpacity(ref, opacity) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetValue(ref, 'Opacity', opacity) : false;
+    }
+
+    setSpriteWidgetTint(ref, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTint(ref, color) : false;
+    }
+
+    setWidgetClass(ref, className) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetClass(ref, className) : false;
+    }
+
+    animateWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.animateWidgetRuntime(ref, options || {}) : false;
+    }
+
+    setFocusedWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusedWidget(ref, options || {}) : false;
+    }
+
+    getFocusedWidget() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusedWidget() : null;
+    }
+
+    clearGuiFocus() {
+        return this.engine.guiManager ? this.engine.guiManager.clearGuiFocus() : false;
+    }
+
+    setDefaultFocus(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.setDefaultFocus(ref) : false;
+    }
+
+    setFocusNavigation(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusNavigation(ref, options || {}) : false;
+    }
+
+    setFocusScope(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusScope(ref) : false;
+    }
+
+    getFocusScope() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusScope() : null;
+    }
+
+    isWidgetFocused(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetFocused(ref) : false;
+    }
+
+    getFocusNeighbor(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusNeighbor(direction, options || {}) : null;
+    }
+
+    moveGuiFocus(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.moveGuiFocus(direction, options || {}) : null;
+    }
+
+    activateFocusedWidget(state = 'submit') {
+        return this.engine.guiManager ? this.engine.guiManager.activateFocusedWidget(state) : false;
+    }
+
+    setInputContext(name = 'default') {
+        return this.engine.guiManager ? this.engine.guiManager.setInputContext(name) : false;
+    }
+
+    getInputContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getInputContext() : 'default';
+    }
+
+    pushUiContext(name) {
+        return this.engine.guiManager ? this.engine.guiManager.pushUiContext(name) : false;
+    }
+
+    popUiContext(expectedName = '') {
+        return this.engine.guiManager ? this.engine.guiManager.popUiContext(expectedName) : '';
+    }
+
+    getActiveUiContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getActiveUiContext() : '';
+    }
+
+    lockWidgetGroup(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.lockWidgetGroup(ref) : false;
+    }
+
     setWidgetText(ref, text) {
         return this.engine.guiManager ? this.engine.guiManager.setWidgetText(ref, text) : false;
     }
@@ -579,6 +825,10 @@ export class EDGEAPI {
 
     setSpriteWidgetAnimation(ref, animationName) {
         return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetActiveAnimation(ref, animationName) : false;
+    }
+
+    setSpriteWidgetTexture(ref, texturePath) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, texturePath) : false;
     }
 
     setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {

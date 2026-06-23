@@ -5,6 +5,7 @@ export const GUI_ASSET_VERSION = 1;
 
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
+const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
 const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
@@ -60,6 +61,7 @@ const DEFAULT_PANEL_SCROLLBAR_COLORS = Object.freeze({
 const DEFAULT_TABS = ['Tab 1', 'Tab 2', 'Tab 3'];
 const MAX_COLOR_TEXTURE_LAYER_COUNT = 24;
 const TRANSPARENT_PIXEL_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+const WIDGET_VARIABLE_TYPES = new Set(['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab']);
 let supportsColorLayerCrossFadeCache = null;
 
 export const GUI_WIDGET_ANCHOR_PRESETS = Object.freeze({
@@ -153,6 +155,16 @@ export function normalizeWidgetPivot(pivot, fallback = DEFAULT_WIDGET_PIVOT) {
 export function normalizeWidgetMargin(margin, fallback = DEFAULT_WIDGET_MARGIN) {
     const safeFallback = normalizeVec(fallback, 4, DEFAULT_WIDGET_MARGIN, (entry, index) => clampNumber(entry, DEFAULT_WIDGET_MARGIN[index]));
     return normalizeVec(margin, 4, safeFallback, (entry, index) => clampNumber(entry, safeFallback[index]));
+}
+
+export function normalizeGUIScaleMode(value, fallback = 'constant-pixel-size') {
+    const fallbackValue = GUI_SCALE_MODES.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'constant-pixel-size';
+    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (raw === 'screen' || raw === 'scale' || raw === 'scale-with-screen') return 'scale-with-screen';
+    if (raw === 'constant' || raw === 'constant-pixel' || raw === 'constant-pixel-size') return 'constant-pixel-size';
+    return GUI_SCALE_MODES.has(raw) ? raw : fallbackValue;
 }
 
 function normalizeGridLayoutConstraint(value, fallback = 'fixed-columns') {
@@ -568,6 +580,153 @@ function normalizeAssetRelativePath(value, fallback = '') {
 
 function normalizeBoolean(value, fallback = true) {
     return typeof value === 'boolean' ? value : fallback;
+}
+
+function normalizeWidgetScriptEntry(rawEntry = {}) {
+    const source = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
+    const path = normalizeAssetRelativePath(
+        source.path
+        ?? source.file
+        ?? source.script
+        ?? source.logic,
+        ''
+    );
+    if (!path) return null;
+    const extension = path.toLowerCase().split('.').pop();
+    if (extension !== 'logic' && extension !== 'js') return null;
+    return {
+        path,
+        enabled: normalizeBoolean(source.enabled, true)
+    };
+}
+
+function normalizeWidgetScriptEntries(rawEntries) {
+    if (!Array.isArray(rawEntries)) return [];
+    const seen = new Set();
+    const output = [];
+    rawEntries.forEach((entry) => {
+        const normalized = normalizeWidgetScriptEntry(entry);
+        if (!normalized) return;
+        const key = normalized.path.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        output.push(normalized);
+    });
+    return output;
+}
+
+function normalizeWidgetVariableType(value) {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (WIDGET_VARIABLE_TYPES.has(raw)) return raw;
+    const lower = raw.toLowerCase();
+    if (lower === 'number' || lower === 'double') return 'Float';
+    if (lower === 'integer') return 'Int';
+    if (lower === 'bool') return 'Boolean';
+    if (lower === 'list') return 'Array';
+    if (lower === 'dictionary' || lower === 'dict' || lower === 'json') return 'Object';
+    if (lower === 'prefab') return 'Prefab';
+    return 'Float';
+}
+
+function cloneWidgetVariableValue(value) {
+    if (value == null || typeof value !== 'object') return value;
+    if (typeof globalThis.structuredClone === 'function') {
+        try {
+            return globalThis.structuredClone(value);
+        } catch (_error) {
+            // Fall through to JSON clone.
+        }
+    }
+    try {
+        return JSON.parse(JSON.stringify(value));
+    } catch (_error) {
+        return Array.isArray(value) ? [...value] : { ...value };
+    }
+}
+
+function defaultWidgetVariableValue(type) {
+    if (type === 'Boolean') return false;
+    if (type === 'String' || type === 'Prefab') return '';
+    if (type === 'Array') return [];
+    if (type === 'Object') return null;
+    if (type === 'Vector2') return { x: 0, y: 0 };
+    if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
+    return 0;
+}
+
+function normalizeWidgetVariableValue(type, value) {
+    if (type === 'Boolean') {
+        if (typeof value === 'boolean') return value;
+        if (typeof value === 'number') return value !== 0;
+        if (typeof value === 'string') {
+            const raw = value.trim().toLowerCase();
+            if (raw === 'true' || raw === '1' || raw === 'yes' || raw === 'on') return true;
+            if (raw === 'false' || raw === '0' || raw === 'no' || raw === 'off') return false;
+        }
+        return false;
+    }
+    if (type === 'String') return value == null ? '' : String(value);
+    if (type === 'Prefab') return normalizeAssetRelativePath(value, '');
+    if (type === 'Array') return Array.isArray(value) ? cloneWidgetVariableValue(value) : [];
+    if (type === 'Object') {
+        if (value == null) return null;
+        return typeof value === 'object' ? cloneWidgetVariableValue(value) : value;
+    }
+    if (type === 'Vector2' || type === 'Vector3') {
+        const source = value && typeof value === 'object' ? value : {};
+        const out = {
+            x: clampNumber(source.x, 0),
+            y: clampNumber(source.y, 0)
+        };
+        if (type === 'Vector3') out.z = clampNumber(source.z, 0);
+        return out;
+    }
+    const numberValue = Number(value);
+    if (!Number.isFinite(numberValue)) return 0;
+    return type === 'Int' ? Math.trunc(numberValue) : numberValue;
+}
+
+function normalizeWidgetVariableName(value, fallback = 'var') {
+    const raw = String(value == null ? '' : value).trim();
+    const candidate = raw
+        .replace(/\s+/g, '_')
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .replace(/^[0-9_]+/, '');
+    return candidate || fallback;
+}
+
+function makeUniqueWidgetVariableName(name, usedNames) {
+    const base = normalizeWidgetVariableName(name, 'var');
+    let candidate = base;
+    let counter = 1;
+    while (usedNames.has(candidate.toLowerCase())) {
+        candidate = `${base}_${counter}`;
+        counter += 1;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return candidate;
+}
+
+export function normalizeWidgetVariables(rawVariables = []) {
+    if (!Array.isArray(rawVariables)) return [];
+    const usedNames = new Set();
+    const output = [];
+
+    rawVariables.forEach((entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        const type = normalizeWidgetVariableType(entry.type);
+        output.push({
+            name: makeUniqueWidgetVariableName(entry.name, usedNames),
+            type,
+            value: Object.prototype.hasOwnProperty.call(entry, 'value')
+                ? normalizeWidgetVariableValue(type, entry.value)
+                : defaultWidgetVariableValue(type),
+            saveEnabled: normalizeBoolean(entry.saveEnabled, false),
+            debugEnabled: normalizeBoolean(entry.debugEnabled, false)
+        });
+    });
+
+    return output;
 }
 
 function clampInteger(value, fallback, min = -Infinity, max = Infinity) {
@@ -1641,7 +1800,13 @@ export function sanitizeWidget(raw = {}) {
         text: normalizeString(raw.text, defaults.text),
         visible: normalizeBoolean(raw.visible, true),
         enabled: normalizeBoolean(raw.enabled, true),
+        lockChildrenSelection: normalizeBoolean(
+            raw.lockChildrenSelection ?? raw.childrenSelectionLocked ?? raw.groupSelectionLocked,
+            false
+        ),
         logicName: normalizeString(raw.logicName, ''),
+        scripts: normalizeWidgetScriptEntries(raw.scripts),
+        vars: normalizeWidgetVariables(raw.vars),
         action: normalizeString(raw.action, ''),
         color: normalizeColor(raw.color, defaults.color),
         backgroundColor: normalizeColor(raw.backgroundColor, defaults.backgroundColor),
@@ -2262,7 +2427,10 @@ export function createWidget(type = 'panel', overrides = {}) {
         text: overrides.text ?? defaults.text,
         visible: overrides.visible ?? true,
         enabled: overrides.enabled ?? true,
+        lockChildrenSelection: overrides.lockChildrenSelection ?? overrides.childrenSelectionLocked ?? overrides.groupSelectionLocked ?? false,
         logicName: overrides.logicName || '',
+        scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
+        vars: Array.isArray(overrides.vars) ? overrides.vars : [],
         action: overrides.action || '',
         color: overrides.color ?? defaults.color,
         backgroundColor: overrides.backgroundColor ?? defaults.backgroundColor,
@@ -2468,6 +2636,7 @@ export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, vi
             version: GUI_ASSET_VERSION,
             viewportWidth: clampNumber(viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1),
             viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
+            viewportScaleMode: 'constant-pixel-size',
             widgetTemplates: []
         },
         interfaces: [createInterface({ name: 'Main Interface', layer: 0 })]
@@ -2480,6 +2649,7 @@ export function sanitizeGUIAsset(raw) {
         : {};
     const viewportWidth = clampNumber(metadata.viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1);
     const viewportHeight = clampNumber(metadata.viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1);
+    const viewportScaleMode = normalizeGUIScaleMode(metadata.viewportScaleMode, 'constant-pixel-size');
     const inputInterfaces = Array.isArray(raw?.interfaces) ? raw.interfaces : [];
     const interfaces = inputInterfaces.length > 0
         ? inputInterfaces.map((guiInterface, index) => sanitizeInterface(guiInterface, index))
@@ -2511,6 +2681,7 @@ export function sanitizeGUIAsset(raw) {
             version: GUI_ASSET_VERSION,
             viewportWidth,
             viewportHeight,
+            viewportScaleMode,
             widgetTemplates
         },
         interfaces: dedupedInterfaces

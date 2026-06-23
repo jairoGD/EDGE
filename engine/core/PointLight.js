@@ -29,7 +29,7 @@ export class PointLight {
 
         this.mesh.add(this.lightComponent);
 
-        if (window.engineRef && window.engineRef.isEditorMode) {
+        if (window.engineRef && window.engineRef.isEditorMode && !window.engineRef.isPlaying) {
             this.editorHelper = new THREE.PointLightHelper(this.lightComponent, 0.5);
             this.editorHelper.userData.isHelper = true;
             this.editorHelper.userData.gameObject = this;
@@ -159,6 +159,36 @@ export class PointLight {
                 scale: { x: this.scale.x, y: this.scale.y, z: this.scale.z }
             }
         };
+    }
+
+    toPrefabJSON() {
+        const data = this.toJSON();
+        delete data.uuid;
+        delete data.parentUUID;
+
+        const serializeChildForPrefab = (child) => {
+            if (!child) return null;
+            if (typeof child.toPrefabJSON === 'function') return child.toPrefabJSON();
+            if (typeof child.toJSON === 'function') {
+                const childData = child.toJSON();
+                delete childData.uuid;
+                delete childData.parentUUID;
+                if (Array.isArray(child.children) && child.children.length > 0) {
+                    childData.children = child.children
+                        .map(serializeChildForPrefab)
+                        .filter(Boolean);
+                }
+                return childData;
+            }
+            return null;
+        };
+
+        if (this.children.length > 0) {
+            data.children = this.children
+                .map(serializeChildForPrefab)
+                .filter(Boolean);
+        }
+        return data;
     }
 
     fromJSON(data) {

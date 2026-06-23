@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "4588d61a-eb58-4eaa-999c-4a5d7ae84eb9",
+  "type": "MeshStandardMaterial",
+  "name": "Helmet Pickup Material",
+  "color": 12625003,
+  "emissive": 12625003,
+  "emissiveIntensity": 0.15,
+  "roughness": 0.55,
+  "metalness": 0.05,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "reflectivity": 1,
+  "refractionRatio": 0.98,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}

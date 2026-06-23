@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SceneQueryService } from '../services/SceneQueryService.js?v=1';
+import { SceneQueryService } from '../services/SceneQueryService.js?v=2';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 
 export class ObjectAPI {

@@ -1,0 +1,24 @@
+# Nodes Overview
+
+This section is generated from the editor real node catalog (`NodeRegistry`) and covers **205 nodes**.
+
+## Reference Pages
+
+- [Flow and State Nodes](/nodes/flow)
+- [Transform and Movement Nodes](/nodes/transform)
+- [Animation Nodes](/nodes/animation)
+- [Physics and Collision Nodes](/nodes/physics)
+- [Sensing and Conditions Nodes](/nodes/sensing-conditions)
+- [Audio, VFX, and Spawn Nodes](/nodes/audio-vfx)
+
+## How to Read Parameters
+
+- **id**: technical port identifier in the graph.
+- **type**: expected/returned data type.
+- **default**: initial value when nothing is connected.
+- **options**: valid values for select fields.
+
+## See Also
+
+- [Editor: Logic Editor Concepts](/editor/logic-editor)
+- [Scripting: EDGE API Basics](/scripting/edge-api)

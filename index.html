@@ -38,6 +38,26 @@
             height: 100vh;
         }
 
+        /* Desktop-like behavior: UI labels/text should not be selectable */
+        body,
+        body * {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Keep normal selection/editing where users type or edit content */
+        body input,
+        body textarea,
+        body select,
+        body [contenteditable=""],
+        body [contenteditable="true"],
+        body [contenteditable="plaintext-only"],
+        body .ace_editor,
+        body .ace_editor * {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
         /* GLOBAL DARK SCROLLBARS */
         ::-webkit-scrollbar {
             width: 10px;
@@ -225,6 +245,7 @@
             gap: 5px;
             align-items: center;
             justify-content: flex-start;
+            position: relative;
             z-index: 9500;
             box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
             border-bottom: 1px solid var(--editor-border-strong);
@@ -2643,6 +2664,14 @@
             backdrop-filter: blur(8px);
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
             min-width: 160px;
+            max-width: calc(100vw - 20px);
+            max-height: calc(100vh - 20px);
+            overflow-y: auto;
+            overflow-x: hidden;
+            box-sizing: border-box;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            white-space: normal;
             line-height: 1.4;
         }
 
@@ -2964,13 +2993,13 @@
             flex-direction: column;
             gap: 8px;
             font-family: Consolas, Monaco, monospace;
-            user-select: text;
-            -webkit-user-select: text;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .editor-console-list * {
-            user-select: text;
-            -webkit-user-select: text;
+            user-select: none;
+            -webkit-user-select: none;
         }
 
         .editor-console-empty {
@@ -3710,38 +3739,39 @@
         }
 
         #panel-inspector-container .inspector-render-subtabs {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            margin: -2px 0 2px;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 6px;
+            margin: 6px 0 2px;
             user-select: none;
         }
 
         #panel-inspector-container .inspector-render-subtab {
-            flex: 1 1 0;
-            height: 28px;
-            padding: 0 10px;
+            width: 100%;
+            min-height: 28px;
+            padding: 6px 8px;
             border: 1px solid var(--editor-border-strong);
-            border-radius: 8px 8px 0 0;
-            background: color-mix(in srgb, var(--editor-surface-2) 88%, transparent);
+            border-radius: 4px;
+            background: var(--editor-input-bg-alt);
             color: var(--editor-text-soft);
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.2px;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
             cursor: pointer;
             transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
         }
 
         #panel-inspector-container .inspector-render-subtab:hover {
-            background: color-mix(in srgb, var(--editor-surface-hover) 72%, transparent);
+            background: var(--editor-accent-bg);
             color: var(--editor-text);
         }
 
         #panel-inspector-container .inspector-render-subtab.active {
-            background: color-mix(in srgb, var(--editor-surface-active) 70%, transparent);
-            border-color: var(--editor-accent);
-            color: var(--editor-text);
-            box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+            background: #3a4a64;
+            border-color: #56719a;
+            color: #dbe8ff;
+            box-shadow: none;
         }
 
         #panel-inspector-container .inspector-section {
@@ -4127,6 +4157,13 @@
             font-weight: bold;
             font-size: 13px;
             padding: 0 16px;
+        }
+
+        #toolbar .toolbar-main-play {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2;
         }
 
         #toolbar .toolbar-console-indicator {
@@ -4684,6 +4721,7 @@
                         <a>Build</a>
                         <div class="dropdown-content">
                             <a onclick="window.uiBuildForWeb()">For Web</a>
+                            <a onclick="window.uiBuildForWindows()">For Windows</a>
                         </div>
                     </div>
                 </div>
@@ -4693,6 +4731,7 @@
                 <button class="tool-btn">Create &#x25BE;</button>
                 <div class="dropdown-content">
                     <a onclick="uiAddGameObject('GameObject')">Empty Object</a>
+                    <a onclick="uiAddGameObject('Text3D')">3D Text</a>
                     <a onclick="uiAddGameObject('Camera')">Camera</a>
                     <a onclick="uiAddGameObject('Speaker')">Speaker</a>
                     <a onclick="uiAddGameObject('ParticleEmitter')">Particle Emitter</a>
@@ -4727,13 +4766,6 @@
                         <input type="checkbox" id="chk-pilot" onchange="window.togglePilotCamera(this.checked)"
                             onclick="event.stopPropagation()" class="menu-check-input">
                         Camera View (Shift+F)
-                    </a>
-                    <div class="menu-divider"></div>
-                    <a class="menu-check-row"
-                        onclick="document.getElementById('chk-simulate-physics').click()">
-                        <input type="checkbox" id="chk-simulate-physics" onchange="window.toggleSimulation()"
-                            onclick="event.stopPropagation()" class="menu-check-input">
-                        Simulate Physics
                     </a>
                     <a class="menu-check-row"
                         onclick="document.getElementById('chk-show-colliders').click()">
@@ -4773,10 +4805,18 @@
                     <a class="window-menu-item" data-panel-type="debug" style="--menu-icon:url('engine/editor/ui/icons/guieditor.svg');" onclick="window.uiOpenProjectGUIEditor && window.uiOpenProjectGUIEditor()"><span class="window-menu-icon"></span><span>GUI Editor</span></a>
                 </div>
             </div>
+            <!-- HELP MENU -->
+            <div class="dropdown">
+                <button class="tool-btn">Help &#x25BE;</button>
+                <div class="dropdown-content">
+                    <a onclick="window.uiOpenDocumentation && window.uiOpenDocumentation()">Documentation</a>
+                    <a onclick="window.uiShowAboutEdge && window.uiShowAboutEdge()">About EDGE</a>
+                </div>
+            </div>
             <div class="toolbar-divider"></div>
 
             <!-- PLAY BUTTON -->
-            <button class="tool-btn toolbar-play-btn" onclick="playGame()" title="Play Game"
+            <button class="tool-btn toolbar-play-btn toolbar-main-play" onclick="playGame(event)" title="Play Game In Editor (Alt: New Window)"
                 aria-label="Play Game"><span class="toolbar-play-icon">&#x25B6;</span><span>Play</span></button>
         </div>
 
@@ -5025,8 +5065,59 @@
     </div>
     </div>
 
+    <script>
+        (() => {
+            const DOC_BASE_URL = '/Documentation/site/docs/.vitepress/dist/';
+            const DOC_INDEX_URL = `${DOC_BASE_URL}index.html`;
+
+            window.uiOpenDocumentation = async () => {
+                try {
+                    let targetUrl = DOC_BASE_URL;
+                    try {
+                        const check = await fetch(DOC_INDEX_URL, { method: 'GET', cache: 'no-store' });
+                        if (!check || !check.ok) targetUrl = DOC_INDEX_URL;
+                    } catch (_error) {
+                        targetUrl = DOC_INDEX_URL;
+                    }
+                    const opened = window.open(targetUrl, '_blank', 'noopener');
+                    if (!opened) {
+                        const message = 'Could not open Documentation window. Please allow popups for EDGE.';
+                        if (window.showToast) window.showToast(message, 'warning');
+                        else if (window.alert) window.alert(message);
+                    }
+                } catch (error) {
+                    const message = 'Failed to open Documentation: ' + (error && error.message ? error.message : error);
+                    if (window.showToast) window.showToast(message, 'error');
+                    else if (window.alert) window.alert(message);
+                }
+            };
+
+            window.uiShowAboutEdge = async () => {
+                const info = [
+                    'EDGE',
+                    'Easy Design Game Engine',
+                    '',
+                    'Type: Web-based indie game engine',
+                    'Creator: Jairo Ramos Soares',
+                    'Runtime: Three.js + Rapier Physics',
+                    '',
+                    'Main Focus:',
+                    '- Visual scene editing',
+                    '- Node logic workflow',
+                    '- JavaScript scripting'
+                ].join('\n');
+
+                if (window.EditorModal && typeof window.EditorModal.alert === 'function') {
+                    await window.EditorModal.alert('About EDGE', info);
+                    return;
+                }
+                if (window.alert) window.alert(info);
+            };
+        })();
+    </script>
+
     <script type="module">
-        import './editor-main.js?v=21';
+        import './editor-main.js?v=25';
     </script>
 </body>
 

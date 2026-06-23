@@ -43,6 +43,84 @@ export class DataNodeExecutionService {
         return a + ((b - a) * t);
     }
 
+    _clamp(value, min, max) {
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return min;
+        return Math.max(min, Math.min(max, numeric));
+    }
+
+    _sanitizeAnimationCurveData(value) {
+        const source = value && typeof value === 'object' ? value : {};
+        const rawKeys = Array.isArray(source.keys) && source.keys.length >= 2
+            ? source.keys
+            : [
+                { time: 0, value: 0 },
+                { time: 1, value: 1 }
+            ];
+        const keys = rawKeys
+            .map((key, index) => {
+                const safeKey = key && typeof key === 'object' ? key : {};
+                const fallbackTime = index === 0 ? 0 : (index === rawKeys.length - 1 ? 1 : (index / Math.max(1, rawKeys.length - 1)));
+                return {
+                    time: this._clamp(safeKey.time !== undefined ? safeKey.time : fallbackTime, 0, 1),
+                    value: this._clamp(safeKey.value !== undefined ? safeKey.value : 0, 0, 1)
+                };
+            })
+            .sort((a, b) => a.time - b.time);
+
+        if (keys.length < 2) keys.push({ time: 1, value: keys[0] ? keys[0].value : 1 });
+        keys[0].time = 0;
+        keys[keys.length - 1].time = 1;
+        for (let index = 1; index < keys.length - 1; index += 1) {
+            const previousTime = keys[index - 1].time;
+            const nextTime = keys[index + 1].time;
+            keys[index].time = this._clamp(keys[index].time, previousTime, nextTime);
+        }
+        return {
+            keys,
+            selectedKeyIndex: Math.max(0, Math.min(keys.length - 1, Math.trunc(Number(source.selectedKeyIndex) || 0)))
+        };
+    }
+
+    _sampleAnimationCurve(curve, t) {
+        const safeCurve = this._sanitizeAnimationCurveData(curve);
+        const safeX = this._clamp(t, 0, 1);
+        const keys = safeCurve.keys;
+        if (!Array.isArray(keys) || keys.length === 0) return 0;
+        if (safeX <= keys[0].time) return keys[0].value;
+        if (safeX >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
+
+        const getSlope = (index) => {
+            const previous = keys[Math.max(0, index - 1)];
+            const current = keys[index];
+            const next = keys[Math.min(keys.length - 1, index + 1)];
+            const leftDt = Math.max(1e-5, current.time - previous.time);
+            const rightDt = Math.max(1e-5, next.time - current.time);
+            if (index === 0) return (next.value - current.value) / rightDt;
+            if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
+            return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
+        };
+
+        for (let index = 0; index < keys.length - 1; index += 1) {
+            const start = keys[index];
+            const end = keys[index + 1];
+            if (safeX < start.time || safeX > end.time) continue;
+            const duration = Math.max(1e-5, end.time - start.time);
+            const localT = (safeX - start.time) / duration;
+            const t2 = localT * localT;
+            const t3 = t2 * localT;
+            const m0 = getSlope(index) * duration;
+            const m1 = getSlope(index + 1) * duration;
+            const h00 = (2 * t3) - (3 * t2) + 1;
+            const h10 = t3 - (2 * t2) + localT;
+            const h01 = (-2 * t3) + (3 * t2);
+            const h11 = t3 - t2;
+            return this._clamp((h00 * start.value) + (h10 * m0) + (h01 * end.value) + (h11 * m1), 0, 1);
+        }
+
+        return keys[keys.length - 1].value;
+    }
+
     _randInt(min, max) {
         const lower = Math.ceil(min);
         const upper = Math.floor(max);
@@ -79,6 +157,19 @@ export class DataNodeExecutionService {
         return Array.isArray(list) ? list.slice() : [];
     }
 
+    _findArrayDictionaryEntryByKey(array, key, value, runtime) {
+        if (!Array.isArray(array) || !key) return { item: undefined, index: -1, found: false };
+        for (let index = 0; index < array.length; index += 1) {
+            const item = array[index];
+            const dict = this._toDictionary(item);
+            if (!dict || !Object.prototype.hasOwnProperty.call(dict, key)) continue;
+            if (this._isEqualValue(dict[key], value, runtime)) {
+                return { item, index, found: true };
+            }
+        }
+        return { item: undefined, index: -1, found: false };
+    }
+
     _isEqualValue(a, b, runtime) {
         const aNum = runtime.toComparableNumber(a);
         const bNum = runtime.toComparableNumber(b);
@@ -95,9 +186,21 @@ export class DataNodeExecutionService {
 
     _handleArrayGet(node, runtime) {
         const array = this._toArray(runtime.resolveData(node, 'array'));
-        const index = this._toArrayIndex(runtime.resolveData(node, 'index'), array.length);
+        const index = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
         const data = this._ensureNodeData(node);
         data.output = array[index];
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayGetSafe(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const index = Math.trunc(Number(runtime.resolveData(node, 'index')) || 0);
+        const found = index >= 0 && index < array.length;
+        const data = this._ensureNodeData(node);
+        data.item = found ? array[index] : undefined;
+        data.output = data.item;
+        data.index = found ? index : -1;
+        data.found = found;
         return { handled: true, stop: false };
     }
 
@@ -121,6 +224,19 @@ export class DataNodeExecutionService {
             }
         }
         data.output = foundIndex;
+        return { handled: true, stop: false };
+    }
+
+    _handleArrayFindByKey(node, runtime) {
+        const array = this._toArray(runtime.resolveData(node, 'array'));
+        const key = this._toDictionaryKey(runtime.resolveData(node, 'key'));
+        const value = runtime.resolveData(node, 'value');
+        const result = this._findArrayDictionaryEntryByKey(array, key, value, runtime);
+        const data = this._ensureNodeData(node);
+        data.item = result.item;
+        data.output = result.item;
+        data.index = result.index;
+        data.found = result.found;
         return { handled: true, stop: false };
     }
 
@@ -519,6 +635,18 @@ export class DataNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _handleConcatText(node, runtime) {
+        const n = node.data ? (node.data._dynamicPortCount || 2) : 2;
+        const parts = [];
+        for (let i = 0; i < n; i += 1) {
+            const value = runtime.resolveData(node, `dyn_${i}`);
+            parts.push(value == null ? '' : String(value));
+        }
+        const data = this._ensureNodeData(node);
+        data.output = parts.join('');
+        return { handled: true, stop: false };
+    }
+
     _handleConstFloat(node, runtime) {
         return this._handleToFloat(node, runtime);
     }
@@ -864,6 +992,44 @@ export class DataNodeExecutionService {
         return { handled: true, stop: false };
     }
 
+    _handleAnimationCurve(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const state = typeof runtime.getRuntimeNodeState === 'function'
+            ? runtime.getRuntimeNodeState(node)
+            : data;
+        const activeStateId = typeof runtime.getActiveStateId === 'function'
+            ? runtime.getActiveStateId()
+            : null;
+        const elapsedTime = typeof runtime.getElapsedTime === 'function'
+            ? Math.max(0, Number(runtime.getElapsedTime()) || 0)
+            : 0;
+        const durationRaw = Number(runtime.resolveData(node, 'duration'));
+        const duration = Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : 2;
+        const loop = runtime.resolveData(node, 'loop') !== false;
+        const curve = this._sanitizeAnimationCurveData(runtime.resolveData(node, 'curveData'));
+
+        if (state._animationCurveStateToken !== activeStateId) {
+            state._animationCurveStateToken = activeStateId;
+            state._animationCurveStartedAt = elapsedTime;
+        }
+
+        if (!Number.isFinite(Number(state._animationCurveStartedAt))) {
+            state._animationCurveStartedAt = elapsedTime;
+        }
+
+        let localElapsed = Math.max(0, elapsedTime - (Number(state._animationCurveStartedAt) || 0));
+        if (loop) {
+            localElapsed = duration > 0 ? (localElapsed % duration) : 0;
+        } else {
+            localElapsed = Math.min(duration, localElapsed);
+        }
+
+        const progress = duration > 0 ? this._clamp(localElapsed / duration, 0, 1) : 1;
+        data.output = this._sampleAnimationCurve(curve, progress);
+        data.progress = progress;
+        return { handled: true, stop: false };
+    }
+
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
         runtime.node = node;
@@ -873,6 +1039,7 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-to-float') return this._handleToFloat(node, runtime);
         if (node.type === 'EDGE-to-int') return this._handleToInt(node, runtime);
         if (node.type === 'EDGE-to-string') return this._handleToString(node, runtime);
+        if (node.type === 'EDGE-concat-text') return this._handleConcatText(node, runtime);
         if (node.type === 'EDGE-const-float') return this._handleConstFloat(node, runtime);
         if (node.type === 'EDGE-const-int') return this._handleConstInt(node, runtime);
         if (node.type === 'EDGE-const-string') return this._handleConstString(node, runtime);
@@ -897,6 +1064,7 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-tan') return this._handleTan(node, runtime);
         if (node.type === 'EDGE-separate-xyz') return this._handleSeparateXyz(node, runtime);
         if (node.type === 'EDGE-combine-xyz') return this._handleCombineXyz(node, runtime);
+        if (node.type === 'EDGE-animation-curve') return this._handleAnimationCurve(node, runtime);
         if (node.type === 'EDGE-lerp-float') return this._handleLerpFloat(node, runtime);
         if (node.type === 'EDGE-lerp-vector') return this._handleLerpVector(node, runtime);
         if (node.type === 'EDGE-random-int') return this._handleRandomInt(node, runtime);
@@ -906,8 +1074,10 @@ export class DataNodeExecutionService {
         if (node.type === 'EDGE-dot-product') return this._handleDotProduct(node, runtime);
         if (node.type === 'EDGE-array-length') return this._handleArrayLength(node, runtime);
         if (node.type === 'EDGE-array-get') return this._handleArrayGet(node, runtime);
+        if (node.type === 'EDGE-array-get-safe') return this._handleArrayGetSafe(node, runtime);
         if (node.type === 'EDGE-array-contains') return this._handleArrayContains(node, runtime);
         if (node.type === 'EDGE-array-index-of') return this._handleArrayIndexOf(node, runtime);
+        if (node.type === 'EDGE-array-find-by-key') return this._handleArrayFindByKey(node, runtime);
         if (node.type === 'EDGE-array-slice') return this._handleArraySlice(node, runtime);
         if (node.type === 'EDGE-array-concat') return this._handleArrayConcat(node, runtime);
         if (node.type === 'EDGE-array-filter') return this._handleArrayFilter(node, runtime);

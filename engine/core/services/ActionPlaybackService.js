@@ -129,6 +129,11 @@ export class ActionPlaybackService {
                 nodeData._EDGEPlayActionSeenLoopVersion = Number(target._actionLoopVersion) || 0;
                 nodeData._EDGEPlayActionSeenFinishedVersion = Number(target._actionFinishedVersion) || 0;
                 nodeData._EDGEPlayActionPrevFrame = NaN;
+                nodeData._EDGEPlayActionAwaitingStart = false;
+                nodeData._EDGEPlayActionStartGuardInitialized = false;
+                nodeData._EDGEPlayActionStartGuardNeedsDeparture = false;
+                nodeData._EDGEPlayActionStartGuardBaselineFrame = NaN;
+                nodeData._EDGEPlayActionStartGuardBaselineTime = NaN;
             }
         }
 
@@ -168,7 +173,58 @@ export class ActionPlaybackService {
             nodeData._EDGEPlayActionPrevFrame = currentFrame;
         }
 
-        const finished = !!loopPulse || !!finishedPulse || !!wrapPulse || (!!isLoopOnce && (!running || reachedEnd));
+        const rawFinished = !!loopPulse || !!finishedPulse || !!wrapPulse || (!!isLoopOnce && (!running || reachedEnd));
+        let finished = rawFinished;
+
+        if (nodeData && isLoopOnce) {
+            const runVersion = Number(nodeData._EDGEPlayActionRunVersion) || 0;
+            const finishedRunVersion = Number(nodeData._EDGEPlayActionFinishedRunVersion) || 0;
+            let awaitingStart = !!nodeData._EDGEPlayActionAwaitingStart;
+            const pulseNow = !!loopPulse || !!finishedPulse || !!wrapPulse;
+
+            if (awaitingStart) {
+                const guardInitialized = !!nodeData._EDGEPlayActionStartGuardInitialized;
+                if (!guardInitialized) {
+                    nodeData._EDGEPlayActionStartGuardInitialized = true;
+                    nodeData._EDGEPlayActionStartGuardNeedsDeparture = (!running || reachedEnd);
+                    nodeData._EDGEPlayActionStartGuardBaselineFrame = currentFrame;
+                    nodeData._EDGEPlayActionStartGuardBaselineTime = safeTime;
+                } else {
+                    const needsDeparture = !!nodeData._EDGEPlayActionStartGuardNeedsDeparture;
+                    const baselineFrame = Number(nodeData._EDGEPlayActionStartGuardBaselineFrame);
+                    const baselineTime = Number(nodeData._EDGEPlayActionStartGuardBaselineTime);
+                    const frameChanged = Number.isFinite(baselineFrame)
+                        ? currentFrame !== baselineFrame
+                        : false;
+                    const timeChanged = Number.isFinite(baselineTime)
+                        ? Math.abs(safeTime - baselineTime) > 1e-4
+                        : false;
+                    const leftTerminalPose = !!running && (!reachedEnd || currentFrame < (totalFrames - 1));
+                    const canConsiderStarted = needsDeparture
+                        ? (leftTerminalPose || frameChanged || timeChanged || pulseNow)
+                        : (!!running || frameChanged || timeChanged || pulseNow);
+
+                    if (canConsiderStarted) {
+                        awaitingStart = false;
+                        nodeData._EDGEPlayActionAwaitingStart = false;
+                        nodeData._EDGEPlayActionStartGuardInitialized = false;
+                    }
+                }
+            }
+
+            if (!rawFinished) {
+                finished = false;
+            } else {
+                const hasRunContext = runVersion > 0;
+                const alreadyEmittedForRun = hasRunContext && finishedRunVersion >= runVersion;
+                if (!hasRunContext || awaitingStart || alreadyEmittedForRun) {
+                    finished = false;
+                } else {
+                    finished = true;
+                    nodeData._EDGEPlayActionFinishedRunVersion = runVersion;
+                }
+            }
+        }
 
         // Mark versions as consumed after evaluating both pulses in this call.
         this._consumeActionVersionPulse(nodeData, 'Loop', target._actionLoopVersion, true);

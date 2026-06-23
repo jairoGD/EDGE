@@ -45,6 +45,37 @@ export class ObjectStateNodeExecutionService {
         };
     }
 
+    _normalizeColorInput(value) {
+        if (value && typeof value === 'object') {
+            return {
+                x: Math.max(0, Math.min(1, Number(value.x) || 0)),
+                y: Math.max(0, Math.min(1, Number(value.y) || 0)),
+                z: Math.max(0, Math.min(1, Number(value.z) || 0))
+            };
+        }
+        if (typeof value === 'string') {
+            const hex = value.trim().replace(/^#/, '');
+            if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+                const numeric = parseInt(hex, 16);
+                return {
+                    x: ((numeric >> 16) & 255) / 255,
+                    y: ((numeric >> 8) & 255) / 255,
+                    z: (numeric & 255) / 255
+                };
+            }
+        }
+        return { x: 1, y: 1, z: 1 };
+    }
+
+    _colorToHex(color) {
+        const normalized = this._normalizeColorInput(color);
+        const toHex = (value) => {
+            const channel = Math.max(0, Math.min(255, Math.round((Number(value) || 0) * 255)));
+            return channel.toString(16).padStart(2, '0');
+        };
+        return `#${toHex(normalized.x)}${toHex(normalized.y)}${toHex(normalized.z)}`;
+    }
+
     handleNode(node, runtime = {}) {
         if (!node || !node.type) return { handled: false, stop: false };
         runtime.node = node;
@@ -61,7 +92,11 @@ export class ObjectStateNodeExecutionService {
                     if (typeof runtime.applyLogicVariableOperation === 'function') {
                         runtime.applyLogicVariableOperation(variable, value, operation, {
                             nodeLabel: runtime.describeNode(node),
-                            objectName: target && target.name ? String(target.name) : ''
+                            objectName: target && target.name ? String(target.name) : '',
+                            scope: 'object',
+                            varName,
+                            variable,
+                            target
                         });
                     } else {
                         variable.value = runtime.coerceLogicVariableValue(variable.type, value);
@@ -287,6 +322,58 @@ export class ObjectStateNodeExecutionService {
             if (target && this.engine && this.engine.EDGE) {
                 this.engine.EDGE.setMaterialColor(target, slotIndex, color, influence);
             }
+            runtime.followExec('execOut');
+            return { handled: true, stop: true };
+        }
+
+        if (node.type === 'EDGE-3d-text') {
+            const targetInput = runtime.resolveData(node, 'target');
+            const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
+            const nextText = String(runtime.resolveData(node, 'text') ?? '');
+            const shouldSetColor = !!runtime.resolveData(node, 'setColor');
+            const data = this._ensureNodeData(node);
+            data.success = false;
+
+            if (target && target.type === 'Text3D') {
+                const canBatchRebuild = shouldSetColor
+                    && typeof target.rebuildTextMesh === 'function'
+                    && Object.prototype.hasOwnProperty.call(target, '_rebuildSuspended');
+                const previousRebuildSuspended = target._rebuildSuspended;
+                if (canBatchRebuild) target._rebuildSuspended = true;
+                try {
+                    if (typeof target.setText === 'function') {
+                        target.setText(nextText);
+                    } else {
+                        target.textValue = nextText;
+                    }
+                    if (shouldSetColor) {
+                        const color = {
+                            x: Number(runtime.resolveData(node, 'color', 'x')) || 0,
+                            y: Number(runtime.resolveData(node, 'color', 'y')) || 0,
+                            z: Number(runtime.resolveData(node, 'color', 'z')) || 0
+                        };
+                        target.textColor = this._colorToHex(color);
+                    }
+                } finally {
+                    if (canBatchRebuild) {
+                        target._rebuildSuspended = previousRebuildSuspended;
+                        if (!previousRebuildSuspended) target.rebuildTextMesh();
+                    }
+                }
+                data.success = true;
+            } else if (target) {
+                runtime.emitLogicDiagnostic('warn', 'logic.3dText.invalidTarget', {
+                    nodeLabel: runtime.describeNode(node),
+                    targetName: target && target.name ? String(target.name) : ''
+                }, {
+                    nodeLabel: runtime.describeNode(node)
+                });
+            }
+
+            data.text = target && target.type === 'Text3D'
+                ? String(target.textValue ?? nextText)
+                : '';
+            data.output = data.text;
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }

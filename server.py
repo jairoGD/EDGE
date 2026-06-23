@@ -8,9 +8,17 @@ import shutil
 import subprocess
 import ctypes
 import base64
+import time
+import re
+import tempfile
+import struct
 from pathlib import Path
 
 PORT = 8080
+ENGINE_ROOT = Path(__file__).resolve().parent
+WINDOWS_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'windows-build-template'
+WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR = WINDOWS_BUILD_TEMPLATE_DIR / 'win-unpacked'
+WINDOWS_BUILD_TEMPLATE_MANIFEST = WINDOWS_BUILD_TEMPLATE_DIR / 'template-manifest.json'
 
 REQUIRED_PROJECT_ROOT_FOLDERS = {
     'actions',
@@ -24,6 +32,633 @@ REQUIRED_PROJECT_ROOT_FOLDERS = {
     'sounds',
     'textures',
 }
+
+WATCH_IGNORED_DIR_NAMES = {
+    '.git',
+    'node_modules',
+    '__pycache__',
+}
+
+
+def sanitize_windows_file_name(value, fallback='EDGE Game'):
+    name = str(value or '').strip()
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1F]', '-', name)
+    name = re.sub(r'\s+', ' ', name).strip(' .')
+    return name or fallback
+
+
+def get_electron_dist_dir():
+    return ENGINE_ROOT / 'node_modules' / 'electron' / 'dist'
+
+
+def run_npm_install_for_repair():
+    npm_command = 'npm.cmd' if os.name == 'nt' else 'npm'
+    result = subprocess.run(
+        [npm_command, 'install'],
+        cwd=str(ENGINE_ROOT),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=600,
+        shell=False
+    )
+    if result.returncode != 0:
+        raise RuntimeError('npm install failed while repairing Windows build template:\n' + (result.stdout or '').strip())
+
+
+def windows_build_template_is_ready():
+    return (
+        WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR.is_dir()
+        and (WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR / 'electron.exe').is_file()
+        and (WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR / 'resources').is_dir()
+    )
+
+
+def ensure_windows_build_template(repair=True):
+    if windows_build_template_is_ready():
+        return {'ready': True, 'repaired': False, 'path': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)}
+
+    if not repair:
+        raise FileNotFoundError('Windows build template is missing.')
+
+    electron_dist_dir = get_electron_dist_dir()
+    if not (electron_dist_dir / 'electron.exe').is_file():
+        run_npm_install_for_repair()
+
+    if not (electron_dist_dir / 'electron.exe').is_file():
+        raise FileNotFoundError('Electron runtime not found after repair attempt.')
+
+    if WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR.exists():
+        shutil.rmtree(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)
+    WINDOWS_BUILD_TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(str(electron_dist_dir), str(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR))
+
+    manifest = {
+        'name': 'EDGE Windows Build Template',
+        'description': 'Offline Electron runtime used by Build > For Windows.',
+        'generatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'source': normalize_fs_path(electron_dist_dir),
+        'runtime': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)
+    }
+    WINDOWS_BUILD_TEMPLATE_MANIFEST.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    return {'ready': True, 'repaired': True, 'path': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)}
+
+
+def build_windows_player_main_js():
+    return r"""const { app, BrowserWindow, protocol, net, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+protocol.registerSchemesAsPrivileged([
+    {
+        scheme: 'edge-game',
+        privileges: {
+            standard: true,
+            secure: true,
+            supportFetchAPI: true,
+            corsEnabled: true,
+            stream: true
+        }
+    }
+]);
+
+const APP_ROOT = __dirname;
+const GAME_ROOT = path.join(APP_ROOT, 'game');
+const CONFIG_PATH = path.join(GAME_ROOT, 'build-config.json');
+const ICON_PATHS = [
+    path.join(APP_ROOT, 'app-icon.ico'),
+    path.join(APP_ROOT, 'app-icon.png'),
+    path.join(APP_ROOT, 'app-icon.jpg'),
+    path.join(APP_ROOT, 'app-icon.jpeg')
+];
+
+function readConfig() {
+    try {
+        return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    } catch (_error) {
+        return {};
+    }
+}
+
+function findIconPath() {
+    for (const iconPath of ICON_PATHS) {
+        if (fs.existsSync(iconPath)) return iconPath;
+    }
+    return undefined;
+}
+
+function safeGamePath(requestPath) {
+    const decodedPath = decodeURIComponent(String(requestPath || '/'));
+    const withoutLeadingSlash = decodedPath.replace(/^\/+/, '') || 'index.html';
+    const normalizedPath = path.normalize(withoutLeadingSlash);
+    const absolutePath = path.resolve(GAME_ROOT, normalizedPath);
+    const relativePath = path.relative(GAME_ROOT, absolutePath);
+    if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        return null;
+    }
+    return absolutePath;
+}
+
+function registerGameProtocol() {
+    protocol.handle('edge-game', (request) => {
+        const url = new URL(request.url);
+        let filePath = safeGamePath(url.pathname);
+        if (!filePath) {
+            return new Response('Forbidden', { status: 403 });
+        }
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+            filePath = path.join(filePath, 'index.html');
+        }
+        if (!fs.existsSync(filePath)) {
+            return new Response('Not found', { status: 404 });
+        }
+        return net.fetch(pathToFileURL(filePath).toString());
+    });
+}
+
+function createWindow() {
+    const config = readConfig();
+    const render = config.render || {};
+    const iconPath = findIconPath();
+    const width = Number.isFinite(Number(render.windowWidth)) ? Number(render.windowWidth) : 1280;
+    const height = Number.isFinite(Number(render.windowHeight)) ? Number(render.windowHeight) : 720;
+
+    const windowRef = new BrowserWindow({
+        width,
+        height,
+        minWidth: 320,
+        minHeight: 240,
+        fullscreen: !!config.fullscreen,
+        backgroundColor: '#000000',
+        autoHideMenuBar: true,
+        show: false,
+        icon: iconPath,
+        webPreferences: {
+            preload: path.join(APP_ROOT, 'preload.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: false
+        }
+    });
+
+    windowRef.setMenuBarVisibility(false);
+    windowRef.once('ready-to-show', () => windowRef.show());
+    windowRef.webContents.setWindowOpenHandler(({ url }) => {
+        if (/^https?:/i.test(url)) shell.openExternal(url).catch(() => undefined);
+        return { action: 'deny' };
+    });
+    windowRef.loadURL('edge-game://game/index.html');
+}
+
+app.whenReady().then(() => {
+    const config = readConfig();
+    const appId = String(config.appId || 'com.edge.exported-game');
+    const gameName = String(config.gameName || 'EDGE Game');
+    app.setName(gameName);
+    if (process.platform === 'win32') app.setAppUserModelId(appId);
+    registerGameProtocol();
+    createWindow();
+});
+
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+"""
+
+
+def build_windows_player_preload_js():
+    return r"""const { contextBridge } = require('electron');
+
+contextBridge.exposeInMainWorld('edgeDesktop', {
+    platform: process.platform,
+    versions: {
+        chrome: process.versions.chrome,
+        electron: process.versions.electron,
+        node: process.versions.node
+    }
+});
+"""
+
+
+def write_windows_player_app(output_root, metadata, icon_source_path=None):
+    resources_dir = output_root / 'resources'
+    app_dir = resources_dir / 'app'
+    app_dir.mkdir(parents=True, exist_ok=True)
+
+    app_package = {
+        'name': 'edge-exported-game',
+        'version': str(metadata.get('version') or '1.0.0'),
+        'private': True,
+        'main': 'main.js'
+    }
+    (app_dir / 'package.json').write_text(json.dumps(app_package, indent=2), encoding='utf-8')
+    (app_dir / 'main.js').write_text(build_windows_player_main_js(), encoding='utf-8')
+    (app_dir / 'preload.js').write_text(build_windows_player_preload_js(), encoding='utf-8')
+
+    if icon_source_path:
+        source = Path(icon_source_path)
+        if source.is_file():
+            suffix = source.suffix.lower()
+            if suffix in {'.ico', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.svg'}:
+                shutil.copy2(str(source), str(app_dir / ('app-icon' + suffix)))
+
+    metadata_path = app_dir / 'windows-build-metadata.json'
+    metadata_path.write_text(json.dumps(metadata, indent=2), encoding='utf-8')
+
+
+def convert_icon_source_to_ico(icon_source_path):
+    if not icon_source_path:
+        return None, None
+
+    source_path = Path(icon_source_path).resolve()
+    if not source_path.is_file():
+        raise FileNotFoundError('Icon file does not exist.')
+
+    if source_path.suffix.lower() == '.ico':
+        return source_path, None
+
+    try:
+        from PIL import Image
+    except Exception as error:
+        raise RuntimeError('Pillow is required to convert image icons to .ico.') from error
+
+    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.ico')
+    temp_file.close()
+    temp_icon_path = Path(temp_file.name)
+
+    try:
+        with Image.open(source_path) as image:
+            if getattr(image, 'is_animated', False):
+                image.seek(0)
+
+            image = image.convert('RGBA')
+            side = max(image.width, image.height, 1)
+            canvas = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+            canvas.alpha_composite(image, ((side - image.width) // 2, (side - image.height) // 2))
+            canvas.save(
+                temp_icon_path,
+                format='ICO',
+                sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+            )
+    except Exception:
+        try:
+            temp_icon_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise
+
+    return temp_icon_path, temp_icon_path
+
+
+def read_ico_resources(ico_path):
+    data = Path(ico_path).read_bytes()
+    if len(data) < 6:
+        raise ValueError('Invalid .ico file.')
+
+    reserved, icon_type, count = struct.unpack_from('<HHH', data, 0)
+    if reserved != 0 or icon_type != 1 or count <= 0:
+        raise ValueError('Invalid .ico file header.')
+
+    entries = []
+    offset = 6
+    for index in range(count):
+        if offset + 16 > len(data):
+            raise ValueError('Invalid .ico directory entry.')
+
+        width, height, color_count, reserved_byte, planes, bit_count, bytes_in_res, image_offset = struct.unpack_from('<BBBBHHII', data, offset)
+        offset += 16
+        image_end = image_offset + bytes_in_res
+        if image_offset < 0 or image_end > len(data):
+            raise ValueError('Invalid .ico image data.')
+
+        entries.append({
+            'width': width,
+            'height': height,
+            'color_count': color_count,
+            'reserved': reserved_byte,
+            'planes': planes,
+            'bit_count': bit_count,
+            'bytes_in_res': bytes_in_res,
+            'image_data': data[image_offset:image_end],
+            'resource_id': index + 1
+        })
+
+    return entries
+
+
+def apply_ico_to_windows_executable(exe_path, ico_path):
+    if os.name != 'nt':
+        raise RuntimeError('Windows executable icon editing is only available on Windows.')
+
+    entries = read_ico_resources(ico_path)
+    kernel32 = ctypes.windll.kernel32
+
+    BeginUpdateResourceW = kernel32.BeginUpdateResourceW
+    BeginUpdateResourceW.argtypes = [ctypes.c_wchar_p, ctypes.c_bool]
+    BeginUpdateResourceW.restype = ctypes.c_void_p
+
+    UpdateResourceW = kernel32.UpdateResourceW
+    UpdateResourceW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_ushort,
+        ctypes.c_void_p,
+        ctypes.c_uint
+    ]
+    UpdateResourceW.restype = ctypes.c_bool
+
+    EndUpdateResourceW = kernel32.EndUpdateResourceW
+    EndUpdateResourceW.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+    EndUpdateResourceW.restype = ctypes.c_bool
+
+    RT_ICON = ctypes.c_void_p(3)
+    RT_GROUP_ICON = ctypes.c_void_p(14)
+    language_english_us = 0x0409
+
+    handle = BeginUpdateResourceW(str(Path(exe_path)), False)
+    if not handle:
+        raise ctypes.WinError()
+
+    discard_changes = True
+    try:
+        group_data = bytearray(struct.pack('<HHH', 0, 1, len(entries)))
+        for entry in entries:
+            resource_id = entry['resource_id']
+            image_data = entry['image_data']
+            image_buffer = ctypes.create_string_buffer(image_data)
+            if not UpdateResourceW(
+                handle,
+                RT_ICON,
+                ctypes.c_void_p(resource_id),
+                language_english_us,
+                image_buffer,
+                len(image_data)
+            ):
+                raise ctypes.WinError()
+
+            group_data.extend(struct.pack(
+                '<BBBBHHIH',
+                entry['width'],
+                entry['height'],
+                entry['color_count'],
+                entry['reserved'],
+                entry['planes'],
+                entry['bit_count'],
+                entry['bytes_in_res'],
+                resource_id
+            ))
+
+        group_buffer = ctypes.create_string_buffer(bytes(group_data))
+        if not UpdateResourceW(
+            handle,
+            RT_GROUP_ICON,
+            ctypes.c_void_p(1),
+            language_english_us,
+            group_buffer,
+            len(group_data)
+        ):
+            raise ctypes.WinError()
+
+        discard_changes = False
+    finally:
+        if not EndUpdateResourceW(handle, discard_changes):
+            raise ctypes.WinError()
+
+
+def utf16le_null(value):
+    return str(value or '').encode('utf-16le') + b'\x00\x00'
+
+
+def pad_resource_bytes(data):
+    remainder = len(data) % 4
+    if remainder:
+        data += b'\x00' * (4 - remainder)
+    return data
+
+
+def build_version_block(key, value=b'', children=b'', value_length=0, value_type=1):
+    key_bytes = utf16le_null(key)
+    header = struct.pack('<HHH', 0, value_length, value_type) + key_bytes
+    data = pad_resource_bytes(header) + value
+    data = pad_resource_bytes(data) + children
+    return struct.pack('<H', len(data)) + data[2:]
+
+
+def parse_windows_version(value):
+    parts = [int(part) for part in re.findall(r'\d+', str(value or ''))[:4]]
+    if not parts:
+        parts = [1, 0, 0, 0]
+    while len(parts) < 4:
+        parts.append(0)
+    return [max(0, min(65535, part)) for part in parts[:4]]
+
+
+def build_string_version_block(key, value):
+    text = str(value or '')
+    value_bytes = utf16le_null(text)
+    return build_version_block(key, value_bytes, value_length=len(text) + 1, value_type=1)
+
+
+def build_windows_version_info_resource(metadata, exe_path):
+    game_name = sanitize_windows_file_name(metadata.get('gameName'), 'EDGE Game')
+    author = str(metadata.get('author') or '').strip()
+    description = str(metadata.get('description') or '').strip()
+    version_text = str(metadata.get('version') or '1.0.0').strip() or '1.0.0'
+    original_filename = Path(exe_path).name
+    copyright_text = f'Copyright (C) {time.strftime("%Y")} {author}' if author else ''
+    numeric_version = parse_windows_version(version_text)
+    version_fixed_string = '.'.join(str(part) for part in numeric_version)
+
+    fixed_file_info = struct.pack(
+        '<13I',
+        0xFEEF04BD,
+        0x00010000,
+        (numeric_version[0] << 16) | numeric_version[1],
+        (numeric_version[2] << 16) | numeric_version[3],
+        (numeric_version[0] << 16) | numeric_version[1],
+        (numeric_version[2] << 16) | numeric_version[3],
+        0x0000003F,
+        0x00000000,
+        0x00040004,
+        0x00000001,
+        0x00000000,
+        0x00000000,
+        0x00000000
+    )
+
+    string_values = {
+        'CompanyName': author,
+        'FileDescription': description or game_name,
+        'FileVersion': version_fixed_string,
+        'InternalName': Path(original_filename).stem,
+        'LegalCopyright': copyright_text,
+        'OriginalFilename': original_filename,
+        'ProductName': game_name,
+        'ProductVersion': version_text,
+        'Comments': description,
+        'Authors': author,
+        'Studio': author
+    }
+
+    string_table_children = b''.join(
+        build_string_version_block(key, value)
+        for key, value in string_values.items()
+        if value
+    )
+    string_table = build_version_block('040904B0', children=string_table_children, value_length=0, value_type=1)
+    string_file_info = build_version_block('StringFileInfo', children=string_table, value_length=0, value_type=1)
+    translation = struct.pack('<HH', 0x0409, 0x04B0)
+    var = build_version_block('Translation', translation, value_length=len(translation), value_type=0)
+    var_file_info = build_version_block('VarFileInfo', children=var, value_length=0, value_type=1)
+
+    return build_version_block(
+        'VS_VERSION_INFO',
+        fixed_file_info,
+        children=string_file_info + var_file_info,
+        value_length=len(fixed_file_info),
+        value_type=0
+    )
+
+
+def apply_version_info_to_windows_executable(exe_path, metadata):
+    if os.name != 'nt':
+        raise RuntimeError('Windows executable metadata editing is only available on Windows.')
+
+    kernel32 = ctypes.windll.kernel32
+    BeginUpdateResourceW = kernel32.BeginUpdateResourceW
+    BeginUpdateResourceW.argtypes = [ctypes.c_wchar_p, ctypes.c_bool]
+    BeginUpdateResourceW.restype = ctypes.c_void_p
+
+    UpdateResourceW = kernel32.UpdateResourceW
+    UpdateResourceW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_ushort,
+        ctypes.c_void_p,
+        ctypes.c_uint
+    ]
+    UpdateResourceW.restype = ctypes.c_bool
+
+    EndUpdateResourceW = kernel32.EndUpdateResourceW
+    EndUpdateResourceW.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+    EndUpdateResourceW.restype = ctypes.c_bool
+
+    RT_VERSION = ctypes.c_void_p(16)
+    language_english_us = 0x0409
+    version_info = build_windows_version_info_resource(metadata or {}, exe_path)
+    version_buffer = ctypes.create_string_buffer(version_info)
+
+    handle = BeginUpdateResourceW(str(Path(exe_path)), False)
+    if not handle:
+        raise ctypes.WinError()
+
+    discard_changes = True
+    try:
+        if not UpdateResourceW(
+            handle,
+            RT_VERSION,
+            ctypes.c_void_p(1),
+            language_english_us,
+            version_buffer,
+            len(version_info)
+        ):
+            raise ctypes.WinError()
+
+        discard_changes = False
+    finally:
+        if not EndUpdateResourceW(handle, discard_changes):
+            raise ctypes.WinError()
+
+
+def notify_windows_shell_item_changed(path):
+    if os.name != 'nt':
+        return
+
+    try:
+        shell32 = ctypes.windll.shell32
+        SHCNE_UPDATEITEM = 0x00002000
+        SHCNE_ASSOCCHANGED = 0x08000000
+        SHCNF_IDLIST = 0x0000
+        SHCNF_PATHW = 0x0005
+        shell32.SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, ctypes.c_wchar_p(str(Path(path))), None)
+        shell32.SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None)
+    except Exception:
+        pass
+
+
+def try_edit_windows_executable_resources(exe_path, metadata, icon_source_path=None):
+    if os.name != 'nt' or not Path(exe_path).is_file():
+        return {'attempted': False, 'success': False, 'reason': 'Windows executable resource editing unavailable.'}
+
+    temp_icon_path = None
+    applied = []
+    errors = []
+    try:
+        apply_version_info_to_windows_executable(exe_path, metadata or {})
+        applied.append('metadata')
+    except Exception as error:
+        errors.append('metadata: ' + str(error))
+
+    icon_path = None
+    if icon_source_path:
+        try:
+            icon_path, temp_icon_path = convert_icon_source_to_ico(icon_source_path)
+        except Exception as error:
+            errors.append('icon: ' + str(error))
+
+        if icon_path and icon_path.is_file():
+            try:
+                apply_ico_to_windows_executable(exe_path, icon_path)
+                applied.append('icon')
+            except Exception as error:
+                errors.append('icon: ' + str(error))
+
+    notify_windows_shell_item_changed(exe_path)
+    if temp_icon_path:
+        try:
+            Path(temp_icon_path).unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    if errors:
+        return {'attempted': True, 'success': False, 'applied': applied, 'reason': '; '.join(errors)}
+    return {'attempted': True, 'success': True, 'applied': applied}
+
+
+def copy_windows_template_to_output(output_root, game_name, metadata, icon_source_path=None, repair_template=True):
+    template_info = ensure_windows_build_template(repair=repair_template)
+    output_root = Path(output_root).resolve()
+
+    if output_root.exists() and any(output_root.iterdir()):
+        raise FileExistsError('Windows build output folder already exists and is not empty.')
+    if output_root.exists():
+        shutil.rmtree(output_root)
+
+    shutil.copytree(str(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR), str(output_root))
+
+    electron_exe = output_root / 'electron.exe'
+    exe_path = output_root / 'electron.exe'
+    if electron_exe.is_file():
+        exe_name = sanitize_windows_file_name(game_name, 'EDGE Game') + '.exe'
+        exe_path = output_root / exe_name
+        electron_exe.rename(exe_path)
+
+    write_windows_player_app(output_root, metadata, icon_source_path)
+    resource_edit = try_edit_windows_executable_resources(exe_path, metadata, icon_source_path)
+    return {
+        'status': 'success',
+        'path': normalize_fs_path(output_root),
+        'exePath': normalize_fs_path(exe_path),
+        'resourceEdit': resource_edit,
+        'template': template_info
+    }
 
 
 def is_edge_project_root(path):
@@ -43,6 +678,50 @@ def is_protected_project_root_folder(path):
         return folder_name in REQUIRED_PROJECT_ROOT_FOLDERS and is_edge_project_root(parent_path)
     except Exception:
         return False
+
+
+def normalize_fs_path(path):
+    return os.path.abspath(path).replace('\\', '/')
+
+
+def build_file_watch_snapshot(root_path):
+    snapshot = {}
+    safe_root = os.path.abspath(root_path)
+
+    try:
+        for current_root, dir_names, file_names in os.walk(safe_root):
+            dir_names[:] = [name for name in dir_names if name not in WATCH_IGNORED_DIR_NAMES]
+            for file_name in file_names:
+                full_path = os.path.join(current_root, file_name)
+                try:
+                    stat_info = os.stat(full_path)
+                except OSError:
+                    continue
+
+                mtime_ns = getattr(stat_info, 'st_mtime_ns', int(stat_info.st_mtime * 1_000_000_000))
+                snapshot[normalize_fs_path(full_path)] = (mtime_ns, stat_info.st_size)
+    except Exception:
+        return snapshot
+
+    return snapshot
+
+
+def diff_file_watch_snapshots(previous_snapshot, current_snapshot):
+    changes = []
+    prev = previous_snapshot or {}
+    curr = current_snapshot or {}
+
+    for path, meta in curr.items():
+        if path not in prev:
+            changes.append({'type': 'created', 'path': path})
+        elif prev[path] != meta:
+            changes.append({'type': 'modified', 'path': path})
+
+    for path in prev.keys():
+        if path not in curr:
+            changes.append({'type': 'deleted', 'path': path})
+
+    return changes
 
 
 class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -83,6 +762,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         # 5. FS API: Search Content (UUID)
         elif self.path.startswith('/fs/search_content?'):
             self.handle_fs_search_content()
+        elif self.path.startswith('/api/asset_events'):
+            self.handle_asset_events_stream()
         # 6. GAME ROUTE
         elif self.path.startswith('/game') or self.path.startswith('/game.html'):
             self.serve_game_html()
@@ -91,6 +772,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header('Content-type', 'application/json')
             self.end_headers()
             self.wfile.write(b'{"status": "ok", "version": "v1.3_texture_binary_upload"}')
+        elif self.path.startswith('/api/windows_build_template_status'):
+            self.handle_windows_build_template_status()
         else:
             # Default behavior (serve editor files)
             super().do_GET()
@@ -116,6 +799,12 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_delete()
         elif parsed_path == '/api/show_in_explorer':
             self.handle_show_in_explorer()
+        elif parsed_path == '/api/repair_windows_build_template':
+            self.handle_repair_windows_build_template()
+        elif parsed_path == '/api/prepare_windows_build':
+            self.handle_prepare_windows_build()
+        elif parsed_path == '/api/edit_windows_executable_resources':
+            self.handle_edit_windows_executable_resources()
         elif parsed_path == '/api/health':
             self.send_response(200)
             self.end_headers()
@@ -751,6 +1440,148 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(str(e).encode())
 
+    def handle_windows_build_template_status(self):
+        try:
+            electron_dist_dir = get_electron_dist_dir()
+            payload = {
+                'ready': windows_build_template_is_ready(),
+                'templatePath': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR),
+                'templateRoot': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_DIR),
+                'localElectronRuntimeReady': (electron_dist_dir / 'electron.exe').is_file(),
+                'localElectronRuntimePath': normalize_fs_path(electron_dist_dir)
+            }
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+        except Exception as e:
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(str(e).encode())
+
+    def handle_repair_windows_build_template(self):
+        try:
+            template_info = ensure_windows_build_template(repair=True)
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(template_info).encode())
+        except Exception as e:
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(str(e).encode())
+
+    def handle_prepare_windows_build(self):
+        try:
+            content_length = int(self.headers['Content-Length'])
+            post_data = self.rfile.read(content_length)
+            data = json.loads(post_data.decode('utf-8'))
+
+            output_root = data.get('outputRoot')
+            game_name = sanitize_windows_file_name(data.get('gameName'), 'EDGE Game')
+            icon_path = data.get('iconPath') or ''
+            repair_template = data.get('repairTemplate') is not False
+
+            if not output_root:
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(b'outputRoot is required.')
+                return
+
+            if icon_path:
+                icon_full_path = Path(icon_path).resolve()
+                if not icon_full_path.is_file():
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b'Icon file does not exist.')
+                    return
+                if icon_full_path.suffix.lower() not in {'.ico', '.png', '.jpg', '.jpeg'}:
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b'Icon must be .ico, .png, .jpg, or .jpeg.')
+                    return
+                icon_path = str(icon_full_path)
+
+            metadata = data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
+            metadata.update({
+                'gameName': game_name,
+                'version': str(data.get('version') or metadata.get('version') or '1.0.0'),
+                'author': str(data.get('author') or metadata.get('author') or ''),
+                'description': str(data.get('description') or metadata.get('description') or ''),
+                'fullscreen': bool(data.get('fullscreen')),
+                'generatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                'windowsBuildTemplatePath': normalize_fs_path(WINDOWS_BUILD_TEMPLATE_RUNTIME_DIR)
+            })
+
+            result = copy_windows_template_to_output(
+                Path(output_root),
+                game_name,
+                metadata,
+                icon_source_path=icon_path or None,
+                repair_template=repair_template
+            )
+
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(result).encode())
+        except Exception as e:
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(str(e).encode())
+
+    def handle_edit_windows_executable_resources(self):
+        try:
+            content_length = int(self.headers['Content-Length'])
+            post_data = self.rfile.read(content_length)
+            data = json.loads(post_data.decode('utf-8'))
+
+            exe_path = data.get('exePath')
+            icon_path = data.get('iconPath') or ''
+            metadata = data.get('metadata') if isinstance(data.get('metadata'), dict) else {}
+
+            if not exe_path:
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(b'exePath is required.')
+                return
+
+            exe_full_path = Path(exe_path).resolve()
+            if not exe_full_path.is_file():
+                self.send_response(404)
+                self.end_headers()
+                self.wfile.write(b'Executable file does not exist.')
+                return
+
+            icon_full_path = None
+            if icon_path:
+                icon_full_path = Path(icon_path).resolve()
+                if not icon_full_path.is_file():
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b'Icon file does not exist.')
+                    return
+
+            result = try_edit_windows_executable_resources(
+                exe_full_path,
+                metadata,
+                icon_source_path=str(icon_full_path) if icon_full_path else None
+            )
+
+            status = 200 if result.get('success') else 500
+            self.send_response(status)
+            self.send_header('Content-type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps(result).encode())
+        except Exception as e:
+            self.send_response(500)
+            self.end_headers()
+            self.wfile.write(str(e).encode())
+
     def handle_show_in_explorer(self):
         try:
             content_length = int(self.headers['Content-Length'])
@@ -768,6 +1599,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_error(404, "File/Folder not found")
                 return
 
+            notify_windows_shell_item_changed(full_path)
+
             # Open explorer with file selected
             # /select, ensures it opens the parent folder and highlights the file
             subprocess.run(['explorer', '/select,', os.path.normpath(full_path)])
@@ -784,13 +1617,93 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(str(e).encode())
 
+    def _write_sse_event(self, event_name, payload):
+        data = json.dumps(payload, separators=(',', ':'))
+        self.wfile.write(f"event: {event_name}\n".encode('utf-8'))
+        self.wfile.write(f"data: {data}\n\n".encode('utf-8'))
+        self.wfile.flush()
+
+    def handle_asset_events_stream(self):
+        root = self.get_query_param('root')
+        if not root:
+            self.send_error(400, "Missing required 'root' query parameter")
+            return
+
+        root_abs = os.path.abspath(root)
+        if not os.path.isdir(root_abs):
+            self.send_error(400, f"Invalid root path: {root}")
+            return
+
+        interval_ms_raw = self.get_query_param('intervalMs')
+        try:
+            interval_ms = int(interval_ms_raw) if interval_ms_raw is not None else 450
+        except Exception:
+            interval_ms = 450
+        interval_ms = max(150, min(5000, interval_ms))
+        interval_seconds = interval_ms / 1000.0
+
+        self.send_response(200)
+        self.send_header('Content-type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Connection', 'keep-alive')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('X-Accel-Buffering', 'no')
+        self.end_headers()
+
+        normalized_root = normalize_fs_path(root_abs)
+        previous_snapshot = build_file_watch_snapshot(normalized_root)
+        keepalive_deadline = time.time() + 15.0
+
+        try:
+            self._write_sse_event('ready', {
+                'root': normalized_root,
+                'timestamp': int(time.time() * 1000),
+                'initialCount': len(previous_snapshot)
+            })
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception:
+            return
+
+        while True:
+            time.sleep(interval_seconds)
+
+            current_snapshot = build_file_watch_snapshot(normalized_root)
+            changes = diff_file_watch_snapshots(previous_snapshot, current_snapshot)
+            previous_snapshot = current_snapshot
+
+            if changes:
+                payload = {
+                    'root': normalized_root,
+                    'timestamp': int(time.time() * 1000),
+                    'changes': changes
+                }
+                try:
+                    self._write_sse_event('asset-change-batch', payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+                except Exception:
+                    break
+            else:
+                now = time.time()
+                if now >= keepalive_deadline:
+                    try:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError):
+                        break
+                    except Exception:
+                        break
+                    keepalive_deadline = now + 15.0
+
 class ThreadingTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
 
-print(f"Starting UNRESTRICTED Game Engine Server at http://localhost:{PORT}")
-with ThreadingTCPServer(("", PORT), ProjectRequestHandler) as httpd:
-    httpd.serve_forever()
+if __name__ == '__main__':
+    print(f"Starting UNRESTRICTED Game Engine Server at http://localhost:{PORT}")
+    with ThreadingTCPServer(("", PORT), ProjectRequestHandler) as httpd:
+        httpd.serve_forever()
 
 
