@@ -2424,6 +2424,10 @@ export function createAssetDirectoryController(options = {}) {
 
                     if (ext === 'scene') {
                         openScene(file.path);
+                    } else if (ext === 'mat') {
+                        if (typeof windowRef.uiOpenMaterialShaderEditor === 'function') {
+                            windowRef.uiOpenMaterialShaderEditor(filePath);
+                        }
                     } else if (ext === 'prefab') {
                         if (typeof windowRef.uiEditPrefab === 'function') windowRef.uiEditPrefab(file.path);
                     } else if (ext === 'js') {

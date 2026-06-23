@@ -2706,6 +2706,41 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             getLinkedInputState(context, node, 'Scale', makeFloatResult(1, 1));
         }
 
+        if (!result && type === 'gradientTexture' && (socket === 'Factor' || socket === 'Color')) {
+            getLinkedInputState(context, node, 'Vector', null);
+        }
+
+        if (!result && type === 'checkerTexture' && (socket === 'Factor' || socket === 'Color')) {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Scale', makeFloatResult(node.scale, 5));
+            getLinkedInputState(context, node, 'Color A', makeColorResult(node.colorA, '#ffffff'));
+            getLinkedInputState(context, node, 'Color B', makeColorResult(node.colorB, '#111111'));
+        }
+
+        if (!result && type === 'noiseTexture' && (socket === 'Factor' || socket === 'Color')) {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Scale', makeFloatResult(node.scale, 5));
+            getLinkedInputState(context, node, 'Detail', makeFloatResult(node.detail, 8));
+            getLinkedInputState(context, node, 'Roughness', makeFloatResult(node.roughness, 0.5));
+            getLinkedInputState(context, node, 'Distortion', makeFloatResult(node.distortion, 0));
+        }
+
+        if (!result && type === 'voronoiTexture' && (socket === 'Distance' || socket === 'Color' || socket === 'Position')) {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Scale', makeFloatResult(node.scale, 5));
+            getLinkedInputState(context, node, 'Randomness', makeFloatResult(node.randomness, 1));
+            getLinkedInputState(context, node, 'Smoothness', makeFloatResult(node.smoothness, 0));
+        }
+
+        if (!result && type === 'brickTexture' && (socket === 'Factor' || socket === 'Color')) {
+            getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Scale', makeFloatResult(node.scale, 5));
+            getLinkedInputState(context, node, 'Mortar Size', makeFloatResult(node.mortarSize, 0.05));
+            getLinkedInputState(context, node, 'Color A', makeColorResult(node.colorA, '#8d4b32'));
+            getLinkedInputState(context, node, 'Color B', makeColorResult(node.colorB, '#5c3024'));
+            getLinkedInputState(context, node, 'Mortar Color', makeColorResult(node.mortarColor, '#2a2a2a'));
+        }
+
         if (!result && isShaderGraphTextureSampleNodeType(type) && (socket === 'Color' || socket === 'Alpha')) {
             getLinkedInputState(context, node, 'Vector', null);
             getLinkedInputState(context, node, 'Tiling', makeFloatResult(1, 1));

@@ -1756,6 +1756,39 @@ test('MaterialShaderGraph compiles Separate XYZ and Combine XYZ to GPU for vecto
     assert.match(program.expressions.baseColor.code, /u_half_value/);
 });
 
+test('MaterialShaderGraph keeps upstream Math and vector-chain dependencies for Voronoi vector inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'uvmap', type: 'uvMap', uvChannel: 'UV0', outputs: ['UV'] },
+            { id: 'separateXYZ', type: 'separateXYZ', inputs: ['Vector'], outputs: ['X', 'Y', 'Z'] },
+            { id: 'math', type: 'math', operation: 'Add', valueA: 0, valueB: 1, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] },
+            { id: 'combineXYZ', type: 'combineXYZ', inputs: ['X', 'Y', 'Z'], outputs: ['Vector'] },
+            { id: 'voronoi', type: 'voronoiTexture', scale: 20, randomness: 1, smoothness: 0, inputs: ['Vector', 'Scale', 'Randomness', 'Smoothness'], outputs: ['Distance', 'Color', 'Position'] }
+        ],
+        links: [
+            { from: 'uvmap', fromSocket: 'UV', to: 'separateXYZ', toSocket: 'Vector' },
+            { from: 'separateXYZ', fromSocket: 'X', to: 'combineXYZ', toSocket: 'X' },
+            { from: 'separateXYZ', fromSocket: 'Y', to: 'math', toSocket: 'Value A' },
+            { from: 'math', fromSocket: 'Value', to: 'combineXYZ', toSocket: 'Y' },
+            { from: 'combineXYZ', fromSocket: 'Vector', to: 'voronoi', toSocket: 'Vector' },
+            { from: 'voronoi', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.equal(compiled.outputDependencies.baseColor.includes('math'), true);
+    assert.equal(compiled.outputDependencies.baseColor.includes('combineXYZ'), true);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'math' && uniform.key === 'valueB'), true);
+    assert.match(program.expressions.baseColor.code, /u_math_value_b/);
+    assert.match(program.expressions.baseColor.code, /\( \( vec3\( vUv, 0\.0 \) \)\.y \+ u_math_value_b \)/);
+});
+
 test('MaterialShaderGraph evaluates Vector Rotate for constant inputs', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

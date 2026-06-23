@@ -2117,6 +2117,7 @@ function createShaderEditorPanelContent(container, panel) {
     let diagnosticsBar = null;
     let shaderCanvasContextMenu = null;
     let shaderCanvasContextCloseHandler = null;
+    let shaderGraphAutoFocusHandle = null;
     const toolbarDropdownCleanups = [];
     const SHADER_NODE_WIDTH = 180;
     const SHADER_NODE_HEADER_HEIGHT = 26;
@@ -2372,6 +2373,12 @@ function createShaderEditorPanelContent(container, panel) {
     saveBtn.type = 'button';
     saveBtn.className = 'gc-btn-small';
     saveBtn.textContent = 'Save Shader';
+
+    const focusBtn = document.createElement('button');
+    focusBtn.type = 'button';
+    focusBtn.className = 'gc-btn-small';
+    focusBtn.textContent = 'Focus All';
+    focusBtn.title = 'Frame all shader nodes (F)';
 
     function createToolbarDropdown(label) {
         const wrap = document.createElement('div');
@@ -2867,6 +2874,8 @@ function createShaderEditorPanelContent(container, panel) {
                 action: () => addNode(config.type)
             }))));
     });
+
+    toolbar.appendChild(focusBtn);
 
     toolbar.appendChild(materialLabel);
 
@@ -5065,8 +5074,7 @@ function createShaderEditorPanelContent(container, panel) {
 
     function focusShaderGraph() {
         if (!graph || !Array.isArray(graph.nodes) || graph.nodes.length === 0) return false;
-        const targetNodes = getSelectedShaderNodes({ includeProtected: true });
-        const nodesToFrame = targetNodes.length > 0 ? targetNodes : graph.nodes;
+        const nodesToFrame = graph.nodes;
         let minX = Infinity;
         let minY = Infinity;
         let maxX = -Infinity;
@@ -5091,6 +5099,33 @@ function createShaderEditorPanelContent(container, panel) {
         applyGraphViewTransform();
         renderLinks();
         return true;
+    }
+
+    function clearShaderGraphAutoFocusHandle() {
+        if (!shaderGraphAutoFocusHandle) return;
+        cancelShaderEditorFrame(shaderGraphAutoFocusHandle);
+        shaderGraphAutoFocusHandle = null;
+    }
+
+    function scheduleFocusShaderGraph({ attempts = 12 } = {}) {
+        clearShaderGraphAutoFocusHandle();
+        const remainingAttempts = Math.max(1, Number(attempts) || 1);
+        const tryFocus = () => {
+            shaderGraphAutoFocusHandle = null;
+            if (!container.isConnected) return;
+            const hasCanvasSize = (canvas.clientWidth || 0) > 0 && (canvas.clientHeight || 0) > 0;
+            if (!hasCanvasSize) {
+                if (remainingAttempts > 1) scheduleFocusShaderGraph({ attempts: remainingAttempts - 1 });
+                return;
+            }
+            const focused = focusShaderGraph();
+            if (!focused && remainingAttempts > 1) {
+                scheduleFocusShaderGraph({ attempts: remainingAttempts - 1 });
+            }
+        };
+        shaderGraphAutoFocusHandle = scheduleShaderEditorFrame(() => {
+            shaderGraphAutoFocusHandle = scheduleShaderEditorFrame(tryFocus);
+        });
     }
 
     function zoomShaderGraph(event) {
@@ -5183,6 +5218,7 @@ function createShaderEditorPanelContent(container, panel) {
         redoStack = [];
         graphDirty = false;
         renderGraph();
+        scheduleFocusShaderGraph();
     }
 
     async function saveGraph() {
@@ -5206,6 +5242,10 @@ function createShaderEditorPanelContent(container, panel) {
     }
 
     saveBtn.onclick = () => saveGraph();
+    focusBtn.onclick = () => {
+        activateShaderEditorInput();
+        focusShaderGraph();
+    };
     canvas.addEventListener('wheel', zoomShaderGraph, { passive: false });
 
     canvas.addEventListener('mousedown', (event) => {
@@ -5306,6 +5346,7 @@ function createShaderEditorPanelContent(container, panel) {
         const nextMaterialPath = getMaterialPath(currentMaterialPath);
         if (currentMaterial && currentMaterialPath === nextMaterialPath) {
             renderGraph();
+            scheduleFocusShaderGraph();
             return;
         }
         loadMaterialGraph(nextMaterialPath);
@@ -5320,6 +5361,7 @@ function createShaderEditorPanelContent(container, panel) {
             clearTimeout(autoSaveTimer);
             autoSaveTimer = null;
         }
+        clearShaderGraphAutoFocusHandle();
         clearShaderGraphAutoSaveIdleHandle();
         clearPendingLink({ render: false });
         closeShaderCanvasContextMenu();
