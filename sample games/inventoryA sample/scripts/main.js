@@ -105,6 +105,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
   function state_dialog() {
     setGameplayLocks(true);
 
+
     const dialog = getDialogCore();
     if (!dialog || !dialog.isActive()) {
       setState(STATES.GAMEPLAY);
