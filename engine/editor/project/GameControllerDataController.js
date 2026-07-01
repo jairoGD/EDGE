@@ -4,6 +4,7 @@ function buildDefaultGCData() {
     return {
         initialScene: 'scenes/mainScene.scene',
         globalLogicPath: '',
+        globalScripts: [],
         useInterfaceMipmaps: true,
         projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
         globalVars: [],
@@ -82,6 +83,25 @@ function normalizeGlobalVariable(variable) {
     };
 }
 
+function normalizeGlobalScripts(scripts) {
+    if (!Array.isArray(scripts)) return [];
+    const seen = new Set();
+    const normalized = [];
+    scripts.forEach((entry) => {
+        const rawPath = typeof entry === 'string'
+            ? entry
+            : (entry && typeof entry === 'object' ? entry.path : '');
+        const path = String(rawPath || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!path || seen.has(path)) return;
+        seen.add(path);
+        normalized.push({
+            path,
+            enabled: !(entry && typeof entry === 'object' && entry.enabled === false)
+        });
+    });
+    return normalized;
+}
+
 export function createGameControllerDataController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -140,6 +160,7 @@ export function createGameControllerDataController(options = {}) {
             ...buildDefaultGCData(),
             ...(data || {}),
             projectTags: normalizeProjectTags(data && data.projectTags),
+            globalScripts: normalizeGlobalScripts(data && data.globalScripts),
             globalVars: normalizedGlobalVars
         };
     }
@@ -187,6 +208,7 @@ export function createGameControllerDataController(options = {}) {
         windowRef.projectTags = normalizeProjectTags(data.projectTags);
         syncInputConfigs();
         await applyGlobalLogicConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
+        await applyGlobalScriptsConfigToEngine(data, { forceReload: !!(getEngine() && getEngine().isPlaying) });
 
         const path = projectRoot + '/gameController.json';
         try {
@@ -228,6 +250,16 @@ export function createGameControllerDataController(options = {}) {
         }
     }
 
+    async function applyGlobalScriptsConfigToEngine(data, options = {}) {
+        const engine = getEngine();
+        if (!engine || typeof engine.configureGlobalScriptsFromGameControllerData !== 'function') return;
+        try {
+            await engine.configureGlobalScriptsFromGameControllerData(data, options);
+        } catch (error) {
+            console.error('Failed to apply global scripts config:', error);
+        }
+    }
+
     async function loadGameControllerData() {
         const projectRoot = getProjectRoot();
         if (!projectRoot) return;
@@ -246,6 +278,7 @@ export function createGameControllerDataController(options = {}) {
                 refreshProjectGUIViewport(false);
                 applyRenderingConfigToEngine(data);
                 await applyGlobalLogicConfigToEngine(data, { forceReload: false });
+                await applyGlobalScriptsConfigToEngine(data, { forceReload: false });
 
                 const panel = documentRef.getElementById('panel-gamecontroller-container');
                 if (panel) setGCDataToUI(data);

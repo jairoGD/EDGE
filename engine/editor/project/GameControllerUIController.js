@@ -321,6 +321,11 @@ export function createGameControllerUIController(options = {}) {
         return projectRoot ? projectRoot + '/logics' : '';
     }
 
+    function getScriptRootPath() {
+        const projectRoot = normalizePath(getProjectRoot()).replace(/\/$/, '');
+        return projectRoot ? projectRoot + '/scripts' : '';
+    }
+
     function isPathInsideRoot(path, root) {
         const normalizedPath = normalizePath(path).replace(/\/$/, '');
         const normalizedRoot = normalizePath(root).replace(/\/$/, '');
@@ -458,6 +463,68 @@ export function createGameControllerUIController(options = {}) {
             console.error('Failed to create global logic:', error);
             if (windowRef.showToast) windowRef.showToast('Failed to create global logic file.', 'error');
         }
+    }
+
+    function buildGlobalScriptRow(script = null) {
+        const descriptor = typeof script === 'string'
+            ? { path: script, enabled: true }
+            : (script && typeof script === 'object' ? script : { path: '', enabled: true });
+        const path = String(descriptor.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        const enabled = descriptor.enabled !== false;
+        return `
+            <div class="gc-list-item gc-global-script-row">
+                <label class="gc-checkbox-label gc-global-script-enabled-wrap" title="Run this script globally">
+                    <input type="checkbox" class="gc-global-script-enabled" ${enabled ? 'checked' : ''}>
+                </label>
+                <input type="text" class="gc-input gc-global-script-path gc-flex-fill" value="${escapeHtml(path)}" placeholder="scripts/main.js">
+                <button type="button" class="gc-btn-small gc-global-script-browse" title="Browse script">...</button>
+                <button type="button" class="gc-btn-small gc-global-script-del" title="Remove">&times;</button>
+            </div>
+        `;
+    }
+
+    function readGlobalScriptRow(row) {
+        if (!row) return null;
+        const path = String(row.querySelector('.gc-global-script-path')?.value || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!path) return null;
+        return {
+            path,
+            enabled: !!row.querySelector('.gc-global-script-enabled')?.checked
+        };
+    }
+
+    function uiGCAddGlobalScript(script = null) {
+        const panel = getGameControllerPanel();
+        const list = panel?.querySelector('#gc-global-scripts-list');
+        if (!list) return;
+        const wrapper = documentRef.createElement('div');
+        wrapper.innerHTML = buildGlobalScriptRow(script);
+        const row = wrapper.firstElementChild;
+        if (row) list.appendChild(row);
+    }
+
+    async function uiGCBrowseGlobalScript(row = null) {
+        if (!showPicker) return;
+        const scriptRoot = getScriptRootPath();
+        if (!scriptRoot) return;
+
+        showPicker('Select Global Script (.js)', scriptRoot, async (pickedPath) => {
+            if (!pickedPath) return;
+            const normalizedPickedPath = normalizePath(pickedPath);
+            if (!isPathInsideRoot(normalizedPickedPath, scriptRoot)) {
+                if (windowRef.showToast) windowRef.showToast('Only scripts inside the scripts folder can be selected.', 'warning');
+                return;
+            }
+            if (!String(normalizedPickedPath).toLowerCase().endsWith('.js')) {
+                if (windowRef.showToast) windowRef.showToast('Select a .js file', 'warning');
+                return;
+            }
+
+            const finalPath = relativizePath(normalizedPickedPath).replace(/^\/+/, '');
+            const targetRow = row || getGameControllerPanel()?.querySelector('.gc-global-script-row:last-child');
+            const input = targetRow?.querySelector('.gc-global-script-path');
+            if (input) input.value = finalPath;
+        }, ['.js'], { rootPath: scriptRoot });
     }
 
     function uiGCAddVar(variable = null, legacyValue = '') {
@@ -781,6 +848,11 @@ export function createGameControllerUIController(options = {}) {
 
         const initialScene = panel.querySelector('#gc-initial-scene')?.value || '';
         const globalLogicPath = panel.querySelector('#gc-global-logic-path')?.value || '';
+        const globalScripts = [];
+        panel.querySelectorAll('.gc-global-script-row').forEach((row) => {
+            const script = readGlobalScriptRow(row);
+            if (script) globalScripts.push(script);
+        });
         const windowWidth = parseInt(panel.querySelector('#gc-window-width')?.value || '1280', 10);
         const windowHeight = parseInt(panel.querySelector('#gc-window-height')?.value || '720', 10);
         const internalRes = parseFloat(panel.querySelector('#gc-internal-res')?.value || '1.0');
@@ -841,6 +913,7 @@ export function createGameControllerUIController(options = {}) {
         return {
             initialScene,
             globalLogicPath,
+            globalScripts,
             windowWidth,
             windowHeight,
             internalRes,
@@ -869,6 +942,11 @@ export function createGameControllerUIController(options = {}) {
             if (initSceneInput) initSceneInput.value = data.initialScene || 'scenes/mainScene.scene';
             const globalLogicInput = panel.querySelector('#gc-global-logic-path');
             if (globalLogicInput) globalLogicInput.value = data.globalLogicPath || '';
+            const globalScriptsList = panel.querySelector('#gc-global-scripts-list');
+            if (globalScriptsList) {
+                globalScriptsList.innerHTML = '';
+                (Array.isArray(data.globalScripts) ? data.globalScripts : []).forEach((script) => uiGCAddGlobalScript(script));
+            }
 
             if (panel.querySelector('#gc-window-width')) panel.querySelector('#gc-window-width').value = data.windowWidth || 1280;
             if (panel.querySelector('#gc-window-height')) panel.querySelector('#gc-window-height').value = data.windowHeight || 720;
@@ -1091,6 +1169,32 @@ export function createGameControllerUIController(options = {}) {
         }
     }
 
+    function handleGlobalScriptPanelClick(event) {
+        const panel = getGameControllerPanel();
+        if (!panel || !panel.contains(event.target)) return;
+
+        const addButton = event.target.closest('#gc-add-global-script');
+        if (addButton) {
+            event.preventDefault();
+            uiGCAddGlobalScript();
+            return;
+        }
+
+        const deleteButton = event.target.closest('.gc-global-script-del');
+        if (deleteButton) {
+            event.preventDefault();
+            const row = deleteButton.closest('.gc-global-script-row');
+            if (row) row.remove();
+            return;
+        }
+
+        const browseButton = event.target.closest('.gc-global-script-browse');
+        if (browseButton) {
+            event.preventDefault();
+            uiGCBrowseGlobalScript(browseButton.closest('.gc-global-script-row'));
+        }
+    }
+
     function installGlobals() {
         windowRef.uiGCAddVar = uiGCAddVar;
         windowRef.uiGCAddAction = uiGCAddAction;
@@ -1101,6 +1205,8 @@ export function createGameControllerUIController(options = {}) {
         windowRef.uiGCOpenGlobalLogic = uiGCOpenGlobalLogic;
         windowRef.uiGCBrowseGlobalLogic = uiGCBrowseGlobalLogic;
         windowRef.uiGCCreateGlobalLogic = uiGCCreateGlobalLogic;
+        windowRef.uiGCAddGlobalScript = uiGCAddGlobalScript;
+        windowRef.uiGCBrowseGlobalScript = uiGCBrowseGlobalScript;
         windowRef.uiGCSetActiveTab = setActiveGameControllerTab;
         windowRef.initializeGameControllerTabs = initializeGameControllerTabs;
         windowRef.getGCDataFromUI = getGCDataFromUI;
@@ -1113,6 +1219,7 @@ export function createGameControllerUIController(options = {}) {
         documentRef.addEventListener('change', handleRenderingSettingChange);
         documentRef.addEventListener('click', handleGameControllerTabClick);
         documentRef.addEventListener('click', handleGlobalVarPanelClick);
+        documentRef.addEventListener('click', handleGlobalScriptPanelClick);
         documentRef.addEventListener('change', handleGlobalVarPanelChange);
         windowRef.__gameControllerUIChangeListenerInstalled = true;
     }
@@ -1127,6 +1234,8 @@ export function createGameControllerUIController(options = {}) {
         uiGCOpenGlobalLogic,
         uiGCBrowseGlobalLogic,
         uiGCCreateGlobalLogic,
+        uiGCAddGlobalScript,
+        uiGCBrowseGlobalScript,
         uiGCSetActiveTab: setActiveGameControllerTab,
         initializeGameControllerTabs,
         getGCDataFromUI,
@@ -1144,5 +1253,3 @@ export function createGameControllerUIController(options = {}) {
     setEditorContextValue('gameControllerUIController', controller);
     return controller;
 }
-
-

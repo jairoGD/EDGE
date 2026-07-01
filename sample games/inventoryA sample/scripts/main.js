@@ -90,10 +90,8 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
   // ----------------------------------------------------------------------------------------------------------------------------------------------------
   // States reais de gameplay
   // ----------------------------------------------------------------------------------------------------------------------------------------------------
-  // Para criar um state novo:
-  // 1. crie uma funcao chamada state_nomeDoState()
-  // 2. pronto. Ela sera registrada automaticamente como NOMEDOSTATE.
-  //
+  // Para criar um state novo crie uma funcao chamada state_nomeDoState()
+  // 
   // Exemplos:
   // - state_gameplay() vira state "GAMEPLAY"
   // - state_dialog() vira state "DIALOG"

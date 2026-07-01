@@ -1,6 +1,16 @@
 {
   "initialScene": "scenes/mainScene.scene",
   "globalLogicPath": "logics/global.logic",
+  "globalScripts": [
+    {
+      "path": "scripts/dialogCore.js",
+      "enabled": true
+    },
+    {
+      "path": "scripts/main.js",
+      "enabled": true
+    }
+  ],
   "useInterfaceMipmaps": false,
   "projectTags": [
     "Untagged",

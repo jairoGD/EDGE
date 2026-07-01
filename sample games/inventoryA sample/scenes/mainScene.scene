@@ -99,18 +99,7 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [
-        {
-          "path": "/scripts/dialogCore.js",
-          "enabled": true,
-          "state": {}
-        },
-        {
-          "path": "/scripts/main.js",
-          "enabled": true,
-          "state": {}
-        }
-      ],
+      "scripts": [],
       "tags": [
         "Obstacle"
       ],
@@ -876,6 +865,11 @@
       "scripts": [
         {
           "path": "/logics/testNPC.logic",
+          "enabled": true,
+          "state": {}
+        },
+        {
+          "path": "/scripts/rpgDemoDialogs.js",
           "enabled": true,
           "state": {}
         }

@@ -338,8 +338,11 @@ export class Engine {
         this.directionalShadowOptimizer = new DirectionalShadowOptimizer(this);
         this.globalLogicHost = this._createGlobalLogicHost();
         this.globalLogicRuntime = null;
+        this.globalScriptHost = this._createGlobalScriptHost();
+        this.globalScriptRuntimes = [];
         this.widgetLogicRuntimeByKey = new Map();
         this._globalLogicPath = '';
+        this._globalScriptPaths = [];
         this._displayMode = 'windowed';
         this._savedWindowedBounds = null;
         this._activeCollisionPairs = new Map();
@@ -1145,6 +1148,7 @@ export class Engine {
             this.syncInputConfigs(); // Sync once before playing
             await this._ensureRuntimeGUIReadyForPlay();
             await this._prepareGlobalLogicForPlay(true);
+            await this._prepareGlobalScriptsForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
             await this._warmupSpawnPrefabPoolBeforePlay();
             this._syncRuntimePhysicsStateBeforePlay();
@@ -1197,6 +1201,7 @@ export class Engine {
         this._animationIntentFrame = 0;
         this.isPlaying = true;
         this._startGlobalLogicRuntime();
+        this._startGlobalScriptRuntimes();
         this.updateLighting(); // Apply visibility changes
         this._syncEditorPointerLockState();
         this.loop.start();
@@ -1483,6 +1488,7 @@ export class Engine {
             this.logicRunner.clearSpawnPrefabPool({ removeIdleInstances: true });
         }
         this._resetSceneLogicRuntimeStateForPlay();
+        this._clearGlobalScriptRuntimes();
         this.gameObjects.forEach((go) => {
             if (go && typeof go.resetParticleEmitterRuntime === 'function') {
                 go.resetParticleEmitterRuntime(true);
@@ -1557,6 +1563,9 @@ export class Engine {
             });
             if (this.globalLogicRuntime && this.globalLogicHost) {
                 recipients.push(this.globalLogicHost);
+            }
+            if (Array.isArray(this.globalScriptRuntimes) && this.globalScriptRuntimes.length > 0 && this.globalScriptHost) {
+                recipients.push(this.globalScriptHost);
             }
             if (this.widgetLogicRuntimeByKey && this.widgetLogicRuntimeByKey.size > 0) {
                 this.widgetLogicRuntimeByKey.forEach((runtimeEntry) => {
@@ -2487,6 +2496,13 @@ export class Engine {
                 this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'fixedUpdate', { deltaTime: rawDeltaTime });
             }
 
+            if (Array.isArray(this.globalScriptRuntimes) && this.globalScriptRuntimes.length > 0) {
+                this.globalScriptRuntimes.forEach((script) => {
+                    if (!script || !script.enabled || !script.instance || !script._started) return;
+                    this.executeScript(this.globalScriptHost, script, 'fixedUpdate', { deltaTime: rawDeltaTime });
+                });
+            }
+
             // Step Simulation
 
             // 2A. Kinematic Character Controller (Rapier)
@@ -2967,6 +2983,18 @@ export class Engine {
                 } else {
                     sTime += (performance.now() - globalStart);
                 }
+            }
+
+            if (Array.isArray(this.globalScriptRuntimes) && this.globalScriptRuntimes.length > 0) {
+                this.globalScriptRuntimes.forEach((script) => {
+                    if (!script || !script.enabled || !script.instance || !script._started) return;
+                    const globalScriptStart = performance.now();
+                    this.executeScript(this.globalScriptHost, script, 'update', {
+                        deltaTime: this.time.deltaTime,
+                        elapsedTime: this.time.elapsedTime
+                    });
+                    sTime += (performance.now() - globalScriptStart);
+                });
             }
 
             this.gameObjects.forEach(go => {
@@ -3925,6 +3953,18 @@ export class Engine {
                     script: this.globalLogicRuntime
                 });
             }
+        }
+
+        if (Array.isArray(this.globalScriptRuntimes) && this.globalScriptRuntimes.length > 0) {
+            this.globalScriptRuntimes.forEach((script) => {
+                if (!script || !script.enabled || !script.instance || guiEvent.logicOnly) return;
+                if (typeof script.instance.onGUIClick !== 'function') return;
+                try {
+                    script.instance.onGUIClick(guiEvent);
+                } catch (e) {
+                    console.error('Error in onGUIClick for global script ' + script.path + ':', e);
+                }
+            });
         }
     }
 
@@ -15501,6 +15541,27 @@ export class Engine {
         };
     }
 
+    _createGlobalScriptHost() {
+        return {
+            name: '[Global Scripts]',
+            uuid: '__global_script_host__',
+            type: 'GlobalScriptHost',
+            vars: [],
+            tags: [],
+            scripts: [],
+            children: [],
+            parent: null,
+            parentBoneName: null,
+            physicsType: 'NONE',
+            invisible: false,
+            runtimeInvisible: false,
+            _isMeshLoading: false,
+            _logicStates: new Map(),
+            _EDGE_timers: new Map(),
+            _EDGE_node_data: new Map()
+        };
+    }
+
     _resetGlobalLogicHostState() {
         if (!this.globalLogicHost) {
             this.globalLogicHost = this._createGlobalLogicHost();
@@ -15532,6 +15593,40 @@ export class Engine {
             this.globalLogicHost.scripts = [];
         }
         this.globalLogicRuntime = null;
+    }
+
+    _resetGlobalScriptHostState() {
+        if (!this.globalScriptHost) {
+            this.globalScriptHost = this._createGlobalScriptHost();
+            return this.globalScriptHost;
+        }
+
+        const host = this.globalScriptHost;
+        host.name = '[Global Scripts]';
+        host.uuid = '__global_script_host__';
+        host.type = 'GlobalScriptHost';
+        if (!Array.isArray(host.vars)) host.vars = [];
+        if (!Array.isArray(host.tags)) host.tags = [];
+        host.scripts = [];
+        host.children = [];
+        host.parent = null;
+        host.parentBoneName = null;
+        host.physicsType = 'NONE';
+        host.invisible = false;
+        host.runtimeInvisible = false;
+        host._isMeshLoading = false;
+        host._logicStates = new Map();
+        host._EDGE_timers = new Map();
+        host._EDGE_node_data = new Map();
+        return host;
+    }
+
+    _clearGlobalScriptRuntimes() {
+        if (this.globalScriptHost) {
+            this.globalScriptHost.scripts = [];
+        }
+        this.globalScriptRuntimes = [];
+        this._globalScriptPaths = [];
     }
 
     _clearWidgetLogicRuntime() {
@@ -15750,6 +15845,29 @@ export class Engine {
     _getConfiguredGlobalLogicPath(data = null) {
         const source = (data && typeof data === 'object') ? data : (window.gcData || {});
         return String(source.globalLogicPath || '').trim().replace(/\\/g, '/');
+    }
+
+    _getConfiguredGlobalScriptDescriptors(data = null) {
+        const source = (data && typeof data === 'object') ? data : (window.gcData || {});
+        const rawList = Array.isArray(source.globalScripts) ? source.globalScripts : [];
+        const descriptors = [];
+        const seen = new Set();
+
+        rawList.forEach((entry) => {
+            const rawPath = typeof entry === 'string'
+                ? entry
+                : (entry && typeof entry === 'object' ? entry.path : '');
+            const path = String(rawPath || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+            if (!path || seen.has(path)) return;
+            if (!path.toLowerCase().endsWith('.js')) return;
+            seen.add(path);
+            descriptors.push({
+                path,
+                enabled: !(entry && typeof entry === 'object' && entry.enabled === false)
+            });
+        });
+
+        return descriptors;
     }
 
     _coerceLogicVariableBooleanValue(value) {
@@ -16506,6 +16624,88 @@ export class Engine {
         const runtime = await this._prepareGlobalLogicForPlay(options.forceReload === true, data);
         if (runtime) this._startGlobalLogicRuntime();
         return runtime;
+    }
+
+    async _prepareGlobalScriptsForPlay(forceReload = false, data = null) {
+        const descriptors = this._getConfiguredGlobalScriptDescriptors(data);
+        const nextPaths = descriptors.filter((entry) => entry.enabled !== false).map((entry) => entry.path);
+        const sameRuntime = !forceReload
+            && this.globalScriptRuntimes
+            && this.globalScriptRuntimes.length === nextPaths.length
+            && this._globalScriptPaths.length === nextPaths.length
+            && this._globalScriptPaths.every((path, index) => path === nextPaths[index])
+            && this.globalScriptRuntimes.every((script) => script && script.instance);
+
+        if (sameRuntime) return this.globalScriptRuntimes;
+
+        this._clearGlobalScriptRuntimes();
+        const host = this._resetGlobalScriptHostState();
+        if (nextPaths.length === 0) return [];
+
+        const runtimeScripts = nextPaths.map((path) => ({
+            path,
+            enabled: true,
+            state: {},
+            instance: null,
+            _started: false,
+            _loading: false,
+            _isGlobalScript: true
+        }));
+
+        host.scripts = runtimeScripts;
+        this.globalScriptRuntimes = runtimeScripts;
+        this._globalScriptPaths = [...nextPaths];
+
+        await Promise.all(runtimeScripts.map(async (runtimeScript) => {
+            const normalizedPath = String(runtimeScript.path).replace(/\\/g, '/');
+            if (normalizedPath.startsWith('engine/') || normalizedPath.startsWith('/engine/')) {
+                runtimeScript._loading = true;
+                const importPath = normalizedPath.startsWith('/') ? normalizedPath : '/' + normalizedPath;
+                try {
+                    runtimeScript.instance = await import(importPath + '?t=' + Date.now());
+                } catch (error) {
+                    console.error(`Failed to preload global script ${runtimeScript.path}:`, error);
+                } finally {
+                    runtimeScript._loading = false;
+                }
+                return;
+            }
+
+            const loadedAsset = await this.loadProjectScriptAsset(normalizedPath, { forceReload });
+            if (!loadedAsset) {
+                console.warn('[EDGE] Failed to load global script asset:', runtimeScript.path);
+                return;
+            }
+            this._applyLoadedProjectScript(host, runtimeScript, loadedAsset);
+        }));
+
+        this.globalScriptRuntimes = runtimeScripts.filter((script) => script.instance);
+        host.scripts = this.globalScriptRuntimes;
+        this._globalScriptPaths = this.globalScriptRuntimes.map((script) => script.path);
+        return this.globalScriptRuntimes;
+    }
+
+    _startGlobalScriptRuntimes() {
+        if (!this.isPlaying || !this.globalScriptHost || !Array.isArray(this.globalScriptRuntimes)) return false;
+        let startedAny = false;
+        this.globalScriptRuntimes.forEach((runtimeScript) => {
+            if (this._tryStartScript(this.globalScriptHost, runtimeScript)) startedAny = true;
+        });
+        return startedAny;
+    }
+
+    async configureGlobalScriptsFromGameControllerData(data = null, options = {}) {
+        if (!this.isPlaying) {
+            this._globalScriptPaths = this._getConfiguredGlobalScriptDescriptors(data)
+                .filter((entry) => entry.enabled !== false)
+                .map((entry) => entry.path);
+            return this.globalScriptRuntimes || [];
+        }
+
+        await this._ensureRuntimeGUIReadyForPlay();
+        const runtimes = await this._prepareGlobalScriptsForPlay(options.forceReload === true, data);
+        this._startGlobalScriptRuntimes();
+        return runtimes;
     }
 
     _createLogicScriptInstance(gameObject, script, logicJson, options = {}) {

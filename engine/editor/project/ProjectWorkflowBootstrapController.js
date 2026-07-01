@@ -2012,7 +2012,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 const gcResponse = await fetch('/fs/read?path=' + encodeURIComponent(gcPath));
                 const fallbackGCData = {
                     initialScene: initialScene,
-                    globalLogicPath: String(buildConfig.globalLogicPath || '').replace(/\\\\/g, '/').replace(/^\\/+/g, '')
+                    globalLogicPath: String(buildConfig.globalLogicPath || '').replace(/\\\\/g, '/').replace(/^\\/+/g, ''),
+                    globalScripts: Array.isArray(buildConfig.globalScripts) ? buildConfig.globalScripts : []
                 };
                 if (gcResponse.ok) {
                     const gcData = await gcResponse.json();
@@ -2204,6 +2205,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         const gcData = windowRef.gcData || {};
         const initialScene = sanitizeText(gcData.initialScene, 'scenes/mainScene.scene').replace(/^\/+/, '');
         const globalLogicPath = sanitizeText(gcData.globalLogicPath, '').replace(/^\/+/, '');
+        const globalScripts = Array.isArray(gcData.globalScripts)
+            ? gcData.globalScripts
+                .map((entry) => ({
+                    path: sanitizeText(typeof entry === 'string' ? entry : entry && entry.path, '').replace(/^\/+/, ''),
+                    enabled: !(entry && typeof entry === 'object' && entry.enabled === false)
+                }))
+                .filter((entry) => entry.path)
+            : [];
         const renderInfo = {
             windowWidth: Number.isFinite(Number(gcData.windowWidth)) ? Number(gcData.windowWidth) : 1280,
             windowHeight: Number.isFinite(Number(gcData.windowHeight)) ? Number(gcData.windowHeight) : 720,
@@ -2319,6 +2328,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 projectAbsoluteRoot: projectRoot,
                 initialScene,
                 globalLogicPath,
+                globalScripts,
                 render: renderInfo
             };
 
@@ -2388,6 +2398,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         const gcData = windowRef.gcData || {};
         const initialScene = sanitizeText(gcData.initialScene, 'scenes/mainScene.scene').replace(/^\/+/, '');
         const globalLogicPath = sanitizeText(gcData.globalLogicPath, '').replace(/^\/+/, '');
+        const globalScripts = Array.isArray(gcData.globalScripts)
+            ? gcData.globalScripts
+                .map((entry) => ({
+                    path: sanitizeText(typeof entry === 'string' ? entry : entry && entry.path, '').replace(/^\/+/, ''),
+                    enabled: !(entry && typeof entry === 'object' && entry.enabled === false)
+                }))
+                .filter((entry) => entry.path)
+            : [];
         const renderInfo = {
             windowWidth: Number.isFinite(Number(gcData.windowWidth)) ? Number(gcData.windowWidth) : 1280,
             windowHeight: Number.isFinite(Number(gcData.windowHeight)) ? Number(gcData.windowHeight) : 720,
@@ -2456,6 +2474,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 projectAbsoluteRoot: projectRoot,
                 initialScene,
                 globalLogicPath,
+                globalScripts,
                 fullscreen: !!dialogData.fullscreen,
                 appId: `com.edge.game.${sanitizeFolderName(dialogData.gameName, 'edge-game').toLowerCase()}`,
                 platform: 'windows',
