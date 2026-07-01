@@ -878,11 +878,6 @@
           "path": "/logics/testNPC.logic",
           "enabled": true,
           "state": {}
-        },
-        {
-          "path": "/scripts/rpgDemoDialogs.js",
-          "enabled": true,
-          "state": {}
         }
       ],
       "tags": [

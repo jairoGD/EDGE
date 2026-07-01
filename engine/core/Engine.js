@@ -293,6 +293,7 @@ export class Engine {
         this.moduleCache = new Map(); // Script module cache
         this.projectScriptCache = new Map(); // Cache for project .logic/.js assets
         this.pendingProjectScriptLoads = new Map(); // Track in-progress project script loads
+        this.runtimeGlobalScope = this._createRuntimeGlobalScope();
         this.logicGroupLibraryCache = null;
         this.logicGroupLibraryPath = null;
         this.pendingLogicGroupLibraryLoad = null;
@@ -1130,6 +1131,7 @@ export class Engine {
     async start() {
         if (!this.isPlaying) {
             this._cancelSpawnPrefabWarmupTask();
+            this._resetRuntimeGlobalScopeForPlay();
             if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
                 this.prefabSpawnUsageCount.clear();
             }
@@ -1473,6 +1475,7 @@ export class Engine {
     stop() {
         this._cancelSpawnPrefabWarmupTask();
         this.isPlaying = false;
+        this._resetRuntimeGlobalScopeForPlay();
         if (this.prefabSpawnUsageCount && typeof this.prefabSpawnUsageCount.clear === 'function') {
             this.prefabSpawnUsageCount.clear();
         }
@@ -1493,6 +1496,26 @@ export class Engine {
         this.stopAllSounds();
         this._syncEditorPointerLockState();
         this.loop.stop();
+    }
+
+    _createRuntimeGlobalScope() {
+        const realGlobal = typeof globalThis !== 'undefined'
+            ? globalThis
+            : (typeof window !== 'undefined' ? window : {});
+        const runtimeGlobal = Object.create(realGlobal);
+        runtimeGlobal.globalThis = runtimeGlobal;
+        return runtimeGlobal;
+    }
+
+    _resetRuntimeGlobalScopeForPlay() {
+        this.runtimeGlobalScope = this._createRuntimeGlobalScope();
+    }
+
+    _getRuntimeGlobalScope() {
+        if (!this.runtimeGlobalScope) {
+            this.runtimeGlobalScope = this._createRuntimeGlobalScope();
+        }
+        return this.runtimeGlobalScope;
     }
 
     syncInputConfigs() {
@@ -1567,6 +1590,7 @@ export class Engine {
     _resetScriptRuntimeStateForPlay(script) {
         if (!script || typeof script !== 'object') return;
         script.instance = null;
+        script._scope = null;
         script._started = false;
         script._loading = false;
         script.state = {};
@@ -17175,13 +17199,15 @@ export class Engine {
                 Input: this.input,
                 Time: this.time,
                 State: script.state || {},
-                deltaTime: this.time.deltaTime
+                deltaTime: this.time.deltaTime,
+                globalThis: this._getRuntimeGlobalScope()
             };
             // Add params to initial scope
             Object.assign(script._scope, params);
         } else {
             // Update dynamic variables in scope
             script._scope.deltaTime = this.time.deltaTime;
+            script._scope.globalThis = this._getRuntimeGlobalScope();
         }
 
         try {

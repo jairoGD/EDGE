@@ -17,7 +17,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     initialState: "GAMEPLAY",
 
     // Quando true, interfaces bloqueantes pausam o tempo do jogo.
-    pauseGameWhenInterfaceOpen: true,
+    pauseGameWhenInterfaceOpen: false,
 
     // Quando true, o cursor aparece automaticamente com interface aberta.
     showCursorWhenInterfaceOpen: true,
@@ -130,7 +130,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
 
 
-  
+
 
   // ----------------------------------------------------------------------------------------------------------------------------------------------------
   // Transicoes de state machine
