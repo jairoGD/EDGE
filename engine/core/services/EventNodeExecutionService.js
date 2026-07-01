@@ -13,6 +13,121 @@ export class EventNodeExecutionService {
         return node.data;
     }
 
+    _getGameObjects() {
+        if (this.engine && typeof this.engine.getAllGameObjects === 'function') {
+            return this.engine.getAllGameObjects();
+        }
+        return Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : [];
+    }
+
+    _normalizeTag(tag) {
+        return String(tag == null ? '' : tag).trim().toLowerCase();
+    }
+
+    _hasTag(target, normalizedTag) {
+        if (!normalizedTag) return true;
+        if (!target || !Array.isArray(target.tags)) return false;
+        return target.tags.some((entry) => this._normalizeTag(entry) === normalizedTag);
+    }
+
+    _getObjectId(target) {
+        return String(
+            (target && (target.uuid || target.id || target.name))
+            || ''
+        );
+    }
+
+    _isObjectEnabled(target) {
+        return !!(target && target.enabled !== false && target.runtimeInvisible !== true);
+    }
+
+    _getWorldPosition(runtime, target) {
+        if (!target) return null;
+        if (runtime && typeof runtime.getWorldPositionVector === 'function') {
+            return runtime.getWorldPositionVector(target);
+        }
+        if (target.position) return target.position;
+        return null;
+    }
+
+    _getNearbyObjects(node, runtime) {
+        const sourceInput = runtime.resolveData(node, 'source');
+        const source = runtime.resolveTargetFromInput(node, 'source', sourceInput, true);
+        const sourcePos = this._getWorldPosition(runtime, source);
+        const distanceRaw = Number(runtime.resolveData(node, 'distance'));
+        const maxDistance = Number.isFinite(distanceRaw) ? Math.max(0, distanceRaw) : 2.0;
+        const maxDistanceSq = maxDistance * maxDistance;
+        const hasInlineTag = !!(node && node.data && Object.prototype.hasOwnProperty.call(node.data, 'tag'));
+        const tagRaw = runtime.resolveData(node, 'tag');
+        const normalizedTag = this._normalizeTag(!hasInlineTag && tagRaw === 0 ? '' : tagRaw);
+
+        if (!source || !sourcePos) return { nearest: null, objects: [] };
+
+        const entries = [];
+        this._getGameObjects().forEach((candidate) => {
+            if (!candidate || candidate === source || !this._isObjectEnabled(candidate)) return;
+            if (!this._hasTag(candidate, normalizedTag)) return;
+
+            const candidatePos = this._getWorldPosition(runtime, candidate);
+            if (!candidatePos) return;
+
+            const dx = (Number(candidatePos.x) || 0) - (Number(sourcePos.x) || 0);
+            const dy = (Number(candidatePos.y) || 0) - (Number(sourcePos.y) || 0);
+            const dz = (Number(candidatePos.z) || 0) - (Number(sourcePos.z) || 0);
+            const distanceSq = (dx * dx) + (dy * dy) + (dz * dz);
+            if (distanceSq > maxDistanceSq) return;
+
+            entries.push({ object: candidate, distanceSq });
+        });
+
+        entries.sort((a, b) => a.distanceSq - b.distanceSq);
+        return {
+            nearest: entries.length > 0 ? entries[0].object : null,
+            objects: entries.map((entry) => entry.object)
+        };
+    }
+
+    _handleNear(node, runtime) {
+        const data = this._ensureNodeData(node);
+        const mode = String(runtime.resolveData(node, 'mode') || 'Always').trim().toLowerCase();
+        const result = this._getNearbyObjects(node, runtime);
+        const currentIds = new Set(result.objects.map((object) => this._getObjectId(object)).filter(Boolean));
+
+        data.nearest = result.nearest;
+        data.objects = result.objects;
+
+        const gameObject = runtime.gameObject || null;
+        if (!gameObject) return { handled: true, stop: true };
+
+        if (!gameObject._EDGE_nearEvents) gameObject._EDGE_nearEvents = new Map();
+        let eventState = gameObject._EDGE_nearEvents.get(node.id);
+        const activeState = runtime.getActiveStateId();
+        if (!eventState || eventState.stateId !== activeState) {
+            eventState = {
+                stateId: activeState,
+                previousIds: new Set()
+            };
+            gameObject._EDGE_nearEvents.set(node.id, eventState);
+        }
+
+        let shouldPulse = false;
+        if (mode === 'enter') {
+            shouldPulse = Array.from(currentIds).some((id) => !eventState.previousIds.has(id));
+        } else if (mode === 'exit') {
+            shouldPulse = Array.from(eventState.previousIds).some((id) => !currentIds.has(id));
+        } else {
+            shouldPulse = result.objects.length > 0;
+        }
+
+        eventState.previousIds = currentIds;
+
+        if (shouldPulse && !runtime.skipFollow) {
+            runtime.followExec('execOut');
+        }
+
+        return { handled: true, stop: true };
+    }
+
     _handleOnTimer(node, runtime) {
         const timeMs = Math.max(0, Number(runtime.resolveData(node, 'time')) || 0);
         const repeat = !!runtime.resolveData(node, 'repeat');
@@ -204,6 +319,7 @@ export class EventNodeExecutionService {
         if (!node || !node.type) return { handled: false, stop: false };
 
         if (node.type === 'EDGE-on-timer') return this._handleOnTimer(node, runtime);
+        if (node.type === 'EDGE-near') return this._handleNear(node, runtime);
         if (node.type === 'EDGE-on-action-finished') return this._handleOnActionFinished(node, runtime);
         if (node.type === 'EDGE-send-message') return this._handleSendMessage(node, runtime);
         if (node.type === 'EDGE-send-widget-message') return this._handleSendWidgetMessage(node, runtime);

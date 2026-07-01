@@ -63,6 +63,71 @@
           "value": "a"
         }
       ]
+    },
+    {
+      "name": "rpg_interact",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "e"
+        },
+        {
+          "type": "key",
+          "value": "enter"
+        },
+        {
+          "type": "key",
+          "value": " "
+        },
+        {
+          "type": "mouse",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "name": "rpg_cancel",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "escape"
+        }
+      ]
+    },
+    {
+      "name": "rpg_dialog_up",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowup"
+        },
+        {
+          "type": "key",
+          "value": "w"
+        }
+      ]
+    },
+    {
+      "name": "rpg_dialog_down",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowdown"
+        },
+        {
+          "type": "key",
+          "value": "s"
+        }
+      ]
+    },
+    {
+      "name": "rpg_pointer_select",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "0"
+        }
+      ]
     }
   ],
   "axes": [

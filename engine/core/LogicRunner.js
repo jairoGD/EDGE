@@ -5,7 +5,7 @@ import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=5';
-import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=3';
+import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
@@ -2187,6 +2187,7 @@ export class LogicRunner {
             'EDGE-on-input',
             'EDGE-mouse-look',
             'EDGE-on-timer',
+            'EDGE-near',
             'EDGE-on-action-finished',
             'EDGE-on-trigger',
             'EDGE-on-collision-enter',
@@ -4773,6 +4774,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             emitLogicDiagnostic: (level, id, params = {}, meta = {}) => this._emitLogicDiagnostic(level, id, params, meta),
             describeNode: (sourceNode) => this._describeNode(sourceNode),
+            getWorldPositionVector: (target) => this._getWorldPositionVector(target),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index)
         });
     }

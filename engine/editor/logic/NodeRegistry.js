@@ -34,6 +34,32 @@ export class NodeRegistry {
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
             },
+            'EDGE-near': {
+                type: 'EDGE-near',
+                title: 'NEAR',
+                category: 'Events',
+                color: DEFAULT_EVENT_NODE_COLOR,
+                description: 'Finds tagged objects near Source. Always runs while in range; Enter/Exit pulse only when objects cross the range boundary.',
+                inputs: [
+                    { id: 'source', label: 'Source', type: 'object', description: 'Object used as the center of the range. Leave empty to use the owner.' },
+                    { id: 'distance', label: 'Distance', type: 'float', inline: true, defaultValue: 2.0, min: 0, description: 'Maximum world distance from Source.' },
+                    {
+                        id: 'mode',
+                        label: 'Mode',
+                        type: 'select',
+                        inline: true,
+                        options: ['Always', 'Enter', 'Exit'],
+                        defaultValue: 'Always',
+                        description: 'Always pulses while objects are inside range. Enter/Exit pulse only when objects cross the range boundary.'
+                    },
+                    { id: 'tag', label: 'Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', placeholder: 'Any tag', description: 'Optional object tag filter.' }
+                ],
+                outputs: [
+                    { id: 'execOut', label: 'Out', type: 'exec' },
+                    { id: 'nearest', label: 'Nearest', type: 'object' },
+                    { id: 'objects', label: 'Objects', type: 'array' }
+                ]
+            },
             'EDGE-on-action-finished': {
                 type: 'EDGE-on-action-finished',
                 title: 'ON ACTION FINISHED',

@@ -101,7 +101,17 @@
       },
       "scripts": [
         {
-          "path": "/scripts/teste2.js",
+          "path": "/scripts/dialogCore.js",
+          "enabled": true,
+          "state": {}
+        },
+        {
+          "path": "/scripts/rpgDemoDialogs.js",
+          "enabled": true,
+          "state": {}
+        },
+        {
+          "path": "/scripts/main.js",
           "enabled": true,
           "state": {}
         }
@@ -734,15 +744,15 @@
         "DefaultMaterial"
       ],
       "materialUUIDs": [
-        "a6624fb5-a4e1-4c6c-92f3-516d2e53948e"
+        "31db9acb-b27c-47a4-bfa3-a098209df8bc"
       ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 0,
+          "x": 2.9063581767601354,
           "y": 0.2550136329094428,
-          "z": 0
+          "z": 1.8666727260537592
         },
         "rotation": {
           "x": 0,
@@ -790,6 +800,89 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
+    },
+    {
+      "name": "NPCTes",
+      "uuid": "aec5b2da-139a-48da-804e-4e1f7d0f3c93",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Capsule.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        null
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -6.646965505455372,
+          "y": 1.198458097159391,
+          "z": -6.789337520083455
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/testNPC.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [],
       "vars": [],
       "children": []

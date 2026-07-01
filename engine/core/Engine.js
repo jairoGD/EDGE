@@ -16508,6 +16508,7 @@ export class Engine {
                 const context = buildContext(runtimeContext);
                 this.logicRunner.execute(gameObject, perInstanceJson, 'update', { script, ...context });
                 this.logicRunner.execute(gameObject, perInstanceJson, 'on-timer', { script, ...context });
+                this.logicRunner.execute(gameObject, perInstanceJson, 'near', { script, ...context });
                 this.logicRunner.execute(gameObject, perInstanceJson, 'on-input', { script, ...context });
                 this.logicRunner.execute(gameObject, perInstanceJson, 'on-action-finished', { script, ...context });
                 const pendingMessages = this._drainLogicMessages(script);

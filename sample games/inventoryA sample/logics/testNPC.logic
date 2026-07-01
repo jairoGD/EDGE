@@ -1,0 +1,69 @@
+{
+    "states": [
+        {
+            "id": "state_1782890451209",
+            "name": "Main",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_7i24xn2s6",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_r8ams4y4h",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_owv5z2bvw",
+                    "type": "EDGE-near",
+                    "x": 105.92915580695379,
+                    "y": 299.7074654178723,
+                    "data": {
+                        "distance": 2,
+                        "mode": "Enter",
+                        "tag": "Player"
+                    }
+                },
+                {
+                    "id": "node_u0oixf80d",
+                    "type": "EDGE-print",
+                    "x": 431.47860831244225,
+                    "y": 310.11543810256285,
+                    "data": {
+                        "value": ""
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_k5v0paepa",
+                    "sNode": "node_owv5z2bvw",
+                    "sPort": "execOut",
+                    "tNode": "node_u0oixf80d",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_gembt3d82",
+                    "sNode": "node_owv5z2bvw",
+                    "sPort": "nearest",
+                    "tNode": "node_u0oixf80d",
+                    "tPort": "value"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1782890451209",
+    "startupStateId": null,
+    "transform": {
+        "x": 16.032561892926992,
+        "y": -56.913228965830115,
+        "zoom": 0.858562081201733
+    }
+}
