@@ -9,7 +9,8 @@
     "Projectile",
     "Obstacle",
     "Pickup",
-    "playerCam"
+    "playerCam",
+    "NPC"
   ],
   "globalVars": [
     {

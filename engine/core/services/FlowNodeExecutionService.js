@@ -187,15 +187,18 @@ export class FlowNodeExecutionService {
         if (runtime.triggeredPort === 'execA' || runtime.triggeredPort === 'execB') {
             const state = runtime.getRuntimeFlowState(node);
             const currentFrame = Number(runtime.getCurrentFrame()) || 0;
+            const latchFrames = 1;
             if (!state.andPulseFrames || typeof state.andPulseFrames !== 'object') {
                 state.andPulseFrames = {};
             }
             state.andPulseFrames[runtime.triggeredPort] = currentFrame;
             const bothTriggered =
-                state.andPulseFrames.execA === currentFrame &&
-                state.andPulseFrames.execB === currentFrame;
+                currentFrame - Number(state.andPulseFrames.execA) <= latchFrames &&
+                currentFrame - Number(state.andPulseFrames.execB) <= latchFrames;
             if (bothTriggered && state.andPulseFrameId !== currentFrame) {
                 state.andPulseFrameId = currentFrame;
+                state.andPulseFrames.execA = Number.NEGATIVE_INFINITY;
+                state.andPulseFrames.execB = Number.NEGATIVE_INFINITY;
                 if (!runtime.skipFollow) runtime.followExec('execOut');
             }
             return { handled: true, stop: true };

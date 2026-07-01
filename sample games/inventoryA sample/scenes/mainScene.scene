@@ -720,7 +720,9 @@
         "characterSurfaceFrictionScale": 1
       },
       "scripts": [],
-      "tags": [],
+      "tags": [
+        "Player"
+      ],
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/player.prefab"
@@ -883,8 +885,25 @@
           "state": {}
         }
       ],
-      "tags": [],
-      "vars": [],
+      "tags": [
+        "NPC"
+      ],
+      "vars": [
+        {
+          "name": "dialogModule",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "npcTaberneiroDialogs"
+        },
+        {
+          "name": "dialogNumber",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 1
+        }
+      ],
       "children": []
     }
   ],

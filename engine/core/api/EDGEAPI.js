@@ -339,6 +339,39 @@ export class EDGEAPI {
         return this.Object.getObjectsByTag(tag);
     }
 
+    runlogic(targetOrScope = 'global', logicName = '', options = {}) {
+        if (!this.engine?.logicRunner) return false;
+
+        const safeOptions = options && typeof options === 'object' ? options : {};
+        const isGlobalTarget = this._isRunLogicGlobalTarget(targetOrScope);
+        const safeLogicName = String(logicName || '').trim();
+
+        if (isGlobalTarget) {
+            if (!safeLogicName) {
+                return this._runCurrentGlobalLogic(safeOptions);
+            }
+
+            return this._runLogicAssetOnTarget(
+                this.engine.globalLogicHost || null,
+                safeLogicName,
+                safeOptions
+            );
+        }
+
+        const target = this._resolveRunLogicTarget(targetOrScope);
+        if (!target) return false;
+
+        if (safeLogicName) {
+            return this._runLogicAssetOnTarget(target, safeLogicName, safeOptions);
+        }
+
+        return this._runFirstLogicFromObject(target, safeOptions);
+    }
+
+    runLogic(targetOrScope = 'global', logicName = '', options = {}) {
+        return this.runlogic(targetOrScope, logicName, options);
+    }
+
     getAxisVector(targetOrAxis, axisName = '+X Axis') {
         return this.Object.getAxisVector(targetOrAxis, axisName);
     }
@@ -968,6 +1001,74 @@ export class EDGEAPI {
             x: Number(input.mouse.x) || 0,
             y: Number(input.mouse.y) || 0
         };
+    }
+
+    _isRunLogicGlobalTarget(targetOrScope) {
+        if (targetOrScope === null || targetOrScope === undefined) return true;
+        if (typeof targetOrScope !== 'string') return false;
+
+        const scope = targetOrScope.trim().toLowerCase();
+        return scope === '' || scope === 'global';
+    }
+
+    _resolveRunLogicTarget(targetOrScope) {
+        if (!targetOrScope) return null;
+        if (typeof targetOrScope === 'string') return this.getObject(targetOrScope);
+        return targetOrScope;
+    }
+
+    _runCurrentGlobalLogic(options = {}) {
+        const runner = this.engine?.logicRunner;
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const globalHost = this.engine?.globalLogicHost || null;
+        const logicData = runtimeScript?.instance?._json || null;
+
+        if (!runner || !runtimeScript || !globalHost || !logicData) return false;
+
+        runner.execute(globalHost, logicData, 'start', {
+            ...(options.context && typeof options.context === 'object' ? options.context : {}),
+            script: runtimeScript,
+            invokedByApi: 'EDGE.runlogic'
+        });
+        return true;
+    }
+
+    _runLogicAssetOnTarget(target, logicName, options = {}) {
+        const runner = this.engine?.logicRunner;
+        if (!runner || !target || !logicName || typeof runner._runLogicAssetFromNode !== 'function') return false;
+
+        return !!runner._runLogicAssetFromNode({
+            nodeId: options.nodeId || 'api-runlogic',
+            logicPath: logicName,
+            target,
+            context: {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                invokedByApi: 'EDGE.runlogic'
+            }
+        });
+    }
+
+    _runFirstLogicFromObject(target, options = {}) {
+        const scripts = Array.isArray(target?.scripts) ? target.scripts : [];
+        const script = scripts.find((entry) => (
+            entry
+            && entry.enabled !== false
+            && String(entry.path || '').trim().toLowerCase().endsWith('.logic')
+        ));
+
+        if (!script) return false;
+
+        const logicData = script.instance?._json || null;
+        if (logicData) {
+            this.engine.logicRunner.execute(target, logicData, 'start', {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script,
+                invokedByApi: 'EDGE.runlogic'
+            });
+            return true;
+        }
+
+        return this._runLogicAssetOnTarget(target, script.path, options);
     }
     // --- UTILS ---
 

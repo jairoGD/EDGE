@@ -868,14 +868,6 @@ export class GuiNodeExecutionService {
         return keys.some((key) => input.keys?.get(key) === true);
     }
 
-    _handleInputAction(node, runtime) {
-        const action = runtime.resolveData(node, 'action');
-        const state = runtime.resolveData(node, 'state') || 'down';
-        const data = this._ensureNodeData(node);
-        data.active = this._getInputActionState(action, state);
-        return { handled: true, stop: false };
-    }
-
     _handleInputAxis2D(node, runtime) {
         const input = this.engine?.input;
         const axisName = String(runtime.resolveData(node, 'axis') || '').trim();
@@ -1512,7 +1504,6 @@ export class GuiNodeExecutionService {
         if (node.type === 'EDGE-is-widget-focused') return this._handleIsWidgetFocused(node, runtime);
         if (node.type === 'EDGE-get-focus-neighbor') return this._handleGetFocusNeighbor(node, runtime);
         if (node.type === 'EDGE-activate-focused-widget') return this._handleActivateFocusedWidget(node, runtime);
-        if (node.type === 'EDGE-input-action') return this._handleInputAction(node, runtime);
         if (node.type === 'EDGE-input-axis-2d') return this._handleInputAxis2D(node, runtime);
         if (node.type === 'EDGE-repeat-input') return this._handleRepeatInput(node, runtime);
         if (node.type === 'EDGE-set-input-context') return this._handleSetInputContext(node, runtime);

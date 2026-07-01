@@ -1,69 +1,96 @@
 {
     "states": [
         {
-            "id": "state_1782890451209",
+            "id": "state_main",
             "name": "Main",
             "color": "#3498db",
             "nodes": [
                 {
-                    "id": "node_7i24xn2s6",
-                    "type": "EDGE-start",
-                    "x": 50,
-                    "y": 50,
-                    "data": {}
-                },
-                {
-                    "id": "node_r8ams4y4h",
-                    "type": "EDGE-update",
-                    "x": 50,
-                    "y": 150,
-                    "data": {}
-                },
-                {
-                    "id": "node_owv5z2bvw",
+                    "id": "node_near_player",
                     "type": "EDGE-near",
-                    "x": 105.92915580695379,
-                    "y": 299.7074654178723,
+                    "x": 70,
+                    "y": 90,
                     "data": {
-                        "distance": 2,
-                        "mode": "Enter",
+                        "distance": 2.5,
+                        "mode": "Always",
                         "tag": "Player"
                     }
                 },
                 {
-                    "id": "node_u0oixf80d",
-                    "type": "EDGE-print",
-                    "x": 431.47860831244225,
-                    "y": 310.11543810256285,
+                    "id": "node_on_interact",
+                    "type": "EDGE-on-input",
+                    "x": 70,
+                    "y": 275,
                     "data": {
-                        "value": ""
+                        "state": "pressed",
+                        "keyName": "rpg_interact",
+                        "any": false,
+                        "level": true
                     }
+                },
+                {
+                    "id": "node_open_dialog",
+                    "type": "EDGE-run-script",
+                    "x": 595,
+                    "y": 175,
+                    "data": {
+                        "scriptPath": "scripts/dialogCore.js",
+                        "methodName": "openDialog"
+                    }
+                },
+                {
+                    "id": "node_and_near_interact",
+                    "type": "EDGE-and-flow",
+                    "x": 335,
+                    "y": 175,
+                    "data": {}
+                },
+                {
+                    "id": "node_jo7dviiv5",
+                    "type": "EDGE-start",
+                    "x": -58.13953488372094,
+                    "y": -5.813953488372086,
+                    "data": {}
+                },
+                {
+                    "id": "node_bc6z8n36p",
+                    "type": "EDGE-update",
+                    "x": 448.83720930232556,
+                    "y": 426.74418604651163,
+                    "data": {}
                 }
             ],
             "links": [
                 {
-                    "id": "link_k5v0paepa",
-                    "sNode": "node_owv5z2bvw",
+                    "id": "link_near_to_and",
+                    "sNode": "node_near_player",
                     "sPort": "execOut",
-                    "tNode": "node_u0oixf80d",
-                    "tPort": "execIn"
+                    "tNode": "node_and_near_interact",
+                    "tPort": "execA"
                 },
                 {
-                    "id": "link_gembt3d82",
-                    "sNode": "node_owv5z2bvw",
-                    "sPort": "nearest",
-                    "tNode": "node_u0oixf80d",
-                    "tPort": "value"
+                    "id": "link_input_to_and",
+                    "sNode": "node_on_interact",
+                    "sPort": "execOut",
+                    "tNode": "node_and_near_interact",
+                    "tPort": "execB"
+                },
+                {
+                    "id": "link_and_to_run_script",
+                    "sNode": "node_and_near_interact",
+                    "sPort": "execOut",
+                    "tNode": "node_open_dialog",
+                    "tPort": "execIn"
                 }
             ],
-            "comment": ""
+            "comment": "NPC: quando o Player estiver perto e rpg_interact for pressionado, chama scripts/dialogCore.js -> openDialog no proprio NPC."
         }
     ],
-    "activeStateId": "state_1782890451209",
+    "activeStateId": "state_main",
     "startupStateId": null,
     "transform": {
-        "x": 16.032561892926992,
-        "y": -56.913228965830115,
-        "zoom": 0.858562081201733
+        "x": 113.28396932405099,
+        "y": -186.47864517854043,
+        "zoom": 1.0810378390552025
     }
 }

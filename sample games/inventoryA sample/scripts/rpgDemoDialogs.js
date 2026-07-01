@@ -1,46 +1,147 @@
 const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
 RPG_ROOT.Dialogs = RPG_ROOT.Dialogs || {};
+RPG_ROOT.NPCState = RPG_ROOT.NPCState || {};
+
+/*
+  Exemplo completo de dialogo para NPC.
+
+  Formatos aceitos pelo DialogCore:
+  - ["text", "Nome", "Texto"]
+    Mostra uma fala normal e avanca com confirmar/click.
+
+  - ["textAction", "Nome", "Texto", "nomeDaAcao"]
+    Mostra uma fala e executa ACTIONS.nomeDaAcao quando a fala avancar.
+
+  - ["question", "Nome", ["Pergunta", "Opcao 1", "Opcao 2"], ["acao1", "acao2"]]
+    Mostra opcoes. Cada opcao chama a acao na mesma posicao.
+
+  - ["changeDialog", numero]
+    Troca automaticamente para outro bloco de dialogo.
+
+  - ["endDialog", "Nome", "Texto final"]
+    Mostra a fala final e fecha ao confirmar/clicar.
+
+  O DialogCore chama as ACTIONS com este contexto:
+  - ctx.dialog  -> API do dialogo: gotoDialog, close, advanceSentence...
+  - ctx.target  -> NPC/objeto que chamou o dialogo pelo Run Script.
+  - ctx.edge    -> API EDGE, incluindo EDGE.runlogic().
+  - ctx.main    -> state machine principal do template.
+  - ctx.state   -> estado interno do dialogo atual.
+*/
+
+const taberneiroState = RPG_ROOT.NPCState.taberneiro || (RPG_ROOT.NPCState.taberneiro = {
+  ultimoPedido: "",
+  ouviuBoato: false
+});
 
 RPG_ROOT.Dialogs.npcTaberneiroDialogs = {
   DIALOGS: {
     1: [
-      ["text", "Taberneiro", "Bem-vindo a EDGE. Este e o primeiro NPC do template RPG portado da BGE."],
+      ["text", "Taberneiro", "Bem-vindo. Este NPC demonstra o sistema de dialogo do template RPG da EDGE."],
       [
         "question",
         "Taberneiro",
         [
-          "O que voce quer saber?",
-          "Tem trabalho por aqui?",
-          "Que lugar e esse?",
-          "Nada, obrigado."
+          "O que voce quer fazer?",
+          "Pedir agua",
+          "Pedir pao",
+          "Ouvir um boato",
+          "Encerrar conversa"
         ],
-        ["askWork", "askPlace", "goodbye"]
+        ["pedirAgua", "pedirPao", "ouvirBoato", "encerrar"]
       ]
     ],
+
     2: [
-      ["textAction", "Taberneiro", "Se voce encontrar pocoes pelo mapa, traga para o balcao. Por enquanto isto roda como acao de dialogo.", "logQuest"],
-      ["endDialog", "Taberneiro", "Boa sorte. Volte quando quiser testar novas ramificacoes."]
+      ["text", "Taberneiro", "Ja volto com seu pedido."],
+      ["textAction", "Taberneiro", "Aqui esta. A acao desta fala ja foi executada.", "entregarPedido"],
+      ["changeDialog", 4]
     ],
+
     3: [
-      ["text", "Taberneiro", "Isto e o sample de inventario da EDGE virando base de RPG. O Main controla quando voce esta jogando, conversando ou usando menu."],
-      ["endDialog", "Taberneiro", "Esse porteiro de estados evita abrir inventario e dialogo ao mesmo tempo."]
+      ["textAction", "Taberneiro", "Dizem que existe uma logic global cuidando dos eventos do mapa.", "marcarBoatoOuvido"],
+      ["text", "Taberneiro", "Se quiser, voce pode chamar uma .logic por script usando EDGE.runlogic()."],
+      [
+        "question",
+        "Taberneiro",
+        [
+          "Quer continuar?",
+          "Voltar ao menu",
+          "Fechar dialogo"
+        ],
+        ["voltarAoMenu", "encerrar"]
+      ]
     ],
+
     4: [
-      ["endDialog", "Taberneiro", "Tudo bem. Aperte E de novo quando quiser conversar."]
+      [
+        "question",
+        "Taberneiro",
+        [
+          "Mais alguma coisa?",
+          "Voltar ao inicio",
+          "Ouvir boato",
+          "Fechar"
+        ],
+        ["voltarAoInicio", "ouvirBoato", "encerrar"]
+      ]
+    ],
+
+    5: [
+      ["endDialog", "Taberneiro", "Tudo bem. Interaja comigo de novo quando quiser testar outro fluxo."]
     ]
   },
+
   ACTIONS: {
-    askWork(ctx) {
+    pedirAgua(ctx) {
+      taberneiroState.ultimoPedido = "agua";
       ctx.dialog.gotoDialog(2);
     },
-    askPlace(ctx) {
+
+    pedirPao(ctx) {
+      taberneiroState.ultimoPedido = "pao";
+      ctx.dialog.gotoDialog(2);
+    },
+
+    entregarPedido(ctx) {
+      console.log(`[RPG Dialog] Pedido entregue: ${taberneiroState.ultimoPedido || "nenhum"}`);
+
+      /*
+        Exemplos de execucao de logic por script:
+
+        ctx.edge.runlogic(ctx.target);
+          Executa a primeira .logic anexada ao NPC/objeto atual.
+
+        ctx.edge.runlogic(ctx.target, "logics/minhaLogica.logic");
+          Executa uma .logic especifica usando o NPC/objeto atual como alvo.
+
+        ctx.edge.runlogic("global");
+          Executa a logic global configurada no projeto.
+
+        ctx.edge.runlogic("global", "logics/eventoGlobal.logic");
+          Executa uma .logic especifica usando o host global como alvo.
+      */
+    },
+
+    ouvirBoato(ctx) {
       ctx.dialog.gotoDialog(3);
     },
-    goodbye(ctx) {
+
+    marcarBoatoOuvido() {
+      taberneiroState.ouviuBoato = true;
+      console.log("[RPG Dialog] Boato marcado como ouvido.");
+    },
+
+    voltarAoMenu(ctx) {
       ctx.dialog.gotoDialog(4);
     },
-    logQuest() {
-      console.log("[RPG Dialog] Acao de dialogo executada: logQuest");
+
+    voltarAoInicio(ctx) {
+      ctx.dialog.gotoDialog(1);
+    },
+
+    encerrar(ctx) {
+      ctx.dialog.gotoDialog(5);
     }
   }
 };

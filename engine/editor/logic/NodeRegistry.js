@@ -3678,20 +3678,6 @@ export class NodeRegistry {
                     { id: 'action', label: 'Action', type: 'string' }
                 ]
             },
-            'EDGE-input-action': {
-                type: 'EDGE-input-action',
-                title: 'INPUT ACTION',
-                category: 'GUI',
-                color: '#d97706',
-                description: 'Reads a named input action or common UI action alias.',
-                inputs: [
-                    { id: 'action', label: 'Action', type: 'string', inline: true, defaultValue: 'submit' },
-                    { id: 'state', label: 'State', type: 'select', inline: true, options: ['down', 'pressed', 'released'], defaultValue: 'pressed' }
-                ],
-                outputs: [
-                    { id: 'active', label: 'Active', type: 'boolean' }
-                ]
-            },
             'EDGE-input-axis-2d': {
                 type: 'EDGE-input-axis-2d',
                 title: 'INPUT AXIS 2D',
@@ -4671,6 +4657,7 @@ export class NodeRegistry {
                 title: 'AND',
                 category: 'Flow',
                 color: '#2980b9',
+                description: 'Pulses Out when A and B both receive event pulses in the same update window.',
                 inputs: [
                     { id: 'execA', label: 'A', type: 'exec' },
                     { id: 'execB', label: 'B', type: 'exec' }

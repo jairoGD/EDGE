@@ -1,26 +1,35 @@
+// ============================================================================
+// RPG TEMPLATE - MAIN STATE HUB
+// ----------------------------------------------------------------------------
+// Este script deve ser apenas o "porteiro" dos estados principais do jogo.
+// Regras especificas de dialogo ficam no dialogCore.js.
+// ============================================================================
+
 const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
 
-RPG_ROOT.Main = (function createMainStateMachine() {
+RPG_ROOT.Main = (function createMainStateHub() {
   const STATES = {
     START: "START",
     GAME: "GAME",
     DIALOG: "DIALOG"
   };
 
-  const INPUT_ACTIONS = {
-    INTERACT: "rpg_interact"
-  };
-
   const data = {
     state: STATES.START,
     lastState: null,
-    justEntered: true,
-    currentDialogModule: "npcTaberneiroDialogs"
+    justEntered: true
   };
 
+  // --------------------------------------------------------------------------
+  // Lifecycle
+  // --------------------------------------------------------------------------
+
   function start() {
-    if (RPG_ROOT.DialogCore) RPG_ROOT.DialogCore.ensureUI();
-    hideAllInterfaces();
+    if (RPG_ROOT.DialogCore) {
+      RPG_ROOT.DialogCore.ensureUI();
+    }
+
+    setGameplayLocks(false);
     setState(STATES.GAME);
   }
 
@@ -32,57 +41,90 @@ RPG_ROOT.Main = (function createMainStateMachine() {
       return;
     }
 
-    if (data.state === STATES.GAME) stateGame();
-    else if (data.state === STATES.DIALOG) stateDialog();
+    if (data.state === STATES.GAME) {
+      stateGame();
+    } else if (data.state === STATES.DIALOG) {
+      stateDialog();
+    }
 
     data.lastState = data.state;
   }
 
+  // --------------------------------------------------------------------------
+  // Eventos externos
+  // --------------------------------------------------------------------------
+
   function onGUIClick(guiEvent) {
-    if (RPG_ROOT.DialogCore && RPG_ROOT.DialogCore.onGUIClick(guiEvent)) return;
+    if (RPG_ROOT.DialogCore && RPG_ROOT.DialogCore.onGUIClick(guiEvent)) {
+      return true;
+    }
+
+    return false;
   }
 
   function onMessage(payload) {
-    if (!payload || !payload.message) return;
+    if (!payload || !payload.message) return false;
 
     if (payload.message === "rpg.openDialog") {
-      openDialog(payload.content && payload.content.moduleName, payload.content && payload.content.dialogNumber);
+      const content = payload.content || {};
+      return openDialog(content.moduleName, content.dialogNumber);
     }
 
-    if (payload.message === "rpg.closeDialog") closeDialog();
+    if (payload.message === "rpg.closeDialog") {
+      return closeDialog();
+    }
+
+    return false;
   }
+
+  // --------------------------------------------------------------------------
+  // Estados
+  // --------------------------------------------------------------------------
 
   function stateGame() {
     setGameplayLocks(false);
-
-    if (pressedInteract()) {
-      openDialog(data.currentDialogModule, 1);
-    }
   }
 
   function stateDialog() {
     setGameplayLocks(true);
 
-    if (RPG_ROOT.DialogCore) {
-      RPG_ROOT.DialogCore.update();
-      if (RPG_ROOT.DialogCore.consumeCloseRequested()) setState(STATES.GAME);
-    } else {
+    if (!RPG_ROOT.DialogCore || !RPG_ROOT.DialogCore.isActive()) {
       setState(STATES.GAME);
+      return;
     }
+
+    RPG_ROOT.DialogCore.update();
   }
 
-  function openDialog(moduleName, dialogNumber) {
-    if (!canOpenInterface() && data.state !== STATES.DIALOG) return false;
-    if (!RPG_ROOT.DialogCore) return false;
+  function enterState(stateName) {
+    setGameplayLocks(stateName !== STATES.GAME);
+  }
 
-    RPG_ROOT.DialogCore.start(moduleName || data.currentDialogModule, dialogNumber || 1);
-    setState(STATES.DIALOG);
+  function setState(newState) {
+    if (!newState || data.state === newState) return false;
+
+    data.state = newState;
+    data.justEntered = true;
     return true;
   }
 
+  // --------------------------------------------------------------------------
+  // Pontes finas para outros sistemas
+  // --------------------------------------------------------------------------
+
+  function openDialog(moduleName, dialogNumber) {
+    if (!RPG_ROOT.DialogCore || typeof RPG_ROOT.DialogCore.open !== "function") return false;
+    return RPG_ROOT.DialogCore.open(moduleName, dialogNumber);
+  }
+
   function closeDialog() {
-    if (RPG_ROOT.DialogCore) RPG_ROOT.DialogCore.close();
-    setState(STATES.GAME);
+    if (RPG_ROOT.DialogCore && typeof RPG_ROOT.DialogCore.close === "function") {
+      RPG_ROOT.DialogCore.close();
+    } else {
+      setState(STATES.GAME);
+    }
+
+    return true;
   }
 
   function canOpenInterface() {
@@ -93,78 +135,64 @@ RPG_ROOT.Main = (function createMainStateMachine() {
     return data.state === STATES.GAME;
   }
 
-  function setState(newState) {
-    if (!newState || data.state === newState) return;
-    exitState(data.state, newState);
-    data.state = newState;
-    data.justEntered = true;
+  function getState() {
+    return data.state;
   }
 
-  function enterState(stateName) {
-    if (stateName === STATES.GAME) setGameplayLocks(false);
-    if (stateName === STATES.DIALOG) setGameplayLocks(true);
-  }
-
-  function exitState(oldState, newState) {
-    if (oldState === STATES.DIALOG && newState !== STATES.DIALOG) {
-      if (RPG_ROOT.DialogCore && RPG_ROOT.DialogCore.isActive()) {
-        RPG_ROOT.DialogCore.close();
-        RPG_ROOT.DialogCore.consumeCloseRequested();
-      }
-    }
-  }
-
-  function hideAllInterfaces() {
-    if (RPG_ROOT.DialogCore) RPG_ROOT.DialogCore.close();
-    setGameplayLocks(false);
-  }
+  // --------------------------------------------------------------------------
+  // Locks genericos de gameplay
+  // --------------------------------------------------------------------------
 
   function setGameplayLocks(interfaceOpen) {
-    EDGE.setCursorVisible(!!interfaceOpen);
+    const locked = !!interfaceOpen;
+
+    EDGE.setCursorVisible(locked);
 
     if (EDGE.System && EDGE.System.setTimeScale) {
-      EDGE.System.setTimeScale(interfaceOpen ? 0 : 1);
+      EDGE.System.setTimeScale(locked ? 0 : 1);
     }
 
-    RPG_ROOT.interfaceOpen = !!interfaceOpen;
-    RPG_ROOT.gameplayLocked = !!interfaceOpen;
-  }
-
-  function pressedInteract() {
-    return pressedAction(INPUT_ACTIONS.INTERACT);
-  }
-
-  function pressedAction(actionName) {
-    return !!(Input && Input.pressed && Input.pressed(actionName));
+    RPG_ROOT.interfaceOpen = locked;
+    RPG_ROOT.gameplayLocked = locked;
   }
 
   return {
     STATES,
     data,
+
     start,
     update,
     onGUIClick,
     onMessage,
+
     setState,
+    getState,
+
     openDialog,
     closeDialog,
+
     canOpenInterface,
     isGameplayMode
   };
 })();
 
-function start() {
-  RPG_ROOT.Main.start();
+function start(target, context) {
+  return RPG_ROOT.Main.start(target, context);
 }
 
-function update() {
-  RPG_ROOT.Main.update();
+function update(target, context) {
+  return RPG_ROOT.Main.update(target, context);
 }
 
 function onGUIClick(guiEvent) {
-  RPG_ROOT.Main.onGUIClick(guiEvent);
+  return RPG_ROOT.Main.onGUIClick(guiEvent);
 }
 
 function onMessage(payload) {
-  RPG_ROOT.Main.onMessage(payload);
+  return RPG_ROOT.Main.onMessage(payload);
 }
+
+this.start = start;
+this.update = update;
+this.onGUIClick = onGUIClick;
+this.onMessage = onMessage;
