@@ -275,6 +275,14 @@ export class EDGEAPI {
         return this.Object.getObjectsByTag(tag);
     }
 
+    sendMessage(messageName, targetReference = undefined, content = undefined, options = {}) {
+        return this.System.sendMessage(messageName, targetReference, content, options);
+    }
+
+    receiveMessage(message, messageNameOrHandler = '', handler = null) {
+        return this.System.receiveMessage(message, messageNameOrHandler, handler);
+    }
+
     runlogic(targetOrScope = 'global', logicName = '', options = {}) {
         if (!this.engine?.logicRunner) return false;
 
@@ -1005,6 +1013,133 @@ export class EDGEAPI {
         }
 
         return this._runLogicAssetOnTarget(target, script.path, options);
+    }
+
+    _normalizeLogicPath(value) {
+        return String(value == null ? '' : value).trim().replace(/\\/g, '/');
+    }
+
+    _buildLogicPathCandidates(value) {
+        const candidates = new Set();
+        const normalized = this._normalizeLogicPath(value).toLowerCase().replace(/\/+$/, '');
+        if (!normalized) return candidates;
+        candidates.add(normalized);
+        candidates.add(normalized.replace(/^\/+/, ''));
+        const parts = normalized.split('/').filter(Boolean);
+        if (parts.length > 0) {
+            const fileName = parts[parts.length - 1];
+            candidates.add(fileName);
+            if (fileName.endsWith('.logic')) candidates.add(fileName.slice(0, -6));
+        }
+        return candidates;
+    }
+
+    _logicPathMatches(leftPath, rightPath) {
+        const left = this._buildLogicPathCandidates(leftPath);
+        const right = this._buildLogicPathCandidates(rightPath);
+        if (!left.size || !right.size) return false;
+        for (const entry of left) {
+            if (right.has(entry)) return true;
+        }
+        return false;
+    }
+
+    _resolveLogicStateByNameOrId(states, targetState) {
+        const safeStates = Array.isArray(states) ? states : [];
+        const rawState = String(targetState == null ? '' : targetState).trim();
+        if (!rawState) return null;
+        const lowerState = rawState.toLowerCase();
+        return safeStates.find((state) => {
+            if (!state) return false;
+            const safeName = String(state.name == null ? '' : state.name).trim();
+            const safeId = String(state.id == null ? '' : state.id).trim();
+            return (safeName && safeName.toLowerCase() === lowerState)
+                || (safeId && safeId.toLowerCase() === lowerState);
+        }) || null;
+    }
+
+    _resolveLogicStateDisplayById(states, activeStateId) {
+        const safeStates = Array.isArray(states) ? states : [];
+        const safeId = String(activeStateId == null ? '' : activeStateId).trim();
+        if (!safeId) return '';
+        const state = safeStates.find((entry) => entry && String(entry.id || '').trim() === safeId) || null;
+        return state ? (String(state.name || '').trim() || safeId) : safeId;
+    }
+
+    _findLogicScript(targetObject, logicHint = '') {
+        if (!targetObject || !Array.isArray(targetObject.scripts)) return null;
+        const scripts = targetObject.scripts.filter((entry) => {
+            const path = String(entry && entry.path ? entry.path : '').trim().toLowerCase();
+            return !!path && path.endsWith('.logic');
+        });
+        if (scripts.length === 0) return null;
+
+        const safeHint = String(logicHint == null ? '' : logicHint).trim();
+        if (!safeHint) return scripts[0];
+
+        return scripts.find((entry) => this._logicPathMatches(entry.path, safeHint)) || scripts[0];
+    }
+
+    setLogicState(targetReference, stateName, logicPath = '') {
+        if (!this.engine?.logicRunner || !stateName) return false;
+        if (this._isRunLogicGlobalTarget(targetReference)) {
+            return this.setGlobalLogicState(stateName);
+        }
+
+        const target = this._resolveRunLogicTarget(targetReference);
+        const script = this._findLogicScript(target, logicPath);
+        const logicData = script && script.instance ? script.instance._json : null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const state = this._resolveLogicStateByNameOrId(states, stateName);
+        if (!target || !script || !logicData || !state) return false;
+
+        if (typeof this.engine.logicRunner._setRuntimeScriptActiveState === 'function') {
+            this.engine.logicRunner._setRuntimeScriptActiveState(script, state.id, {
+                objectName: target && target.name ? String(target.name) : '',
+                object: target
+            });
+        } else {
+            if (!script.state || typeof script.state !== 'object') script.state = {};
+            script.state.activeStateId = state.id;
+        }
+
+        this.engine.logicRunner.execute(target, logicData, 'start', { script });
+        return true;
+    }
+
+    getLogicState(targetReference, logicPath = '') {
+        const target = this._resolveRunLogicTarget(targetReference);
+        const script = this._findLogicScript(target, logicPath);
+        const logicData = script && script.instance ? script.instance._json : null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const activeStateId = script && script.state ? script.state.activeStateId : '';
+        return this._resolveLogicStateDisplayById(states, activeStateId);
+    }
+
+    setGlobalLogicState(stateName) {
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const logicData = runtimeScript?.instance?._json || null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const state = this._resolveLogicStateByNameOrId(states, stateName);
+        if (!this.engine?.logicRunner || !runtimeScript || !logicData || !state) return false;
+
+        if (typeof this.engine.logicRunner._setGlobalLogicActiveState === 'function') {
+            this.engine.logicRunner._setGlobalLogicActiveState(state.id);
+        } else {
+            if (!runtimeScript.state || typeof runtimeScript.state !== 'object') runtimeScript.state = {};
+            runtimeScript.state.activeStateId = state.id;
+        }
+
+        this.engine.logicRunner.execute(this.engine.globalLogicHost, logicData, 'start', { script: runtimeScript });
+        return true;
+    }
+
+    getGlobalLogicState() {
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const logicData = runtimeScript?.instance?._json || null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const activeStateId = runtimeScript && runtimeScript.state ? runtimeScript.state.activeStateId : '';
+        return this._resolveLogicStateDisplayById(states, activeStateId);
     }
     // --- UTILS ---
 

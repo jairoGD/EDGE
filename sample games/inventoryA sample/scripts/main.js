@@ -100,10 +100,13 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function state_gameplay() {
     setGameplayLocks(false);
+    if (doOnce(String(Math.random()))){EDGE.System.sendMessage("unlockPlayer")}// desbloqueia os movimentos do player
   }
 
   function state_dialog() {
     setGameplayLocks(true);
+    if (doOnce(String(Math.random()))){EDGE.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+  
 
 
     const dialog = getDialogCore();

@@ -217,8 +217,8 @@ export class EventNodeExecutionService {
 
         if (systemApi && typeof systemApi.sendMessage === 'function') {
             systemApi.sendMessage(
-                targetMode === 'all objects' ? null : target,
                 messageName,
+                targetMode === 'all objects' ? null : target,
                 content,
                 {
                     broadcast: targetMode === 'all objects',

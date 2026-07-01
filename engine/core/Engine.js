@@ -16902,6 +16902,106 @@ export class Engine {
         return this.projectScriptCache.get(absolutePath) || null;
     }
 
+    _getScriptFlowStore(script) {
+        if (!script.state || typeof script.state !== 'object') script.state = {};
+        if (!script.state.__EDGE_flow || typeof script.state.__EDGE_flow !== 'object') {
+            script.state.__EDGE_flow = {
+                doOnce: {},
+                waits: {}
+            };
+        }
+        if (!script.state.__EDGE_flow.doOnce || typeof script.state.__EDGE_flow.doOnce !== 'object') {
+            script.state.__EDGE_flow.doOnce = {};
+        }
+        if (!script.state.__EDGE_flow.waits || typeof script.state.__EDGE_flow.waits !== 'object') {
+            script.state.__EDGE_flow.waits = {};
+        }
+        return script.state.__EDGE_flow;
+    }
+
+    _scriptDoOnce(script, key = 'default', options = {}) {
+        const safeKey = String(key == null ? 'default' : key || 'default');
+        const opts = (options && typeof options === 'object') ? options : {};
+        const flow = this._getScriptFlowStore(script);
+        if (opts.reset === true) {
+            delete flow.doOnce[safeKey];
+            return false;
+        }
+        if (!Object.prototype.hasOwnProperty.call(flow.doOnce, safeKey)) {
+            flow.doOnce[safeKey] = !!opts.startClosed;
+        }
+        if (flow.doOnce[safeKey]) return false;
+        flow.doOnce[safeKey] = true;
+        return true;
+    }
+
+    _scriptResetDoOnce(script, key = 'default') {
+        const safeKey = String(key == null ? 'default' : key || 'default');
+        const flow = this._getScriptFlowStore(script);
+        delete flow.doOnce[safeKey];
+        return true;
+    }
+
+    _scriptWait(script, timeMs = 0, key = 'default', options = {}) {
+        let safeKey = key;
+        let opts = options;
+        if (safeKey && typeof safeKey === 'object' && !Array.isArray(safeKey)) {
+            opts = safeKey;
+            safeKey = 'default';
+        }
+        const normalizedKey = String(safeKey == null ? 'default' : safeKey || 'default');
+        const safeOptions = (opts && typeof opts === 'object') ? opts : {};
+        const flow = this._getScriptFlowStore(script);
+        if (safeOptions.reset === true) {
+            delete flow.waits[normalizedKey];
+            return false;
+        }
+
+        const durationMs = Math.max(0, Number(timeMs) || 0);
+        let timer = flow.waits[normalizedKey];
+        if (!timer || typeof timer !== 'object') {
+            timer = { acc: 0, done: false };
+            flow.waits[normalizedKey] = timer;
+        }
+
+        if (timer.done && safeOptions.repeat !== true) return false;
+
+        const dtMs = this.time ? ((Number(this.time.deltaTime) || 0) * 1000) : 0;
+        timer.acc += Math.max(0, dtMs);
+        if (timer.acc < durationMs) return false;
+
+        if (safeOptions.repeat === true) {
+            timer.acc = durationMs > 0 ? (timer.acc % durationMs) : 0;
+        } else {
+            timer.acc = durationMs;
+            timer.done = true;
+        }
+        return true;
+    }
+
+    _scriptResetWait(script, key = 'default') {
+        const safeKey = String(key == null ? 'default' : key || 'default');
+        const flow = this._getScriptFlowStore(script);
+        delete flow.waits[safeKey];
+        return true;
+    }
+
+    _createScriptScopeHelpers(gameObject, script) {
+        return {
+            sendMessage: (...args) => this.EDGE.System.sendMessage(...args),
+            receiveMessage: (...args) => this.EDGE.System.receiveMessage(...args),
+            DoOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
+            doOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
+            resetDoOnce: (key = 'default') => this._scriptResetDoOnce(script, key),
+            wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options),
+            resetWait: (key = 'default') => this._scriptResetWait(script, key),
+            setLogicState: (stateName, target = gameObject, logicPath = '') => this.EDGE.setLogicState(target, stateName, logicPath),
+            getLogicState: (target = gameObject, logicPath = '') => this.EDGE.getLogicState(target, logicPath),
+            setGlobalLogicState: (stateName) => this.EDGE.setGlobalLogicState(stateName),
+            getGlobalLogicState: () => this.EDGE.getGlobalLogicState()
+        };
+    }
+
     _normalizeLogicGroupLibrary(rawLibrary) {
         const normalized = { version: 1, groups: [] };
         if (!rawLibrary || typeof rawLibrary !== 'object') return normalized;
@@ -17390,6 +17490,7 @@ export class Engine {
     }
 
     runScriptSource(gameObject, script, source, params = {}) {
+        const scriptHelpers = this._createScriptScopeHelpers(gameObject, script);
         // Initialize persistent scope if not exists
         if (!script._scope) {
             script._scope = {
@@ -17402,12 +17503,14 @@ export class Engine {
                 deltaTime: this.time.deltaTime,
                 globalThis: this._getRuntimeGlobalScope()
             };
+            Object.assign(script._scope, scriptHelpers);
             // Add params to initial scope
             Object.assign(script._scope, params);
         } else {
             // Update dynamic variables in scope
             script._scope.deltaTime = this.time.deltaTime;
             script._scope.globalThis = this._getRuntimeGlobalScope();
+            Object.assign(script._scope, scriptHelpers);
         }
 
         try {

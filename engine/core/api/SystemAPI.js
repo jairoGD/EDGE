@@ -21,13 +21,115 @@ export class SystemAPI {
         return null;
     }
 
-    sendMessage(targetReference, messageName, content, options = {}) {
-        const engine = this.engine;
-        if (!engine || typeof engine.sendLogicMessage !== 'function') return null;
+    _normalizeMessageOptions(value) {
+        return (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+    }
 
-        const opts = (options && typeof options === 'object') ? options : {};
-        const resolvedTarget = opts.broadcast ? null : this._resolveTarget(targetReference);
-        return engine.sendLogicMessage(resolvedTarget, messageName, content, opts);
+    _isBroadcastTarget(targetReference, options = {}) {
+        if (options.broadcast === true) return true;
+        if (targetReference === undefined || targetReference === null) return true;
+        if (Array.isArray(targetReference) && targetReference.length === 0) return true;
+        if (typeof targetReference === 'string') {
+            const token = targetReference.trim().toLowerCase();
+            return token === '' || token === 'all' || token === 'broadcast' || token === '*';
+        }
+        return false;
+    }
+
+    _normalizeSendMessageArgs(firstArg, secondArg, thirdArg, fourthArg, argCount = 0) {
+        const oldStyle = (
+            argCount >= 2
+            && typeof secondArg === 'string'
+            && (
+                firstArg === null
+                || firstArg === undefined
+                || typeof firstArg !== 'string'
+            )
+        );
+
+        if (oldStyle) {
+            return {
+                messageName: secondArg,
+                targetReference: firstArg,
+                content: thirdArg,
+                options: this._normalizeMessageOptions(fourthArg)
+            };
+        }
+
+        return {
+            messageName: firstArg,
+            targetReference: secondArg,
+            content: thirdArg,
+            options: this._normalizeMessageOptions(fourthArg)
+        };
+    }
+
+    sendMessage(firstArg, secondArg = undefined, thirdArg = undefined, fourthArg = undefined) {
+        const engine = this.engine;
+        if (!engine || typeof engine.sendLogicMessage !== 'function') {
+            return { success: false, count: 0, payloads: [], broadcast: false };
+        }
+
+        const { messageName, targetReference, content, options } = this._normalizeSendMessageArgs(
+            firstArg,
+            secondArg,
+            thirdArg,
+            fourthArg,
+            arguments.length
+        );
+        const opts = this._normalizeMessageOptions(options);
+        const broadcast = this._isBroadcastTarget(targetReference, opts);
+
+        if (broadcast) {
+            const payload = engine.sendLogicMessage(null, messageName, content, {
+                ...opts,
+                broadcast: true
+            });
+            return {
+                success: !!payload,
+                count: payload ? 1 : 0,
+                payloads: payload ? [payload] : [],
+                broadcast: true
+            };
+        }
+
+        const targets = Array.isArray(targetReference) ? targetReference : [targetReference];
+        const payloads = targets
+            .map((target) => this._resolveTarget(target))
+            .filter(Boolean)
+            .map((target) => engine.sendLogicMessage(target, messageName, content, {
+                ...opts,
+                broadcast: false
+            }))
+            .filter(Boolean);
+
+        return {
+            success: payloads.length > 0,
+            count: payloads.length,
+            payloads,
+            broadcast: false
+        };
+    }
+
+    receiveMessage(message, messageNameOrHandler = '', handler = null) {
+        if (!message || typeof message !== 'object') return false;
+
+        let messageName = '';
+        let callback = null;
+        if (typeof messageNameOrHandler === 'function') {
+            callback = messageNameOrHandler;
+        } else {
+            messageName = String(messageNameOrHandler == null ? '' : messageNameOrHandler).trim();
+            if (typeof handler === 'function') callback = handler;
+        }
+
+        if (messageName) {
+            const incoming = String(message.name == null ? '' : message.name).trim().toLowerCase();
+            if (incoming !== messageName.toLowerCase()) return false;
+        }
+
+        if (callback) callback(message.content, message);
+        return true;
     }
 
     sendWidgetMessage(widgetReference, messageName, content, options = {}) {

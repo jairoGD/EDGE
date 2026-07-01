@@ -33,6 +33,77 @@ declare global {
    */
   function call(scriptPath: string): void;
 
+  /**
+   * Sends a logic message.
+   *
+   * By default this broadcasts to every object/global logic that can receive messages.
+   * Pass a target object, object name, or array of targets to send only to specific receivers.
+   */
+  function sendMessage(
+    messageName: string,
+    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
+    content?: any,
+    options?: EdgeMessageOptions
+  ): EdgeMessageResult;
+
+  /**
+   * Helper for filtering messages inside onMessage().
+   *
+   * Example:
+   * function onMessage(message) {
+   *   receiveMessage(message, "OpenDoor", (content) => { ... });
+   * }
+   */
+  function receiveMessage(
+    message: EdgeLogicMessage,
+    messageName?: string,
+    handler?: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
+
+  /** Receives any message and calls the handler. */
+  function receiveMessage(
+    message: EdgeLogicMessage,
+    handler: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
+
+  /**
+   * Returns true only once for a key until resetDoOnce() is called.
+   * Useful inside update() for one-shot code.
+   */
+  function DoOnce(key?: string, options?: EdgeDoOnceOptions): boolean;
+
+  /** Lowercase alias for DoOnce(). ex: if (DoOnce("intro")){console.log("runs once");}*/
+  function doOnce(key?: string, options?: EdgeDoOnceOptions): boolean;
+
+  /** Resets a DoOnce key. */
+  function resetDoOnce(key?: string): boolean;
+
+  /**
+   * Frame-based wait helper.
+   *
+   * Use inside update():
+   * if (wait(1000, "delay")){console.log("after 1 second");}
+   */
+  function wait(timeMs?: number, key?: string, options?: EdgeWaitOptions): boolean;
+
+  /** Overload for wait(1000, { repeat: true }), ex: if (wait(1000, "delay")){console.log("after 1 second");} */
+  function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
+
+  /** Resets a wait key. */
+  function resetWait(key?: string): boolean;
+
+  /** Changes the active state of a .logic attached to a target object. */
+  function setLogicState(stateName: string, target?: EdgeTargetRef, logicPath?: string): boolean;
+
+  /** Gets the active state display name of a .logic attached to a target object. */
+  function getLogicState(target?: EdgeTargetRef, logicPath?: string): string;
+
+  /** Changes the active state of the global .logic. */
+  function setGlobalLogicState(stateName: string): boolean;
+
+  /** Gets the active state display name of the global .logic. */
+  function getGlobalLogicState(): string;
+
   /** Called once when the script starts. */
   function start(self?: EdgeGameObject, context?: EdgeScriptContext): void;
 
@@ -142,6 +213,31 @@ interface EdgeAPI {
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
 
+  /**
+   * Sends a logic message.
+   *
+   * By default this broadcasts to every object/global logic that can receive messages.
+   */
+  sendMessage(
+    messageName: string,
+    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
+    content?: any,
+    options?: EdgeMessageOptions
+  ): EdgeMessageResult;
+
+  /** Helper for filtering messages inside onMessage(). */
+  receiveMessage(
+    message: EdgeLogicMessage,
+    messageName?: string,
+    handler?: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
+
+  /** Receives any message and calls the handler. */
+  receiveMessage(
+    message: EdgeLogicMessage,
+    handler: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
+
   /** Returns a bone object/reference from a rigged target when available. */
   getBone(target: EdgeTargetRef, boneName: string): any;
 
@@ -205,6 +301,18 @@ interface EdgeAPI {
 
   /** CamelCase alias for runlogic(). */
   runLogic(targetOrScope?: 'global' | EdgeTargetRef | null, logicName?: string, options?: Record<string, any>): boolean;
+
+  /** Changes the active state of a .logic attached to a target object. */
+  setLogicState(target: EdgeTargetRef | 'global' | null, stateName: string, logicPath?: string): boolean;
+
+  /** Gets the active state display name of a .logic attached to a target object. */
+  getLogicState(target: EdgeTargetRef, logicPath?: string): string;
+
+  /** Changes the active state of the global .logic. */
+  setGlobalLogicState(stateName: string): boolean;
+
+  /** Gets the active state display name of the global .logic. */
+  getGlobalLogicState(): string;
 
   // Object state
 
@@ -426,17 +534,31 @@ interface EdgeAPI {
 
 interface EdgeSystemAPI {
   /**
-   * Sends a message to one object, or to all script hosts when broadcast=true.
+   * Sends a message to every script/logic receiver by default.
    *
+   * Pass a target object, object name, or array of targets to send only to specific receivers.
    * Receiver scripts should implement:
    * function onMessage(message) { ... }
    */
   sendMessage(
-    target: EdgeTargetRef | null,
     messageName: string,
+    targets?: EdgeTargetRef | EdgeTargetRef[] | null,
     content?: any,
     options?: EdgeMessageOptions
-  ): EdgeLogicMessage | null;
+  ): EdgeMessageResult;
+
+  /** Helper for filtering messages inside onMessage(). */
+  receiveMessage(
+    message: EdgeLogicMessage,
+    messageName?: string,
+    handler?: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
+
+  /** Receives any message and calls the handler. */
+  receiveMessage(
+    message: EdgeLogicMessage,
+    handler: (content: any, message: EdgeLogicMessage) => void
+  ): boolean;
 
   /** Sends a message to scripts attached to a GUI widget. */
   sendWidgetMessage(
@@ -699,7 +821,10 @@ interface EdgeGUIEvent {
 }
 
 interface EdgeMessageOptions {
-  /** If true, sends the message to every object/global/widget script host that can receive it. */
+  /**
+   * If true, sends the message to every object/global/widget script host that can receive it.
+   * This is already the default when no target is provided.
+   */
   broadcast?: boolean;
 
   /** Object that sent the message. */
@@ -707,6 +832,13 @@ interface EdgeMessageOptions {
 
   /** Extra custom message options. */
   [key: string]: any;
+}
+
+interface EdgeMessageResult {
+  success: boolean;
+  count: number;
+  payloads: EdgeLogicMessage[];
+  broadcast: boolean;
 }
 
 interface EdgeLogicMessage {
@@ -727,6 +859,22 @@ interface EdgeWidgetMessageResult {
   success: boolean;
   count: number;
   payloads: EdgeLogicMessage[];
+}
+
+interface EdgeDoOnceOptions {
+  /** If true, resets the key and returns false. */
+  reset?: boolean;
+
+  /** If true, the key starts closed and will not fire until reset. */
+  startClosed?: boolean;
+}
+
+interface EdgeWaitOptions {
+  /** If true, the timer repeats instead of locking after the first pulse. */
+  repeat?: boolean;
+
+  /** If true, resets the timer and returns false. */
+  reset?: boolean;
 }
 
 interface EdgeSceneLoadResult {

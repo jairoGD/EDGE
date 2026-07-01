@@ -1,6 +1,55 @@
 {
     "states": [
         {
+            "id": "state_7nt6x6oly",
+            "name": "wait",
+            "color": "#3498db",
+            "nodes": [
+                {
+                    "id": "node_p8yubxysp",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_c3nphf92s",
+                    "type": "EDGE-update",
+                    "x": 50,
+                    "y": 150,
+                    "data": {}
+                },
+                {
+                    "id": "node_40hv0wzl4",
+                    "type": "EDGE-receive-message",
+                    "x": 53.36151249681399,
+                    "y": 257.2808305983565,
+                    "data": {
+                        "messageName": "unlockPlayer"
+                    }
+                },
+                {
+                    "id": "node_be2m6jc1b",
+                    "type": "EDGE-set-state",
+                    "x": 312.03768194207237,
+                    "y": 255.2031103618484,
+                    "data": {
+                        "state": "Main"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_z5a5r1bmx",
+                    "sNode": "node_40hv0wzl4",
+                    "sPort": "execOut",
+                    "tNode": "node_be2m6jc1b",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        },
+        {
             "id": "state_1780402452895",
             "name": "Main",
             "color": "#3498db",
@@ -330,6 +379,24 @@
                     "data": {
                         "value": "chest"
                     }
+                },
+                {
+                    "id": "node_bfh2robwz",
+                    "type": "EDGE-receive-message",
+                    "x": -150.59912272900547,
+                    "y": 1742.935925770983,
+                    "data": {
+                        "messageName": "lockPlayer"
+                    }
+                },
+                {
+                    "id": "node_5ddp68udl",
+                    "type": "EDGE-set-state",
+                    "x": 177.19139246582597,
+                    "y": 1737.9101797999244,
+                    "data": {
+                        "state": "wait"
+                    }
                 }
             ],
             "links": [
@@ -486,16 +553,23 @@
                     "sPort": "execOut",
                     "tNode": "node_6cuoqzhuf",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_ydnqqzu8y",
+                    "sNode": "node_bfh2robwz",
+                    "sPort": "execOut",
+                    "tNode": "node_5ddp68udl",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
         }
     ],
-    "activeStateId": "state_1780402452895",
-    "startupStateId": null,
+    "activeStateId": "state_7nt6x6oly",
+    "startupStateId": "state_1780402452895",
     "transform": {
-        "x": 297.4129746728753,
-        "y": -110.78486023334364,
-        "zoom": 0.3855432894295416
+        "x": 341.8345517269014,
+        "y": -135.49434978845284,
+        "zoom": 0.9625935026562003
     }
 }
