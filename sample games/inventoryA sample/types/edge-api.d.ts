@@ -78,9 +78,6 @@ interface EdgeAPI {
   /** Animation/action helpers. */
   Animation: EdgeAnimationAPI;
 
-  /** 2D material/sprite animation helpers. */
-  Sprite: EdgeSpriteAPI;
-
   // Transforms
 
   /** Moves an object by speed units per second. */
@@ -249,7 +246,7 @@ interface EdgeAPI {
   /** Alias for getMaterialColor(). */
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
 
-  // Animation and sprite helpers
+  // Animation helpers
 
   /** Plays an animation/action on an object. */
   playAction(
@@ -278,33 +275,6 @@ interface EdgeAPI {
 
   /** Pauses or resumes action playback. */
   setActionPlayback(target: EdgeTargetRef, actionName?: string, isPlaying?: boolean): any;
-
-  /** Starts a 2D material animation. */
-  set2DAnimation(materialName: string, animationName: string, options?: EdgeSpriteOptions): any;
-
-  /** Sets the frame range of a 2D material animation. */
-  set2DFrameRange(materialName: string, animationName: string, startFrame: number, endFrame: number, options?: EdgeSpriteOptions): any;
-
-  /** Sets the FPS of a 2D material animation. */
-  set2DFps(materialName: string, animationName: string, fps: number, options?: EdgeSpriteOptions): any;
-
-  /** Sets whether a 2D material animation loops. */
-  set2DLoop(materialName: string, animationName: string, loop?: boolean, options?: EdgeSpriteOptions): any;
-
-  /** Flips a 2D material animation. */
-  set2DFlip(materialName: string, flipX?: boolean, flipY?: boolean, options?: EdgeSpriteOptions): any;
-
-  /** Sets a specific 2D material animation frame. */
-  set2DFrame(materialName: string, animationName: string, frame: number, options?: EdgeSpriteOptions): any;
-
-  /** Stops a 2D material animation. */
-  stop2DAnimation(materialName: string, animationName: string, options?: EdgeSpriteOptions): any;
-
-  /** Pauses, resumes, or changes playback mode for a 2D material animation. */
-  set2DAnimationPlayback(materialName: string, animationName: string, modeOrPlaying?: string | boolean, options?: EdgeSpriteOptions): any;
-
-  /** Returns the current 2D material animation frame. */
-  get2DCurrentFrame(materialName: string, animationName: string, options?: EdgeSpriteOptions): number;
 
   // Audio, prefabs, save/load
 
@@ -579,18 +549,6 @@ interface EdgeAnimationAPI {
   setActionPlayback(target: EdgeTargetRef, actionName?: string, isPlaying?: boolean): any;
 }
 
-interface EdgeSpriteAPI {
-  set2DAnimation(materialName: string, animationName: string, options?: EdgeSpriteOptions): any;
-  set2DFrameRange(materialName: string, animationName: string, startFrame: number, endFrame: number, options?: EdgeSpriteOptions): any;
-  set2DFps(materialName: string, animationName: string, fps: number, options?: EdgeSpriteOptions): any;
-  set2DLoop(materialName: string, animationName: string, loop?: boolean, options?: EdgeSpriteOptions): any;
-  set2DFlip(materialName: string, flipX?: boolean, flipY?: boolean, options?: EdgeSpriteOptions): any;
-  set2DFrame(materialName: string, animationName: string, frame: number, options?: EdgeSpriteOptions): any;
-  stop2DAnimation(materialName: string, animationName: string, options?: EdgeSpriteOptions): any;
-  set2DAnimationPlayback(materialName: string, animationName: string, modeOrPlaying?: string | boolean, options?: EdgeSpriteOptions): any;
-  get2DCurrentFrame(materialName: string, animationName: string, options?: EdgeSpriteOptions): number;
-}
-
 interface EdgeInputAPI {
   /** True while an action/key is held down. */
   down(name: string): boolean;
@@ -854,12 +812,6 @@ interface EdgeSoundOptions {
   loop?: boolean;
   spatial?: boolean;
   pitch?: number;
-  [key: string]: any;
-}
-
-interface EdgeSpriteOptions {
-  slot?: number;
-  object?: EdgeTargetRef;
   [key: string]: any;
 }
 

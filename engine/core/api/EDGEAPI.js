@@ -16,34 +16,6 @@ export class EDGEAPI {
         this.System = new SystemAPI(engine);
         this.Character = new CharacterAPI(engine);
         this.Animation = new AnimationAPI(engine);
-        this.Sprite = Object.freeze({
-            set2DAnimation: () => false,
-            set2DFrameRange: (_materialName, _animationName, startFrame = 1, endFrame = 1) => ({
-                changed: false,
-                startFrame: Math.max(1, Math.floor(Number(startFrame) || 1)),
-                endFrame: Math.max(1, Math.floor(Number(endFrame) || 1))
-            }),
-            set2DFps: (_materialName, _animationName, fps = 8) => ({
-                changed: false,
-                fps: Number.isFinite(Number(fps)) ? Number(fps) : 8
-            }),
-            set2DLoop: (_materialName, _animationName, loop = true) => ({
-                changed: false,
-                loop: !!loop
-            }),
-            set2DFlip: (_materialName, flipX = false, flipY = false) => ({
-                changed: false,
-                flipX: !!flipX,
-                flipY: !!flipY
-            }),
-            set2DFrame: (_materialName, _animationName, frame = 1) => ({
-                changed: false,
-                frame: Math.max(1, Math.floor(Number(frame) || 1))
-            }),
-            stop2DAnimation: () => false,
-            set2DAnimationPlayback: () => false,
-            get2DCurrentFrame: () => 0
-        });
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
         this._tmpThreeVec = new THREE.Vector3();
@@ -148,42 +120,6 @@ export class EDGEAPI {
 
     setActionPlayback(targetReference, actionName = '', isPlaying = true) {
         return this.Animation.setActionPlayback(targetReference, actionName, isPlaying);
-    }
-
-    set2DAnimation(materialName, animationName, options = {}) {
-        return this.Sprite.set2DAnimation(materialName, animationName, options);
-    }
-
-    set2DFrameRange(materialName, animationName, startFrame, endFrame, options = {}) {
-        return this.Sprite.set2DFrameRange(materialName, animationName, startFrame, endFrame, options);
-    }
-
-    set2DFps(materialName, animationName, fps, options = {}) {
-        return this.Sprite.set2DFps(materialName, animationName, fps, options);
-    }
-
-    set2DLoop(materialName, animationName, loop = true, options = {}) {
-        return this.Sprite.set2DLoop(materialName, animationName, loop, options);
-    }
-
-    set2DFlip(materialName, flipX = false, flipY = false, options = {}) {
-        return this.Sprite.set2DFlip(materialName, flipX, flipY, options);
-    }
-
-    set2DFrame(materialName, animationName, frame, options = {}) {
-        return this.Sprite.set2DFrame(materialName, animationName, frame, options);
-    }
-
-    stop2DAnimation(materialName, animationName, options = {}) {
-        return this.Sprite.stop2DAnimation(materialName, animationName, options);
-    }
-
-    set2DAnimationPlayback(materialName, animationName, modeOrPlaying = 'Pause', options = {}) {
-        return this.Sprite.set2DAnimationPlayback(materialName, animationName, modeOrPlaying, options);
-    }
-
-    get2DCurrentFrame(materialName, animationName, options = {}) {
-        return this.Sprite.get2DCurrentFrame(materialName, animationName, options);
     }
 
     setScale(obj, x, y, z, influence = 1) {
