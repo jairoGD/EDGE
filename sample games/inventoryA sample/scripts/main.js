@@ -1,61 +1,71 @@
 // ============================================================================
 // RPG TEMPLATE - MAIN STATE HUB
 // ----------------------------------------------------------------------------
-// Este script deve ser apenas o "porteiro" dos estados principais do jogo.
-// Regras especificas de dialogo ficam no dialogCore.js.
+// Este script e o porteiro dos estados principais do jogo.
+// Ele nao deve guardar regras internas de mecanicas especificas.
+// Exemplo: dialogCore.js controla dialogo; Main so troca GAMEPLAY <-> DIALOG.
 // ============================================================================
 
 const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
 
-RPG_ROOT.Main = (function createMainStateHub() {
+RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
+  // --------------------------------------------------------------------------
+  // Opcoes gerais do template
+  // --------------------------------------------------------------------------
+
+  const CONFIG = {
+    initialState: "GAMEPLAY",
+
+    // Quando true, interfaces bloqueantes pausam o tempo do jogo.
+    pauseGameWhenInterfaceOpen: true,
+
+    // Quando true, o cursor aparece automaticamente com interface aberta.
+    showCursorWhenInterfaceOpen: true,
+
+    // Quando true, outros scripts podem consultar data.gameplayLocked.
+    setGameplayLockFlag: true,
+
+    // Quando true, outros scripts podem consultar data.interfaceOpen.
+    setInterfaceOpenFlag: true
+  };
+
   const STATES = {
-    START: "START",
-    GAME: "GAME",
-    DIALOG: "DIALOG"
+    START: "START"
   };
 
   const data = {
     state: STATES.START,
-    lastState: null,
-    justEntered: true
+    previousState: null,
+    justEntered: true,
+    interfaceOpen: false,
+    gameplayLocked: false
   };
 
+  const STATE_HANDLERS = {};
+
   // --------------------------------------------------------------------------
-  // Lifecycle
+  // Lifecycle chamado pela EDGE
   // --------------------------------------------------------------------------
 
   function start() {
-    if (RPG_ROOT.DialogCore) {
-      RPG_ROOT.DialogCore.ensureUI();
-    }
-
+    prepareRuntimeSystems();
     setGameplayLocks(false);
-    setState(STATES.GAME);
+    setState(CONFIG.initialState);
   }
 
   function update() {
     if (data.justEntered) {
-      enterState(data.state);
+      onEnterState(data.state);
       data.justEntered = false;
-      data.lastState = data.state;
       return;
     }
 
-    if (data.state === STATES.GAME) {
-      stateGame();
-    } else if (data.state === STATES.DIALOG) {
-      stateDialog();
-    }
-
-    data.lastState = data.state;
+    updateCurrentState();
   }
 
-  // --------------------------------------------------------------------------
-  // Eventos externos
-  // --------------------------------------------------------------------------
-
   function onGUIClick(guiEvent) {
-    if (RPG_ROOT.DialogCore && RPG_ROOT.DialogCore.onGUIClick(guiEvent)) {
+    const dialog = getDialogCore();
+    if (dialog && dialog.onGUIClick(guiEvent)) {
       return true;
     }
 
@@ -77,62 +87,107 @@ RPG_ROOT.Main = (function createMainStateHub() {
     return false;
   }
 
-  // --------------------------------------------------------------------------
-  // Estados
-  // --------------------------------------------------------------------------
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
+  // States reais de gameplay
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
+  // Para criar um state novo:
+  // 1. crie uma funcao chamada state_nomeDoState()
+  // 2. pronto. Ela sera registrada automaticamente como NOMEDOSTATE.
+  //
+  // Exemplos:
+  // - state_gameplay() vira state "GAMEPLAY"
+  // - state_dialog() vira state "DIALOG"
+  // - state_inventory() vira state "INVENTORY"
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
 
-  function stateGame() {
+  function state_gameplay() {
     setGameplayLocks(false);
   }
 
-  function stateDialog() {
+  function state_dialog() {
     setGameplayLocks(true);
 
-    if (!RPG_ROOT.DialogCore || !RPG_ROOT.DialogCore.isActive()) {
-      setState(STATES.GAME);
+    const dialog = getDialogCore();
+    if (!dialog || !dialog.isActive()) {
+      setState(STATES.GAMEPLAY);
       return;
     }
 
-    RPG_ROOT.DialogCore.update();
+    dialog.update();
   }
 
-  function enterState(stateName) {
-    setGameplayLocks(stateName !== STATES.GAME);
-  }
+  registerStateHandlers();
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
+
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
+  // Transicoes de state machine
+  // ----------------------------------------------------------------------------------------------------------------------------------------------------
 
   function setState(newState) {
-    if (!newState || data.state === newState) return false;
+    const safeState = normalizeStateName(newState);
+    if (!safeState || data.state === safeState) return false;
 
-    data.state = newState;
+    data.previousState = data.state;
+    data.state = safeState;
     data.justEntered = true;
     return true;
   }
 
+  function onEnterState(stateName) {
+    setGameplayLocks(isInterfaceState(stateName));
+  }
+
+  function updateCurrentState() {
+    const handler = STATE_HANDLERS[data.state];
+    if (typeof handler === "function") {
+      handler();
+    }
+  }
+
+  function isInterfaceState(stateName) {
+    return stateName !== STATES.START && stateName !== STATES.GAMEPLAY;
+  }
+
   // --------------------------------------------------------------------------
-  // Pontes finas para outros sistemas
+  // API geral para sistemas externos
   // --------------------------------------------------------------------------
 
   function openDialog(moduleName, dialogNumber) {
-    if (!RPG_ROOT.DialogCore || typeof RPG_ROOT.DialogCore.open !== "function") return false;
-    return RPG_ROOT.DialogCore.open(moduleName, dialogNumber);
+    const dialog = getDialogCore();
+    if (!dialog || typeof dialog.open !== "function") return false;
+    return dialog.open(moduleName, dialogNumber);
   }
 
   function closeDialog() {
-    if (RPG_ROOT.DialogCore && typeof RPG_ROOT.DialogCore.close === "function") {
-      RPG_ROOT.DialogCore.close();
+    const dialog = getDialogCore();
+    if (dialog && typeof dialog.close === "function") {
+      dialog.close();
     } else {
-      setState(STATES.GAME);
+      setState(STATES.GAMEPLAY);
     }
 
     return true;
   }
 
   function canOpenInterface() {
-    return data.state === STATES.GAME;
+    return data.state === STATES.GAMEPLAY;
   }
 
   function isGameplayMode() {
-    return data.state === STATES.GAME;
+    return data.state === STATES.GAMEPLAY;
   }
 
   function getState() {
@@ -140,23 +195,89 @@ RPG_ROOT.Main = (function createMainStateHub() {
   }
 
   // --------------------------------------------------------------------------
-  // Locks genericos de gameplay
+  // Helpers isolados
   // --------------------------------------------------------------------------
+
+  function prepareRuntimeSystems() {
+    const dialog = getDialogCore();
+    if (dialog) {
+      dialog.ensureUI();
+    }
+  }
+
+  function getDialogCore() {
+    return RPG_ROOT.DialogCore || null;
+  }
 
   function setGameplayLocks(interfaceOpen) {
     const locked = !!interfaceOpen;
 
-    EDGE.setCursorVisible(locked);
+    applyCursorLock(locked);
+    applyTimeScaleLock(locked);
+    applyRuntimeFlags(locked);
+  }
 
+  function applyCursorLock(locked) {
+    if (!CONFIG.showCursorWhenInterfaceOpen) return;
+    EDGE.setCursorVisible(locked);
+  }
+
+  function applyTimeScaleLock(locked) {
+    if (!CONFIG.pauseGameWhenInterfaceOpen) return;
     if (EDGE.System && EDGE.System.setTimeScale) {
       EDGE.System.setTimeScale(locked ? 0 : 1);
     }
+  }
 
-    RPG_ROOT.interfaceOpen = locked;
-    RPG_ROOT.gameplayLocked = locked;
+  function applyRuntimeFlags(locked) {
+    if (CONFIG.setInterfaceOpenFlag) {
+      data.interfaceOpen = locked;
+    }
+
+    if (CONFIG.setGameplayLockFlag) {
+      data.gameplayLocked = locked;
+    }
+  }
+
+  function registerStateHandlers() {
+    const source = createMainStateHub.toString();
+    const matches = source.matchAll(/function\s+(state_[a-zA-Z0-9_]+)\s*\(/g);
+
+    for (const match of matches) {
+      const functionName = match[1];
+      let handler = null;
+
+      try {
+        handler = eval(functionName);
+      } catch (_error) {
+        handler = null;
+      }
+
+      registerStateHandler(functionName, handler);
+    }
+  }
+
+  function registerStateHandler(functionName, handler) {
+    if (typeof handler !== "function") return;
+    if (!String(functionName || "").startsWith("state_")) return;
+
+    const stateName = normalizeStateName(functionName.slice("state_".length));
+    if (!stateName) return;
+
+    STATES[stateName] = stateName;
+    STATE_HANDLERS[stateName] = handler;
+  }
+
+  function normalizeStateName(value) {
+    return String(value || "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .replace(/[^a-zA-Z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .toUpperCase();
   }
 
   return {
+    CONFIG,
     STATES,
     data,
 

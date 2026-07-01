@@ -31,7 +31,7 @@ function openDialog(target, context) {
 }
 
 function openNpcDialog(target, context) {
-  return RPG_ROOT.DialogCore.openFromObject(target, context);
+  return openDialog(target, context);
 }
 
 function closeDialog() {
@@ -195,7 +195,7 @@ function createDialogCore() {
     resetTypewriter();
     clearOptions();
     hideInterface();
-    setMainState("GAME");
+    setMainState("GAMEPLAY");
   }
 
   function consumeCloseRequested() {
@@ -506,6 +506,7 @@ function createDialogCore() {
   function canOpenDialogNow() {
     const main = RPG_ROOT.Main || null;
     if (!main || typeof main.canOpenInterface !== "function") return true;
+    if (typeof main.getState === "function" && main.getState() === "START") return true;
     return !!main.canOpenInterface("dialog");
   }
 
@@ -800,6 +801,7 @@ if (!RPG_ROOT.DialogCore) {
   RPG_ROOT.DialogCore = createDialogCore();
 }
 
+this.DialogCore = RPG_ROOT.DialogCore;
 this.openDialog = openDialog;
 this.openNpcDialog = openNpcDialog;
 this.closeDialog = closeDialog;
