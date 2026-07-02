@@ -7,7 +7,8 @@
     "type": "food",
     "stackable": true,
     "consumable": true,
-    "maxStack": 99
+    "maxStack": 99,
+    "func": "useConsumable"
   },
   {
     "id": 2,
@@ -17,7 +18,8 @@
     "type": "food",
     "stackable": true,
     "consumable": true,
-    "maxStack": 99
+    "maxStack": 99,
+    "func": "useConsumable"
   },
   {
     "id": 3,
@@ -27,7 +29,8 @@
     "type": "WEAPON",
     "stackable": false,
     "consumable": false,
-    "maxStack": 1
+    "maxStack": 1,
+    "func": "equipItem"
   },
   {
     "id": 4,
@@ -37,7 +40,8 @@
     "type": "Off-HAND",
     "stackable": false,
     "consumable": false,
-    "maxStack": 1
+    "maxStack": 1,
+    "func": "equipItem"
   },
   {
     "id": 5,
@@ -47,7 +51,8 @@
     "type": "HEAD",
     "stackable": false,
     "consumable": false,
-    "maxStack": 1
+    "maxStack": 1,
+    "func": "equipItem"
   },
   {
     "id": 6,
@@ -57,7 +62,8 @@
     "type": "food",
     "stackable": true,
     "consumable": true,
-    "maxStack": 99
+    "maxStack": 99,
+    "func": "useConsumable"
   },
   {
     "id": 7,
@@ -67,6 +73,7 @@
     "type": "book",
     "stackable": false,
     "consumable": false,
-    "maxStack": 1
+    "maxStack": 1,
+    "func": "inspectItem"
   }
 ]

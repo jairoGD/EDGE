@@ -47,6 +47,7 @@ function createInventoryCore() {
     infoName: "inventory_item_name",
     infoDescription: "inventory_item_description",
     gold: "inventory_gold",
+    cursor: "inventory_slot_cursor",
     actionButton: "inventory_action_btn",
     footer: "inventory_footer",
     slotPrefix: "inventory_slot_",
@@ -79,6 +80,10 @@ function createInventoryCore() {
 
   const MAX_SLOTS = 16;
   const COLUMNS = 4;
+  const SLOT_SIZE = 64;
+  const SLOT_SPACING = 4;
+  const SLOT_GRID_X = 42;
+  const SLOT_GRID_Y = 42;
   const DEFAULT_GOLD = 999;
 
   const EQUIP_TYPES = new Set([
@@ -104,7 +109,9 @@ function createInventoryCore() {
     actionMenuIndex: 0,
     lastClickedSlot: -1,
     lastClickedAt: 0,
-    waitToggleRelease: false
+    waitToggleRelease: false,
+    waitActionRelease: false,
+    guiActionBlockedUntil: 0
   };
 
   const data = RPG_ROOT.InventoryData || (RPG_ROOT.InventoryData = {
@@ -127,6 +134,7 @@ function createInventoryCore() {
 
   function updateInventory() {
     updateToggleReleaseLock();
+    updateActionReleaseLock();
 
     if (!state.active) {
       updateHotkeyConsumption();
@@ -154,7 +162,7 @@ function createInventoryCore() {
     updateSelectionFromKeyboard();
     updateHotkeyAssignment();
 
-    if (pressedAction(INPUT_ACTIONS.ACTION)) {
+    if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
       openActionMenu();
     }
   }
@@ -210,27 +218,34 @@ function createInventoryCore() {
     if (!state.active || !guiEvent) return false;
 
     const logicName = getGUIEventName(guiEvent);
+    const consumeGUIActionInput = () => blockActionInputFromGUI();
+
     if (logicName === UI.close) {
+      consumeGUIActionInput();
       close();
       return true;
     }
 
     if (logicName === UI.actionButton) {
+      consumeGUIActionInput();
       openActionMenu();
       return true;
     }
 
     if (logicName === UI.actionUse) {
+      consumeGUIActionInput();
       confirmActionMenu(0);
       return true;
     }
 
     if (logicName === UI.actionDrop) {
+      consumeGUIActionInput();
       confirmActionMenu(1);
       return true;
     }
 
     if (logicName === UI.actionCancel) {
+      consumeGUIActionInput();
       closeActionMenu();
       return true;
     }
@@ -238,6 +253,7 @@ function createInventoryCore() {
     if (logicName.startsWith(UI.slotPrefix)) {
       const index = Number(logicName.replace(UI.slotPrefix, ""));
       if (Number.isFinite(index)) {
+        consumeGUIActionInput();
         clickSlot(index);
         return true;
       }
@@ -246,6 +262,7 @@ function createInventoryCore() {
     if (logicName.startsWith(UI.hotkeyPrefix)) {
       const index = Number(logicName.replace(UI.hotkeyPrefix, ""));
       if (Number.isFinite(index)) {
+        consumeGUIActionInput();
         assignSelectedToHotkey(index);
         return true;
       }
@@ -420,13 +437,19 @@ function createInventoryCore() {
     const item = getSelectedItem();
     if (!item) return false;
 
-    const handledByCustomFunction = runItemFunction(item);
-    if (!handledByCustomFunction) {
-      defaultItemAction(item);
+    if (!item.func) {
+      console.log(`[RPG Inventory] ${item.name} nao tem funcao de uso configurada.`);
+      refresh();
+      return false;
+    }
+
+    const handled = runItemFunction(item);
+    if (!handled) {
+      console.warn(`[RPG Inventory] Funcao de item nao encontrada: ${item.func}`);
     }
 
     refresh();
-    return true;
+    return handled;
   }
 
   function openActionMenu() {
@@ -449,6 +472,8 @@ function createInventoryCore() {
   }
 
   function updateActionMenuInput() {
+    updateActionSelectionFromMouse();
+
     if (pressedAction(INPUT_ACTIONS.CANCEL)) {
       closeActionMenu();
       return;
@@ -464,7 +489,7 @@ function createInventoryCore() {
       refreshActionMenu();
     }
 
-    if (pressedAction(INPUT_ACTIONS.ACTION)) {
+    if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
       confirmActionMenu(state.actionMenuIndex);
     }
   }
@@ -520,7 +545,7 @@ function createInventoryCore() {
   function runItemFunction(item) {
     if (!item.func) return false;
     const actions = RPG_ROOT.InventoryActions || null;
-    const action = actions && actions[item.func];
+    const action = (actions && actions[item.func]) || (typeof globalThis !== "undefined" ? globalThis[item.func] : null);
     if (typeof action !== "function") return false;
 
     action({
@@ -528,7 +553,9 @@ function createInventoryCore() {
       item,
       data,
       state,
-      edge: typeof EDGE !== "undefined" ? EDGE : null
+      edge: typeof EDGE !== "undefined" ? EDGE : null,
+      consumeSelectedItem: removeOneFromSelectedStack,
+      dropSelectedItem
     });
     return true;
   }
@@ -626,6 +653,14 @@ function createInventoryCore() {
     }
   }
 
+  function updateActionSelectionFromMouse() {
+    const hovered = getHoveredActionIndex();
+    if (hovered < 0 || hovered === state.actionMenuIndex) return;
+
+    state.actionMenuIndex = hovered;
+    refreshActionMenu();
+  }
+
   function updateSelectionFromMouse() {
     const hovered = getHoveredSlotIndex();
     if (hovered < 0 || hovered === state.selectedIndex) return;
@@ -662,6 +697,7 @@ function createInventoryCore() {
 
   function hideInterface() {
     EDGE.setWidgetVisible(UI.actionPopup, false);
+    EDGE.setWidgetVisible(UI.cursor, false);
     EDGE.setWidgetVisible(UI.root, false);
     if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
     if (EDGE.removeInterface) EDGE.removeInterface(INTERFACE);
@@ -681,7 +717,6 @@ function createInventoryCore() {
   function refreshSlots() {
     for (let i = 0; i < MAX_SLOTS; i += 1) {
       const item = data.items[i] || null;
-      const selected = i === state.selectedIndex;
       const slotName = UI.slotPrefix + i;
       const iconName = UI.iconPrefix + i;
       const amountName = UI.amountPrefix + i;
@@ -689,8 +724,8 @@ function createInventoryCore() {
       EDGE.setWidgetVisible(slotName, true);
       EDGE.setWidgetEnabled(slotName, true);
       EDGE.setWidgetText(slotName, "");
-      EDGE.setWidgetColor(slotName, "backgroundColor", selected ? "rgba(255,255,255,0.18)" : "rgba(50, 75, 126, 0.72)");
-      EDGE.setWidgetColor(slotName, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.48)");
+      EDGE.setWidgetColor(slotName, "backgroundColor", "rgba(50, 75, 126, 0.72)");
+      EDGE.setWidgetColor(slotName, "borderColor", "rgba(154, 177, 228, 0.48)");
 
       EDGE.setWidgetVisible(iconName, !!item);
       EDGE.applyDataToWidget && EDGE.applyDataToWidget(iconName, { texture: item ? item.icon : "" });
@@ -699,6 +734,25 @@ function createInventoryCore() {
       EDGE.setWidgetVisible(amountName, showAmount);
       EDGE.setWidgetText(amountName, showAmount ? String(item.amount) : "");
     }
+
+    refreshSlotCursor();
+  }
+
+  function refreshSlotCursor() {
+    const col = state.selectedIndex % COLUMNS;
+    const row = Math.floor(state.selectedIndex / COLUMNS);
+    const x = SLOT_GRID_X + col * (SLOT_SIZE + SLOT_SPACING);
+    const y = SLOT_GRID_Y + row * (SLOT_SIZE + SLOT_SPACING);
+    const size = SLOT_SIZE;
+
+    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.cursor, state.active && !state.actionMenuOpen);
+    EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.cursor, {
+      x,
+      y,
+      width: size,
+      height: size,
+      margin: [x, y, -(x + size), -(y + size)]
+    });
   }
 
   function refreshActionMenu() {
@@ -769,8 +823,35 @@ function createInventoryCore() {
     if (state.waitToggleRelease && !isToggleDown()) state.waitToggleRelease = false;
   }
 
+  function blockActionInputFromGUI() {
+    state.waitActionRelease = true;
+    state.guiActionBlockedUntil = Math.max(state.guiActionBlockedUntil, nowMs() + 120);
+  }
+
+  function updateActionReleaseLock() {
+    if (!state.waitActionRelease && state.guiActionBlockedUntil <= 0) return;
+    const stillBlockedByTime = nowMs() < state.guiActionBlockedUntil;
+    const stillHeld = isActionDown() || isPointerSelectDown();
+    if (!stillBlockedByTime && !stillHeld) {
+      state.waitActionRelease = false;
+      state.guiActionBlockedUntil = 0;
+    }
+  }
+
+  function isActionInputBlocked() {
+    return state.waitActionRelease || nowMs() < state.guiActionBlockedUntil;
+  }
+
   function isToggleDown() {
     return !!(Input && Input.down && Input.down(INPUT_ACTIONS.TOGGLE));
+  }
+
+  function isActionDown() {
+    return !!(Input && Input.down && Input.down(INPUT_ACTIONS.ACTION));
+  }
+
+  function isPointerSelectDown() {
+    return !!(Input && Input.down && Input.down(INPUT_ACTIONS.POINTER_SELECT));
   }
 
   function pressedAction(actionName) {
@@ -801,6 +882,29 @@ function createInventoryCore() {
       element = element.parentElement;
     }
     return -1;
+  }
+
+  function getHoveredActionIndex() {
+    const hovered = getHoveredWidgetName();
+    if (hovered === UI.actionUse) return 0;
+    if (hovered === UI.actionDrop) return 1;
+    if (hovered === UI.actionCancel) return 2;
+    return -1;
+  }
+
+  function getHoveredWidgetName() {
+    if (typeof document === "undefined" || !document.elementFromPoint) return "";
+
+    const point = getMouseClientPoint();
+    if (!point) return "";
+
+    let element = document.elementFromPoint(point.x, point.y);
+    while (element) {
+      const widgetId = String((element.dataset && element.dataset.widgetId) || "");
+      if (widgetId) return widgetId;
+      element = element.parentElement;
+    }
+    return "";
   }
 
   function getMouseClientPoint() {
@@ -925,6 +1029,8 @@ function createInventoryCore() {
     addItem,
     removeItem,
     useSelectedItem,
+    consumeSelectedItem: removeOneFromSelectedStack,
+    dropSelectedItem,
     assignSelectedToHotkey,
     getSelectedItem,
     data,

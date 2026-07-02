@@ -7,6 +7,10 @@
       "enabled": true
     },
     {
+      "path": "scripts/rpgInventoryActions.js",
+      "enabled": true
+    },
+    {
       "path": "scripts/inventoryCore.js",
       "enabled": true
     },
@@ -95,7 +99,7 @@
           "value": " "
         },
         {
-          "type": "mouse",
+          "type": "gamepad-button",
           "value": "0"
         }
       ]
@@ -106,6 +110,10 @@
         {
           "type": "key",
           "value": "escape"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "1"
         }
       ]
     },
@@ -154,6 +162,10 @@
         {
           "type": "key",
           "value": "c"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "3"
         }
       ]
     },
@@ -167,6 +179,10 @@
         {
           "type": "key",
           "value": "w"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "12"
         }
       ]
     },
@@ -180,6 +196,10 @@
         {
           "type": "key",
           "value": "s"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "13"
         }
       ]
     },
@@ -193,6 +213,10 @@
         {
           "type": "key",
           "value": "a"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "14"
         }
       ]
     },
@@ -206,6 +230,10 @@
         {
           "type": "key",
           "value": "d"
+        },
+        {
+          "type": "gamepad-button",
+          "value": "15"
         }
       ]
     },

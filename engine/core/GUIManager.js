@@ -5050,13 +5050,20 @@ export class GUIManager {
         const layoutWidth = layoutSpace.layoutWidth;
         const layoutHeight = layoutSpace.layoutHeight;
 
-        const interfaces = [...(this.asset?.interfaces || [])].sort((a, b) => a.layer - b.layer);
-        interfaces.forEach((guiInterface) => {
+        const interfaces = [...(this.asset?.interfaces || [])].sort((a, b) => {
+            const aLayer = Number.isFinite(Number(a?.layer)) ? Number(a.layer) : 0;
+            const bLayer = Number.isFinite(Number(b?.layer)) ? Number(b.layer) : 0;
+            if (aLayer !== bLayer) return aLayer - bLayer;
+            return String(a?.id || '').localeCompare(String(b?.id || ''));
+        });
+        interfaces.forEach((guiInterface, layerIndex) => {
             if (!guiInterface.visible) return;
 
             const layer = createElement('div', {
                 position: 'absolute',
                 inset: '0',
+                zIndex: String(layerIndex),
+                isolation: 'isolate',
                 // Let clicks pass through empty interface space; widgets handle interaction.
                 pointerEvents: 'none'
             });
