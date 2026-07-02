@@ -7,6 +7,10 @@
       "enabled": true
     },
     {
+      "path": "scripts/inventoryCore.js",
+      "enabled": true
+    },
+    {
       "path": "scripts/main.js",
       "enabled": true
     }
@@ -137,6 +141,98 @@
         {
           "type": "mouse",
           "value": "0"
+        }
+      ]
+    },
+    {
+      "name": "rpg_inventory",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "i"
+        },
+        {
+          "type": "key",
+          "value": "c"
+        }
+      ]
+    },
+    {
+      "name": "rpg_inventory_up",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowup"
+        },
+        {
+          "type": "key",
+          "value": "w"
+        }
+      ]
+    },
+    {
+      "name": "rpg_inventory_down",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowdown"
+        },
+        {
+          "type": "key",
+          "value": "s"
+        }
+      ]
+    },
+    {
+      "name": "rpg_inventory_left",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowleft"
+        },
+        {
+          "type": "key",
+          "value": "a"
+        }
+      ]
+    },
+    {
+      "name": "rpg_inventory_right",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "arrowright"
+        },
+        {
+          "type": "key",
+          "value": "d"
+        }
+      ]
+    },
+    {
+      "name": "rpg_hotkey_1",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "name": "rpg_hotkey_2",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "2"
+        }
+      ]
+    },
+    {
+      "name": "rpg_hotkey_3",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "3"
         }
       ]
     }

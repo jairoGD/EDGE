@@ -15,7 +15,17 @@ const GRID_LAYOUT_START_CORNERS = new Set(['top-left', 'top-right', 'bottom-left
 const GRID_LAYOUT_CHILD_SIZING = new Set(['stretch', 'contain', 'none']);
 const PANEL_SCROLLBAR_SIDES = new Set(['none', 'right', 'left', 'up', 'down']);
 const TEXT_LAYOUT_MODES = new Set(['horizontal', 'vertical-rl', 'vertical-lr']);
-const TEXT_ALIGN_MODES = new Set(['left', 'center', 'right']);
+const TEXT_ALIGN_MODES = new Set([
+    'left',
+    'center',
+    'right',
+    'top-left',
+    'top-center',
+    'top-right',
+    'bottom-left',
+    'bottom-center',
+    'bottom-right'
+]);
 const PROGRESS_BAR_FILL_MODES = new Set(['linear', 'circular']);
 const PROGRESS_BAR_DIRECTIONS = new Set(['clockwise', 'counter-clockwise']);
 const COLOR_TEXTURE_BLEND_MODES = new Set([
@@ -750,10 +760,14 @@ function normalizeTextAlign(value, fallback = 'left') {
     const fallbackValue = TEXT_ALIGN_MODES.has(String(fallback || '').trim().toLowerCase())
         ? String(fallback).trim().toLowerCase()
         : 'left';
-    const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    let raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
     if (!raw) return fallbackValue;
+    raw = raw.replace(/[\s_]+/g, '-');
     if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
     if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
+    if (raw === 'down-left') return 'bottom-left';
+    if (raw === 'down-center') return 'bottom-center';
+    if (raw === 'down-right') return 'bottom-right';
     return TEXT_ALIGN_MODES.has(raw) ? raw : fallbackValue;
 }
 
@@ -1365,7 +1379,7 @@ function getWidgetDefaults(type) {
         return {
             width: 180,
             height: 48,
-            text: 'Button',
+            text: '',
             color: '#ffffff',
             backgroundColor: '#3b82f6',
             borderColor: '#8db8ff',

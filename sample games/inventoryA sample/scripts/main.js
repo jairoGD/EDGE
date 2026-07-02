@@ -69,6 +69,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       return true;
     }
 
+    const inventory = getInventoryCore();
+    if (inventory && inventory.onGUIClick(guiEvent)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -82,6 +87,14 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (payload.message === "rpg.closeDialog") {
       return closeDialog();
+    }
+
+    if (payload.message === "rpg.openInventory") {
+      return openInventory();
+    }
+
+    if (payload.message === "rpg.closeInventory") {
+      return closeInventory();
     }
 
     return false;
@@ -117,6 +130,20 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (dialog.isSelfUpdating && dialog.isSelfUpdating()) return;
     dialog.update();
+  }
+
+  function state_inventory() {
+    setGameplayLocks(true);
+    if (doOnce(String(Math.random()))){EDGE.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+
+    const inventory = getInventoryCore();
+    if (!inventory || !inventory.isActive()) {
+      setState(STATES.GAMEPLAY);
+      return;
+    }
+
+    if (inventory.isSelfUpdating && inventory.isSelfUpdating()) return;
+    inventory.update();
   }
 
   registerStateHandlers();
@@ -192,6 +219,23 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return true;
   }
 
+  function openInventory() {
+    const inventory = getInventoryCore();
+    if (!inventory || typeof inventory.open !== "function") return false;
+    return inventory.open();
+  }
+
+  function closeInventory() {
+    const inventory = getInventoryCore();
+    if (inventory && typeof inventory.close === "function") {
+      inventory.close();
+    } else {
+      setState(STATES.GAMEPLAY);
+    }
+
+    return true;
+  }
+
   function canOpenInterface() {
     return data.state === STATES.GAMEPLAY;
   }
@@ -213,10 +257,19 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     if (dialog) {
       dialog.ensureUI();
     }
+
+    const inventory = getInventoryCore();
+    if (inventory) {
+      inventory.ensureUI();
+    }
   }
 
   function getDialogCore() {
     return RPG_ROOT.DialogCore || null;
+  }
+
+  function getInventoryCore() {
+    return RPG_ROOT.Inventory || null;
   }
 
   function setGameplayLocks(interfaceOpen) {
@@ -301,6 +354,8 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     openDialog,
     closeDialog,
+    openInventory,
+    closeInventory,
 
     canOpenInterface,
     isGameplayMode

@@ -3,42 +3,70 @@
     "id": 1,
     "name": "Apple",
     "icon": "textures/itemIcons/apple.png",
-    "description": "Sample Apple pickup used by the node-based inventory demo."
+    "description": "A simple fruit. Restores a small amount of health.",
+    "type": "food",
+    "stackable": true,
+    "consumable": true,
+    "maxStack": 99
   },
   {
     "id": 2,
     "name": "Potion",
     "icon": "textures/itemIcons/potion.png",
-    "description": "Sample Potion pickup used by the node-based inventory demo."
+    "description": "A red potion. Restores health when used.",
+    "type": "food",
+    "stackable": true,
+    "consumable": true,
+    "maxStack": 99
   },
   {
     "id": 3,
     "name": "Sword",
     "icon": "textures/itemIcons/sword.png",
-    "description": "Sample Sword pickup used by the node-based inventory demo."
+    "description": "A balanced one-handed sword.",
+    "type": "WEAPON",
+    "stackable": false,
+    "consumable": false,
+    "maxStack": 1
   },
   {
     "id": 4,
     "name": "Shield",
     "icon": "textures/itemIcons/shield.png",
-    "description": "Sample Shield pickup used by the node-based inventory demo."
+    "description": "A basic shield used in the off hand.",
+    "type": "Off-HAND",
+    "stackable": false,
+    "consumable": false,
+    "maxStack": 1
   },
   {
     "id": 5,
     "name": "Helmet",
     "icon": "textures/itemIcons/helmet.png",
-    "description": "Sample Helmet pickup used by the node-based inventory demo."
+    "description": "Light head protection.",
+    "type": "HEAD",
+    "stackable": false,
+    "consumable": false,
+    "maxStack": 1
   },
   {
     "id": 6,
     "name": "Meat",
     "icon": "textures/itemIcons/meat.png",
-    "description": "Sample Meat pickup used by the node-based inventory demo."
+    "description": "Food that can be assigned to a shortcut.",
+    "type": "food",
+    "stackable": true,
+    "consumable": true,
+    "maxStack": 99
   },
   {
     "id": 7,
     "name": "Grimoire",
     "icon": "textures/itemIcons/grimoire.png",
-    "description": "Sample Grimoire pickup used by the node-based inventory demo."
+    "description": "A mysterious book. For now it only demonstrates item info.",
+    "type": "book",
+    "stackable": false,
+    "consumable": false,
+    "maxStack": 1
   }
 ]

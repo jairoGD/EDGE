@@ -2081,14 +2081,29 @@ export class GUIManager {
     }
 
     normalizeWidgetTextAlign(value, fallback = 'left') {
-        const safeFallback = ['left', 'center', 'right'].includes(String(fallback || '').trim().toLowerCase())
-            ? String(fallback).trim().toLowerCase()
+        const alignModes = new Set([
+            'left',
+            'center',
+            'right',
+            'top-left',
+            'top-center',
+            'top-right',
+            'bottom-left',
+            'bottom-center',
+            'bottom-right'
+        ]);
+        const fallbackRaw = String(fallback || '').trim().toLowerCase().replace(/[\s_]+/g, '-');
+        const safeFallback = alignModes.has(fallbackRaw)
+            ? fallbackRaw
             : 'left';
-        const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        let raw = typeof value === 'string' ? value.trim().toLowerCase().replace(/[\s_]+/g, '-') : '';
         if (!raw) return safeFallback;
         if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
         if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
-        return ['left', 'center', 'right'].includes(raw) ? raw : safeFallback;
+        if (raw === 'down-left') return 'bottom-left';
+        if (raw === 'down-center') return 'bottom-center';
+        if (raw === 'down-right') return 'bottom-right';
+        return alignModes.has(raw) ? raw : safeFallback;
     }
 
     resolveWidgetTextAlign(widget, fallback = 'left') {
@@ -2096,9 +2111,24 @@ export class GUIManager {
     }
 
     resolveWidgetTextJustify(textAlign = 'left') {
-        if (textAlign === 'center') return 'center';
-        if (textAlign === 'right') return 'flex-end';
+        const normalized = this.normalizeWidgetTextAlign(textAlign, 'left');
+        if (normalized === 'center' || normalized.endsWith('-center')) return 'center';
+        if (normalized === 'right' || normalized.endsWith('-right')) return 'flex-end';
         return 'flex-start';
+    }
+
+    resolveWidgetTextAlignItems(textAlign = 'left') {
+        const normalized = this.normalizeWidgetTextAlign(textAlign, 'left');
+        if (normalized.startsWith('top-')) return 'flex-start';
+        if (normalized.startsWith('bottom-')) return 'flex-end';
+        return 'center';
+    }
+
+    resolveWidgetTextHorizontalAlign(textAlign = 'left') {
+        const normalized = this.normalizeWidgetTextAlign(textAlign, 'left');
+        if (normalized === 'center' || normalized.endsWith('-center')) return 'center';
+        if (normalized === 'right' || normalized.endsWith('-right')) return 'right';
+        return 'left';
     }
 
     applyTypographyToElement(element, widget, fontSize, fontWeight) {
@@ -2127,7 +2157,7 @@ export class GUIManager {
             element.style.textOrientation = 'mixed';
         }
 
-        element.style.textAlign = this.resolveWidgetTextAlign(widget, 'left');
+        element.style.textAlign = this.resolveWidgetTextHorizontalAlign(this.resolveWidgetTextAlign(widget, 'left'));
     }
 
     resolveWidgetTextEffects(widget) {
@@ -2596,6 +2626,11 @@ export class GUIManager {
         const metrics = this.getPanelScrollbarDragMetrics(record);
         const enabled = !!record?.widget?.enabled;
         const visuals = this.resolvePanelScrollbarVisualStyle(record.widget);
+        if (!metrics) {
+            root.style.display = 'none';
+            root.style.pointerEvents = 'none';
+            return;
+        }
         const showScrollbar = !!(metrics && metrics.behavior.enabled && metrics.maxScroll > 0);
 
         root.style.display = showScrollbar ? 'flex' : 'none';
@@ -3331,7 +3366,7 @@ export class GUIManager {
         contentElement.style.justifyContent = 'center';
         contentElement.style.cursor = 'none';
         applyElementTextColor(contentElement, normalVisual.color);
-        contentElement.textContent = widget.text || 'Button';
+        contentElement.textContent = widget.text == null ? 'Button' : String(widget.text);
         this.applyColorLayerBackground(contentElement, widget, `buttonStates.${stateKey}.backgroundColor`, backgroundColor);
         contentElement.style.border = normalVisual.borderWidth > 0 ? `${normalVisual.borderWidth}px solid ${normalVisual.borderColor}` : 'none';
         contentElement.style.borderRadius = `${normalVisual.radius}px`;
@@ -5780,10 +5815,10 @@ export class GUIManager {
         this.animatedSpriteWidgetRecords.delete(record);
         this.animatedDefaultButtonScaleRecords.delete(record);
         contentElement.style.display = 'flex';
-        contentElement.style.alignItems = 'center';
         const widgetTextAlign = this.resolveWidgetTextAlign(widget, 'left');
+        contentElement.style.alignItems = this.resolveWidgetTextAlignItems(widgetTextAlign);
         contentElement.style.justifyContent = this.resolveWidgetTextJustify(widgetTextAlign);
-        contentElement.style.textAlign = widgetTextAlign;
+        contentElement.style.textAlign = this.resolveWidgetTextHorizontalAlign(widgetTextAlign);
         contentElement.style.padding = '4px 6px';
         this.applyColorLayerBackground(
             contentElement,
@@ -5795,7 +5830,7 @@ export class GUIManager {
         contentElement.style.transformOrigin = 'center center';
         contentElement.style.transition = 'none';
         contentElement.style.transform = 'scale(1)';
-        contentElement.textContent = widget.text || 'Label';
+        contentElement.textContent = widget.text == null ? 'Label' : String(widget.text);
             if (widget.type === 'label') {
                 this.applyTextEffectsToElement(contentElement, widget);
             }

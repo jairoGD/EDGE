@@ -1,4 +1,4 @@
-# Template RPG da EDGE
+﻿# Template RPG da EDGE
 
 Documentação prática do template RPG usado no projeto `inventoryA sample`.
 
@@ -708,7 +708,205 @@ Assim os dados do diálogo ficam separados da lógica JavaScript.
 
 ---
 
-## 11. Resumo mental do fluxo
+## 11. Sistema de inventário
+
+O template agora também possui um inventário modular controlado por:
+
+```text
+scripts/inventoryCore.js
+```
+
+Esse script funciona como `globalScript`, então fica ativo o tempo inteiro, mesmo quando a cena muda.
+
+Responsabilidades principais:
+
+- abrir e fechar a interface de inventário;
+- carregar itens do banco `others/itemDB.db`;
+- controlar seleção com teclado e mouse;
+- mostrar ícone, quantidade, nome, descrição e gold;
+- abrir menu de ação do item com Use, Drop e Cancel;
+- usar/equipar item selecionado;
+- dropar item selecionado para a dropList;
+- configurar atalhos rápidos `1`, `2` e `3` para itens consumíveis;
+- avisar o `Main` para trocar entre `GAMEPLAY` e `INVENTORY`.
+
+### Interface do inventário
+
+A interface foi criada no GUI Editor com o nome:
+
+```text
+interface_rpg_inventory
+```
+
+O menu de ações (`Use`, `Drop`, `Cancel`) fica em uma interface separada, em camada mais alta, para aparecer sempre por cima do inventário:
+
+```text
+interface_rpg_inventory_action
+```
+
+Widgets principais:
+
+```text
+inventory_root
+inventory_header
+inventory_body
+inventory_footer
+inventory_grid
+inventory_info_panel
+inventory_item_name
+inventory_item_description
+inventory_gold
+inventory_action_btn
+inventory_slot_0 ... inventory_slot_15
+inventory_slot_icon_0 ... inventory_slot_icon_15
+inventory_slot_amount_0 ... inventory_slot_amount_15
+inventory_hotkey_0 ... inventory_hotkey_2
+inventory_hotkey_icon_0 ... inventory_hotkey_icon_2
+inventory_hotkey_amount_0 ... inventory_hotkey_amount_2
+```
+
+Se renomear esses widgets no GUI Editor, atualize a constante `UI` dentro de `scripts/inventoryCore.js`.
+
+### Inputs do inventário
+
+Os inputs ficam no Input Mapping do projeto:
+
+```text
+rpg_inventory       -> abre/fecha inventário
+rpg_interact        -> usa/equipa item selecionado
+rpg_cancel          -> fecha inventário
+rpg_inventory_up    -> move seleção para cima
+rpg_inventory_down  -> move seleção para baixo
+rpg_inventory_left  -> move seleção para esquerda
+rpg_inventory_right -> move seleção para direita
+rpg_hotkey_1        -> no inventário configura atalho 1; no gameplay usa atalho 1
+rpg_hotkey_2        -> no inventário configura atalho 2; no gameplay usa atalho 2
+rpg_hotkey_3        -> no inventário configura atalho 3; no gameplay usa atalho 3
+```
+
+Por padrão:
+
+```text
+I / C        abre o inventário
+WASD/Setas   movem a seleção
+E / Enter    abre/confirma o menu de ação
+Esc          fecha o menu ou o inventário
+1 / 2 / 3    configuram atalhos
+Mouse        seleciona slots e botões
+Clique no item abre Use / Drop / Cancel
+```
+
+### Banco de itens
+
+O inventário lê o banco:
+
+```text
+others/itemDB.db
+```
+
+Formato recomendado de item:
+
+```json
+{
+  "id": 1,
+  "name": "Potion",
+  "icon": "textures/itemIcons/potion.png",
+  "description": "Restores health when used.",
+  "type": "food",
+  "stackable": true,
+  "consumable": true,
+  "maxStack": 99
+}
+```
+
+Campos importantes:
+
+- `id`: identificador único do item.
+- `name`: nome mostrado no inventário.
+- `icon`: textura usada no slot.
+- `description`: texto mostrado no painel de informação.
+- `type`: categoria do item.
+- `stackable`: define se o item empilha.
+- `consumable`: define se pode ser usado/consumido.
+- `maxStack`: quantidade máxima na pilha.
+
+Tipos de equipamento reconhecidos pelo comportamento padrão:
+
+```text
+HEAD
+FACE
+BODY
+FEET
+WEAPON
+Off-HAND
+ACCESSORY1
+ACCESSORY2
+```
+
+Itens `food` ou `consumable: true` podem ser colocados nos atalhos `1`, `2` e `3`.
+
+### API rápida do inventário
+
+Você pode usar pelo script:
+
+```js
+RPG_ROOT.Inventory.open();
+RPG_ROOT.Inventory.close();
+RPG_ROOT.Inventory.addItem(2, 1);
+RPG_ROOT.Inventory.removeItem(2, 1);
+RPG_ROOT.Inventory.getSelectedItem();
+RPG_ROOT.Inventory.useSelectedItem();
+```
+
+Exemplo para adicionar item:
+
+```js
+RPG_ROOT.Inventory.addItem(2, 3); // adiciona 3 potions
+```
+
+### Integração com o Main
+
+O `main.js` possui o estado:
+
+```js
+function state_inventory() {
+  // bloqueia gameplay enquanto o inventário está aberto
+}
+```
+
+Quando o inventário abre, o `Main` muda para:
+
+```text
+INVENTORY
+```
+
+Quando fecha, volta para:
+
+```text
+GAMEPLAY
+```
+
+Isso impede controlar o player enquanto o inventário está aberto.
+
+### Checklist rápido do inventário
+
+```text
+[ ] Conferir se scripts/inventoryCore.js está nos globalScripts
+[ ] Conferir se interface_rpg_inventory existe no GUI Editor
+[ ] Conferir se itemDB.db tem itens válidos
+[ ] Conferir se os ícones existem em textures/itemIcons/
+[ ] Conferir se rpg_inventory existe no Input Mapping
+[ ] Apertar I ou C durante o jogo para abrir
+[ ] Navegar com WASD ou setas
+[ ] Clicar em um item ou apertar E/Enter para abrir Use/Drop/Cancel
+[ ] Escolher Use para usar/equipar
+[ ] Escolher Drop para remover o item e enviar para dropList
+[ ] Usar 1/2/3 no inventário para configurar atalho de consumível
+[ ] Usar 1/2/3 no gameplay para consumir o item do atalho
+```
+---
+
+## 12. Resumo mental do fluxo
 
 ```text
 Player perto do NPC
@@ -725,4 +923,7 @@ Player perto do NPC
 ```
 
 Essa é a ideia central do template.
+
+
+
 

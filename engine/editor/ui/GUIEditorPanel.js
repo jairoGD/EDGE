@@ -165,10 +165,52 @@ const TEXT_LAYOUT_OPTIONS = [
     { value: 'vertical-lr', label: 'Vertical (Left-to-Right)' }
 ];
 const LABEL_TEXT_ALIGN_OPTIONS = [
-    { value: 'left', label: 'Left-to-Right' },
+    { value: 'left', label: 'Left' },
     { value: 'center', label: 'Center' },
-    { value: 'right', label: 'Right-to-Left' }
+    { value: 'right', label: 'Right' },
+    { value: 'top-left', label: 'Top Left' },
+    { value: 'top-center', label: 'Top Center' },
+    { value: 'top-right', label: 'Top Right' },
+    { value: 'bottom-left', label: 'Bottom Left' },
+    { value: 'bottom-center', label: 'Bottom Center' },
+    { value: 'bottom-right', label: 'Bottom Right' }
 ];
+
+function normalizeLabelTextAlignOption(value, fallback = 'left') {
+    const allowed = new Set(LABEL_TEXT_ALIGN_OPTIONS.map((option) => option.value));
+    const fallbackValue = allowed.has(String(fallback || '').trim().toLowerCase())
+        ? String(fallback).trim().toLowerCase()
+        : 'left';
+    let raw = typeof value === 'string' ? value.trim().toLowerCase().replace(/[\s_]+/g, '-') : '';
+    if (!raw) return fallbackValue;
+    if (raw === 'ltr' || raw === 'left-to-right' || raw === 'start') return 'left';
+    if (raw === 'rtl' || raw === 'right-to-left' || raw === 'end') return 'right';
+    if (raw === 'down-left') return 'bottom-left';
+    if (raw === 'down-center') return 'bottom-center';
+    if (raw === 'down-right') return 'bottom-right';
+    return allowed.has(raw) ? raw : fallbackValue;
+}
+
+function getLabelTextAlignItems(value) {
+    const align = normalizeLabelTextAlignOption(value);
+    if (align.startsWith('top-')) return 'flex-start';
+    if (align.startsWith('bottom-')) return 'flex-end';
+    return 'center';
+}
+
+function getLabelTextJustify(value) {
+    const align = normalizeLabelTextAlignOption(value);
+    if (align === 'center' || align.endsWith('-center')) return 'center';
+    if (align === 'right' || align.endsWith('-right')) return 'flex-end';
+    return 'flex-start';
+}
+
+function getLabelTextHorizontalAlign(value) {
+    const align = normalizeLabelTextAlignOption(value);
+    if (align === 'center' || align.endsWith('-center')) return 'center';
+    if (align === 'right' || align.endsWith('-right')) return 'right';
+    return 'left';
+}
 const DEFAULT_GUI_SNAP_SETTINGS = Object.freeze({
     showGrid: true,
     snapToGrid: false,
@@ -4622,15 +4664,14 @@ class GUIEditorPanelController {
         }
 
         wrapper.style.display = 'flex';
-        wrapper.style.alignItems = 'center';
-        const labelTextAlign = (typeof widget.textAlign === 'string' ? widget.textAlign.trim().toLowerCase() : '');
-        const resolvedLabelTextAlign = (labelTextAlign === 'center' || labelTextAlign === 'right') ? labelTextAlign : 'left';
-        wrapper.style.justifyContent = resolvedLabelTextAlign === 'center' ? 'center' : (resolvedLabelTextAlign === 'right' ? 'flex-end' : 'flex-start');
-        wrapper.style.textAlign = resolvedLabelTextAlign;
+        const labelTextAlign = normalizeLabelTextAlignOption(widget.textAlign, 'left');
+        wrapper.style.alignItems = getLabelTextAlignItems(labelTextAlign);
+        wrapper.style.justifyContent = getLabelTextJustify(labelTextAlign);
+        wrapper.style.textAlign = getLabelTextHorizontalAlign(labelTextAlign);
         wrapper.style.padding = '4px 6px';
         applyPreviewTextColor(wrapper, widget.color);
         this.applyWidgetTypographyPreview(wrapper, widget, widget.fontSize, widget.fontWeight);
-        wrapper.textContent = widget.text || 'Label';
+        wrapper.textContent = widget.text == null ? (widget.type === 'label' ? 'Label' : '') : String(widget.text);
         this.applyColorLayerBackground(
             wrapper,
             widget,
@@ -5752,12 +5793,10 @@ class GUIEditorPanelController {
                     this.renderStage();
                 }));
 
-                const liveTextAlign = (typeof widget.textAlign === 'string' ? widget.textAlign.trim().toLowerCase() : 'left');
-                const currentTextAlign = (liveTextAlign === 'center' || liveTextAlign === 'right') ? liveTextAlign : 'left';
+                const currentTextAlign = normalizeLabelTextAlignOption(widget.textAlign, 'left');
                 typographyBody.appendChild(this.createSelectField('Text Align', currentTextAlign, LABEL_TEXT_ALIGN_OPTIONS, (value) => {
                     this.recordEditorMutation('GUI: Change Label Text Align', () => {
-                        const normalized = String(value || '').trim().toLowerCase();
-                        const nextAlign = (normalized === 'center' || normalized === 'right') ? normalized : 'left';
+                        const nextAlign = normalizeLabelTextAlignOption(value, 'left');
                         this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { textAlign: nextAlign });
                     });
                     this.renderStage();
