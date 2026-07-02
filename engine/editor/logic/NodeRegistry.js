@@ -2,12 +2,14 @@ export class NodeRegistry {
     constructor(logicSystem) {
         this.logicSystem = logicSystem;
         const DEFAULT_EVENT_NODE_COLOR = '#ff9600';
+        const DEFAULT_LOGIC_NODE_BLUE = '#1f5f8b';
+        const DEFAULT_LOGIC_NODE_GREEN = '#1f7a3f';
         this.configs = {
             'EDGE-start': {
                 type: 'EDGE-start',
                 title: 'START',
                 category: 'Events',
-                color: '#2ecc71',
+                color: DEFAULT_LOGIC_NODE_GREEN,
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
                 ]
@@ -78,7 +80,7 @@ export class NodeRegistry {
                 type: 'EDGE-apply-movement',
                 title: 'TRANSLATE',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 warning: 'For physics movement, use Apply Velocity.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
@@ -94,7 +96,7 @@ export class NodeRegistry {
                 type: 'EDGE-move-to',
                 title: 'MOVE TO',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'Object that should move to the target location' },
@@ -126,7 +128,7 @@ export class NodeRegistry {
                 type: 'EDGE-set-position',
                 title: 'SET POSITION',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'Object whose local position will be updated.' },
@@ -204,7 +206,7 @@ export class NodeRegistry {
                 type: 'EDGE-set-scale',
                 title: 'SET SCALE',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'Object whose local scale will be updated.' },
@@ -243,7 +245,7 @@ export class NodeRegistry {
                 type: 'EDGE-animation-curve',
                 title: 'ANIMATION CURVE',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 width: 250,
                 description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time.',
                 inputs: [
@@ -1067,7 +1069,7 @@ export class NodeRegistry {
                 type: 'EDGE-is-ground',
                 title: 'IS GROUND',
                 category: 'Character',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'target', label: 'Object', type: 'object', description: 'The object to check if grounded' },
                     { id: 'distance', label: 'Distance', type: 'float', inline: true, defaultValue: 0.1, min: 0, step: 0.01, description: 'Extra downward check distance from collider base' }
@@ -1080,7 +1082,7 @@ export class NodeRegistry {
                 type: 'EDGE-is-moving',
                 title: 'IS MOVING',
                 category: 'Character',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'target', label: 'Object', type: 'object', description: 'Object to check movement state.' }
                 ],
@@ -1115,7 +1117,7 @@ export class NodeRegistry {
                 type: 'EDGE-motion-sensor',
                 title: 'MOTION SENSOR',
                 category: 'Scene',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 warning: 'Returns true if it is moving in one or more directions.',
                 inputs: [
                     { id: 'target', label: 'Object', type: 'object' },
@@ -4503,7 +4505,7 @@ export class NodeRegistry {
                 type: 'EDGE-set-velocity',
                 title: 'SET VELOCITY',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to move' },
@@ -4518,7 +4520,7 @@ export class NodeRegistry {
                 type: 'EDGE-set-angular-velocity',
                 title: 'SET ANGULAR VELOCITY',
                 category: 'Transform',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'targetName', label: 'Object', type: 'object', description: 'The physics object to rotate' },
@@ -4533,7 +4535,7 @@ export class NodeRegistry {
                 type: 'EDGE-jump',
                 title: 'JUMP',
                 category: 'Character',
-                color: '#3498db',
+                color: DEFAULT_LOGIC_NODE_BLUE,
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Object', type: 'object', description: 'The physics object to jump' },

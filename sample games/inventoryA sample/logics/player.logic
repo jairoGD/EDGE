@@ -1,58 +1,32 @@
 {
+    "globalState": {
+        "id": "__global_main__",
+        "name": "Main",
+        "color": "#1f7a3f",
+        "nodes": [
+            {
+                "id": "node_8sdtmv7vj",
+                "type": "EDGE-start",
+                "x": 50,
+                "y": 50,
+                "data": {}
+            },
+            {
+                "id": "node_9my1cwjux",
+                "type": "EDGE-update",
+                "x": 50,
+                "y": 150,
+                "data": {}
+            }
+        ],
+        "links": [],
+        "comment": ""
+    },
     "states": [
         {
-            "id": "state_7nt6x6oly",
-            "name": "wait",
-            "color": "#3498db",
-            "nodes": [
-                {
-                    "id": "node_p8yubxysp",
-                    "type": "EDGE-start",
-                    "x": 50,
-                    "y": 50,
-                    "data": {}
-                },
-                {
-                    "id": "node_c3nphf92s",
-                    "type": "EDGE-update",
-                    "x": 50,
-                    "y": 150,
-                    "data": {}
-                },
-                {
-                    "id": "node_40hv0wzl4",
-                    "type": "EDGE-receive-message",
-                    "x": 53.36151249681399,
-                    "y": 257.2808305983565,
-                    "data": {
-                        "messageName": "unlockPlayer"
-                    }
-                },
-                {
-                    "id": "node_be2m6jc1b",
-                    "type": "EDGE-set-state",
-                    "x": 312.03768194207237,
-                    "y": 255.2031103618484,
-                    "data": {
-                        "state": "Main"
-                    }
-                }
-            ],
-            "links": [
-                {
-                    "id": "link_z5a5r1bmx",
-                    "sNode": "node_40hv0wzl4",
-                    "sPort": "execOut",
-                    "tNode": "node_be2m6jc1b",
-                    "tPort": "execIn"
-                }
-            ],
-            "comment": ""
-        },
-        {
             "id": "state_1780402452895",
-            "name": "Main",
-            "color": "#3498db",
+            "name": "main",
+            "color": "#1f5f8b",
             "nodes": [
                 {
                     "id": "node_ufssje1y6",
@@ -344,16 +318,6 @@
                     }
                 },
                 {
-                    "id": "node_cjb19jubq",
-                    "type": "EDGE-reroute",
-                    "x": 912.8848710192237,
-                    "y": 109.26538258128716,
-                    "data": {
-                        "_rerouteMode": "exec",
-                        "_frameParentId": "node_hyt5gpc6v"
-                    }
-                },
-                {
                     "id": "node_pyd262xk8",
                     "type": "EDGE-const-string",
                     "x": -1626.4828617300177,
@@ -527,25 +491,11 @@
                     "tPort": "execIn"
                 },
                 {
-                    "id": "link_3o9zplwub",
-                    "sNode": "node_cjb19jubq",
-                    "sPort": "out",
-                    "tNode": "node_e4kjyuas1",
-                    "tPort": "execIn"
-                },
-                {
                     "id": "link_ierx2ad7e",
                     "sNode": "node_mm6f7cefd",
                     "sPort": "output",
                     "tNode": "node_u8lxz8jsb",
                     "tPort": "boneName"
-                },
-                {
-                    "id": "link_v73aoevus",
-                    "sNode": "node_43jpee4zx",
-                    "sPort": "execOut",
-                    "tNode": "node_cjb19jubq",
-                    "tPort": "in"
                 },
                 {
                     "id": "link_hbccfixzz",
@@ -560,6 +510,62 @@
                     "sPort": "execOut",
                     "tNode": "node_5ddp68udl",
                     "tPort": "execIn"
+                },
+                {
+                    "id": "link_816xot78f",
+                    "sNode": "node_43jpee4zx",
+                    "sPort": "execOut",
+                    "tNode": "node_e4kjyuas1",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        },
+        {
+            "id": "state_7nt6x6oly",
+            "name": "wait",
+            "color": "#1f5f8b",
+            "nodes": [
+                {
+                    "id": "node_p8yubxysp",
+                    "type": "EDGE-start",
+                    "x": 50,
+                    "y": 50,
+                    "data": {}
+                },
+                {
+                    "id": "node_c3nphf92s",
+                    "type": "EDGE-update",
+                    "x": 48.35849593396179,
+                    "y": 177.90556912264924,
+                    "data": {}
+                },
+                {
+                    "id": "node_40hv0wzl4",
+                    "type": "EDGE-receive-message",
+                    "x": 62.36235317819103,
+                    "y": 324.26762053251684,
+                    "data": {
+                        "messageName": "unlockPlayer"
+                    }
+                },
+                {
+                    "id": "node_be2m6jc1b",
+                    "type": "EDGE-set-state",
+                    "x": 561.5462999798774,
+                    "y": 313.0872567392233,
+                    "data": {
+                        "state": "main"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_2kokgi73q",
+                    "sNode": "node_40hv0wzl4",
+                    "sPort": "execOut",
+                    "tNode": "node_be2m6jc1b",
+                    "tPort": "execIn"
                 }
             ],
             "comment": ""
@@ -568,8 +574,8 @@
     "activeStateId": "state_7nt6x6oly",
     "startupStateId": "state_1780402452895",
     "transform": {
-        "x": 341.8345517269014,
-        "y": -135.49434978845284,
-        "zoom": 0.9625935026562003
+        "x": -58.2923954243812,
+        "y": -76.55689211164287,
+        "zoom": 1.210000000000061
     }
 }

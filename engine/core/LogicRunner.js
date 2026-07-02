@@ -23,6 +23,9 @@ import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionServ
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
+const GLOBAL_STATE_ID = '__global_main__';
+const GLOBAL_STATE_NAME = 'Main';
+const GLOBAL_STATE_COLOR = '#1f7a3f';
 const GUI_NODE_TYPES = new Set([
     'EDGE-on-gui-click',
     'EDGE-get-gui-widget',
@@ -1610,10 +1613,46 @@ export class LogicRunner {
 
     _normalizeLogicShape(logicData) {
         let createdDefaultState = false;
-        if (!logicData.states) {
+        let normalizedGlobalState = false;
+        let normalizedStructure = false;
+        const hadGlobalState = !!(logicData.globalState && typeof logicData.globalState === 'object');
+        if (!logicData.globalState || typeof logicData.globalState !== 'object') {
+            logicData.globalState = {
+                id: GLOBAL_STATE_ID,
+                name: GLOBAL_STATE_NAME,
+                color: GLOBAL_STATE_COLOR,
+                nodes: [],
+                links: [],
+                comment: ''
+            };
+            normalizedGlobalState = true;
+        } else {
+            if (logicData.globalState.id !== GLOBAL_STATE_ID) {
+                logicData.globalState.id = GLOBAL_STATE_ID;
+                normalizedGlobalState = true;
+            }
+            if (logicData.globalState.name !== GLOBAL_STATE_NAME) {
+                logicData.globalState.name = GLOBAL_STATE_NAME;
+                normalizedGlobalState = true;
+            }
+            if (logicData.globalState.color !== GLOBAL_STATE_COLOR) {
+                logicData.globalState.color = GLOBAL_STATE_COLOR;
+                normalizedGlobalState = true;
+            }
+            if (!Array.isArray(logicData.globalState.nodes)) {
+                logicData.globalState.nodes = [];
+                normalizedGlobalState = true;
+            }
+            if (!Array.isArray(logicData.globalState.links)) {
+                logicData.globalState.links = [];
+                normalizedGlobalState = true;
+            }
+        }
+
+        if (!Array.isArray(logicData.states) || logicData.states.length === 0) {
             logicData.states = [{
                 id: 'default',
-                name: 'Main',
+                name: 'Idle',
                 nodes: logicData.nodes || [],
                 links: logicData.links || []
             }];
@@ -1621,8 +1660,15 @@ export class LogicRunner {
             createdDefaultState = true;
         }
 
-        let normalizedStructure = false;
-        logicData.states.forEach((state, stateIndex) => {
+        if (!hadGlobalState
+            && Array.isArray(logicData.states)
+            && logicData.states.length === 1
+            && String(logicData.states[0] && logicData.states[0].name || '').trim().toLowerCase() === 'main') {
+            logicData.states[0].name = 'Idle';
+            normalizedStructure = true;
+        }
+
+        const normalizeStateRecord = (state, stateIndex) => {
             if (!state || typeof state !== 'object') return;
 
             if (!state.id) {
@@ -1645,7 +1691,15 @@ export class LogicRunner {
                     normalizedStructure = true;
                 }
             });
+        };
 
+        normalizeStateRecord(logicData.globalState, -1);
+        logicData.globalState.id = GLOBAL_STATE_ID;
+        logicData.globalState.name = GLOBAL_STATE_NAME;
+        logicData.globalState.color = GLOBAL_STATE_COLOR;
+
+        const normalizeStateLinks = (state, stateIndex) => {
+            if (!state || !Array.isArray(state.links)) return;
             state.links = state.links
                 .map((link, linkIndex) => {
                     if (!link || typeof link !== 'object') return null;
@@ -1669,6 +1723,13 @@ export class LogicRunner {
                     return normalizedLink;
                 })
                 .filter(Boolean);
+        };
+
+        normalizeStateLinks(logicData.globalState, -1);
+
+        logicData.states.forEach((state, stateIndex) => {
+            normalizeStateRecord(state, stateIndex);
+            normalizeStateLinks(state, stateIndex);
         });
 
         if (!logicData.activeStateId || !logicData.states.some((state) => state && state.id === logicData.activeStateId)) {
@@ -1680,10 +1741,11 @@ export class LogicRunner {
             normalizedStructure = true;
         }
 
-        const normalizedLegacyTypes = this._normalizeLegacyNodePrefixes(logicData.states);
-        const normalizedLegacyPorts = this._normalizeLegacyNodePorts(logicData.states);
-        const sanitizedTransientNodeData = this._sanitizeTransientNodeData(logicData.states);
-        if (createdDefaultState || normalizedStructure || normalizedLegacyTypes || normalizedLegacyPorts || sanitizedTransientNodeData) {
+        const statesIncludingGlobal = [logicData.globalState, ...logicData.states];
+        const normalizedLegacyTypes = this._normalizeLegacyNodePrefixes(statesIncludingGlobal);
+        const normalizedLegacyPorts = this._normalizeLegacyNodePorts(statesIncludingGlobal);
+        const sanitizedTransientNodeData = this._sanitizeTransientNodeData(statesIncludingGlobal);
+        if (createdDefaultState || normalizedGlobalState || normalizedStructure || normalizedLegacyTypes || normalizedLegacyPorts || sanitizedTransientNodeData) {
             if (logicData[_cache] && logicData[_cache].source === logicData) {
                 delete logicData[_cache];
             }
@@ -2110,7 +2172,7 @@ export class LogicRunner {
         this._normalizeLogicShape(logicData);
 
         const stateIndices = new Map();
-        logicData.states.forEach(state => {
+        const indexState = (state) => {
             const nodes = state.nodes || [];
             const links = state.links || [];
 
@@ -2144,9 +2206,12 @@ export class LogicRunner {
             });
 
             stateIndices.set(state.id, { nodes: nodeMap, entryNodesByEvent, linksByTarget, linksBySource, links });
-        });
+        };
 
-        const index = { states: stateIndices, source: logicData };
+        indexState(logicData.globalState);
+        logicData.states.forEach(indexState);
+
+        const index = { states: stateIndices, globalStateId: GLOBAL_STATE_ID, source: logicData };
         logicData[_cache] = index;
         return index;
     }
@@ -4524,59 +4589,24 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
     }
 
-    execute(gameObject, logicData, eventType = 'update', context = null) {
-        if (!gameObject || !logicData) return;
-
-        let stateId;
-
-        // 1. Check if we have a script context with persistent state
-        if (context && context.script && context.script.state) {
-            stateId = context.script.state.activeStateId;
-        }
-
-        // 2. Fallback to runtime-only state tracking
-        if (!stateId) {
-            if (!gameObject._logicStates) gameObject._logicStates = new Map();
-            stateId = gameObject._logicStates.get(logicData);
-        }
-
-        // 3. Fallback to logic's default active state (or designated startup state)
-        if (!stateId) {
-            this._ensureIndex(logicData); // Ensure migration if needed
-            stateId = logicData.startupStateId || (logicData.states[0] ? logicData.states[0].id : null);
-        }
-
-        // Ensure it's stored for consistency
-        if (context && context.script && context.script.state) {
-            context.script.state.activeStateId = stateId;
-        } else {
-            if (!gameObject._logicStates) gameObject._logicStates = new Map();
-            gameObject._logicStates.set(logicData, stateId);
-        }
-
-        // Save current context for re-entrancy (e.g. state switch triggers another execute)
-        const prevGo = this.gameObject;
-        const prevCtx = this.context;
-        this._logicExecutionSerial = (Number(this._logicExecutionSerial) || 0) + 1;
-        const executionSerial = this._logicExecutionSerial;
-        const rawExecutionFrame = Number(this.engine && this.engine._animationIntentFrame);
-        let executionFrame = (Number.isFinite(rawExecutionFrame) && rawExecutionFrame > 0)
-            ? Math.floor(rawExecutionFrame)
-            : 0;
-        if (executionFrame <= 0) {
-            this._logicFrameSerialFallback = (Number(this._logicFrameSerialFallback) || 0) + 1;
-            executionFrame = this._logicFrameSerialFallback;
-        }
-        this.gameObject = gameObject;
-        this.context = { ...context, logicData, eventType, executionSerial, executionFrame };
-
+    _executeStateIndex(gameObject, logicData, eventType, context, stateId, options = {}) {
         const mainIndex = this._ensureIndex(logicData);
         const index = mainIndex.states.get(stateId);
-        if (!index) {
-            this.gameObject = prevGo;
-            this.context = prevCtx;
-            return;
-        }
+        if (!index) return false;
+
+        const executionSerial = Number(options.executionSerial) || 0;
+        const executionFrame = Number(options.executionFrame) || 0;
+        const suppressMissingEntryWarn = options.suppressMissingEntryWarn === true;
+
+        this.context = {
+            ...context,
+            logicData,
+            eventType,
+            executionSerial,
+            executionFrame,
+            activeLogicStateId: stateId,
+            isGlobalState: stateId === GLOBAL_STATE_ID
+        };
 
         this._refreshGetObjectDiagnostics(
             index,
@@ -4602,11 +4632,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     logicData,
                     eventType,
                     executionSerial,
-                    executionFrame
+                    executionFrame,
+                    activeLogicStateId: stateId,
+                    isGlobalState: stateId === GLOBAL_STATE_ID
                 });
-                this.gameObject = prevGo;
-                this.context = prevCtx;
-                return;
+                return true;
             } catch (e) {
                 this._emitLogicDiagnostic('error', 'logic.jit.executionFailed', {}, {
                     details: `State: ${stateId} | Event: ${eventType}\n${this._stringifyDiagnosticValue(e)}`
@@ -4632,7 +4662,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             }
         }
 
-        if ((!entryNodes || entryNodes.length === 0) && (eventType === 'start' || eventType === 'update')) {
+        if (!suppressMissingEntryWarn && (!entryNodes || entryNodes.length === 0) && (eventType === 'start' || eventType === 'update')) {
             this._emitLogicDiagnostic('warn', 'logic.entryNode.missing', {
                 eventType
             }, {
@@ -4643,6 +4673,67 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         entryNodes.forEach(node => {
             this._executeNodeSafely(node, logicData, index);
         });
+
+        return true;
+    }
+
+    execute(gameObject, logicData, eventType = 'update', context = null) {
+        if (!gameObject || !logicData) return;
+
+        let stateId;
+
+        // 1. Check if we have a script context with persistent state
+        if (context && context.script && context.script.state) {
+            stateId = context.script.state.activeStateId;
+        }
+
+        // 2. Fallback to runtime-only state tracking
+        if (!stateId) {
+            if (!gameObject._logicStates) gameObject._logicStates = new Map();
+            stateId = gameObject._logicStates.get(logicData);
+        }
+
+        // 3. Fallback to logic's default active state (or designated startup state)
+        if (!stateId) {
+            this._ensureIndex(logicData); // Ensure migration if needed
+            stateId = logicData.startupStateId || (logicData.states[0] ? logicData.states[0].id : null);
+        }
+
+        // Ensure normal state is stored for consistency. The global Main state is intentionally separate.
+        if (context && context.script && context.script.state) {
+            context.script.state.activeStateId = stateId;
+        } else {
+            if (!gameObject._logicStates) gameObject._logicStates = new Map();
+            gameObject._logicStates.set(logicData, stateId);
+        }
+
+        // Save current context for re-entrancy (e.g. state switch triggers another execute)
+        const prevGo = this.gameObject;
+        const prevCtx = this.context;
+        this._logicExecutionSerial = (Number(this._logicExecutionSerial) || 0) + 1;
+        const executionSerial = this._logicExecutionSerial;
+        const rawExecutionFrame = Number(this.engine && this.engine._animationIntentFrame);
+        let executionFrame = (Number.isFinite(rawExecutionFrame) && rawExecutionFrame > 0)
+            ? Math.floor(rawExecutionFrame)
+            : 0;
+        if (executionFrame <= 0) {
+            this._logicFrameSerialFallback = (Number(this._logicFrameSerialFallback) || 0) + 1;
+            executionFrame = this._logicFrameSerialFallback;
+        }
+        this.gameObject = gameObject;
+
+        this._executeStateIndex(gameObject, logicData, eventType, context, GLOBAL_STATE_ID, {
+            executionSerial,
+            executionFrame,
+            suppressMissingEntryWarn: true
+        });
+
+        if (stateId && stateId !== GLOBAL_STATE_ID) {
+            this._executeStateIndex(gameObject, logicData, eventType, context, stateId, {
+                executionSerial,
+                executionFrame
+            });
+        }
 
         // Restore context for re-entrancy
         this.gameObject = prevGo;
@@ -4767,9 +4858,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
             getActiveStateId: () => (
+                (this.context && this.context.activeLogicStateId)
+                    ? this.context.activeLogicStateId
+                    : (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
                     : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+                    )
             ),
             emitLogicDiagnostic: (level, id, params = {}, meta = {}) => this._emitLogicDiagnostic(level, id, params, meta),
             describeNode: (sourceNode) => this._describeNode(sourceNode),
@@ -4789,12 +4884,18 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this._resolveTargetFromInput(sourceNode, fieldId, targetValue, index, fallbackToSelfWhenUnset)
             ),
             getActiveStateId: () => (
+                (this.context && this.context.activeLogicStateId)
+                    ? this.context.activeLogicStateId
+                    : (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
                     : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+                    )
             ),
             getRuntimeFlowState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
-            getCurrentFrame: () => this.frameCounter,
+            getCurrentFrame: () => (
+                Number(this.context && this.context.executionFrame) || this.frameCounter
+            ),
             notifyVariableMutationForValue: (value, details = {}) => this._notifyVariableMutationForValue(value, details),
             runLogicAsset: (sourceNode, logicPath, target) => this._runLogicAssetFromNode({
                 nodeId: sourceNode && sourceNode.id,
@@ -4823,9 +4924,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             getDeltaTime: () => (this.engine && this.engine.time ? Number(this.engine.time.deltaTime) || 0 : 0),
             getElapsedTime: () => (this.engine && this.engine.time ? Number(this.engine.time.elapsedTime) || 0 : 0),
             getActiveStateId: () => (
+                (this.context && this.context.activeLogicStateId)
+                    ? this.context.activeLogicStateId
+                    : (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
                     : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+                    )
             ),
             getRuntimeNodeState: (sourceNode) => this._getRuntimeFlowState(sourceNode, logicData),
             followExec: (portId = 'execOut') => this._followExec(node, portId, logicData, index),
@@ -5036,9 +5141,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             ),
             getLogicStates: () => (logicData && Array.isArray(logicData.states) ? logicData.states : []),
             getActiveStateId: () => (
+                (this.context && this.context.activeLogicStateId)
+                    ? this.context.activeLogicStateId
+                    : (
                 (this.context && this.context.script && this.context.script.state)
                     ? this.context.script.state.activeStateId
                     : (this.gameObject && this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+                    )
             ),
             setActiveStateId: (stateId) => {
                 this._setActiveStateForContextLogic(logicData, stateId);
@@ -7223,9 +7332,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             this.gameObject._EDGE_node_data.set(node.id, state);
         }
 
-        const activeState = (this.context && this.context.script && this.context.script.state)
-            ? this.context.script.state.activeStateId
-            : (this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null);
+        const activeState = (this.context && this.context.activeLogicStateId)
+            ? this.context.activeLogicStateId
+            : (
+                (this.context && this.context.script && this.context.script.state)
+                    ? this.context.script.state.activeStateId
+                    : (this.gameObject._logicStates ? this.gameObject._logicStates.get(logicData) : null)
+            );
 
         if (state._flowStateId !== activeState) {
             state._flowStateId = activeState;

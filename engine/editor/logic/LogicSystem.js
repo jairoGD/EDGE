@@ -6,6 +6,10 @@ const GROUP_INPUT_NODE_TYPE = 'EDGE-group-inputs';
 const GROUP_OUTPUT_NODE_TYPE = 'EDGE-group-outputs';
 const GROUP_INPUT_NODE_ID = '__group_inputs__';
 const GROUP_OUTPUT_NODE_ID = '__group_outputs__';
+const GLOBAL_STATE_ID = '__global_main__';
+const GLOBAL_STATE_NAME = 'Main';
+const GLOBAL_STATE_COLOR = '#1f7a3f';
+const DEFAULT_STATE_COLOR = '#1f5f8b';
 
 export class LogicSystem {
     constructor(container) {
@@ -14,6 +18,7 @@ export class LogicSystem {
         this.graphLayer = null; // Layer that scales/pans
         this.nodes = [];
         this.links = [];
+        this.globalState = this._createGlobalState();
         this.states = [];
         this.activeStateId = null;
         this.startupStateId = null;
@@ -70,7 +75,9 @@ export class LogicSystem {
         this._runtimeFlowAnimIntervalMs = 50;
         this._runtimeFlowSpeedExec = 0.12;
         this._runtimeFlowSpeedData = 0.08;
-        this._stateDebugAutoSwitchEnabled = true;
+        this._stateDebugAutoSwitchEnabled = (typeof window !== 'undefined')
+            ? window.__logicStateDebugAutoSwitchEnabled === true
+            : false;
 
         this.typeColors = {
             'exec': '#ffffff',
@@ -968,9 +975,9 @@ export class LogicSystem {
 
     _resolveNodeHeaderColor(node, _config) {
         const type = String(node && node.type || '');
-        if (type === 'EDGE-start') return '#2ecc71';
+        if (type === 'EDGE-start') return GLOBAL_STATE_COLOR;
         if (type === 'EDGE-update') return '#e74c3c';
-        if (this._isGroupInputNodeType(type)) return '#2ecc71';
+        if (this._isGroupInputNodeType(type)) return GLOBAL_STATE_COLOR;
         if (this._isGroupOutputNodeType(type)) return '#e74c3c';
 
         const customColor = this._normalizeColorHex(node && node.data ? node.data._customColor : null);
@@ -1697,6 +1704,33 @@ export class LogicSystem {
         this._notifyViewContextChange();
     }
 
+    _createCoreNodes() {
+        return [
+            { id: 'node_' + Math.random().toString(36).substr(2, 9), type: 'EDGE-start', x: 50, y: 50, data: {} },
+            { id: 'node_' + Math.random().toString(36).substr(2, 9), type: 'EDGE-update', x: 50, y: 150, data: {} }
+        ];
+    }
+
+    _createGlobalState(source = null) {
+        const base = (source && typeof source === 'object') ? source : {};
+        return {
+            id: GLOBAL_STATE_ID,
+            name: GLOBAL_STATE_NAME,
+            color: GLOBAL_STATE_COLOR,
+            nodes: Array.isArray(base.nodes) ? base.nodes : this._createCoreNodes(),
+            links: Array.isArray(base.links) ? base.links : [],
+            comment: String(base.comment || '')
+        };
+    }
+
+    _normalizeGlobalState(source = null) {
+        const globalState = this._createGlobalState(source);
+        globalState.id = GLOBAL_STATE_ID;
+        globalState.name = GLOBAL_STATE_NAME;
+        globalState.color = GLOBAL_STATE_COLOR;
+        return globalState;
+    }
+
     _getGroupIdFromNode(node) {
         if (!node) return null;
         if (node.data && node.data._groupId) return String(node.data._groupId);
@@ -1707,6 +1741,7 @@ export class LogicSystem {
     }
 
     _getCurrentStateRecord() {
+        if (this.viewContext && this.viewContext.mode === 'global') return this.globalState;
         return this.states.find(s => s.id === this.activeStateId) || null;
     }
 
@@ -1755,6 +1790,7 @@ export class LogicSystem {
 
     _captureHistorySnapshot() {
         const snapshot = {
+            globalState: this._cloneValue(this._normalizeGlobalState(this.globalState)),
             states: this._cloneValue(Array.isArray(this.states) ? this.states : []),
             activeStateId: this.activeStateId,
             startupStateId: this.startupStateId,
@@ -1771,6 +1807,9 @@ export class LogicSystem {
                 group.links = graphSnapshot.links;
                 this._syncGroupPortMappingsFromIONodes(group, group.links);
             }
+        } else if (snapshot.viewContext.mode === 'global') {
+            snapshot.globalState.nodes = graphSnapshot.nodes;
+            snapshot.globalState.links = graphSnapshot.links;
         } else {
             const states = Array.isArray(snapshot.states) ? snapshot.states : [];
             const state = states.find((entry) => entry && entry.id === snapshot.activeStateId) || states[0] || null;
@@ -1789,6 +1828,7 @@ export class LogicSystem {
 
         this._runWithoutHistory(() => {
             const safe = this._cloneValue(snapshot);
+            this.globalState = this._normalizeGlobalState(safe.globalState);
             this.states = Array.isArray(safe.states) ? safe.states : [];
             this.groupLibrary = (safe.groupLibrary && typeof safe.groupLibrary === 'object')
                 ? safe.groupLibrary
@@ -1828,6 +1868,14 @@ export class LogicSystem {
                         this._renderGraph([], [], true);
                     }
                 }
+            } else if (requestedContext.mode === 'global') {
+                this.viewContext = {
+                    mode: 'global',
+                    stateId: GLOBAL_STATE_ID,
+                    groupId: null,
+                    groupNodeId: null
+                };
+                this._renderGraph(this.globalState.nodes, this.globalState.links, true);
             } else {
                 const state = this.states.find((entry) => entry.id === this.activeStateId) || this.states[0] || null;
                 this.viewContext = {
@@ -1885,6 +1933,15 @@ export class LogicSystem {
             return;
         }
 
+        if (this.viewContext.mode === 'global') {
+            this.globalState = this._normalizeGlobalState({
+                ...this.globalState,
+                nodes: snapshot.nodes,
+                links: snapshot.links
+            });
+            return;
+        }
+
         const state = this._getCurrentStateRecord();
         if (!state) return;
         state.nodes = snapshot.nodes;
@@ -1930,10 +1987,20 @@ export class LogicSystem {
     _getViewContextSnapshot() {
         const state = this._getCurrentStateRecord();
         const group = this._getCurrentGroupRecord();
+        if (this.viewContext.mode === 'global') {
+            return {
+                mode: 'global',
+                stateId: GLOBAL_STATE_ID,
+                stateName: GLOBAL_STATE_NAME,
+                groupId: null,
+                groupName: '',
+                canGoBack: false
+            };
+        }
         return {
             mode: this.viewContext.mode,
             stateId: this.activeStateId,
-            stateName: state ? state.name : 'Main',
+            stateName: state ? state.name : 'Idle',
             groupId: group ? group.id : null,
             groupName: group ? group.name : '',
             canGoBack: this.viewContext.mode === 'group'
@@ -1982,7 +2049,7 @@ export class LogicSystem {
         this._persistActiveGraph();
         this.viewContext = {
             mode: 'group',
-            stateId: this.activeStateId,
+            stateId: this.viewContext.mode === 'global' ? GLOBAL_STATE_ID : this.activeStateId,
             groupId,
             groupNodeId: sourceNode ? sourceNode.id : null
         };
@@ -2000,6 +2067,16 @@ export class LogicSystem {
         await this.saveGroupLibrary();
 
         const returnStateId = this.viewContext.stateId || this.activeStateId;
+        if (returnStateId === GLOBAL_STATE_ID) {
+            this.globalState = this._normalizeGlobalState(this.globalState);
+            this.viewContext = { mode: 'global', stateId: GLOBAL_STATE_ID, groupId: null, groupNodeId: null };
+            this._renderGraph(this.globalState.nodes, this.globalState.links, true);
+            this._notifyViewContextChange();
+            if (window.refreshLogicStates) window.refreshLogicStates();
+            if (showToast && window.showToast) window.showToast('Returned to global graph', 'info');
+            return true;
+        }
+
         const state = this.states.find(s => s.id === returnStateId) || this.states[0] || null;
         if (state) {
             this.activeStateId = state.id;
@@ -2869,6 +2946,9 @@ export class LogicSystem {
 
     setStateDebugAutoSwitchEnabled(enabled = true) {
         this._stateDebugAutoSwitchEnabled = enabled !== false;
+        if (typeof window !== 'undefined') {
+            window.__logicStateDebugAutoSwitchEnabled = this._stateDebugAutoSwitchEnabled;
+        }
     }
 
     isStateDebugAutoSwitchEnabled() {
@@ -2883,6 +2963,7 @@ export class LogicSystem {
 
         const rawStateId = String(sync.stateId == null ? '' : sync.stateId).trim();
         if (!rawStateId) return false;
+        if (rawStateId === GLOBAL_STATE_ID) return false;
 
         const targetState = this.states.find((state) => state && String(state.id || '') === rawStateId) || null;
         if (!targetState) return false;
@@ -2892,6 +2973,9 @@ export class LogicSystem {
         }
 
         this.switchState(targetState.id);
+        if (typeof window !== 'undefined' && typeof window.refreshLogicStates === 'function') {
+            window.refreshLogicStates();
+        }
         return true;
     }
 
@@ -5284,17 +5368,24 @@ export class LogicSystem {
             this.states = [];
             this.activeStateId = null;
             this.startupStateId = null;
+            this.globalState = this._normalizeGlobalState(content.globalState);
 
             if (content.states) {
                 this.states = content.states;
+                if (this.states.length === 0) {
+                    this.addState('Idle', { recordHistory: false });
+                }
+                if (!content.globalState && this.states.length === 1 && String(this.states[0].name || '').trim().toLowerCase() === 'main') {
+                    this.states[0].name = 'Idle';
+                }
                 this.activeStateId = content.activeStateId || (this.states[0] ? this.states[0].id : null);
                 this.startupStateId = content.startupStateId || null;
             } else if (content.nodes) {
                 // Legacy migration
                 const defaultState = {
                     id: 'state_' + Date.now(),
-                    name: 'Main',
-                    color: '#3498db',
+                    name: 'Idle',
+                    color: DEFAULT_STATE_COLOR,
                     nodes: content.nodes,
                     links: content.links || []
                 };
@@ -5302,7 +5393,7 @@ export class LogicSystem {
                 this.activeStateId = defaultState.id;
             } else {
                 // Empty logic
-                this.addState('Main', { recordHistory: false });
+                this.addState('Idle', { recordHistory: false });
             }
 
             if (content.transform) {
@@ -5319,9 +5410,26 @@ export class LogicSystem {
         } catch (e) {
             console.error('Load failed:', e);
             // Fallback for new files or errors
+            this.globalState = this._createGlobalState();
             this.states = [];
-            this.addState('Main', { recordHistory: false });
+            this.addState('Idle', { recordHistory: false });
         }
+    }
+
+    switchGlobalState(saveCurrent = true) {
+        if (this.viewContext.mode === 'group') {
+            this._persistActiveGraph();
+            this.saveGroupLibrary().catch(() => { });
+            saveCurrent = false;
+        } else if (saveCurrent) {
+            this._persistActiveGraph();
+        }
+
+        this.globalState = this._normalizeGlobalState(this.globalState);
+        this.viewContext = { mode: 'global', stateId: GLOBAL_STATE_ID, groupId: null, groupNodeId: null };
+        this._renderGraph(this.globalState.nodes, this.globalState.links, true);
+        this._notifyViewContextChange();
+        if (window.refreshLogicStates) window.refreshLogicStates();
     }
 
     switchState(stateId, saveCurrent = true) {
@@ -5330,7 +5438,7 @@ export class LogicSystem {
             this.saveGroupLibrary().catch(() => { });
             this.viewContext = { mode: 'state', stateId: this.activeStateId, groupId: null, groupNodeId: null };
             saveCurrent = false;
-        } else if (saveCurrent && this.activeStateId) {
+        } else if (saveCurrent && (this.activeStateId || this.viewContext.mode === 'global')) {
             this._persistActiveGraph();
         }
 
@@ -5378,7 +5486,7 @@ export class LogicSystem {
         const newState = {
             id: id,
             name: uniqueName,
-            color: '#3498db',
+            color: DEFAULT_STATE_COLOR,
             nodes: [startNode, updateNode],
             links: [],
             comment: ''
@@ -6586,6 +6694,14 @@ export class LogicSystem {
         this._persistActiveGraph();
 
         const data = {
+            globalState: {
+                id: GLOBAL_STATE_ID,
+                name: GLOBAL_STATE_NAME,
+                color: GLOBAL_STATE_COLOR,
+                nodes: this.globalState.nodes,
+                links: this.globalState.links,
+                comment: this.globalState.comment || ''
+            },
             states: this.states.map(s => ({
                 id: s.id,
                 name: s.name,
@@ -9105,7 +9221,7 @@ const LogicUI = {
 
     createSetStateStateField(node, port) {
         return this._createInlinePickerTextField(node, port, {
-            placeholder: 'Main',
+            placeholder: 'Idle',
             menuId: 'logic-set-state-state-picker-menu',
             closeHandlerKey: '__logicSetStateStatePickerCloseHandler',
             searchPlaceholder: 'Search state...',

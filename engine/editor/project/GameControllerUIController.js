@@ -343,13 +343,26 @@ export function createGameControllerUIController(options = {}) {
 
     function buildDefaultGlobalLogicAsset() {
         const stateId = 'state_' + Math.random().toString(36).slice(2, 9);
+        const globalStartNodeId = 'node_' + Math.random().toString(36).slice(2, 9);
+        const globalUpdateNodeId = 'node_' + Math.random().toString(36).slice(2, 9);
         const startNodeId = 'node_' + Math.random().toString(36).slice(2, 9);
         const updateNodeId = 'node_' + Math.random().toString(36).slice(2, 9);
         return {
+            globalState: {
+                id: '__global_main__',
+                name: 'Main',
+                color: '#1f7a3f',
+                nodes: [
+                    { id: globalStartNodeId, type: 'EDGE-start', x: 50, y: 50, data: {} },
+                    { id: globalUpdateNodeId, type: 'EDGE-update', x: 50, y: 150, data: {} }
+                ],
+                links: [],
+                comment: ''
+            },
             states: [{
                 id: stateId,
-                name: 'Main',
-                color: '#3498db',
+                name: 'Idle',
+                color: '#1f5f8b',
                 nodes: [
                     { id: startNodeId, type: 'EDGE-start', x: 50, y: 50, data: {} },
                     { id: updateNodeId, type: 'EDGE-update', x: 50, y: 150, data: {} }

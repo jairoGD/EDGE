@@ -5741,7 +5741,7 @@ export function createPanelContent(type, panel) {
 
         const stateDebugCheckbox = document.createElement('input');
         stateDebugCheckbox.type = 'checkbox';
-        stateDebugCheckbox.checked = true;
+        stateDebugCheckbox.checked = window.__logicStateDebugAutoSwitchEnabled === true;
         stateDebugCheckbox.style.cursor = 'pointer';
         stateDebugWrap.appendChild(stateDebugCheckbox);
 
@@ -6054,10 +6054,32 @@ export function createPanelContent(type, panel) {
             const logic = logicSystem;
             if (!logic || !logic.states) return;
 
+            const globalItem = document.createElement('div');
+            globalItem.className = 'logic-state-item logic-global-state-item';
+            if (logic.viewContext && logic.viewContext.mode === 'global') globalItem.classList.add('is-active');
+            globalItem.onclick = (event) => {
+                if (event.target.closest('.state-btn')) return;
+                if (typeof logic.switchGlobalState === 'function') logic.switchGlobalState();
+                window.refreshLogicStates();
+            };
+
+            const globalItemHeader = document.createElement('div');
+            globalItemHeader.className = 'logic-state-item-header';
+            globalItemHeader.style.background = '#1f7a3f';
+            const globalHeaderName = document.createElement('span');
+            globalHeaderName.className = 'logic-state-item-name';
+            globalHeaderName.innerText = 'Main';
+            globalHeaderName.title = 'Global state: always active';
+            globalItemHeader.appendChild(globalHeaderName);
+            globalItem.appendChild(globalItemHeader);
+            stateList.appendChild(globalItem);
+
             logic.states.forEach(state => {
                 const item = document.createElement('div');
                 item.className = 'logic-state-item';
-                if (logic.activeStateId === state.id) item.classList.add('is-active');
+                if ((!logic.viewContext || logic.viewContext.mode !== 'global') && logic.activeStateId === state.id) {
+                    item.classList.add('is-active');
+                }
 
                 item.onclick = (e) => {
                     if (e.target.closest('.state-btn')) return;
@@ -6129,7 +6151,7 @@ export function createPanelContent(type, panel) {
                 // Row 1: Header
                 const header = document.createElement('div');
                 header.className = 'logic-state-item-header';
-                header.style.background = state.color || '#3498db';
+                header.style.background = state.color || '#1f5f8b';
                 const headerName = document.createElement('span');
                 headerName.className = 'logic-state-item-name';
                 headerName.innerText = state.name;
@@ -6215,11 +6237,11 @@ export function createPanelContent(type, panel) {
         };
         container._panelSetVisible(true);
         window.logicSystemInstance = logicSystem; // Global ref for easy UI access
-        if (typeof logicSystem.setStateDebugAutoSwitchEnabled === 'function') {
-            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
-        }
         if (typeof logicSystem.isStateDebugAutoSwitchEnabled === 'function') {
             stateDebugCheckbox.checked = logicSystem.isStateDebugAutoSwitchEnabled();
+        }
+        if (typeof logicSystem.setStateDebugAutoSwitchEnabled === 'function') {
+            logicSystem.setStateDebugAutoSwitchEnabled(stateDebugCheckbox.checked);
         }
         stateDebugCheckbox.onchange = () => {
             if (!logicSystem || typeof logicSystem.setStateDebugAutoSwitchEnabled !== 'function') return;
