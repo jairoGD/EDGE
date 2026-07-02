@@ -1496,6 +1496,25 @@ export function createAssetDirectoryController(options = {}) {
         return actionMap[normalizedCategory] || null;
     }
 
+    function getCategoryCreateActionInfos(categoryName, targetPath) {
+        const normalizedCategory = String(categoryName || '').trim().toLowerCase();
+        const escapedTargetPath = escapePathForOnClick(targetPath);
+        if (normalizedCategory === 'others') {
+            return [
+                {
+                    label: 'New Database',
+                    action: `window.uiAddDatabase && window.uiAddDatabase('${escapedTargetPath}')`
+                },
+                {
+                    label: 'New Dialogue',
+                    action: `window.uiAddDialogue && window.uiAddDialogue('${escapedTargetPath}')`
+                }
+            ];
+        }
+        const actionInfo = getCategoryCreateActionInfo(categoryName, targetPath);
+        return actionInfo ? [actionInfo] : [];
+    }
+
     function getCategoryCreateMenuItems(categoryName, targetPath) {
         const normalizedCategory = String(categoryName || '').trim().toLowerCase();
         const menuItems = [];
@@ -1510,6 +1529,7 @@ export function createAssetDirectoryController(options = {}) {
             menuItems.push({ label: 'New Script', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
         } else if (normalizedCategory === 'others') {
             menuItems.push({ label: 'New Database', action: () => windowRef.uiAddDatabase && windowRef.uiAddDatabase(targetPath) });
+            menuItems.push({ label: 'New Dialogue', action: () => windowRef.uiAddDialogue && windowRef.uiAddDialogue(targetPath) });
         }
 
         menuItems.push({ label: 'New Folder', action: () => windowRef.uiCreateFolder && windowRef.uiCreateFolder(targetPath) });
@@ -1543,7 +1563,7 @@ export function createAssetDirectoryController(options = {}) {
             actions: { message: 'No actions here yet.', hint: 'Import or move action assets into this library.' },
             materials: { message: 'No materials here yet.', hint: 'Create a material or organize this library with folders.' },
             models: { message: 'No models here yet.', hint: 'Import models into this library to see them here.' },
-            others: { message: 'Nothing stored here yet.', hint: 'This library is for uncategorized project assets like databases.' },
+            others: { message: 'Nothing stored here yet.', hint: 'This library is for uncategorized project assets like databases and dialogue files.' },
             prefabs: { message: 'No prefabs here yet.', hint: 'Create or save prefabs to this library.' },
             scenes: { message: 'No scenes here yet.', hint: 'Create a scene to start building a level.' },
             scripts: { message: 'No scripts here yet.', hint: 'Create a script or organize your scripts with folders.' },
@@ -1561,9 +1581,12 @@ export function createAssetDirectoryController(options = {}) {
         if (!contentDiv) return;
         const resolvedCategory = resolveAssetCategoryForPath(targetPath, categoryName);
         const emptyState = getEmptyStateConfig(resolvedCategory, targetPath);
+        const actionInfos = getCategoryCreateActionInfos(resolvedCategory, targetPath);
         const hintTitle = emptyState.hint ? escapeHtmlAttribute(emptyState.hint) : '';
-        const actionButton = emptyState.actionInfo
-            ? `<button type="button" class="gc-btn-small" onclick="${emptyState.actionInfo.action}" style="margin-top:10px;">${emptyState.actionInfo.label}</button>`
+        const actionButton = actionInfos.length > 0
+            ? `<div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">${actionInfos.map((info) => (
+                `<button type="button" class="gc-btn-small" onclick="${info.action}">${info.label}</button>`
+            )).join('')}</div>`
             : '';
         contentDiv.innerHTML = `
             <div style="display:flex; align-items:center; justify-content:center; min-height:220px; padding:24px 32px; width:100%; grid-column:1 / -1;">
@@ -2201,7 +2224,7 @@ export function createAssetDirectoryController(options = {}) {
         const activeMode = sanitizeAssetViewMode(currentAssetViewMode);
         const modeMeta = getAssetViewModeMeta(activeMode);
         const searchPlaceholder = getContextualSearchPlaceholder(currentCategory);
-        const createActionInfo = getCategoryCreateActionInfo(currentCategory, normalizedPath);
+        const createActionInfos = getCategoryCreateActionInfos(currentCategory, normalizedPath);
 
         const pathLabel = relativeWithinCategory
             ? `${currentCategory} / ${relativeWithinCategory}`
@@ -2209,8 +2232,10 @@ export function createAssetDirectoryController(options = {}) {
         const pathHtml = isCategoryRoot
             ? `<span id="browser-path-label">${pathLabel}</span>`
             : `<span id="browser-path-label" class="is-clickable" onclick="window.loadDirectory && window.loadDirectory('${escapedParentPath}')">.. ${pathLabel}</span>`;
-        const createButtonHtml = createActionInfo
-            ? `<button type="button" class="gc-btn-small browser-create-btn" onclick="${createActionInfo.action}" title="${pathLabel}">${createActionInfo.label}</button>`
+        const createButtonHtml = createActionInfos.length > 0
+            ? createActionInfos.map((info) => (
+                `<button type="button" class="gc-btn-small browser-create-btn" onclick="${info.action}" title="${pathLabel}">${info.label}</button>`
+            )).join('')
             : '';
         const searchScopeClass = currentAssetSearchCurrentCategoryOnly ? 'is-current-category' : '';
 
@@ -2452,6 +2477,15 @@ export function createAssetDirectoryController(options = {}) {
                         }
                         if (typeof windowRef.uiDatabaseEditorLoad === 'function') {
                             windowRef.uiDatabaseEditorLoad(filePath);
+                        }
+                    } else if (ext === 'dialogue') {
+                        if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                            windowRef.layoutMgr.openPanel('dialogueeditor', {
+                                fixedTitle: 'Dialogue Editor'
+                            });
+                        }
+                        if (typeof windowRef.uiDialogueEditorLoad === 'function') {
+                            windowRef.uiDialogueEditorLoad(filePath);
                         }
                     }
                 };

@@ -54,6 +54,17 @@ export function createAssetContextMenuController(options = {}) {
         }
     }
 
+    function openDialogueEditor(path) {
+        if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+            windowRef.layoutMgr.openPanel('dialogueeditor', {
+                fixedTitle: 'Dialogue Editor'
+            });
+        }
+        if (typeof windowRef.uiDialogueEditorLoad === 'function') {
+            windowRef.uiDialogueEditorLoad(path);
+        }
+    }
+
     function showFileContextMenu(event, path, name, isDir) {
         if (!event) return;
         event.preventDefault();
@@ -97,6 +108,9 @@ export function createAssetContextMenuController(options = {}) {
         } else if (!isMultiSelection && safeName.endsWith('.db')) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit Data Base', action: () => openDatabaseEditor(normalizedPath) });
+        } else if (!isMultiSelection && safeName.endsWith('.dialogue')) {
+            menuItems.push({ separator: true });
+            menuItems.push({ label: 'Edit Dialogue', action: () => openDialogueEditor(normalizedPath) });
         }
 
         if (!isProtectedDefaultFolder) {

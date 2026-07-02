@@ -229,16 +229,81 @@ export function update(ctx) {
         }
     }
 
+    function createDefaultDialogueAssetContent() {
+        return JSON.stringify({
+            version: 1,
+            format: 'EDGE_DIALOGUE',
+            initialSheet: 'sheet_1',
+            sheets: [
+                {
+                    id: 'sheet_1',
+                    name: 'Sheet 1',
+                    commands: []
+                }
+            ]
+        }, null, 4);
+    }
+
+    async function uiAddDialogue(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Dialogue Name:', 'NewDialogue')
+            : null;
+        if (!name) return;
+
+        const filename = name.endsWith('.dialogue') ? name : name + '.dialogue';
+        const parentPath = targetDir || projectRoot;
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+
+        try {
+            const res = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    path: fullPath,
+                    content: createDefaultDialogueAssetContent()
+                })
+            });
+
+            if (!res.ok) {
+                alertUser('Failed to create dialogue file: ' + await res.text());
+                return;
+            }
+
+            showToast('Dialogue file created: ' + filename);
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('dialogueeditor', {
+                    fixedTitle: 'Dialogue Editor'
+                });
+            }
+            if (typeof windowRef.uiDialogueEditorLoad === 'function') {
+                windowRef.uiDialogueEditorLoad(fullPath);
+            }
+        } catch (error) {
+            console.error('Error creating dialogue:', error);
+            alertUser('Error creating dialogue: ' + error.message);
+        }
+    }
+
     const controller = {
         uiAddLogic,
         uiAddMaterial,
         uiAddScriptAsset,
         uiAddDatabase,
+        uiAddDialogue,
         installGlobals() {
             windowRef.uiAddLogic = uiAddLogic;
             windowRef.uiAddMaterial = uiAddMaterial;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
             windowRef.uiAddDatabase = uiAddDatabase;
+            windowRef.uiAddDialogue = uiAddDialogue;
             return controller;
         }
     };

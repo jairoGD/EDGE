@@ -712,85 +712,6 @@
       "prefabPath": "/prefabs/player.prefab"
     },
     {
-      "name": "New Sphere",
-      "uuid": "b5aabbda-50d3-4d13-b40e-ab953ccb721e",
-      "type": "GameObject",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Sphere.model",
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [
-        "/materials/testeMat.mat"
-      ],
-      "materialSlotNames": [
-        "DefaultMaterial"
-      ],
-      "materialUUIDs": [
-        "31db9acb-b27c-47a4-bfa3-a098209df8bc"
-      ],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": 2.9063581767601354,
-          "y": 0.2550136329094428,
-          "z": 1.8666727260537592
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 4.093937385211572,
-          "y": 4.093937385211572,
-          "z": 4.093937385211572
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": []
-    },
-    {
       "name": "NPCTes",
       "uuid": "aec5b2da-139a-48da-804e-4e1f7d0f3c93",
       "type": "GameObject",
@@ -813,9 +734,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": -6.646965505455372,
+          "x": -6.558715475998873,
           "y": 1.198458097159391,
-          "z": -6.789337520083455
+          "z": -8.906864697542673
         },
         "rotation": {
           "x": 0,
@@ -867,11 +788,6 @@
           "path": "/logics/testNPC.logic",
           "enabled": true,
           "state": {}
-        },
-        {
-          "path": "/scripts/rpgDemoDialogs.js",
-          "enabled": true,
-          "state": {}
         }
       ],
       "tags": [
@@ -879,21 +795,210 @@
       ],
       "vars": [
         {
-          "name": "dialogModule",
+          "name": "dialoguePath",
           "type": "String",
           "saveEnabled": false,
           "debugEnabled": true,
-          "value": "npcTaberneiroDialogs"
+          "value": "others/npcTaberneiro.dialogue"
         },
         {
-          "name": "dialogNumber",
-          "type": "Int",
+          "name": "dialogueSheet",
+          "type": "String",
           "saveEnabled": false,
           "debugEnabled": true,
-          "value": 1
+          "value": "sheet_inicio"
         }
       ],
-      "children": []
+      "children": [
+        {
+          "name": "test NPC",
+          "uuid": "7d708d57-aa4d-447c-aade-16f7d7a2921e",
+          "type": "Text3D",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "aec5b2da-139a-48da-804e-4e1f7d0f3c93",
+          "meshPath": null,
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [],
+          "materialSlotNames": [],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0,
+              "y": 1.6045535200322605,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.49636631732828046,
+              "y": 0.49636631732828046,
+              "z": 0.49636631732828046
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": [],
+          "text3D": {
+            "textValue": "Test NPC\n",
+            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "fontSize": 1,
+            "depth": 0.001,
+            "curveSegments": 8,
+            "steps": 1,
+            "bevelEnabled": false,
+            "bevelThickness": 0.02,
+            "bevelSize": 0.015,
+            "bevelSegments": 2,
+            "align": "center",
+            "lineHeight": 1.2,
+            "letterSpacing": 0,
+            "bold": false,
+            "italic": false,
+            "italicSlant": 0.18,
+            "textColor": "#ffffff",
+            "metalness": 0,
+            "roughness": 0.55
+          }
+        }
+      ]
+    },
+    {
+      "name": "test NPC",
+      "uuid": "7d708d57-aa4d-447c-aade-16f7d7a2921e",
+      "type": "Text3D",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": "aec5b2da-139a-48da-804e-4e1f7d0f3c93",
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 1.6045535200322605,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.49636631732828046,
+          "y": 0.49636631732828046,
+          "z": 0.49636631732828046
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "text3D": {
+        "textValue": "Test NPC\n",
+        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontSize": 1,
+        "depth": 0.001,
+        "curveSegments": 8,
+        "steps": 1,
+        "bevelEnabled": false,
+        "bevelThickness": 0.02,
+        "bevelSize": 0.015,
+        "bevelSegments": 2,
+        "align": "center",
+        "lineHeight": 1.2,
+        "letterSpacing": 0,
+        "bold": false,
+        "italic": false,
+        "italicSlant": 0.18,
+        "textColor": "#ffffff",
+        "metalness": 0,
+        "roughness": 0.55
+      }
     }
   ],
   "initialCamera": "main Camera"

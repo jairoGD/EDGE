@@ -1,0 +1,51 @@
+{
+    "version": 1,
+    "format": "EDGE_DIALOGUE",
+    "initialSheet": "cutscene_1",
+    "sheets": [
+        {
+            "id": "cutscene_1",
+            "name": "Sheet 1",
+            "commands": [
+                {
+                    "type": "choice",
+                    "prompt": "Show Choices",
+                    "choices": [
+                        {
+                            "label": "opcao 1",
+                            "commands": [
+                                {
+                                    "type": "text",
+                                    "speaker": "James",
+                                    "text": "天気がいいから散歩しましょう"
+                                },
+                                {
+                                    "type": "setSheet",
+                                    "sheet": "cutscene_1"
+                                },
+                                {
+                                    "type": "function",
+                                    "script": "ScriptTeste.js",
+                                    "functionName": "RunEmoteAnim"
+                                }
+                            ]
+                        },
+                        {
+                            "label": "opcao 2",
+                            "commands": []
+                        },
+                        {
+                            "label": "opcao 3",
+                            "commands": []
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "sheet_2",
+            "name": "Sheet 2",
+            "commands": []
+        }
+    ]
+}

@@ -2,6 +2,7 @@
 import { LogicSystem } from '../logic/LogicSystem.js?v=131';
 import { createGUIEditorPanel } from './GUIEditorPanel.js?v=95';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=4';
+import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import {
     cloneMaterialShaderGraph,
     compileMaterialShaderGraph,
@@ -5378,6 +5379,8 @@ function createShaderEditorPanelContent(container, panel) {
 export function createPanelContent(type, panel) {
     const databasePanel = createDatabasePanelContent(type, panel);
     if (databasePanel) return databasePanel;
+    const dialoguePanel = createDialoguePanelContent(type, panel);
+    if (dialoguePanel) return dialoguePanel;
 
     const container = document.createElement('div');
     container.className = 'editor-panel-root';

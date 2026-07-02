@@ -9,6 +9,7 @@ const FLOATING_PANEL_DEFAULT_SIZES = Object.freeze({
     logiceditor: Object.freeze({ width: 1000, height: 600 }),
     shadereditor: Object.freeze({ width: 1000, height: 620 }),
     databaseeditor: Object.freeze({ width: 920, height: 640 }),
+    dialogueeditor: Object.freeze({ width: 940, height: 640 }),
     databasefields: Object.freeze({ width: 520, height: 360 }),
     console: Object.freeze({ width: 820, height: 360 }),
     preferences: Object.freeze({ width: 1200, height: 600 })
@@ -27,6 +28,7 @@ const PANEL_ICON_NAMES = Object.freeze({
     shadereditor: 'node',
     console: 'console',
     databaseeditor: 'databaseeditor',
+    dialogueeditor: 'databaseeditor',
     databasefields: 'databasefields',
     preferences: 'preferences'
 });
@@ -41,6 +43,7 @@ const PANEL_DISPLAY_NAMES = Object.freeze({
     logiceditor: 'Logic Editor',
     shadereditor: 'Shader Editor',
     databaseeditor: 'Database Editor',
+    dialogueeditor: 'Dialogue Editor',
     databasefields: 'Database Fields',
     console: 'Console',
     preferences: 'Preferences'

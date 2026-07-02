@@ -17,6 +17,10 @@ const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
     Function: openDialog
 
   No NPC, crie vars opcionais:
+    dialoguePath = "others/npcTaberneiro.dialogue"
+    dialogueSheet = "sheet_inicio"
+
+  O formato antigo tambem continua aceito:
     dialogModule = "npcTaberneiroDialogs"
     dialogNumber = 1
 */
@@ -37,6 +41,12 @@ function openNpcDialog(target, context) {
 function closeDialog() {
   RPG_ROOT.DialogCore.close();
   return true;
+}
+
+function update() {
+  if (RPG_ROOT.DialogCore && typeof RPG_ROOT.DialogCore.update === "function") {
+    RPG_ROOT.DialogCore.update();
+  }
 }
 
 /*
@@ -73,6 +83,8 @@ function createDialogCore() {
 
   const DEFAULT_DIALOG_MODULE = "npcTaberneiroDialogs";
   const DEFAULT_DIALOG_NUMBER = 1;
+  const DEFAULT_DIALOGUE_PATH = "others/npcTaberneiro.dialogue";
+  const DEFAULT_DIALOGUE_SHEET = "";
   const TYPEWRITER_MS_PER_CHAR = 26;
   const TEXT_WRAP_COLS = 70;
   const OPTION_WRAP_COLS = 28;
@@ -84,8 +96,12 @@ function createDialogCore() {
   // Estado interno do diálogo atual.
   const state = {
     active: false,
+    mode: "legacy",
     moduleName: DEFAULT_DIALOG_MODULE,
     dialogNumber: DEFAULT_DIALOG_NUMBER,
+    dialoguePath: "",
+    sheetId: "",
+    commandStack: [],
     lineIndex: 0,
     openedAt: 0,
     selectedOption: 0,
@@ -96,10 +112,17 @@ function createDialogCore() {
     closeRequested: false,
     currentTarget: null,
     currentContext: null,
-    waitInteractRelease: false
+    waitInteractRelease: false,
+    waitInteractReleaseStartedAt: 0,
+    pendingOpenKey: "",
+    executedCommandKeys: {}
   };
 
   const progressByModule = {};
+  const progressByAsset = {};
+  const dialogueAssetCache = {};
+  const dialogueAssetLoads = {};
+  const functionScriptCache = {};
 
   // ---------------------------------------------------------------------------
   // API pública
@@ -116,12 +139,51 @@ function createDialogCore() {
     }
 
     state.active = true;
+    state.mode = "legacy";
     state.moduleName = safeModuleName;
     state.dialogNumber = safeDialogNumber;
+    state.dialoguePath = "";
+    state.sheetId = "";
+    state.commandStack = [];
     state.lineIndex = progress.lineIndex;
     state.openedAt = nowMs();
     state.selectedOption = 0;
     state.closeRequested = false;
+    state.executedCommandKeys = {};
+    resetTypewriter();
+
+    showInterface();
+    refresh();
+    return true;
+  }
+
+  function startAsset(dialoguePath, sheetId) {
+    const safePath = normalizeAssetPath(dialoguePath || DEFAULT_DIALOGUE_PATH);
+    const asset = getDialogueAsset(safePath);
+    if (!asset) return false;
+
+    const progress = getAssetProgress(safePath, sheetId || asset.initialSheet || DEFAULT_DIALOGUE_SHEET);
+    const safeSheetId = findSheetId(asset, progress.sheetId);
+    const sheet = getDialogueSheet(asset, safeSheetId);
+    if (!sheet) {
+      console.warn(`[RPG Dialog] Sheet nao encontrada em ${safePath}: ${safeSheetId}`);
+      return false;
+    }
+
+    state.active = true;
+    state.mode = "asset";
+    state.dialoguePath = safePath;
+    state.sheetId = sheet.id;
+    state.moduleName = safePath;
+    state.dialogNumber = 1;
+    state.commandStack = [{ sheetId: sheet.id, commands: sheet.commands || [], index: 0 }];
+    state.lineIndex = 0;
+    state.openedAt = nowMs();
+    state.selectedOption = 0;
+    state.closeRequested = false;
+    state.pendingOpenKey = "";
+    state.executedCommandKeys = {};
+    saveAssetProgress();
     resetTypewriter();
 
     showInterface();
@@ -149,6 +211,40 @@ function createDialogCore() {
     return true;
   }
 
+  function openAsset(dialoguePath, sheetId) {
+    if (state.active) return true;
+
+    updateInteractReleaseLock();
+    if (state.waitInteractRelease) return false;
+    if (!canOpenDialogNow()) return false;
+
+    const safePath = normalizeAssetPath(dialoguePath || DEFAULT_DIALOGUE_PATH);
+    const openKey = `${safePath}#${String(sheetId || "")}`;
+
+    if (getDialogueAsset(safePath)) {
+      if (!startAsset(safePath, sheetId)) return false;
+      setMainState("DIALOG");
+      return true;
+    }
+
+    if (state.pendingOpenKey === openKey) return true;
+    state.pendingOpenKey = openKey;
+
+    loadDialogueAsset(safePath).then((asset) => {
+      if (state.active || state.pendingOpenKey !== openKey || !asset) return;
+      if (!canOpenDialogNow()) {
+        state.pendingOpenKey = "";
+        return;
+      }
+      if (startAsset(safePath, sheetId)) setMainState("DIALOG");
+    }).catch((error) => {
+      console.warn(`[RPG Dialog] Falha ao carregar ${safePath}:`, error);
+      state.pendingOpenKey = "";
+    });
+
+    return true;
+  }
+
   /*
     Abre um diálogo lendo as vars do objeto recebido.
     Esta é a função usada pelo Run Script via openDialog/openNpcDialog.
@@ -160,10 +256,18 @@ function createDialogCore() {
     state.currentContext = context || null;
 
     const dialogInfo = getDialogInfoFromObject(target, context);
+    if (dialogInfo.dialoguePath) {
+      return openAsset(dialogInfo.dialoguePath, dialogInfo.sheetId);
+    }
+
     return open(dialogInfo.moduleName, dialogInfo.dialogNumber);
   }
 
   function gotoDialog(dialogNumber) {
+    if (state.mode === "asset") {
+      return gotoSheet(dialogNumber);
+    }
+
     const safeDialogNumber = normalizeDialogNumber(dialogNumber, DEFAULT_DIALOG_NUMBER);
     if (!dialogExists(state.moduleName, safeDialogNumber)) return false;
 
@@ -176,8 +280,27 @@ function createDialogCore() {
     return true;
   }
 
+  function gotoSheet(sheetId) {
+    const asset = getDialogueAsset(state.dialoguePath);
+    const safeSheetId = findSheetId(asset, sheetId);
+    const sheet = getDialogueSheet(asset, safeSheetId);
+    if (!sheet) return false;
+
+    state.sheetId = sheet.id;
+    state.commandStack = [{ sheetId: sheet.id, commands: sheet.commands || [], index: 0 }];
+    state.lineIndex = 0;
+    state.selectedOption = 0;
+    state.executedCommandKeys = {};
+    saveAssetProgress();
+    resetTypewriter();
+    refresh();
+    return true;
+  }
+
   function advanceSentence() {
-    state.lineIndex += 1;
+    if (state.mode === "asset") advanceAssetCommand();
+    else state.lineIndex += 1;
+
     state.selectedOption = 0;
     saveProgress();
     resetTypewriter();
@@ -187,10 +310,18 @@ function createDialogCore() {
   function close() {
     if (!state.active) return;
 
-    state.lineIndex = 0;
-    saveProgress();
+    if (state.mode === "legacy") {
+      state.lineIndex = 0;
+      saveProgress();
+    } else if (state.mode === "asset") {
+      saveAssetProgress();
+    }
+
     state.active = false;
     state.closeRequested = true;
+    state.pendingOpenKey = "";
+    state.commandStack = [];
+    state.executedCommandKeys = {};
     blockOpenUntilInteractReleased();
     resetTypewriter();
     clearOptions();
@@ -217,9 +348,9 @@ function createDialogCore() {
   // ---------------------------------------------------------------------------
 
   function update() {
-    if (!state.active) return;
+    updateInteractReleaseLock();
 
-    refresh();
+    if (!state.active) return;
 
     const line = getCurrentLine();
     if (!line) {
@@ -231,6 +362,21 @@ function createDialogCore() {
       gotoDialog(line[1]);
       return;
     }
+
+    if (getLineKind(line) === "setSheet") {
+      if (!gotoSheet(line[1])) advanceSentence();
+      return;
+    }
+
+    if (getLineKind(line) === "function") {
+      const result = runDialogueFunction(line[1], line[2], line[3]);
+      if (result === "pending") return;
+      if (!state.active) return;
+      advanceSentence();
+      return;
+    }
+
+    refresh();
 
     if (isBackPressed()) {
       close();
@@ -350,8 +496,24 @@ function createDialogCore() {
 
     state.selectedOption = index;
     refreshOptions(options);
-    runAction(actions[index]);
+    if (state.mode === "asset") chooseAssetOption(line, index);
+    else runAction(actions[index]);
     clearOptions();
+  }
+
+  function chooseAssetOption(line, index) {
+    const choice = line && line[4] && line[4].choices ? line[4].choices[index] : null;
+    advanceAssetCommand();
+    if (choice && Array.isArray(choice.commands) && choice.commands.length > 0) {
+      state.commandStack.push({
+        sheetId: state.sheetId,
+        commands: choice.commands,
+        index: 0
+      });
+    }
+    state.selectedOption = 0;
+    resetTypewriter();
+    refresh();
   }
 
   function runAction(actionName) {
@@ -373,11 +535,135 @@ function createDialogCore() {
     }
   }
 
+  function runDialogueFunction(scriptPath, functionName, command) {
+    const safeFunctionName = String(functionName || "").trim();
+    if (!safeFunctionName) return true;
+
+    const commandKey = getAssetCommandKey(command || getCurrentAssetFrame());
+    if (state.executedCommandKeys[commandKey]) return true;
+
+    const safeScriptPath = normalizeAssetPath(scriptPath || "");
+    const target = state.currentTarget || null;
+    const context = {
+      dialog: api,
+      state,
+      main: RPG_ROOT.Main || null,
+      target,
+      context: state.currentContext || null,
+      edge: typeof EDGE !== "undefined" ? EDGE : null,
+      command: command || null
+    };
+
+    if (!safeScriptPath) {
+      const globalAction = resolveGlobalFunction(safeFunctionName);
+      if (typeof globalAction === "function") {
+        globalAction(target, context);
+        state.executedCommandKeys[commandKey] = true;
+      }
+      return true;
+    }
+
+    const entry = getFunctionScriptEntry(safeScriptPath, target);
+    if (!entry || entry.pending) return "pending";
+
+    const callable = entry.script
+      && entry.script._scope
+      && typeof entry.script._scope[safeFunctionName] === "function"
+      ? entry.script._scope[safeFunctionName]
+      : null;
+
+    if (!callable) {
+      console.warn(`[RPG Dialog] Funcao nao encontrada: ${safeFunctionName} em ${safeScriptPath}`);
+      state.executedCommandKeys[commandKey] = true;
+      return true;
+    }
+
+    try {
+      callable.call(target, target, context);
+    } catch (error) {
+      console.error(`[RPG Dialog] Erro em ${safeScriptPath}.${safeFunctionName}:`, error);
+    }
+
+    state.executedCommandKeys[commandKey] = true;
+    return true;
+  }
+
+  function getFunctionScriptEntry(scriptPath, target) {
+    const safePath = normalizeAssetPath(scriptPath);
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    if (!safePath || !edgeApi || !edgeApi.engine) return null;
+
+    const targetId = String((target && (target.uuid || target.name)) || "global");
+    const cacheKey = `${safePath}#${targetId}`;
+    const cached = functionScriptCache[cacheKey];
+    if (cached) return cached;
+
+    const entry = {
+      pending: true,
+      script: null
+    };
+    functionScriptCache[cacheKey] = entry;
+
+    edgeApi.engine.loadProjectScriptAsset(safePath).then((asset) => {
+      if (!asset || asset.kind !== "script") {
+        entry.pending = false;
+        return;
+      }
+
+      const runtimeScript = {
+        path: safePath,
+        enabled: true,
+        instance: null,
+        state: {},
+        _started: true,
+        _dialogueCallable: true
+      };
+
+      if (typeof edgeApi.engine._createProjectScriptCall === "function") {
+        runtimeScript._callBridge = edgeApi.engine._createProjectScriptCall(target, runtimeScript);
+      }
+
+      if (typeof edgeApi.engine.runScriptSource === "function") {
+        runtimeScript.instance = edgeApi.engine.runScriptSource(target, runtimeScript, asset.data, {
+          call: runtimeScript._callBridge || (() => {})
+        });
+      }
+
+      entry.script = runtimeScript;
+      entry.pending = false;
+    }).catch((error) => {
+      entry.pending = false;
+      console.warn(`[RPG Dialog] Falha ao carregar script de funcao ${safePath}:`, error);
+    });
+
+    return entry;
+  }
+
+  function getAssetCommandKey(command) {
+    const frame = getCurrentAssetFrame();
+    const index = frame ? frame.index : state.lineIndex;
+    const type = command && command.type ? command.type : "command";
+    return `${state.dialoguePath}|${state.sheetId}|${state.commandStack.length}|${index}|${type}`;
+  }
+
+  function resolveGlobalFunction(functionName) {
+    if (!functionName) return null;
+    if (RPG_ROOT.DialogActions && typeof RPG_ROOT.DialogActions[functionName] === "function") {
+      return RPG_ROOT.DialogActions[functionName];
+    }
+    if (typeof globalThis !== "undefined" && typeof globalThis[functionName] === "function") {
+      return globalThis[functionName];
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------------------
   // Dados dos diálogos
   // ---------------------------------------------------------------------------
 
   function getCurrentLine() {
+    if (state.mode === "asset") return getCurrentAssetLine();
+
     const module = getDialogModule();
     if (!module || !module.DIALOGS) return null;
 
@@ -385,6 +671,62 @@ function createDialogCore() {
     if (!Array.isArray(dialog)) return null;
 
     return dialog[state.lineIndex] || null;
+  }
+
+  function getCurrentAssetLine() {
+    normalizeAssetStack();
+    const frame = getCurrentAssetFrame();
+    if (!frame) return null;
+
+    const command = frame.commands[frame.index];
+    if (!command) return null;
+
+    if (command.type === "choice") {
+      const choices = Array.isArray(command.choices) ? command.choices : [];
+      return [
+        "question",
+        "",
+        [String(command.prompt || "")].concat(choices.map((choice, index) => (
+          String(choice && choice.label ? choice.label : `Option ${index + 1}`)
+        ))),
+        [],
+        command
+      ];
+    }
+
+    if (command.type === "function") {
+      return ["function", String(command.script || ""), String(command.functionName || ""), command];
+    }
+
+    if (command.type === "setSheet") {
+      return ["setSheet", String(command.sheet || "")];
+    }
+
+    return [
+      "text",
+      String(command.speaker || ""),
+      String(command.text || "")
+    ];
+  }
+
+  function getCurrentAssetFrame() {
+    return state.commandStack[state.commandStack.length - 1] || null;
+  }
+
+  function normalizeAssetStack() {
+    while (state.commandStack.length > 0) {
+      const frame = getCurrentAssetFrame();
+      const commands = Array.isArray(frame && frame.commands) ? frame.commands : [];
+      if (frame.index < commands.length) return;
+      state.commandStack.pop();
+    }
+  }
+
+  function advanceAssetCommand() {
+    const frame = getCurrentAssetFrame();
+    if (frame) frame.index += 1;
+    state.lineIndex += 1;
+    normalizeAssetStack();
   }
 
   function getDialogModule(moduleName = state.moduleName) {
@@ -407,6 +749,24 @@ function createDialogCore() {
   }
 
   function getDialogInfoFromObject(target, context) {
+    const dialoguePath = readDialogValue(target, context, [
+      "dialoguePath",
+      "dialogue_path",
+      "dialogueFile",
+      "dialogue_file",
+      "dialogueAsset",
+      "dialogue_asset"
+    ], "");
+
+    const sheetId = readDialogValue(target, context, [
+      "dialogueSheet",
+      "dialogue_sheet",
+      "sheetId",
+      "sheet_id",
+      "initialSheet",
+      "initial_sheet"
+    ], DEFAULT_DIALOGUE_SHEET);
+
     const moduleName = readDialogValue(target, context, [
       "dialogModule",
       "dialog_module",
@@ -421,6 +781,8 @@ function createDialogCore() {
     ], DEFAULT_DIALOG_NUMBER);
 
     return {
+      dialoguePath: String(dialoguePath || ""),
+      sheetId: String(sheetId || DEFAULT_DIALOGUE_SHEET),
       moduleName: String(moduleName || DEFAULT_DIALOG_MODULE),
       dialogNumber: normalizeDialogNumber(dialogNumber, DEFAULT_DIALOG_NUMBER)
     };
@@ -492,11 +854,175 @@ function createDialogCore() {
 
   function saveProgress() {
     if (!state.moduleName) return;
+    if (state.mode !== "legacy") return;
 
     progressByModule[state.moduleName] = {
       dialogNumber: normalizeDialogNumber(state.dialogNumber, DEFAULT_DIALOG_NUMBER),
       lineIndex: Math.max(0, Math.floor(Number(state.lineIndex) || 0))
     };
+  }
+
+  function getAssetProgress(dialoguePath, fallbackSheetId) {
+    const key = getAssetProgressKey(dialoguePath);
+    if (!progressByAsset[key]) {
+      progressByAsset[key] = {
+        sheetId: String(fallbackSheetId || DEFAULT_DIALOGUE_SHEET)
+      };
+    }
+
+    return {
+      sheetId: String(progressByAsset[key].sheetId || fallbackSheetId || DEFAULT_DIALOGUE_SHEET)
+    };
+  }
+
+  function saveAssetProgress() {
+    if (state.mode !== "asset" || !state.dialoguePath || !state.sheetId) return;
+
+    progressByAsset[getAssetProgressKey(state.dialoguePath)] = {
+      sheetId: String(state.sheetId || "")
+    };
+  }
+
+  function getAssetProgressKey(dialoguePath) {
+    const target = state.currentTarget || null;
+    const targetId = String((target && (target.uuid || target.name)) || "global");
+    return `${normalizeAssetPath(dialoguePath)}#${targetId}`;
+  }
+
+  function normalizeAssetPath(path) {
+    return String(path || "")
+      .replace(/\\/g, "/")
+      .replace(/^\.?\//, "")
+      .trim();
+  }
+
+  function getDialogueAsset(path) {
+    return dialogueAssetCache[normalizeAssetPath(path)] || null;
+  }
+
+  function loadDialogueAsset(path) {
+    const safePath = normalizeAssetPath(path);
+    if (!safePath) return Promise.resolve(null);
+    if (dialogueAssetCache[safePath]) return Promise.resolve(dialogueAssetCache[safePath]);
+    if (dialogueAssetLoads[safePath]) return dialogueAssetLoads[safePath];
+
+    const absolutePath = resolveProjectPath(safePath);
+    dialogueAssetLoads[safePath] = fetchTextFile(absolutePath).then((text) => {
+      const parsed = JSON.parse(text || "{}");
+      const normalized = normalizeDialogueAsset(parsed);
+      dialogueAssetCache[safePath] = normalized;
+      return normalized;
+    }).finally(() => {
+      delete dialogueAssetLoads[safePath];
+    });
+
+    return dialogueAssetLoads[safePath];
+  }
+
+  function normalizeDialogueAsset(raw) {
+    const data = raw && typeof raw === "object" ? raw : {};
+    const sheets = Array.isArray(data.sheets) ? data.sheets : [];
+    const normalizedSheets = sheets.map((sheet, index) => ({
+      id: String(sheet && sheet.id ? sheet.id : `sheet_${index + 1}`),
+      name: String(sheet && sheet.name ? sheet.name : `Sheet ${index + 1}`),
+      commands: normalizeDialogueCommands(sheet && sheet.commands)
+    }));
+
+    if (normalizedSheets.length === 0) {
+      normalizedSheets.push({ id: "sheet_1", name: "Sheet 1", commands: [] });
+    }
+
+    const initialSheet = String(data.initialSheet || normalizedSheets[0].id);
+    return {
+      version: Number(data.version) || 1,
+      format: String(data.format || "EDGE_DIALOGUE"),
+      initialSheet,
+      sheets: normalizedSheets
+    };
+  }
+
+  function normalizeDialogueCommands(commands) {
+    if (!Array.isArray(commands)) return [];
+
+    return commands.map((command) => {
+      if (!command || typeof command !== "object") {
+        return { type: "text", speaker: "", text: "" };
+      }
+
+      if (command.type === "choice") {
+        return {
+          type: "choice",
+          prompt: String(command.prompt || ""),
+          choices: Array.isArray(command.choices) ? command.choices.map((choice, index) => ({
+            label: String(choice && choice.label ? choice.label : `Option ${index + 1}`),
+            commands: normalizeDialogueCommands(choice && choice.commands)
+          })) : []
+        };
+      }
+
+      if (command.type === "function") {
+        return {
+          type: "function",
+          script: normalizeAssetPath(command.script || ""),
+          functionName: String(command.functionName || command.function || "")
+        };
+      }
+
+      if (command.type === "setSheet") {
+        return { type: "setSheet", sheet: String(command.sheet || command.sheetId || "") };
+      }
+
+      return {
+        type: "text",
+        speaker: String(command.speaker || command.name || ""),
+        text: String(command.text || "")
+      };
+    });
+  }
+
+  function findSheetId(asset, wantedSheetId) {
+    if (!asset || !Array.isArray(asset.sheets)) return "";
+    const wanted = String(wantedSheetId || asset.initialSheet || "").trim();
+    if (asset.sheets.some((sheet) => sheet.id === wanted)) return wanted;
+
+    const byName = asset.sheets.find((sheet) => (
+      String(sheet.name || "").trim().toLowerCase() === wanted.toLowerCase()
+    ));
+    return byName ? byName.id : (asset.sheets[0] && asset.sheets[0].id) || "";
+  }
+
+  function getDialogueSheet(asset, sheetId) {
+    if (!asset || !Array.isArray(asset.sheets)) return null;
+    const safeSheetId = String(sheetId || asset.initialSheet || "");
+    return asset.sheets.find((sheet) => sheet.id === safeSheetId) || asset.sheets[0] || null;
+  }
+
+  function resolveProjectPath(path) {
+    const normalized = normalizeAssetPath(path);
+    if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//")) return normalized;
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    if (edgeApi && edgeApi.engine && typeof edgeApi.engine.absolutizePath === "function") {
+      return edgeApi.engine.absolutizePath(normalized);
+    }
+    if (typeof window !== "undefined" && window.engineRef && typeof window.engineRef.absolutizePath === "function") {
+      return window.engineRef.absolutizePath(normalized);
+    }
+    const root = String(
+      (typeof window !== "undefined" && window.projectRoot)
+      || (edgeApi && edgeApi.engine && edgeApi.engine.projectRoot)
+      || ""
+    ).replace(/\\/g, "/").replace(/\/$/, "");
+    return root ? `${root}/${normalized}` : normalized;
+  }
+
+  function fetchTextFile(absolutePath) {
+    if (typeof fetch !== "function") {
+      return Promise.reject(new Error("fetch indisponivel neste runtime."));
+    }
+    return fetch(`/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`).then((response) => {
+      if (!response.ok) throw new Error(`Arquivo nao encontrado: ${absolutePath}`);
+      return response.text();
+    });
   }
 
   function isOpeningInputFrame() {
@@ -518,12 +1044,20 @@ function createDialogCore() {
 
   function blockOpenUntilInteractReleased() {
     state.waitInteractRelease = isInteractDown();
+    state.waitInteractReleaseStartedAt = state.waitInteractRelease ? nowMs() : 0;
   }
 
   function updateInteractReleaseLock() {
-    if (state.waitInteractRelease && !isInteractDown()) {
-      state.waitInteractRelease = false;
-    }
+    if (!state.waitInteractRelease) return;
+
+    const released = !isInteractDown();
+    const timedOut = state.waitInteractReleaseStartedAt > 0
+      && nowMs() - state.waitInteractReleaseStartedAt > 500;
+
+    if (!released && !timedOut) return;
+
+    state.waitInteractRelease = false;
+    state.waitInteractReleaseStartedAt = 0;
   }
 
   function isInteractDown() {
@@ -779,17 +1313,21 @@ function createDialogCore() {
   const api = {
     start,
     open,
+    openAsset,
     openFromObject,
     update,
     onGUIClick,
     gotoDialog,
     goto_dialog: gotoDialog,
+    gotoSheet,
+    goto_sheet: gotoSheet,
     advanceSentence,
     advance_sentence: advanceSentence,
     close,
     close_dialog: close,
     consumeCloseRequested,
     isActive,
+    isSelfUpdating: () => true,
     ensureUI,
     state
   };
@@ -797,11 +1335,10 @@ function createDialogCore() {
   return api;
 }
 
-if (!RPG_ROOT.DialogCore) {
-  RPG_ROOT.DialogCore = createDialogCore();
-}
+RPG_ROOT.DialogCore = createDialogCore();
 
 this.DialogCore = RPG_ROOT.DialogCore;
 this.openDialog = openDialog;
 this.openNpcDialog = openNpcDialog;
 this.closeDialog = closeDialog;
+this.update = update;

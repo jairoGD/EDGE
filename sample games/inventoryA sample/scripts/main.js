@@ -115,6 +115,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       return;
     }
 
+    if (dialog.isSelfUpdating && dialog.isSelfUpdating()) return;
     dialog.update();
   }
 
@@ -169,7 +170,14 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function openDialog(moduleName, dialogNumber) {
     const dialog = getDialogCore();
-    if (!dialog || typeof dialog.open !== "function") return false;
+    if (!dialog) return false;
+
+    const firstArg = String(moduleName || "");
+    if (firstArg.toLowerCase().endsWith(".dialogue") && typeof dialog.openAsset === "function") {
+      return dialog.openAsset(firstArg, dialogNumber);
+    }
+
+    if (typeof dialog.open !== "function") return false;
     return dialog.open(moduleName, dialogNumber);
   }
 
