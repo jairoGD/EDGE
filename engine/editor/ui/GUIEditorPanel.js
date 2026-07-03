@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=35';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=36';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -14,10 +14,10 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=36';
+} from '../../shared/GUIAsset.js?v=37';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v57';
+const GUI_EDITOR_VERSION = 'v58';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -154,6 +154,7 @@ function getScrollbarArrowClipPath(axis = 'y', direction = 'start') {
         : 'polygon(0 0, 100% 0, 50% 100%)';
 }
 const ANCHOR_PRESET_OPTIONS = [
+    { value: 'expand', label: 'Expand' },
     { value: 'top-left', label: 'Top Left' },
     { value: 'top-right', label: 'Top Right' },
     { value: 'bottom-left', label: 'Bottom Left' },
@@ -5409,7 +5410,7 @@ class GUIEditorPanelController {
         }
 
         wrapper.style.opacity = String(widget.opacity);
-        if (!widget.enabled) wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
+        if (!widget.enabled && widget.type !== 'sprite') wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
         const managedByParentLayout = this.isWidgetManagedByManagedParent(interfaceId, widget);
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
         const interactionOwnerId = interactionOwner?.id || widget.id;
@@ -5702,7 +5703,13 @@ class GUIEditorPanelController {
             const preset = resolveWidgetAnchorPreset(value);
             if (!preset) return;
             this.recordEditorMutation('GUI: Change Widget Anchor', () => {
-                this.editor.setWidgetAnchorPreset(this.editor.selectedInterfaceId, widget.id, preset.anchor);
+                this.editor.setWidgetAnchorPreset(
+                    this.editor.selectedInterfaceId,
+                    widget.id,
+                    preset.anchor,
+                    preset.pivot,
+                    { fitToContainer: value === 'expand' }
+                );
             });
             this.renderAll();
         }));

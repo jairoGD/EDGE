@@ -1681,29 +1681,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_0",
           "name": "Inventory Slot 1 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_0",
           "scripts": [],
@@ -1731,7 +1731,7 @@
           "scaleY": 1,
           "opacity": 1,
           "colorTextureLayers": {},
-          "texturePath": "/textures/itemIcons/apple.png",
+          "texturePath": "",
           "animateTexture": false,
           "flipX": false,
           "flipY": false,
@@ -1948,29 +1948,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_1",
           "name": "Inventory Slot 2 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_1",
           "scripts": [],
@@ -2215,29 +2215,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_2",
           "name": "Inventory Slot 3 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_2",
           "scripts": [],
@@ -2482,29 +2482,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_3",
           "name": "Inventory Slot 4 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_3",
           "scripts": [],
@@ -2749,29 +2749,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_4",
           "name": "Inventory Slot 5 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_4",
           "scripts": [],
@@ -3016,29 +3016,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_5",
           "name": "Inventory Slot 6 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_5",
           "scripts": [],
@@ -3283,29 +3283,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_6",
           "name": "Inventory Slot 7 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_6",
           "scripts": [],
@@ -3550,29 +3550,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_7",
           "name": "Inventory Slot 8 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_7",
           "scripts": [],
@@ -3817,29 +3817,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_8",
           "name": "Inventory Slot 9 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_8",
           "scripts": [],
@@ -4084,29 +4084,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_9",
           "name": "Inventory Slot 10 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_9",
           "scripts": [],
@@ -4351,29 +4351,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_10",
           "name": "Inventory Slot 11 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_10",
           "scripts": [],
@@ -4618,29 +4618,29 @@
           "type": "sprite",
           "parentId": "inventory_slot_11",
           "name": "Inventory Slot 12 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
-          "enabled": true,
+          "enabled": false,
           "lockChildrenSelection": false,
           "logicName": "inventory_slot_icon_11",
           "scripts": [],
@@ -4885,25 +4885,25 @@
           "type": "sprite",
           "parentId": "inventory_slot_12",
           "name": "Inventory Slot 13 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
@@ -5152,25 +5152,25 @@
           "type": "sprite",
           "parentId": "inventory_slot_13",
           "name": "Inventory Slot 14 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
@@ -5419,25 +5419,25 @@
           "type": "sprite",
           "parentId": "inventory_slot_14",
           "name": "Inventory Slot 15 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
@@ -5686,25 +5686,25 @@
           "type": "sprite",
           "parentId": "inventory_slot_15",
           "name": "Inventory Slot 16 Icon",
-          "x": 8,
-          "y": 8,
-          "width": 48,
-          "height": 48,
+          "x": 0,
+          "y": 0,
+          "width": 64,
+          "height": 64,
           "anchor": [
             0,
             0,
-            0,
-            0
+            1,
+            1
           ],
           "pivot": [
             0,
             0
           ],
           "margin": [
-            8,
-            8,
-            -56,
-            -56
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,

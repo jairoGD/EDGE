@@ -75,6 +75,7 @@ const WIDGET_VARIABLE_TYPES = new Set(['Float', 'Int', 'String', 'Boolean', 'Arr
 let supportsColorLayerCrossFadeCache = null;
 
 export const GUI_WIDGET_ANCHOR_PRESETS = Object.freeze({
+    expand: Object.freeze({ anchor: [0, 0, 1, 1], pivot: [0, 0] }),
     'top-left': Object.freeze({ anchor: [0, 0, 0, 0], pivot: [0, 0] }),
     'top-right': Object.freeze({ anchor: [1, 0, 1, 0], pivot: [1, 0] }),
     'bottom-left': Object.freeze({ anchor: [0, 1, 0, 1], pivot: [0, 1] }),
@@ -1787,7 +1788,12 @@ export function sanitizeWidget(raw = {}) {
     const pivotFallback = presetPivot || getDefaultPivotForAnchor(anchor);
     const pivot = normalizeWidgetPivot(raw.pivot, pivotFallback);
     const legacyMargin = buildLegacyMargin(raw, width, height);
-    const marginSource = normalizeMarginSource(raw.margin, legacyMargin);
+    const presetIsExpand = (
+        Array.isArray(presetAnchor)
+        && presetAnchor.length >= 4
+        && presetAnchor.every((value, index) => nearlyEqual(value, GUI_WIDGET_ANCHOR_PRESETS.expand.anchor[index]))
+    );
+    const marginSource = normalizeMarginSource(raw.margin, presetIsExpand ? [0, 0, 0, 0] : legacyMargin);
     const margin = normalizeWidgetMargin(marginSource, legacyMargin);
     const offsetXY = getWidgetOffsetXY(
         { anchor, pivot },
@@ -2417,14 +2423,15 @@ export function createWidget(type = 'panel', overrides = {}) {
                     )
             )
     ) || 'Widget';
+    const preset = resolveWidgetAnchorPreset(overrides.anchorPreset);
+    const presetIsExpand = preset?.name === 'expand';
     const width = overrides.width ?? defaults.width;
     const height = overrides.height ?? defaults.height;
-    const x = overrides.x ?? 120;
-    const y = overrides.y ?? 120;
-    const preset = resolveWidgetAnchorPreset(overrides.anchorPreset);
+    const x = overrides.x ?? (presetIsExpand ? 0 : 120);
+    const y = overrides.y ?? (presetIsExpand ? 0 : 120);
     const anchor = overrides.anchor ?? preset?.anchor ?? DEFAULT_WIDGET_ANCHOR;
     const pivot = overrides.pivot ?? preset?.pivot ?? getDefaultPivotForAnchor(anchor);
-    const margin = overrides.margin ?? buildLegacyMargin({ x, y, width, height }, width, height);
+    const margin = overrides.margin ?? (presetIsExpand ? [0, 0, 0, 0] : buildLegacyMargin({ x, y, width, height }, width, height));
 
     return sanitizeWidget({
         id: overrides.id || createId('widget'),

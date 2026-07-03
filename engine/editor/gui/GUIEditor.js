@@ -14,7 +14,7 @@
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=36';
+} from '../../shared/GUIAsset.js?v=37';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
@@ -505,7 +505,7 @@ class ProjectGUIEditor {
         return this.setWidgetOffset(interfaceId, widgetId, offset.x, offset.y, width, height);
     }
 
-    setWidgetAnchorPreset(interfaceId, widgetId, anchor, pivot = null) {
+    setWidgetAnchorPreset(interfaceId, widgetId, anchor, pivot = null, options = {}) {
         const layout = this.getWidgetLocalLayout(interfaceId, widgetId);
         if (!layout) return null;
         const { widget, containerRect, localRect } = layout;
@@ -514,6 +514,19 @@ class ProjectGUIEditor {
             Array.isArray(pivot) && pivot.length >= 2 ? pivot : widget.pivot,
             widget.pivot
         );
+        const fitToContainer = !!options.fitToContainer;
+        if (fitToContainer) {
+            widget.anchor = nextAnchor;
+            widget.pivot = nextPivot;
+            widget.margin = [0, 0, 0, 0];
+            widget.width = Math.max(1, Number(containerRect.width) || 1);
+            widget.height = Math.max(1, Number(containerRect.height) || 1);
+            widget.x = 0;
+            widget.y = 0;
+            this.markDirty();
+            return widget;
+        }
+
         const nextMargin = getWidgetAnchorOffsets(
             nextAnchor,
             localRect.x,

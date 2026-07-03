@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=36';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=37';
 
 import {
     createWidget,
@@ -21,7 +21,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=36';
+} from '../shared/GUIAsset.js?v=37';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -5668,7 +5668,9 @@ export class GUIManager {
         element.style.border = 'none';
         element.style.borderRadius = '0px';
         element.style.boxShadow = 'none';
-        element.style.filter = widget.enabled ? 'none' : 'grayscale(0.35) brightness(0.85)';
+        element.style.filter = (widget.enabled || widget.type === 'sprite')
+            ? 'none'
+            : 'grayscale(0.35) brightness(0.85)';
 
         contentElement.textContent = '';
         contentElement.style.display = 'block';
