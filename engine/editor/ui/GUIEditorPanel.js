@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=37';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=38';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -14,10 +14,10 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=38';
+} from '../../shared/GUIAsset.js?v=39';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v60';
+const GUI_EDITOR_VERSION = 'v61';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -1657,8 +1657,6 @@ class GUIEditorPanelController {
         this.toolbar.appendChild(this.fitButton);
     }
     resetProjectViewState() {
-        this.collapsedInterfaceIds.clear();
-        this.collapsedWidgetIds.clear();
         this.hideContextMenu();
         this.hideButtonTexturePicker();
         this.hideSnapMenu();
@@ -1679,6 +1677,26 @@ class GUIEditorPanelController {
         this.camera.zoom = 1;
         if (this.stageWorld && this.zoomLabel) this.updateStageCamera();
     }
+
+    loadOutlinerCollapseStateFromAsset() {
+        const state = this.editor.asset?.metadata?.outliner || {};
+        this.collapsedInterfaceIds = new Set(Array.isArray(state.collapsedInterfaces) ? state.collapsedInterfaces.filter(Boolean) : []);
+        this.collapsedWidgetIds = new Set(Array.isArray(state.collapsedWidgets) ? state.collapsedWidgets.filter(Boolean) : []);
+    }
+
+    saveOutlinerCollapseStateToAsset() {
+        if (!this.editor.asset || typeof this.editor.asset !== 'object') return;
+        if (!this.editor.asset.metadata || typeof this.editor.asset.metadata !== 'object') {
+            this.editor.asset.metadata = {};
+        }
+        this.editor.asset.metadata.outliner = {
+            collapsedInterfaces: Array.from(this.collapsedInterfaceIds),
+            collapsedWidgets: Array.from(this.collapsedWidgetIds)
+        };
+        this.editor.markDirty();
+        this.renderToolbarState();
+    }
+
     async loadCurrentProject(options = {}) {
         const normalizedRoot = normalizeProjectRoot(window.projectRoot || null);
         const projectChanged = normalizedRoot !== this.loadedProjectRoot;
@@ -1688,6 +1706,7 @@ class GUIEditorPanelController {
         this.loadedProjectRoot = normalizedRoot;
 
         await this.editor.ensureLoaded(normalizedRoot || null);
+        this.loadOutlinerCollapseStateFromAsset();
         const viewport = getGameControllerViewportSize();
         this.editor.syncViewportSize(viewport.width, viewport.height, false);
         this.stageSelectionMode = this.getSelectedWidgetIds().length > 0 ? 'widget' : 'interface';
@@ -1868,6 +1887,7 @@ class GUIEditorPanelController {
                 } else {
                     this.collapsedInterfaceIds.add(guiInterface.id);
                 }
+                this.saveOutlinerCollapseStateToAsset();
                 this.renderOutliner();
             });
             header.appendChild(collapse);
@@ -2065,6 +2085,7 @@ class GUIEditorPanelController {
             } else {
                 this.collapsedWidgetIds.add(widget.id);
             }
+            this.saveOutlinerCollapseStateToAsset();
             this.renderOutliner();
         });
         item.appendChild(expandToggle);

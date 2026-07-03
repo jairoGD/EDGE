@@ -2652,6 +2652,27 @@ function sanitizeWidgetTemplate(raw = {}, index = 0) {
     };
 }
 
+function normalizeStringArray(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const out = [];
+    value.forEach((entry) => {
+        const text = typeof entry === 'string' ? entry.trim() : '';
+        if (!text || seen.has(text)) return;
+        seen.add(text);
+        out.push(text);
+    });
+    return out;
+}
+
+function sanitizeOutlinerState(raw = {}) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    return {
+        collapsedInterfaces: normalizeStringArray(source.collapsedInterfaces),
+        collapsedWidgets: normalizeStringArray(source.collapsedWidgets)
+    };
+}
+
 export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, viewportHeight = DEFAULT_VIEWPORT_HEIGHT) {
     return {
         metadata: {
@@ -2660,6 +2681,7 @@ export function createDefaultGUIAsset(viewportWidth = DEFAULT_VIEWPORT_WIDTH, vi
             viewportWidth: clampNumber(viewportWidth, DEFAULT_VIEWPORT_WIDTH, 1),
             viewportHeight: clampNumber(viewportHeight, DEFAULT_VIEWPORT_HEIGHT, 1),
             viewportScaleMode: 'constant-pixel-size',
+            outliner: sanitizeOutlinerState(),
             widgetTemplates: []
         },
         interfaces: [createInterface({ name: 'Main Interface', layer: 0 })]
@@ -2697,6 +2719,16 @@ export function sanitizeGUIAsset(raw) {
         seenInterfaceIds.add(guiInterface.id);
         return guiInterface;
     });
+    const outliner = sanitizeOutlinerState(metadata.outliner);
+    const validInterfaceIds = new Set(dedupedInterfaces.map((guiInterface) => guiInterface.id));
+    const validWidgetIds = new Set();
+    dedupedInterfaces.forEach((guiInterface) => {
+        (Array.isArray(guiInterface.widgets) ? guiInterface.widgets : []).forEach((widget) => {
+            if (widget?.id) validWidgetIds.add(widget.id);
+        });
+    });
+    outliner.collapsedInterfaces = outliner.collapsedInterfaces.filter((id) => validInterfaceIds.has(id));
+    outliner.collapsedWidgets = outliner.collapsedWidgets.filter((id) => validWidgetIds.has(id));
 
     return {
         metadata: {
@@ -2705,6 +2737,7 @@ export function sanitizeGUIAsset(raw) {
             viewportWidth,
             viewportHeight,
             viewportScaleMode,
+            outliner,
             widgetTemplates
         },
         interfaces: dedupedInterfaces
