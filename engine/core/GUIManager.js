@@ -5062,7 +5062,7 @@ export class GUIManager {
             const layer = createElement('div', {
                 position: 'absolute',
                 inset: '0',
-                zIndex: String(layerIndex),
+                zIndex: String(Math.max(1, interfaces.length - layerIndex)),
                 isolation: 'isolate',
                 // Let clicks pass through empty interface space; widgets handle interaction.
                 pointerEvents: 'none'
@@ -5070,14 +5070,7 @@ export class GUIManager {
             layer.dataset.interfaceId = guiInterface.id;
 
             const roots = (guiInterface.widgets || [])
-                .filter((widget) => !widget.parentId && widget.visible)
-                .sort((a, b) => {
-                    const aRect = getWidgetLocalRect(a, layoutWidth, layoutHeight);
-                    const bRect = getWidgetLocalRect(b, layoutWidth, layoutHeight);
-                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                    return (a.name || '').localeCompare(b.name || '');
-                });
+                .filter((widget) => !widget.parentId && widget.visible);
 
             roots.forEach((widget) => {
                 layer.appendChild(this.renderWidget(guiInterface, widget, layoutWidth, layoutHeight));
@@ -5612,13 +5605,7 @@ export class GUIManager {
         } else if (isGridLayout) {
             orderedChildren = children;
         } else {
-            orderedChildren = children.slice().sort((a, b) => {
-                const aRect = getWidgetLocalRect(a, layoutRect.width, layoutRect.height);
-                const bRect = getWidgetLocalRect(b, layoutRect.width, layoutRect.height);
-                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                return (a.name || '').localeCompare(b.name || '');
-            });
+            orderedChildren = children.slice();
         }
 
         orderedChildren.forEach((child) => {

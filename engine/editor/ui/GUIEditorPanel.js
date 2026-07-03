@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=34';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=35';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -17,7 +17,7 @@ import {
 } from '../../shared/GUIAsset.js?v=36';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v56';
+const GUI_EDITOR_VERSION = 'v57';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -34,6 +34,8 @@ const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     dropdown: 'engine/editor/ui/icons/dropdown.svg'
 });
 const GROUP_SELECTION_ICON_PATH = 'engine/editor/ui/icons/group.svg';
+const INTERFACE_SHOW_ICON_PATH = 'engine/editor/ui/icons/show.svg';
+const INTERFACE_HIDE_ICON_PATH = 'engine/editor/ui/icons/hide.svg';
 const BUTTON_APPEARANCE_MODES = ['default', 'sprite'];
 const GRID_LAYOUT_CONSTRAINT_OPTIONS = [
     { value: 'fixed-columns', label: 'Fixed Columns' },
@@ -756,6 +758,7 @@ class GUIEditorPanelController {
         this.stageBackgroundClickSuppressTimer = null;
         this.widgetClipboard = null;
         this.inspectorLiveFields = {};
+        this.outlinerSearchQuery = String(this.panel.state.guiOutlinerSearchQuery || '');
         this.guiFontItemsCache = null;
         this.guiFontItemsCacheRoot = '';
         this.guiFontItemsLoadingPromise = null;
@@ -1374,6 +1377,35 @@ class GUIEditorPanelController {
         }, 'Interfaces');
         this.outlinerPane.appendChild(outlinerHeader);
 
+        const outlinerSearchWrap = createElement('div', {
+            padding: '8px',
+            borderBottom: '1px solid var(--editor-border)',
+            background: 'var(--editor-surface-1)',
+            flexShrink: '0'
+        });
+        this.outlinerSearchInput = createElement('input', {
+            width: '100%',
+            height: '28px',
+            boxSizing: 'border-box',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '6px',
+            background: 'var(--editor-input-bg)',
+            color: 'var(--editor-text)',
+            padding: '0 9px',
+            outline: 'none',
+            fontSize: '12px'
+        });
+        this.outlinerSearchInput.type = 'search';
+        this.outlinerSearchInput.placeholder = 'Search widgets...';
+        this.outlinerSearchInput.value = this.outlinerSearchQuery;
+        this.outlinerSearchInput.addEventListener('input', () => {
+            this.outlinerSearchQuery = this.outlinerSearchInput.value || '';
+            this.panel.state.guiOutlinerSearchQuery = this.outlinerSearchQuery;
+            this.renderOutliner();
+        });
+        outlinerSearchWrap.appendChild(this.outlinerSearchInput);
+        this.outlinerPane.appendChild(outlinerSearchWrap);
+
         this.outlinerContent = createElement('div', {
             flex: '1',
             minHeight: '0',
@@ -1723,8 +1755,20 @@ class GUIEditorPanelController {
 
     renderOutliner() {
         this.outlinerContent.innerHTML = '';
+        const searchQuery = this.normalizeOutlinerSearchQuery(this.outlinerSearchQuery);
+        const searchActive = searchQuery.length > 0;
+        let renderedCount = 0;
         const interfaces = this.editor.getSortedInterfaces();
         interfaces.forEach((guiInterface, interfaceIndex) => {
+            const allNodes = this.editor.getInterfaceTree(guiInterface.id);
+            const interfaceMatches = searchActive && this.doesInterfaceMatchOutlinerSearch(guiInterface, searchQuery);
+            const nodes = searchActive && !interfaceMatches
+                ? this.filterOutlinerNodes(allNodes, searchQuery)
+                : allNodes;
+
+            if (searchActive && !interfaceMatches && nodes.length === 0) return;
+            renderedCount += 1;
+
             const section = createElement('div', {
                 border: '1px solid #2b3240',
                 borderRadius: '8px',
@@ -1740,7 +1784,7 @@ class GUIEditorPanelController {
                 padding: '8px 10px',
                 cursor: 'pointer',
                 background: this.isInterfaceSelectionActive(guiInterface.id) ? 'var(--editor-surface-hover)' : '#1a2130',
-                borderBottom: this.collapsedInterfaceIds.has(guiInterface.id) ? 'none' : '1px solid #2b3240'
+                borderBottom: (!searchActive && this.collapsedInterfaceIds.has(guiInterface.id)) ? 'none' : '1px solid #2b3240'
             });
             header.draggable = true;
             header.addEventListener('click', () => {
@@ -1814,7 +1858,7 @@ class GUIEditorPanelController {
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center'
-            }, this.collapsedInterfaceIds.has(guiInterface.id) ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN);
+            }, (!searchActive && this.collapsedInterfaceIds.has(guiInterface.id)) ? DISCLOSURE_RIGHT : DISCLOSURE_DOWN);
             collapse.type = 'button';
             collapse.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -1838,11 +1882,42 @@ class GUIEditorPanelController {
             title.appendChild(createElement('div', { color: '#7f8ca5', fontSize: '11px' }, `Layer ${guiInterface.layer}`));
             header.appendChild(title);
 
-            const visibility = createElement('div', { color: guiInterface.visible ? '#81d69c' : '#72819b', fontSize: '11px' }, guiInterface.visible ? 'Visible' : 'Hidden');
-            header.appendChild(visibility);
+            const visibilityColor = guiInterface.visible ? '#81d69c' : '#72819b';
+            const visibilityToggle = createElement('button', {
+                border: 'none',
+                background: 'transparent',
+                color: visibilityColor,
+                cursor: 'pointer',
+                padding: '2px',
+                width: '22px',
+                height: '22px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '11px',
+                lineHeight: '1',
+                flexShrink: '0'
+            });
+            visibilityToggle.type = 'button';
+            visibilityToggle.title = guiInterface.visible ? 'Hide interface' : 'Show interface';
+            const visibilityIcon = createMaskedIcon(
+                guiInterface.visible ? INTERFACE_SHOW_ICON_PATH : INTERFACE_HIDE_ICON_PATH,
+                { size: 13, color: visibilityColor }
+            );
+            visibilityIcon.style.pointerEvents = 'none';
+            visibilityToggle.appendChild(visibilityIcon);
+            visibilityToggle.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const updated = this.recordEditorMutation('GUI: Toggle Interface Visibility', () => (
+                    this.editor.updateInterface(guiInterface.id, { visible: !guiInterface.visible })
+                ));
+                if (updated) this.renderAll();
+            });
+            header.appendChild(visibilityToggle);
             section.appendChild(header);
 
-            if (!this.collapsedInterfaceIds.has(guiInterface.id)) {
+            if (searchActive || !this.collapsedInterfaceIds.has(guiInterface.id)) {
                 const tree = createElement('div', { padding: '8px 0' });
                 tree.addEventListener('dragover', (event) => {
                     const payload = this.getOutlinerDragPayload(event);
@@ -1869,27 +1944,39 @@ class GUIEditorPanelController {
                         this.renderAll();
                     }
                 });
-                const nodes = this.editor.getInterfaceTree(guiInterface.id);
                 if (nodes.length === 0) {
                     tree.appendChild(createElement('div', {
                         padding: '6px 12px',
                         color: '#66748b',
                         fontStyle: 'italic'
-                    }, 'No widgets yet'));
+                    }, searchActive ? 'No matching widgets in this interface' : 'No widgets yet'));
                 } else {
-                    nodes.forEach((node) => tree.appendChild(this.renderOutlinerNode(guiInterface.id, node, 0)));
+                    nodes.forEach((node) => tree.appendChild(this.renderOutlinerNode(guiInterface.id, node, 0, { forceExpanded: searchActive })));
                 }
                 section.appendChild(tree);
             }
 
             this.outlinerContent.appendChild(section);
         });
+
+        if (searchActive && renderedCount === 0) {
+            this.outlinerContent.appendChild(createElement('div', {
+                padding: '14px 12px',
+                border: '1px dashed var(--editor-border-strong)',
+                borderRadius: '8px',
+                color: 'var(--editor-text-muted)',
+                fontSize: '12px',
+                textAlign: 'center',
+                background: 'var(--editor-input-bg-alt)'
+            }, 'No matching interfaces or widgets'));
+        }
     }
 
-    renderOutlinerNode(interfaceId, node, depth) {
+    renderOutlinerNode(interfaceId, node, depth, options = {}) {
         const { widget, children } = node;
         const hasChildren = children.length > 0;
-        const isCollapsed = hasChildren && this.collapsedWidgetIds.has(widget.id);
+        const forceExpanded = !!options.forceExpanded;
+        const isCollapsed = hasChildren && !forceExpanded && this.collapsedWidgetIds.has(widget.id);
 
         const item = createElement('div', {
             display: 'flex',
@@ -2035,10 +2122,47 @@ class GUIEditorPanelController {
         container.appendChild(item);
         if (!isCollapsed) {
             children.forEach((childNode) => {
-                container.appendChild(this.renderOutlinerNode(interfaceId, childNode, depth + 1));
+                container.appendChild(this.renderOutlinerNode(interfaceId, childNode, depth + 1, options));
             });
         }
         return container;
+    }
+
+    normalizeOutlinerSearchQuery(value) {
+        return String(value || '').trim().toLowerCase();
+    }
+
+    doesInterfaceMatchOutlinerSearch(guiInterface, query) {
+        if (!query) return true;
+        return [
+            guiInterface?.name,
+            guiInterface?.id,
+            `layer ${guiInterface?.layer}`
+        ].some((value) => String(value || '').toLowerCase().includes(query));
+    }
+
+    doesWidgetMatchOutlinerSearch(widget, query) {
+        if (!query) return true;
+        const typeLabel = formatWidgetTypeLabel(widget?.type);
+        return [
+            widget?.name,
+            widget?.id,
+            widget?.logicName,
+            widget?.action,
+            widget?.type,
+            typeLabel
+        ].some((value) => String(value || '').toLowerCase().includes(query));
+    }
+
+    filterOutlinerNodes(nodes, query) {
+        if (!query) return nodes;
+        return (Array.isArray(nodes) ? nodes : [])
+            .map((node) => {
+                const children = this.filterOutlinerNodes(node.children || [], query);
+                if (!this.doesWidgetMatchOutlinerSearch(node.widget, query) && children.length === 0) return null;
+                return { widget: node.widget, children };
+            })
+            .filter(Boolean);
     }
 
     createOutlinerChildrenSelectionLockButton(interfaceId, widget, hasChildren) {
@@ -2223,11 +2347,13 @@ class GUIEditorPanelController {
             this.openAddWidgetMenu(event.clientX, event.clientY, this.editor.selectedInterfaceId, null);
         });
 
-        this.editor.getSortedInterfaces().forEach((guiInterface) => {
+        const sortedInterfaces = this.editor.getSortedInterfaces();
+        sortedInterfaces.forEach((guiInterface, interfaceIndex) => {
             if (!guiInterface.visible) return;
             const layer = createElement('div', {
                 position: 'absolute',
                 inset: '0',
+                zIndex: String(Math.max(1, sortedInterfaces.length - interfaceIndex)),
                 // Keep interface background click-through in editor stage too.
                 pointerEvents: 'none'
             });
@@ -2238,14 +2364,7 @@ class GUIEditorPanelController {
             }
 
             const widgets = this.editor.getWidgets(guiInterface.id)
-                .filter((widget) => !widget.parentId && widget.visible)
-                .sort((a, b) => {
-                    const aRect = computeWidgetLocalRect(a, viewport.width, viewport.height);
-                    const bRect = computeWidgetLocalRect(b, viewport.width, viewport.height);
-                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                    return a.name.localeCompare(b.name);
-                });
+                .filter((widget) => !widget.parentId && widget.visible);
             widgets.forEach((widget) => {
                 layer.appendChild(this.renderWidgetElement(guiInterface.id, widget));
             });
@@ -5411,13 +5530,7 @@ class GUIEditorPanelController {
         } else if (isGridLayout) {
             orderedChildren = children;
         } else {
-            orderedChildren = children.slice().sort((a, b) => {
-                const aRect = this.getWidgetLocalRect(interfaceId, a) || { x: 0, y: 0 };
-                const bRect = this.getWidgetLocalRect(interfaceId, b) || { x: 0, y: 0 };
-                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                return a.name.localeCompare(b.name);
-            });
+            orderedChildren = children.slice();
         }
         orderedChildren.forEach((child) => {
             const childForcedRect = childRectsById ? childRectsById.get(child.id) || null : null;
@@ -10769,14 +10882,7 @@ export function update(ctx) {
             if (!widget) return;
             ordered.push(widget);
             const children = this.editor.getWidgetChildren(interfaceId, widget.id)
-                .slice()
-                .sort((a, b) => {
-                    const aRect = this.getWidgetLocalRect(interfaceId, a) || { x: 0, y: 0 };
-                    const bRect = this.getWidgetLocalRect(interfaceId, b) || { x: 0, y: 0 };
-                    if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                    if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                    return (a.name || '').localeCompare(b.name || '');
-                });
+                .slice();
             children.forEach((child) => visit(child));
         };
         visit(root);
@@ -11070,6 +11176,11 @@ export function update(ctx) {
     showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return;
+        const siblings = this.editor.getWidgets(interfaceId)
+            .filter((entry) => (entry.parentId || null) === (widget.parentId || null));
+        const siblingIndex = siblings.findIndex((entry) => entry.id === widgetId);
+        const isBackMost = siblingIndex <= 0;
+        const isFrontMost = siblingIndex < 0 || siblingIndex >= siblings.length - 1;
         const items = [
             ...this.getAddWidgetMenuItems(interfaceId, widgetId),
             { type: 'separator' },
@@ -11100,6 +11211,47 @@ export function update(ctx) {
                 label: 'Save As Template...',
                 action: async () => {
                     await this.saveWidgetAsProjectTemplate(interfaceId, widgetId);
+                }
+            },
+            { type: 'separator' },
+            {
+                label: 'Bring to Front',
+                disabled: isFrontMost,
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Bring Widget to Front', () => (
+                        this.editor.reorderWidget(interfaceId, widgetId, 'front')
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Bring Forward',
+                disabled: isFrontMost,
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Bring Widget Forward', () => (
+                        this.editor.reorderWidget(interfaceId, widgetId, 'forward')
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Send Backward',
+                disabled: isBackMost,
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Send Widget Backward', () => (
+                        this.editor.reorderWidget(interfaceId, widgetId, 'backward')
+                    ));
+                    if (moved) this.renderAll();
+                }
+            },
+            {
+                label: 'Send to Back',
+                disabled: isBackMost,
+                action: () => {
+                    const moved = this.recordEditorMutation('GUI: Send Widget to Back', () => (
+                        this.editor.reorderWidget(interfaceId, widgetId, 'back')
+                    ));
+                    if (moved) this.renderAll();
                 }
             },
             { type: 'separator' },

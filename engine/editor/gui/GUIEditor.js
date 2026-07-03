@@ -717,6 +717,49 @@ class ProjectGUIEditor {
         return true;
     }
 
+    reorderWidget(interfaceId, widgetId, mode = 'front') {
+        const guiInterface = this.getInterfaceById(interfaceId);
+        if (!guiInterface || !Array.isArray(guiInterface.widgets)) return false;
+        const widget = this.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        const parentId = widget.parentId || null;
+        const siblingIds = guiInterface.widgets
+            .filter((entry) => (entry.parentId || null) === parentId)
+            .map((entry) => entry.id);
+        const currentSiblingIndex = siblingIds.indexOf(widgetId);
+        if (currentSiblingIndex < 0) return false;
+
+        let targetSiblingIndex = currentSiblingIndex;
+        if (mode === 'front') targetSiblingIndex = siblingIds.length - 1;
+        else if (mode === 'forward') targetSiblingIndex = currentSiblingIndex + 1;
+        else if (mode === 'backward') targetSiblingIndex = currentSiblingIndex - 1;
+        else if (mode === 'back') targetSiblingIndex = 0;
+        else return false;
+
+        targetSiblingIndex = Math.max(0, Math.min(siblingIds.length - 1, targetSiblingIndex));
+        if (targetSiblingIndex === currentSiblingIndex) return false;
+
+        const movingIndex = guiInterface.widgets.findIndex((entry) => entry.id === widgetId);
+        const targetSiblingId = siblingIds[targetSiblingIndex];
+        const targetIndex = guiInterface.widgets.findIndex((entry) => entry.id === targetSiblingId);
+        if (movingIndex < 0 || targetIndex < 0) return false;
+
+        const [movingWidget] = guiInterface.widgets.splice(movingIndex, 1);
+        const adjustedTargetIndex = targetIndex > movingIndex ? targetIndex - 1 : targetIndex;
+        const insertIndex = mode === 'front' || mode === 'forward'
+            ? adjustedTargetIndex + 1
+            : adjustedTargetIndex;
+        guiInterface.widgets.splice(Math.max(0, Math.min(guiInterface.widgets.length, insertIndex)), 0, movingWidget);
+        this.selectedInterfaceId = interfaceId;
+        this.selectedWidgetId = widgetId;
+        this.selectedWidgetIds = this.getSelectedWidgetIds().includes(widgetId)
+            ? this.getSelectedWidgetIds()
+            : [widgetId];
+        this.markDirty();
+        return true;
+    }
+
     getInterfaceTree(interfaceId) {
         const widgets = this.getWidgets(interfaceId);
         const map = new Map();
@@ -731,18 +774,6 @@ class ProjectGUIEditor {
                 roots.push(node);
             }
         });
-
-        const sortNodes = (nodes) => {
-            nodes.sort((a, b) => {
-                const aRect = this.getWidgetAbsoluteRect(interfaceId, a.widget.id) || { y: 0, x: 0 };
-                const bRect = this.getWidgetAbsoluteRect(interfaceId, b.widget.id) || { y: 0, x: 0 };
-                if (aRect.y !== bRect.y) return aRect.y - bRect.y;
-                if (aRect.x !== bRect.x) return aRect.x - bRect.x;
-                return a.widget.name.localeCompare(b.widget.name);
-            });
-            nodes.forEach((node) => sortNodes(node.children));
-        };
-        sortNodes(roots);
         return roots;
     }
 
