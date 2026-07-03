@@ -1,6 +1,6 @@
 // Panels.js
 import { LogicSystem } from '../logic/LogicSystem.js?v=131';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=98';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=99';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=5';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import {

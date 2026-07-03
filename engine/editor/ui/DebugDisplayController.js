@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=84';
+import { GUIManager } from '../../core/GUIManager.js?v=85';
 
 export function createDebugDisplayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

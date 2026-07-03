@@ -501,6 +501,8 @@ function createInventoryCore() {
       stackable: toBool(raw.stackable, true),
       consumable: toBool(raw.consumable ?? raw.isConsumible, false),
       maxStack: Math.max(1, Number(raw.maxStack) || 99),
+      buyPrice: Math.max(0, Number(raw.buyPrice ?? raw.buy ?? raw.price) || 0),
+      sellPrice: Math.max(0, Number(raw.sellPrice ?? raw.sell ?? Math.floor(Number(raw.buyPrice ?? raw.buy ?? raw.price) / 2)) || 0),
       amount: readItemAmount(raw, 1),
       dropPrefab: String(raw.dropPrefab ?? raw.prefabPath ?? raw.physicalPrefab ?? ""),
       raw
@@ -546,6 +548,8 @@ function createInventoryCore() {
       stackable: toBool(staticFields.stackable, definition.stackable),
       consumable: toBool(staticFields.consumable ?? staticFields.isConsumible, definition.consumable),
       maxStack: Math.max(1, Number(staticFields.maxStack) || Number(definition.maxStack) || 99),
+      buyPrice: Math.max(0, Number(staticFields.buyPrice ?? staticFields.buy ?? staticFields.price ?? definition.buyPrice) || 0),
+      sellPrice: Math.max(0, Number(staticFields.sellPrice ?? staticFields.sell ?? definition.sellPrice ?? Math.floor(Number(staticFields.buyPrice ?? staticFields.buy ?? staticFields.price ?? definition.buyPrice) / 2)) || 0),
       dropPrefab: String(staticFields.dropPrefab ?? staticFields.prefabPath ?? staticFields.physicalPrefab ?? definition.dropPrefab ?? ""),
       amount: readItemAmount(merged, definition.amount || 1),
       Amount: readItemAmount(merged, definition.amount || 1)
@@ -2070,6 +2074,7 @@ function createInventoryCore() {
     tryPickupPhysicalItem,
     assignSelectedToHotkey,
     getSelectedItem,
+    MAX_SLOTS,
     data,
     state
   };

@@ -11,6 +11,10 @@
       "enabled": true
     },
     {
+      "path": "scripts/shopCore.js",
+      "enabled": true
+    },
+    {
       "path": "scripts/main.js",
       "enabled": true
     }

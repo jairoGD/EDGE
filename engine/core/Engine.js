@@ -28,7 +28,7 @@ import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=223';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=84';
+import { GUIManager } from './GUIManager.js?v=85';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';

@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=40';
+} from '../../shared/GUIAsset.js?v=41';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
@@ -384,7 +384,7 @@ class ProjectGUIEditor {
 
         if (widget.parentId) {
             const parent = this.getWidgetById(interfaceId, widget.parentId);
-            if (parent && parent.type === 'grid-layout') {
+            if (parent && (parent.type === 'grid-layout' || parent.type === 'virtual-grid-layout')) {
                 const siblings = this.getWidgetChildren(interfaceId, parent.id);
                 const rectsById = getGridLayoutChildLocalRects(
                     parent,
@@ -812,7 +812,7 @@ class ProjectGUIEditor {
         let parentEntry = null;
         chain.forEach((entry) => {
             let localRect = null;
-            if (parentEntry && parentEntry.type === 'grid-layout') {
+            if (parentEntry && (parentEntry.type === 'grid-layout' || parentEntry.type === 'virtual-grid-layout')) {
                 const siblings = this.getWidgetChildren(interfaceId, parentEntry.id);
                 const rectsById = getGridLayoutChildLocalRects(
                     parentEntry,

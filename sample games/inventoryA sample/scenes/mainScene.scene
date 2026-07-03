@@ -507,7 +507,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "b17a7188-e30c-4fdf-8412-6339822b651b"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1517,6 +1519,304 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/meat.prefab"
+    },
+    {
+      "name": "ShopTest",
+      "uuid": "5b11f469-f434-4584-88eb-045f01fe75db",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Capsule.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/shop.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "2e9bb1e1-a545-47fa-9ba5-453ed1f5dc5c"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 4.75317480525775,
+          "y": 1.198458097159391,
+          "z": -9.378652901078183
+        },
+        "rotation": {
+          "x": 0,
+          "y": -0.6013621071154293,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/Shop.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "NPC"
+      ],
+      "vars": [
+        {
+          "name": "dialoguePath",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "others/shopTest.dialogue"
+        },
+        {
+          "name": "dialogueSheet",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "sheet_inicio"
+        },
+        {
+          "name": "shopItems",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "1,2,6,3,4,5,3,2,1"
+        }
+      ],
+      "children": [
+        {
+          "name": "test NPC.001",
+          "uuid": "1da74474-7b1d-4785-bf3e-d3d1b87f0868",
+          "type": "Text3D",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "5b11f469-f434-4584-88eb-045f01fe75db",
+          "meshPath": null,
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [],
+          "materialSlotNames": [],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": 0,
+              "y": 1.6045535200322603,
+              "z": 0
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.49636631732828046,
+              "y": 0.49636631732828046,
+              "z": 0.49636631732828046
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": [],
+          "text3D": {
+            "textValue": "Shop\n",
+            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "fontSize": 1,
+            "depth": 0.001,
+            "curveSegments": 8,
+            "steps": 1,
+            "bevelEnabled": false,
+            "bevelThickness": 0.02,
+            "bevelSize": 0.015,
+            "bevelSegments": 2,
+            "align": "center",
+            "lineHeight": 1.2,
+            "letterSpacing": 0,
+            "bold": false,
+            "italic": false,
+            "italicSlant": 0.18,
+            "textColor": "#ffffff",
+            "metalness": 0,
+            "roughness": 0.55
+          }
+        }
+      ]
+    },
+    {
+      "name": "test NPC.001",
+      "uuid": "1da74474-7b1d-4785-bf3e-d3d1b87f0868",
+      "type": "Text3D",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": "5b11f469-f434-4584-88eb-045f01fe75db",
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 1.6045535200322603,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.49636631732828046,
+          "y": 0.49636631732828046,
+          "z": 0.49636631732828046
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "text3D": {
+        "textValue": "Shop\n",
+        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontSize": 1,
+        "depth": 0.001,
+        "curveSegments": 8,
+        "steps": 1,
+        "bevelEnabled": false,
+        "bevelThickness": 0.02,
+        "bevelSize": 0.015,
+        "bevelSegments": 2,
+        "align": "center",
+        "lineHeight": 1.2,
+        "letterSpacing": 0,
+        "bold": false,
+        "italic": false,
+        "italicSlant": 0.18,
+        "textColor": "#ffffff",
+        "metalness": 0,
+        "roughness": 0.55
+      }
     }
   ],
   "initialCamera": "main Camera"

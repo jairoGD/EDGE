@@ -632,6 +632,24 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.setGridLayoutSettingsRuntime(ref, options || {}) : false;
     }
 
+    setVirtualGridItemCount(ref, itemCount) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridItemCount(ref, itemCount) : false;
+    }
+
+    setVirtualGridStartIndex(ref, startIndex) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridStartIndex(ref, startIndex) : false;
+    }
+
+    scrollVirtualGrid(ref, delta = 1) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollVirtualGrid(ref, delta) : false;
+    }
+
+    getVirtualGridVisibleRange(ref) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getVirtualGridVisibleRange(ref)
+            : { startIndex: 0, endIndex: 0, slotCount: 0, itemCount: 0, maxStartIndex: 0 };
+    }
+
     refreshWidgetLayout(ref = null) {
         return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
     }

@@ -1,0 +1,838 @@
+const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
+
+/*
+  ShopCore
+  --------
+  Sistema de loja do template RPG.
+
+  Uso comum:
+  - no dialogo do NPC, chame openBuyShop(target) para comprar;
+  - chame openSellShop(target) para vender itens do inventario;
+  - no NPC/objeto vendedor, crie uma variavel String chamada shopItems
+    com IDs separados por virgula, ex.: "1,2,6".
+
+  A interface foi criada no GUI Editor:
+  - interface_rpg_shop
+  - interface_rpg_shop_action
+*/
+
+function openBuyShop(target, context) {
+  return RPG_ROOT.Shop.openBuy(target, context);
+}
+
+function openSellShop(target, context) {
+  return RPG_ROOT.Shop.openSell(target, context);
+}
+
+function openShop(target, context) {
+  return RPG_ROOT.Shop.open(target, context);
+}
+
+function closeShop() {
+  RPG_ROOT.Shop.close();
+  return true;
+}
+
+function update() {
+  if (RPG_ROOT.Shop && typeof RPG_ROOT.Shop.update === "function") {
+    RPG_ROOT.Shop.update();
+  }
+  return true;
+}
+
+function createShopCore() {
+  // ---------------------------------------------------------------------------
+  // Configuracao geral
+  // ---------------------------------------------------------------------------
+
+  const INTERFACE = "interface_rpg_shop";
+  const ACTION_INTERFACE = "interface_rpg_shop_action";
+  const VISIBLE_SLOTS = 6;
+  const COIN = "◒";
+
+  const UI = {
+    root: "shop_root",
+    title: "shop_title",
+    close: "shop_close_btn",
+    modalBlocker: "shop_modal_blocker",
+    gold: "shop_gold",
+    description: "shop_description",
+    slotPrefix: "shop_slot_",
+    iconPrefix: "shop_slot_icon_",
+    namePrefix: "shop_slot_name_",
+    pricePrefix: "shop_slot_price_",
+    actionRoot: "shop_action_root",
+    actionIcon: "shop_action_icon",
+    actionName: "shop_action_name",
+    actionConfirm: "shop_action_confirm",
+    actionCancel: "shop_action_cancel",
+    actionCursor: "shop_action_cursor"
+  };
+
+  const INPUT_ACTIONS = {
+    ACTION: "rpg_interact",
+    CANCEL: "rpg_cancel",
+    UP: "rpg_inventory_up",
+    DOWN: "rpg_inventory_down",
+    LEFT: "rpg_inventory_left",
+    RIGHT: "rpg_inventory_right",
+    POINTER_SELECT: "rpg_pointer_select"
+  };
+
+  const ACTION_MENU = {
+    buttons: [UI.actionConfirm, UI.actionCancel],
+    cursor: UI.actionCursor,
+    x: 0,
+    y: -36,
+    width: 288,
+    height: 54,
+    spacing: 18,
+    normalBackground: "rgb(80, 110, 170)",
+    selectedBackground: "rgb(100, 135, 198)",
+    normalBorder: "rgba(185, 205, 248, 0.75)",
+    selectedBorder: "#f5dc8a"
+  };
+
+  const state = {
+    active: false,
+    mode: "buy",
+    selectedIndex: 0,
+    scrollIndex: 0,
+    actionOpen: false,
+    actionIndex: 0,
+    actionQty: 1,
+    openedAt: 0,
+    items: [],
+    shopItemIds: [],
+    target: null,
+    mouseHoverLocked: true,
+    mouseLockPoint: null,
+    waitActionRelease: false
+  };
+
+  // ---------------------------------------------------------------------------
+  // API publica
+  // ---------------------------------------------------------------------------
+
+  function start() {
+    hideInterface();
+    return true;
+  }
+
+  function ensureUI() {
+    hideInterface();
+  }
+
+  function open(target, context = {}) {
+    const mode = normalizeMode(
+      context && (context.mode || context.shopMode || context.type)
+      || readObjectVar(target, "shopMode", "buy")
+    );
+    return mode === "sell" ? openSell(target, context) : openBuy(target, context);
+  }
+
+  function openBuy(target, context = {}) {
+    if (!canOpenShopNow()) return false;
+    state.mode = "buy";
+    state.target = target || null;
+    state.shopItemIds = parseShopItemIds(
+      (context && (context.items || context.shopItems || context.sellItens || context.itemList))
+      || readObjectVar(target, "shopItems", readObjectVar(target, "sellItens", readObjectVar(target, "itemList", "")))
+    );
+    state.items = resolveBuyItems(state.shopItemIds);
+    return openCommon();
+  }
+
+  function openSell(target, context = {}) {
+    if (!canOpenShopNow()) return false;
+    state.mode = "sell";
+    state.target = target || null;
+    state.shopItemIds = [];
+    state.items = getInventoryItems();
+    return openCommon();
+  }
+
+  function close() {
+    if (!state.active) return false;
+    state.active = false;
+    state.actionOpen = false;
+    hideInterface();
+    setMainState("GAMEPLAY");
+    return true;
+  }
+
+  function isActive() {
+    return state.active;
+  }
+
+  function updateShop() {
+    if (!state.active) return false;
+
+    if (state.mode === "sell") state.items = getInventoryItems();
+    else state.items = resolveBuyItems(state.shopItemIds);
+
+    updateActionReleaseLock();
+    refresh();
+    if (isOpeningInputFrame()) return true;
+
+    if (state.actionOpen) {
+      updateActionMenuInput();
+      return true;
+    }
+
+    if (pressedAction(INPUT_ACTIONS.CANCEL)) {
+      close();
+      return true;
+    }
+
+    updateSelectionFromMouse();
+    updateSelectionFromKeyboard();
+
+    if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
+      openActionMenu();
+    }
+
+    return true;
+  }
+
+  function onGUIClick(guiEvent) {
+    if (!guiEvent || !state.active) return false;
+    const logicName = getGUIEventName(guiEvent);
+
+    if (state.actionOpen) {
+      if (logicName === UI.actionConfirm) {
+        state.actionIndex = 0;
+        confirmAction();
+        consumeActionInput();
+        return true;
+      }
+
+      if (logicName === UI.actionCancel) {
+        state.actionIndex = 1;
+        confirmAction();
+        consumeActionInput();
+        return true;
+      }
+
+      // Menu de acao aberto = modal. O painel da loja ao fundo nao responde.
+      return true;
+    }
+
+    if (logicName === UI.close) {
+      close();
+      consumeActionInput();
+      return true;
+    }
+
+    if (logicName.startsWith(UI.slotPrefix)) {
+      const visibleIndex = Number(logicName.replace(UI.slotPrefix, ""));
+      if (Number.isFinite(visibleIndex)) {
+        const itemIndex = state.scrollIndex + visibleIndex;
+        if (itemIndex >= 0 && itemIndex < state.items.length) {
+          state.selectedIndex = itemIndex;
+          openActionMenu();
+        }
+        consumeActionInput();
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function openCommon() {
+    state.active = true;
+    state.selectedIndex = 0;
+    state.scrollIndex = 0;
+    state.actionOpen = false;
+    state.actionIndex = 0;
+    state.actionQty = 1;
+    state.openedAt = nowMs();
+    lockMouseHoverUntilMoved();
+    showInterface();
+    refresh();
+    setMainState("SHOP");
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Acoes de compra/venda
+  // ---------------------------------------------------------------------------
+
+  function openActionMenu() {
+    const item = getSelectedItem();
+    if (!item) return false;
+    state.actionOpen = true;
+    state.actionIndex = 0;
+    state.actionQty = 1;
+    if (EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, true);
+    refresh();
+    return true;
+  }
+
+  function closeActionMenu() {
+    state.actionOpen = false;
+    state.actionIndex = 0;
+    state.actionQty = 1;
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, false);
+    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    refresh();
+  }
+
+  function updateActionMenuInput() {
+    updateActionSelectionFromMouse();
+
+    if (pressedAction(INPUT_ACTIONS.CANCEL)) {
+      closeActionMenu();
+      return;
+    }
+
+    if (pressedAction(INPUT_ACTIONS.UP) || pressedAction(INPUT_ACTIONS.DOWN)) {
+      state.actionIndex = state.actionIndex === 0 ? 1 : 0;
+      refreshActionMenu();
+    }
+
+    if (state.actionIndex === 0) {
+      if (pressedAction(INPUT_ACTIONS.LEFT)) {
+        state.actionQty = Math.max(1, state.actionQty - 1);
+        clampActionQty();
+        refreshActionMenu();
+      }
+      if (pressedAction(INPUT_ACTIONS.RIGHT)) {
+        state.actionQty += 1;
+        clampActionQty();
+        refreshActionMenu();
+      }
+    }
+
+    if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
+      confirmAction();
+    }
+  }
+
+  function confirmAction() {
+    if (state.actionIndex !== 0) {
+      closeActionMenu();
+      return true;
+    }
+
+    const item = getSelectedItem();
+    if (!item) {
+      closeActionMenu();
+      return false;
+    }
+
+    clampActionQty();
+    const qty = Math.max(0, Math.floor(Number(state.actionQty) || 0));
+    const result = state.mode === "sell" ? sellItem(item, qty) : buyItem(item, qty);
+    if (result) closeActionMenu();
+    refresh();
+    return result;
+  }
+
+  function buyItem(item, amount) {
+    const inventory = getInventoryCore();
+    const data = getInventoryData();
+    const price = getBuyPrice(item);
+    const qty = Math.min(amount, getMaxBuyAmount(item));
+    if (!inventory || !data || price <= 0 || qty <= 0) {
+      console.log("[RPG Shop] Compra bloqueada: dinheiro insuficiente ou inventario cheio.");
+      return false;
+    }
+
+    const beforeCount = countInventoryItem(item.id);
+    const beforeGold = Number(data.gold) || 0;
+    let bought = 0;
+
+    for (let i = 0; i < qty; i += 1) {
+      if ((Number(data.gold) || 0) < price) break;
+      const added = inventory.addItemObject ? inventory.addItemObject({ ...cloneItem(item), amount: 1, Amount: 1 }) : false;
+      if (!added) break;
+      data.gold = Math.max(0, (Number(data.gold) || 0) - price);
+      bought += 1;
+    }
+
+    if (bought <= 0) {
+      data.gold = beforeGold;
+      console.log("[RPG Shop] Nao foi possivel comprar.");
+      return false;
+    }
+
+    console.log(`[RPG Shop] Comprou ${item.name} x${bought}. Antes: ${beforeCount}, depois: ${countInventoryItem(item.id)}.`);
+    return true;
+  }
+
+  function sellItem(item, amount) {
+    const data = getInventoryData();
+    if (!data) return false;
+    const index = getInventoryItems().indexOf(item);
+    if (index < 0) return false;
+
+    const price = getSellPrice(item);
+    const qty = Math.min(amount, getMaxSellAmount(item));
+    if (price <= 0 || qty <= 0) return false;
+
+    if (item.stackable) {
+      const current = readItemAmount(item, 1);
+      const remaining = current - qty;
+      if (remaining > 0) {
+        item.amount = remaining;
+        item.Amount = remaining;
+      } else {
+        data.items.splice(index, 1);
+      }
+    } else {
+      data.items.splice(index, 1);
+    }
+
+    data.gold = Math.max(0, (Number(data.gold) || 0) + qty * price);
+    clampSelection();
+    console.log(`[RPG Shop] Vendeu ${item.name} x${qty}.`);
+    return true;
+  }
+
+  function clampActionQty() {
+    const item = getSelectedItem();
+    const maxQty = state.mode === "sell" ? getMaxSellAmount(item) : getMaxBuyAmount(item);
+    state.actionQty = Math.max(1, Math.min(Math.max(1, maxQty), Math.floor(Number(state.actionQty) || 1)));
+  }
+
+  function getMaxBuyAmount(item) {
+    const data = getInventoryData();
+    const price = getBuyPrice(item);
+    if (!item || !data || price <= 0) return 0;
+
+    const byMoney = Math.floor((Number(data.gold) || 0) / price);
+    if (byMoney <= 0) return 0;
+
+    if (!item.stackable) {
+      return Math.min(byMoney, getFreeSlotCount());
+    }
+
+    const maxStack = Math.max(1, Number(item.maxStack) || 99);
+    const roomInExistingStacks = getInventoryItems().reduce((total, entry) => {
+      if (Number(entry.id) !== Number(item.id) || !entry.stackable) return total;
+      return total + Math.max(0, maxStack - readItemAmount(entry, 1));
+    }, 0);
+    const roomInNewStacks = getFreeSlotCount() * maxStack;
+    return Math.min(byMoney, roomInExistingStacks + roomInNewStacks);
+  }
+
+  function getMaxSellAmount(item) {
+    if (!item) return 0;
+    return item.stackable ? readItemAmount(item, 1) : 1;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Renderizacao
+  // ---------------------------------------------------------------------------
+
+  function showInterface() {
+    if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
+    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    EDGE.setWidgetVisible(UI.root, true);
+    EDGE.clearGuiFocus && EDGE.clearGuiFocus();
+  }
+
+  function hideInterface() {
+    if (EDGE.setWidgetVisible) {
+      EDGE.setWidgetVisible(UI.actionRoot, false);
+      EDGE.setWidgetVisible(UI.modalBlocker, false);
+      EDGE.setWidgetVisible(UI.root, false);
+    }
+    if (EDGE.removeInterface) {
+      EDGE.removeInterface(ACTION_INTERFACE);
+      EDGE.removeInterface(INTERFACE);
+    }
+  }
+
+  function refresh() {
+    if (!state.active) return;
+    clampSelection();
+    state.scrollIndex = clampScrollIndex(state.scrollIndex);
+
+    EDGE.setWidgetText(UI.title, state.mode === "sell" ? "Sell Item" : "Buy Item");
+    EDGE.setWidgetText(UI.gold, `${COIN} ${getGold()}`);
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.modalBlocker, !!state.actionOpen);
+    refreshSlots();
+    refreshDescription();
+    refreshActionMenu();
+  }
+
+  function refreshSlots() {
+    for (let i = 0; i < VISIBLE_SLOTS; i += 1) {
+      const itemIndex = state.scrollIndex + i;
+      const item = state.items[itemIndex] || null;
+      const selected = itemIndex === state.selectedIndex;
+      const row = UI.slotPrefix + i;
+
+      EDGE.setWidgetVisible(row, true);
+      EDGE.setWidgetText(row, "");
+      EDGE.setWidgetColor(row, "backgroundColor", selected ? "rgba(115, 145, 205, 0.58)" : "rgba(60, 88, 145, 0.20)");
+      EDGE.setWidgetColor(row, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.28)");
+      EDGE.setWidgetVisible(UI.iconPrefix + i, !!item);
+      EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.iconPrefix + i, { texture: item ? item.icon : "" });
+      EDGE.setWidgetText(UI.namePrefix + i, item ? item.name : "");
+      EDGE.setWidgetText(UI.pricePrefix + i, item ? `${COIN} ${state.mode === "sell" ? getSellPrice(item) : getBuyPrice(item)}` : "");
+    }
+  }
+
+  function refreshDescription() {
+    const item = getSelectedItem();
+    EDGE.setWidgetText(UI.description, item ? wrapText(item.description || "", 34) : "Select an item.");
+  }
+
+  function refreshActionMenu() {
+    const item = getSelectedItem();
+    const visible = !!(state.actionOpen && item);
+    if (visible && EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
+    if (!visible && EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, visible);
+    if (!visible) return;
+
+    clampActionQty();
+    EDGE.setWidgetText(UI.actionName, item.name || "");
+    EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.actionIcon, { texture: item.icon || "" });
+    EDGE.setWidgetVisible(UI.actionIcon, !!item.icon);
+    EDGE.setWidgetText(UI.actionConfirm, `${state.mode === "sell" ? "Sell" : "Buy"} ${state.actionQty} x`);
+    EDGE.setWidgetText(UI.actionCancel, "Cancel");
+
+    refreshVerticalOptionCursor(ACTION_MENU, state.actionIndex, true);
+  }
+
+  function refreshVerticalOptionCursor(menu, selectedIndex, visible = true) {
+    const buttons = Array.isArray(menu.buttons) ? menu.buttons : [];
+    const safeIndex = wrapIndex(Math.floor(Number(selectedIndex) || 0), buttons.length);
+    const cursorVisible = !!(visible && menu.cursor && buttons.length > 0);
+
+    EDGE.setWidgetVisible && EDGE.setWidgetVisible(menu.cursor, cursorVisible);
+    buttons.forEach((buttonName, index) => {
+      const selected = cursorVisible && index === safeIndex;
+      EDGE.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
+      EDGE.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
+      EDGE.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
+    });
+
+    if (!cursorVisible || !EDGE.applyDataToWidget) return;
+    const y = menu.y + safeIndex * (menu.height + menu.spacing);
+    EDGE.applyDataToWidget(menu.cursor, {
+      x: menu.x,
+      y,
+      width: menu.width,
+      height: menu.height,
+      margin: [menu.x - menu.width / 2, y - menu.height / 2, -(menu.x + menu.width / 2), -(y + menu.height / 2)]
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Entrada teclado/mouse
+  // ---------------------------------------------------------------------------
+
+  function updateSelectionFromKeyboard() {
+    let nextIndex = state.selectedIndex;
+    if (pressedAction(INPUT_ACTIONS.UP)) nextIndex -= 1;
+    if (pressedAction(INPUT_ACTIONS.DOWN)) nextIndex += 1;
+    nextIndex = Math.max(0, Math.min(Math.max(0, state.items.length - 1), nextIndex));
+    if (nextIndex !== state.selectedIndex) {
+      state.selectedIndex = nextIndex;
+      ensureSelectionVisible();
+      lockMouseHoverUntilMoved();
+      refresh();
+    }
+  }
+
+  function updateSelectionFromMouse() {
+    const point = getMouseClientPoint();
+    if (!point) return;
+    if (state.mouseHoverLocked) {
+      if (!hasMouseMovedSinceLock(point)) return;
+      state.mouseHoverLocked = false;
+    }
+
+    const hovered = getHoveredSlotIndex(point);
+    if (hovered < 0) return;
+    const itemIndex = state.scrollIndex + hovered;
+    if (itemIndex < 0 || itemIndex >= state.items.length || itemIndex === state.selectedIndex) return;
+    state.selectedIndex = itemIndex;
+    refresh();
+  }
+
+  function updateActionSelectionFromMouse() {
+    const hovered = getHoveredActionIndex();
+    if (hovered < 0 || hovered === state.actionIndex) return;
+    state.actionIndex = hovered;
+    refreshActionMenu();
+  }
+
+  function getHoveredSlotIndex(point = null) {
+    const widget = getHoveredWidgetName(point);
+    if (!widget.startsWith(UI.slotPrefix)) return -1;
+    const index = Number(widget.replace(UI.slotPrefix, ""));
+    return Number.isFinite(index) ? index : -1;
+  }
+
+  function getHoveredActionIndex() {
+    const hovered = getHoveredWidgetName();
+    if (hovered === UI.actionConfirm) return 0;
+    if (hovered === UI.actionCancel) return 1;
+    return -1;
+  }
+
+  function getHoveredWidgetName(point = null) {
+    if (typeof document === "undefined" || !document.elementFromPoint) return "";
+    const safePoint = point || getMouseClientPoint();
+    if (!safePoint) return "";
+    let element = document.elementFromPoint(safePoint.x, safePoint.y);
+    while (element) {
+      const widgetId = String((element.dataset && element.dataset.widgetId) || "");
+      if (widgetId) return widgetId;
+      element = element.parentElement;
+    }
+    return "";
+  }
+
+  function lockMouseHoverUntilMoved() {
+    state.mouseHoverLocked = true;
+    state.mouseLockPoint = getMouseClientPoint();
+  }
+
+  function hasMouseMovedSinceLock(point) {
+    const origin = state.mouseLockPoint;
+    if (!origin) return true;
+    return Math.abs(point.x - origin.x) > 2 || Math.abs(point.y - origin.y) > 2;
+  }
+
+  function getMouseClientPoint() {
+    const mouse = EDGE && EDGE.getMousePosition ? EDGE.getMousePosition() : (Input && Input.mouse ? Input.mouse : null);
+    if (!mouse) return null;
+    if (Number.isFinite(Number(mouse.clientX)) && Number.isFinite(Number(mouse.clientY))) {
+      return { x: Number(mouse.clientX), y: Number(mouse.clientY) };
+    }
+    const x = Number(mouse.x);
+    const y = Number(mouse.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const canvas = EDGE && EDGE.engine && EDGE.engine.canvas ? EDGE.engine.canvas : (document && document.querySelector ? document.querySelector("canvas") : null);
+    const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+    return rect ? { x: rect.left + x, y: rect.top + y } : { x, y };
+  }
+
+  function pressedAction(actionName) {
+    return !!(Input && Input.pressed && Input.pressed(actionName));
+  }
+
+  function updateActionReleaseLock() {
+    if (!state.waitActionRelease) return;
+    if (!Input || !Input.down || !Input.down(INPUT_ACTIONS.ACTION)) state.waitActionRelease = false;
+  }
+
+  function consumeActionInput() {
+    state.waitActionRelease = true;
+  }
+
+  function isActionInputBlocked() {
+    return state.waitActionRelease || !!(Input && Input.down && Input.down(INPUT_ACTIONS.POINTER_SELECT));
+  }
+
+  function isOpeningInputFrame() {
+    return nowMs() - state.openedAt < 120;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dados e helpers
+  // ---------------------------------------------------------------------------
+
+  function resolveBuyItems(ids) {
+    const definitions = getItemDB();
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    return ids
+      .map((id) => definitions.find((item) => Number(item.id) === Number(id)))
+      .filter(Boolean)
+      .map(cloneItem);
+  }
+
+  function parseShopItemIds(value) {
+    if (Array.isArray(value)) return value.map((entry) => Number(entry)).filter((entry) => Number.isFinite(entry));
+    return String(value || "")
+      .split(/[,\s;|]+/)
+      .map((entry) => Number(entry.trim()))
+      .filter((entry) => Number.isFinite(entry));
+  }
+
+  function getItemDB() {
+    const inventory = getInventoryCore();
+    return inventory && inventory.state && Array.isArray(inventory.state.itemDB) ? inventory.state.itemDB : [];
+  }
+
+  function getInventoryCore() {
+    return RPG_ROOT.Inventory || null;
+  }
+
+  function getInventoryData() {
+    const inventory = getInventoryCore();
+    return inventory && inventory.data ? inventory.data : null;
+  }
+
+  function getInventoryItems() {
+    const data = getInventoryData();
+    return data && Array.isArray(data.items) ? data.items : [];
+  }
+
+  function getSelectedItem() {
+    return state.items[state.selectedIndex] || null;
+  }
+
+  function getGold() {
+    const data = getInventoryData();
+    return data ? Math.max(0, Number(data.gold) || 0) : 0;
+  }
+
+  function getBuyPrice(item) {
+    return Math.max(0, Number(item && (item.buyPrice ?? item.buy ?? item.price)) || 0);
+  }
+
+  function getSellPrice(item) {
+    return Math.max(0, Number(item && (item.sellPrice ?? item.sell ?? Math.floor(getBuyPrice(item) / 2))) || 0);
+  }
+
+  function getFreeSlotCount() {
+    const inventory = getInventoryCore();
+    const maxSlots = Number(inventory && inventory.MAX_SLOTS) || 16;
+    return Math.max(0, maxSlots - getInventoryItems().length);
+  }
+
+  function countInventoryItem(itemId) {
+    return getInventoryItems().reduce((total, item) => (
+      Number(item.id) === Number(itemId)
+        ? total + (item.stackable ? readItemAmount(item, 1) : 1)
+        : total
+    ), 0);
+  }
+
+  function clampSelection() {
+    state.selectedIndex = Math.max(0, Math.min(Math.max(0, state.items.length - 1), Math.floor(Number(state.selectedIndex) || 0)));
+    ensureSelectionVisible();
+  }
+
+  function ensureSelectionVisible() {
+    if (state.selectedIndex < state.scrollIndex) state.scrollIndex = state.selectedIndex;
+    if (state.selectedIndex >= state.scrollIndex + VISIBLE_SLOTS) {
+      state.scrollIndex = state.selectedIndex - VISIBLE_SLOTS + 1;
+    }
+    state.scrollIndex = clampScrollIndex(state.scrollIndex);
+  }
+
+  function clampScrollIndex(index) {
+    return Math.max(0, Math.min(Math.max(0, state.items.length - VISIBLE_SLOTS), Math.floor(Number(index) || 0)));
+  }
+
+  function readObjectVar(target, name, fallback = null) {
+    const variants = [target, target && target.userData, target && target.userData && target.userData.gameObject];
+    for (const candidate of variants) {
+      const vars = candidate && Array.isArray(candidate.vars) ? candidate.vars : [];
+      const found = vars.find((entry) => entry && entry.name === name);
+      if (found) return found.value;
+    }
+    return fallback;
+  }
+
+  function readItemAmount(source, fallback = 1) {
+    if (!source || typeof source !== "object") return Math.max(1, Number(fallback) || 1);
+    return Math.max(1, Number(source.amount ?? source.Amount ?? source.quantity ?? source.qty ?? fallback) || Number(fallback) || 1);
+  }
+
+  function getStackSignature(item) {
+    const copy = cloneItem(item);
+    delete copy.amount;
+    delete copy.Amount;
+    return stableStringify(copy);
+  }
+
+  function stableStringify(value) {
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
+  }
+
+  function cloneItem(item) {
+    return JSON.parse(JSON.stringify(item || {}));
+  }
+
+  function wrapText(text, cols) {
+    const result = [];
+    const words = String(text || "").split(/\s+/).filter(Boolean);
+    let line = "";
+    words.forEach((word) => {
+      if ((line + " " + word).trim().length > cols && line.length > 0) {
+        result.push(line);
+        line = word;
+      } else {
+        line = (line + " " + word).trim();
+      }
+    });
+    if (line.length > 0) result.push(line);
+    return result.join("\n");
+  }
+
+  function wrapIndex(index, length) {
+    if (length <= 0) return 0;
+    if (index < 0) return length - 1;
+    if (index >= length) return 0;
+    return index;
+  }
+
+  function normalizeMode(value) {
+    return String(value || "").trim().toLowerCase() === "sell" ? "sell" : "buy";
+  }
+
+  function getGUIEventName(guiEvent) {
+    const widget = guiEvent.widget || {};
+    return String(guiEvent.logicName || guiEvent.widgetId || guiEvent.action || widget.logicName || widget.id || widget.action || "");
+  }
+
+  function canOpenShopNow() {
+    const main = RPG_ROOT.Main || null;
+    if (!main || typeof main.canOpenInterface !== "function") return true;
+    if (typeof main.getState === "function" && main.getState() === "START") return true;
+    return !!main.canOpenInterface("shop");
+  }
+
+  function setMainState(stateName) {
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.setState === "function") main.setState(stateName);
+  }
+
+  function nowMs() {
+    if (typeof performance !== "undefined" && performance.now) return performance.now();
+    return Date.now();
+  }
+
+  const api = {
+    start,
+    update: updateShop,
+    open,
+    openBuy,
+    openSell,
+    close,
+    isActive,
+    isSelfUpdating: () => true,
+    ensureUI,
+    onGUIClick,
+    buyItem,
+    sellItem,
+    data: state,
+    state
+  };
+
+  return api;
+}
+
+RPG_ROOT.Shop = RPG_ROOT.Shop || createShopCore();
+
+this.Shop = RPG_ROOT.Shop;
+this.start = () => RPG_ROOT.Shop.start();
+this.update = update;
+this.openShop = openShop;
+this.openBuyShop = openBuyShop;
+this.openSellShop = openSellShop;
+this.closeShop = closeShop;

@@ -13,7 +13,9 @@
       "functionName": "useConsumable"
     },
     "dropPrefab": "prefabs/pickups/apple.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 6,
+    "sellPrice": 3
   },
   {
     "id": 2,
@@ -29,7 +31,9 @@
       "functionName": "useConsumable"
     },
     "dropPrefab": "prefabs/pickups/potion.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 10,
+    "sellPrice": 5
   },
   {
     "id": 3,
@@ -45,7 +49,9 @@
       "functionName": "equipItem"
     },
     "dropPrefab": "prefabs/pickups/sword.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 80,
+    "sellPrice": 40
   },
   {
     "id": 4,
@@ -61,7 +67,9 @@
       "functionName": "equipItem"
     },
     "dropPrefab": "prefabs/pickups/shield.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 60,
+    "sellPrice": 30
   },
   {
     "id": 5,
@@ -77,7 +85,9 @@
       "functionName": "equipItem"
     },
     "dropPrefab": "prefabs/pickups/helmet.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 45,
+    "sellPrice": 22
   },
   {
     "id": 6,
@@ -93,7 +103,9 @@
       "functionName": "useConsumable"
     },
     "dropPrefab": "prefabs/pickups/meat.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 12,
+    "sellPrice": 5
   },
   {
     "id": 7,
@@ -109,6 +121,8 @@
       "functionName": "inspectItem"
     },
     "dropPrefab": "prefabs/pickups/grimoire.prefab",
-    "Amount": 1
+    "Amount": 1,
+    "buyPrice": 120,
+    "sellPrice": 60
   }
 ]

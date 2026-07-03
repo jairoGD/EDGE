@@ -6,7 +6,7 @@ export const GUI_ASSET_VERSION = 1;
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
 const GUI_SCALE_MODES = new Set(['constant-pixel-size', 'scale-with-screen']);
-const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
+const WIDGET_TYPES = new Set(['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown']);
 const BUTTON_APPEARANCE_MODES = new Set(['default', 'sprite']);
 const SWITCH_APPEARANCE_MODES = new Set(['checkbox', 'toggle', 'sprite']);
 const GRID_LAYOUT_CONSTRAINTS = new Set(['fixed-columns', 'fixed-rows', 'flexible']);
@@ -328,6 +328,44 @@ export function normalizeGridLayoutSettings(widget = {}, fallback = {}) {
         gridChildAlignment: normalizeGridLayoutChildAlignment(source.gridChildAlignment, fallbackSource.gridChildAlignment),
         gridContainWidth: containWidth,
         gridContainHeight: containHeight
+    };
+}
+
+function getVirtualGridSlotCount(widget = {}, fallback = {}) {
+    const source = widget && typeof widget === 'object' ? widget : {};
+    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
+    return clampInteger(
+        source.virtualSlotCount ?? source.visibleSlotCount ?? source.poolSize,
+        clampInteger(fallbackSource.virtualSlotCount ?? fallbackSource.visibleSlotCount ?? fallbackSource.poolSize, 12, 1),
+        1
+    );
+}
+
+export function normalizeVirtualGridLayoutSettings(widget = {}, fallback = {}) {
+    const source = widget && typeof widget === 'object' ? widget : {};
+    const fallbackSource = fallback && typeof fallback === 'object' ? fallback : {};
+    return {
+        virtualItemCount: clampInteger(
+            source.virtualItemCount ?? source.itemCount ?? source.totalItems,
+            clampInteger(fallbackSource.virtualItemCount ?? fallbackSource.itemCount ?? fallbackSource.totalItems, 0, 0),
+            0
+        ),
+        virtualStartIndex: clampInteger(
+            source.virtualStartIndex ?? source.startIndex ?? source.scrollIndex,
+            clampInteger(fallbackSource.virtualStartIndex ?? fallbackSource.startIndex ?? fallbackSource.scrollIndex, 0, 0),
+            0
+        ),
+        virtualSlotCount: getVirtualGridSlotCount(source, fallbackSource),
+        virtualScrollStep: clampInteger(
+            source.virtualScrollStep ?? source.scrollStep,
+            clampInteger(fallbackSource.virtualScrollStep ?? fallbackSource.scrollStep, 1, 1),
+            1
+        ),
+        virtualWheelStep: clampInteger(
+            source.virtualWheelStep ?? source.wheelStep,
+            clampInteger(fallbackSource.virtualWheelStep ?? fallbackSource.wheelStep, 1, 1),
+            1
+        )
     };
 }
 
@@ -1478,8 +1516,8 @@ function getWidgetDefaults(type) {
             activeAnimationIndex: -1
         };
     }
-    if (type === 'grid-layout') {
-        return {
+    if (type === 'grid-layout' || type === 'virtual-grid-layout') {
+        const defaults = {
             width: 420,
             height: 260,
             text: '',
@@ -1521,6 +1559,14 @@ function getWidgetDefaults(type) {
             panelScrollbarArrowBorderWidth: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderWidth,
             panelScrollbarArrowBorderColor: DEFAULT_PANEL_SCROLLBAR_COLORS.panelScrollbarArrowBorderColor
         };
+        if (type === 'virtual-grid-layout') {
+            defaults.virtualItemCount = 0;
+            defaults.virtualStartIndex = 0;
+            defaults.virtualSlotCount = 12;
+            defaults.virtualScrollStep = 1;
+            defaults.virtualWheelStep = 1;
+        }
+        return defaults;
     }
     if (type === 'slider') {
         return {
@@ -1758,8 +1804,8 @@ export function sanitizeWidget(raw = {}) {
         type === 'panel'
             ? 'Panel'
             : (
-                type === 'grid-layout'
-                    ? 'Grid Layout'
+                type === 'grid-layout' || type === 'virtual-grid-layout'
+                    ? (type === 'virtual-grid-layout' ? 'Virtual Grid Layout' : 'Grid Layout')
                     : (
                         (typeof defaults.text === 'string' && defaults.text.trim())
                             ? defaults.text
@@ -2017,7 +2063,7 @@ export function sanitizeWidget(raw = {}) {
         sanitized.spriteSheetRows = rows;
         sanitized.spriteAnimations = spriteAnimations;
         sanitized.activeAnimationIndex = spriteAnimations.length > 0 ? requestedAnimationIndex : -1;
-    } else if (type === 'grid-layout') {
+    } else if (type === 'grid-layout' || type === 'virtual-grid-layout') {
         const gridSettings = normalizeGridLayoutSettings(raw, defaults);
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
         sanitized.gridConstraint = gridSettings.gridConstraint;
@@ -2053,6 +2099,14 @@ export function sanitizeWidget(raw = {}) {
         sanitized.panelScrollbarArrowRadius = scrollbarColors.panelScrollbarArrowRadius;
         sanitized.panelScrollbarArrowBorderWidth = scrollbarColors.panelScrollbarArrowBorderWidth;
         sanitized.panelScrollbarArrowBorderColor = scrollbarColors.panelScrollbarArrowBorderColor;
+        if (type === 'virtual-grid-layout') {
+            const virtualSettings = normalizeVirtualGridLayoutSettings(raw, defaults);
+            sanitized.virtualItemCount = virtualSettings.virtualItemCount;
+            sanitized.virtualStartIndex = Math.min(virtualSettings.virtualStartIndex, Math.max(0, virtualSettings.virtualItemCount - 1));
+            sanitized.virtualSlotCount = virtualSettings.virtualSlotCount;
+            sanitized.virtualScrollStep = virtualSettings.virtualScrollStep;
+            sanitized.virtualWheelStep = virtualSettings.virtualWheelStep;
+        }
     } else if (type === 'panel') {
         const scrollbarColors = normalizePanelScrollbarColors(raw, defaults);
         sanitized.panelScrollbarSide = normalizePanelScrollbarSide(
@@ -2424,8 +2478,8 @@ export function createWidget(type = 'panel', overrides = {}) {
         normalizedType === 'panel'
             ? 'Panel'
             : (
-                normalizedType === 'grid-layout'
-                    ? 'Grid Layout'
+                normalizedType === 'grid-layout' || normalizedType === 'virtual-grid-layout'
+                    ? (normalizedType === 'virtual-grid-layout' ? 'Virtual Grid Layout' : 'Grid Layout')
                     : (
                         (typeof defaults.text === 'string' && defaults.text.trim())
                             ? defaults.text
@@ -2520,6 +2574,11 @@ export function createWidget(type = 'panel', overrides = {}) {
         gridChildAlignment: overrides.gridChildAlignment ?? defaults.gridChildAlignment,
         gridContainWidth: overrides.gridContainWidth ?? overrides.gridChildContainWidth ?? defaults.gridContainWidth,
         gridContainHeight: overrides.gridContainHeight ?? overrides.gridChildContainHeight ?? defaults.gridContainHeight,
+        virtualItemCount: overrides.virtualItemCount ?? overrides.itemCount ?? overrides.totalItems ?? defaults.virtualItemCount,
+        virtualStartIndex: overrides.virtualStartIndex ?? overrides.startIndex ?? overrides.scrollIndex ?? defaults.virtualStartIndex,
+        virtualSlotCount: overrides.virtualSlotCount ?? overrides.visibleSlotCount ?? overrides.poolSize ?? defaults.virtualSlotCount,
+        virtualScrollStep: overrides.virtualScrollStep ?? overrides.scrollStep ?? defaults.virtualScrollStep,
+        virtualWheelStep: overrides.virtualWheelStep ?? overrides.wheelStep ?? defaults.virtualWheelStep,
         panelScrollbarSide: overrides.panelScrollbarSide ?? overrides.scrollbarSide ?? defaults.panelScrollbarSide,
         panelScrollbarTrackColor: overrides.panelScrollbarTrackColor ?? overrides.scrollbarTrackColor ?? defaults.panelScrollbarTrackColor,
         panelScrollbarTrackRadius: overrides.panelScrollbarTrackRadius ?? overrides.scrollbarTrackRadius ?? defaults.panelScrollbarTrackRadius,

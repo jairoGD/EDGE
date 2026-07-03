@@ -452,6 +452,10 @@ interface EdgeAPI {
   getWidgetSiblingIndex(ref: EdgeWidgetRef): number;
   setWidgetSiblingIndex(ref: EdgeWidgetRef, index: number): any;
   setGridLayoutSettings(ref: EdgeWidgetRef, options: EdgeGridLayoutOptions): any;
+  setVirtualGridItemCount(ref: EdgeWidgetRef, itemCount: number): any;
+  setVirtualGridStartIndex(ref: EdgeWidgetRef, startIndex: number): any;
+  scrollVirtualGrid(ref: EdgeWidgetRef, delta?: number): any;
+  getVirtualGridVisibleRange(ref: EdgeWidgetRef): EdgeVirtualGridRange;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
   setWidgetData(ref: EdgeWidgetRef, key: string, value: any): any;
   getWidgetData(ref: EdgeWidgetRef, key: string, fallback?: any): any;
@@ -756,6 +760,12 @@ interface EdgeWidget {
   children?: EdgeWidget[];
   parent?: EdgeWidget | null;
   data?: Record<string, any>;
+  virtualGridId?: string;
+  virtualSlotIndex?: number;
+  virtualIndex?: number;
+  virtualItemCount?: number;
+  virtualStartIndex?: number;
+  virtualSlotCount?: number;
   [key: string]: any;
 }
 
@@ -999,7 +1009,26 @@ interface EdgeGridLayoutOptions {
   gapX?: number;
   gapY?: number;
   padding?: number;
+  itemCount?: number;
+  virtualItemCount?: number;
+  startIndex?: number;
+  virtualStartIndex?: number;
+  slotCount?: number;
+  virtualSlotCount?: number;
+  visibleSlotCount?: number;
+  scrollStep?: number;
+  virtualScrollStep?: number;
+  wheelStep?: number;
+  virtualWheelStep?: number;
   [key: string]: any;
+}
+
+interface EdgeVirtualGridRange {
+  startIndex: number;
+  endIndex: number;
+  slotCount: number;
+  itemCount: number;
+  maxStartIndex: number;
 }
 
 export {};

@@ -74,6 +74,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       return true;
     }
 
+    const shop = getShopCore();
+    if (shop && shop.onGUIClick(guiEvent)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -95,6 +100,15 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (payload.message === "rpg.closeInventory") {
       return closeInventory();
+    }
+
+    if (payload.message === "rpg.openShop") {
+      const content = payload.content || {};
+      return openShop(content.mode || "buy", content.items || content.target || null, content);
+    }
+
+    if (payload.message === "rpg.closeShop") {
+      return closeShop();
     }
 
     return false;
@@ -144,6 +158,20 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (inventory.isSelfUpdating && inventory.isSelfUpdating()) return;
     inventory.update();
+  }
+
+  function state_shop() {
+    setGameplayLocks(true);
+    if (doOnce(String(Math.random()))){EDGE.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+
+    const shop = getShopCore();
+    if (!shop || !shop.isActive()) {
+      setState(STATES.GAMEPLAY);
+      return;
+    }
+
+    if (shop.isSelfUpdating && shop.isSelfUpdating()) return;
+    shop.update();
   }
 
   registerStateHandlers();
@@ -236,6 +264,28 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return true;
   }
 
+  function openShop(modeOrTarget, targetOrItems, options = {}) {
+    const shop = getShopCore();
+    if (!shop || typeof shop.open !== "function") return false;
+
+    const mode = String(modeOrTarget || "").trim().toLowerCase();
+    if (mode === "sell") return shop.openSell(targetOrItems || null, options || {});
+    if (mode === "buy") return shop.openBuy(targetOrItems || null, options || {});
+
+    return shop.open(modeOrTarget || null, targetOrItems || options || {});
+  }
+
+  function closeShop() {
+    const shop = getShopCore();
+    if (shop && typeof shop.close === "function") {
+      shop.close();
+    } else {
+      setState(STATES.GAMEPLAY);
+    }
+
+    return true;
+  }
+
   function canOpenInterface() {
     return data.state === STATES.GAMEPLAY;
   }
@@ -262,6 +312,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     if (inventory) {
       inventory.ensureUI();
     }
+
+    const shop = getShopCore();
+    if (shop) {
+      shop.ensureUI();
+    }
   }
 
   function getDialogCore() {
@@ -270,6 +325,10 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function getInventoryCore() {
     return RPG_ROOT.Inventory || null;
+  }
+
+  function getShopCore() {
+    return RPG_ROOT.Shop || null;
   }
 
   function setGameplayLocks(interfaceOpen) {
@@ -356,6 +415,8 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     closeDialog,
     openInventory,
     closeInventory,
+    openShop,
+    closeShop,
 
     canOpenInterface,
     isGameplayMode

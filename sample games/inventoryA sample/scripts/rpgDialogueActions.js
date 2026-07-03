@@ -43,3 +43,27 @@ function marcarBoatoOuvido(target, ctx) {
 function encerrar(target, ctx) {
   if (ctx.dialog) ctx.dialog.close();
 }
+
+function abrirCompra(target, ctx) {
+  if (ctx.dialog) ctx.dialog.close();
+  const shop = RPG_ROOT.Shop || null;
+  if (shop && typeof shop.openBuy === "function") {
+    return shop.openBuy(target, ctx && ctx.context ? ctx.context : {});
+  }
+  if (ctx.main && typeof ctx.main.openShop === "function") {
+    return ctx.main.openShop("buy", target, ctx && ctx.context ? ctx.context : {});
+  }
+  return false;
+}
+
+function abrirVenda(target, ctx) {
+  if (ctx.dialog) ctx.dialog.close();
+  const shop = RPG_ROOT.Shop || null;
+  if (shop && typeof shop.openSell === "function") {
+    return shop.openSell(target, ctx && ctx.context ? ctx.context : {});
+  }
+  if (ctx.main && typeof ctx.main.openShop === "function") {
+    return ctx.main.openShop("sell", target, ctx && ctx.context ? ctx.context : {});
+  }
+  return false;
+}
