@@ -7,10 +7,6 @@
       "enabled": true
     },
     {
-      "path": "scripts/rpgInventoryActions.js",
-      "enabled": true
-    },
-    {
       "path": "scripts/inventoryCore.js",
       "enabled": true
     },

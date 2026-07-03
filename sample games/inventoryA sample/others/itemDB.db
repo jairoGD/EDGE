@@ -8,7 +8,12 @@
     "stackable": true,
     "consumable": true,
     "maxStack": 99,
-    "func": "useConsumable"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "useConsumable"
+    },
+    "dropPrefab": "prefabs/pickups/apple.prefab",
+    "Amount": 1
   },
   {
     "id": 2,
@@ -19,7 +24,12 @@
     "stackable": true,
     "consumable": true,
     "maxStack": 99,
-    "func": "useConsumable"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "useConsumable"
+    },
+    "dropPrefab": "prefabs/pickups/potion.prefab",
+    "Amount": 1
   },
   {
     "id": 3,
@@ -30,7 +40,12 @@
     "stackable": false,
     "consumable": false,
     "maxStack": 1,
-    "func": "equipItem"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "equipItem"
+    },
+    "dropPrefab": "prefabs/pickups/sword.prefab",
+    "Amount": 1
   },
   {
     "id": 4,
@@ -41,7 +56,12 @@
     "stackable": false,
     "consumable": false,
     "maxStack": 1,
-    "func": "equipItem"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "equipItem"
+    },
+    "dropPrefab": "prefabs/pickups/shield.prefab",
+    "Amount": 1
   },
   {
     "id": 5,
@@ -52,7 +72,12 @@
     "stackable": false,
     "consumable": false,
     "maxStack": 1,
-    "func": "equipItem"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "equipItem"
+    },
+    "dropPrefab": "prefabs/pickups/helmet.prefab",
+    "Amount": 1
   },
   {
     "id": 6,
@@ -63,7 +88,12 @@
     "stackable": true,
     "consumable": true,
     "maxStack": 99,
-    "func": "useConsumable"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "useConsumable"
+    },
+    "dropPrefab": "prefabs/pickups/meat.prefab",
+    "Amount": 1
   },
   {
     "id": 7,
@@ -74,6 +104,11 @@
     "stackable": false,
     "consumable": false,
     "maxStack": 1,
-    "func": "inspectItem"
+    "func": {
+      "script": "scripts/itemActions.js",
+      "functionName": "inspectItem"
+    },
+    "dropPrefab": "prefabs/pickups/grimoire.prefab",
+    "Amount": 1
   }
 ]

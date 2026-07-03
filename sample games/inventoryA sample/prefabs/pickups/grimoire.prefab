@@ -6,6 +6,7 @@
   },
   "roots": [
     {
+      "uuid": "d44c270e-cdda-47da-a3e6-602b8af17dee",
       "name": "Grimoire Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -13,24 +14,22 @@
       "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "materials/pickups/grimoire.mat"
+        "/materials/pickups/grimoire.mat"
       ],
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [
-        "c3202db1-b694-4736-9a09-bbb54a52a7df"
-      ],
+      "materialUUIDs": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
           "x": 0,
-          "y": 0,
+          "y": 0.45,
           "z": 0
         },
         "rotation": {
@@ -39,9 +38,9 @@
           "z": 0
         },
         "scale": {
-          "x": 0.28,
-          "y": 0.28,
-          "z": 0.28
+          "x": 0.45,
+          "y": 0.45,
+          "z": 0.45
         }
       },
       "physics": {
@@ -52,16 +51,16 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "SPHERE",
+        "colliderType": "BOX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
           "z": 0
         },
         "colliderScale": {
-          "x": 1.4,
-          "y": 1.4,
-          "z": 1.4
+          "x": 1.15,
+          "y": 1.15,
+          "z": 1.15
         },
         "linearFactor": {
           "x": 1,
@@ -80,7 +79,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/itemPickup.logic",
+          "path": "/scripts/inventoryCore.js",
           "enabled": true,
           "state": {}
         }
@@ -91,21 +90,24 @@
       "vars": [
         {
           "name": "itemId",
-          "type": "String",
-          "value": "grimoire",
-          "saveEnabled": false
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 7
         },
         {
-          "name": "itemName",
-          "type": "String",
-          "value": "Grimoire",
-          "saveEnabled": false
+          "name": "Amount",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 1
         },
         {
-          "name": "iconPath",
+          "name": "itemData",
           "type": "String",
-          "value": "textures/itemIcons/grimoire.png",
-          "saveEnabled": false
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "{\"id\":7,\"name\":\"Grimoire\",\"icon\":\"textures/itemIcons/grimoire.png\",\"description\":\"A mysterious book. For now it only demonstrates item info.\",\"type\":\"book\",\"stackable\":false,\"consumable\":false,\"maxStack\":1,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"inspectItem\"},\"dropPrefab\":\"prefabs/pickups/grimoire.prefab\",\"Amount\":1}"
         }
       ],
       "children": []

@@ -1,17 +1,24 @@
 const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
+const PICKED_PHYSICAL_ITEMS = globalThis.RPGPickedPhysicalItems || (globalThis.RPGPickedPhysicalItems = new Set());
 
 /*
   InventoryCore
   -------------
-  Sistema de inventário do template RPG.
+  Sistema de inventario do template RPG.
 
   Responsabilidades:
   - carregar o banco de itens em others/itemDB.db;
   - guardar itens, gold e hotkeys em RPG_ROOT.Inventory.data;
   - abrir/fechar a interface criada no GUI Editor;
-  - controlar seleção por teclado e mouse;
-  - executar ação de item e configurar atalhos 1/2/3;
+  - controlar selecao por teclado, joystick e mouse;
+  - executar a funcao configurada no item;
+  - criar itens fisicos ao dropar;
   - conversar com o Main para trocar GAMEPLAY <-> INVENTORY.
+
+  O que este script NAO deve fazer:
+  - guardar dados especificos de itens concretos, como "Sword" ou "Potion";
+  - conter funcoes especificas de itens. O item aponta para script + functionName;
+  - definir itens iniciais de teste. O jogador deve pegar itens fisicos na cena.
 */
 
 function openInventory() {
@@ -24,20 +31,69 @@ function closeInventory() {
 }
 
 function update() {
+  if (isPhysicalInventoryObject(getCurrentScriptObject())) return false;
   if (RPG_ROOT.Inventory && typeof RPG_ROOT.Inventory.update === "function") {
     RPG_ROOT.Inventory.update();
   }
+  return true;
+}
+
+function onTriggerEnter(other) {
+  if (RPG_ROOT.Inventory && typeof RPG_ROOT.Inventory.tryPickupPhysicalItem === "function") {
+    return RPG_ROOT.Inventory.tryPickupPhysicalItem(gameObject, other);
+  }
+  return false;
+}
+
+function onTrigger(other) {
+  if (RPG_ROOT.Inventory && typeof RPG_ROOT.Inventory.tryPickupPhysicalItem === "function") {
+    return RPG_ROOT.Inventory.tryPickupPhysicalItem(gameObject, other);
+  }
+  return false;
+}
+
+function onCollisionEnter(other) {
+  if (RPG_ROOT.Inventory && typeof RPG_ROOT.Inventory.tryPickupPhysicalItem === "function") {
+    return RPG_ROOT.Inventory.tryPickupPhysicalItem(gameObject, other);
+  }
+  return false;
+}
+
+function getCurrentScriptObject() {
+  return typeof gameObject !== "undefined" ? gameObject : null;
+}
+
+function isPhysicalInventoryObject(target) {
+  if (!target) return false;
+
+  if (
+    Array.isArray(target.tags)
+    && target.tags.some((tag) => String(tag || "").trim() === "Pickup")
+  ) {
+    return true;
+  }
+
+  const vars = Array.isArray(target.vars) ? target.vars : [];
+  return vars.some((variable) => (
+    variable
+    && ["itemId", "Amount", "amount", "itemData"].includes(String(variable.name || ""))
+  ));
 }
 
 function createInventoryCore() {
   // ---------------------------------------------------------------------------
-  // Configuração geral
+  // Configuracao geral
   // ---------------------------------------------------------------------------
 
+  // Interfaces criadas no GUI Editor.
   const INTERFACE = "interface_rpg_inventory";
   const ACTION_INTERFACE = "interface_rpg_inventory_action";
-  const ITEM_DB_PATH = "others/itemDB.db";
 
+  // Arquivos usados pelo sistema.
+  const ITEM_DB_PATH = "others/itemDB.db";
+  const DROPPED_ITEM_PREFAB = "prefabs/pickups/itemPickup.prefab";
+
+  // Nomes/IDs dos widgets. Se renomear algo no GUI Editor, ajuste aqui.
   const UI = {
     root: "inventory_root",
     title: "inventory_title",
@@ -59,11 +115,13 @@ function createInventoryCore() {
     actionPopup: "inventory_action_popup",
     actionPreviewIcon: "inventory_action_preview_icon",
     actionPopupName: "inventory_action_popup_name",
+    actionCursor: "inventory_action_cursor",
     actionUse: "inventory_action_use",
     actionDrop: "inventory_action_drop",
     actionCancel: "inventory_action_cancel"
   };
 
+  // Actions cadastradas no Input Mapping do projeto.
   const INPUT_ACTIONS = {
     TOGGLE: "rpg_inventory",
     ACTION: "rpg_interact",
@@ -78,6 +136,7 @@ function createInventoryCore() {
     HOTKEY_3: "rpg_hotkey_3"
   };
 
+  // Layout do grid. Estes valores acompanham a interface feita no GUI Editor.
   const MAX_SLOTS = 16;
   const COLUMNS = 4;
   const SLOT_SIZE = 64;
@@ -85,7 +144,19 @@ function createInventoryCore() {
   const SLOT_GRID_X = 42;
   const SLOT_GRID_Y = 42;
   const DEFAULT_GOLD = 999;
-
+  const ACTION_MENU = {
+    cursor: "inventory_action_cursor",
+    buttons: ["inventory_action_use", "inventory_action_drop", "inventory_action_cancel"],
+    x: 24,
+    y: 134,
+    width: 272,
+    height: 44,
+    spacing: 6,
+    normalBackground: "rgb(80, 110, 170)",
+    selectedBackground: "rgb(100, 135, 198)",
+    normalBorder: "rgba(185, 205, 248, 0.75)",
+    selectedBorder: "#f5dc8a"
+  };
   const EQUIP_TYPES = new Set([
     "HEAD",
     "FACE",
@@ -98,12 +169,16 @@ function createInventoryCore() {
     "ACCESSORY2"
   ]);
 
+  // Estado temporario de runtime. Nao representa um item salvo no DB.
   const state = {
     active: false,
     selectedIndex: 0,
     openedAt: 0,
     dbLoaded: false,
     dbLoading: false,
+    dropPrefabLoading: {},
+    dropPrefabReady: {},
+    itemActionScriptCache: {},
     itemDB: [],
     actionMenuOpen: false,
     actionMenuIndex: 0,
@@ -114,29 +189,41 @@ function createInventoryCore() {
     guiActionBlockedUntil: 0
   };
 
+  // Dados vivos do inventario. Outros scripts acessam por RPG_ROOT.Inventory.data.
   const data = RPG_ROOT.InventoryData || (RPG_ROOT.InventoryData = {
     gold: DEFAULT_GOLD,
     items: [],
+    mainChest: [],
+    dropList: [],
+    holdingItem: [],
     hotkeys: [0, 0, 0],
     equips: {}
   });
 
   // ---------------------------------------------------------------------------
-  // API pública
+  // API publica
   // ---------------------------------------------------------------------------
 
   function start() {
     ensureDataShape();
     loadItemDB();
-    ensureSeedItems();
+
+    // Antes do DB carregar so conhecemos o fallback generico.
+    // Depois do DB, os prefabs de item.dropPrefab tambem sao preparados.
+    getDroppedPrefabPaths().forEach((prefabPath) => preloadDroppedItemPrefab(prefabPath));
     hideInterface();
   }
 
   function updateInventory() {
+    // Locks evitam abrir/fechar/acionar duas vezes segurando o mesmo input.
     updateToggleReleaseLock();
     updateActionReleaseLock();
 
+    // Drops que aguardam prefab pronto ficam em data.dropList e tentam novamente.
+    processPendingDrops();
+
     if (!state.active) {
+      // Fora do inventario, as hotkeys continuam podendo usar itens.
       updateHotkeyConsumption();
       if (pressedAction(INPUT_ACTIONS.TOGGLE) && canOpenInventoryNow()) {
         open();
@@ -146,6 +233,7 @@ function createInventoryCore() {
 
     refresh();
 
+    // Evita que o mesmo botao usado para abrir ja selecione/execute item.
     if (isOpeningInputFrame()) return;
 
     if (state.actionMenuOpen) {
@@ -163,7 +251,7 @@ function createInventoryCore() {
     updateHotkeyAssignment();
 
     if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
-      openActionMenu();
+      if (openActionMenu()) blockActionInputFromKeyboard();
     }
   }
 
@@ -176,7 +264,6 @@ function createInventoryCore() {
 
     ensureDataShape();
     loadItemDB();
-    ensureSeedItems();
 
     state.active = true;
     state.openedAt = nowMs();
@@ -218,6 +305,9 @@ function createInventoryCore() {
     if (!state.active || !guiEvent) return false;
 
     const logicName = getGUIEventName(guiEvent);
+
+    // Cliques da GUI podem cair no mesmo frame do input "Action".
+    // Este bloqueio impede duplo acionamento.
     const consumeGUIActionInput = () => blockActionInputFromGUI();
 
     if (logicName === UI.close) {
@@ -272,6 +362,8 @@ function createInventoryCore() {
   }
 
   function addItem(itemId, amount = 1) {
+    // Adiciona um item pelo ID do itemDB.db.
+    // Use para recompensas simples, lojas, baus etc.
     ensureDataShape();
     const itemData = getItemDefinition(itemId);
     if (!itemData) {
@@ -289,7 +381,23 @@ function createInventoryCore() {
     return result;
   }
 
+  function addItemObject(rawItem) {
+    // Adiciona um item completo, preservando campos customizados de runtime.
+    // Usado principalmente pelos prefabs fisicos ao pegar um item do mundo.
+    ensureDataShape();
+    const item = normalizeInventoryItem(rawItem);
+    if (!item || !Number.isFinite(Number(item.id)) || Number(item.id) <= 0) {
+      console.warn("[RPG Inventory] Item fisico invalido:", rawItem);
+      return false;
+    }
+
+    const result = pushItemIntoInventory(item);
+    refresh();
+    return result;
+  }
+
   function removeItem(itemId, amount = 1) {
+    // Remove uma quantidade pelo ID, consumindo stacks primeiro.
     const safeId = Number(itemId);
     let remaining = Math.max(1, Number(amount) || 1);
 
@@ -298,8 +406,10 @@ function createInventoryCore() {
       if (Number(item.id) !== safeId) continue;
 
       if (item.stackable) {
-        const take = Math.min(remaining, Math.max(0, Number(item.amount) || 0));
-        item.amount -= take;
+        const currentAmount = readItemAmount(item, 1);
+        const take = Math.min(remaining, currentAmount);
+        item.amount = currentAmount - take;
+        item.Amount = item.amount;
         remaining -= take;
         if (item.amount <= 0) data.items.splice(i, 1);
       } else {
@@ -323,8 +433,18 @@ function createInventoryCore() {
   // ---------------------------------------------------------------------------
 
   function ensureDataShape() {
+    // Garante que estruturas antigas/incompletas nao quebrem o template.
+    // Importante quando o jogo e reiniciado dentro do editor sem recarregar a pagina.
     if (!Array.isArray(data.items)) data.items = [];
+    data.items = data.items
+      .map((item) => normalizeInventoryItem(item))
+      .filter((item) => item && Number(item.id) > 0);
+    if (!Array.isArray(data.mainChest)) data.mainChest = [];
+    data.mainChest = data.mainChest
+      .map((item) => normalizeInventoryItem(item))
+      .filter((item) => item && Number(item.id) > 0);
     if (!Array.isArray(data.dropList)) data.dropList = [];
+    if (!Array.isArray(data.holdingItem)) data.holdingItem = [];
     if (!Array.isArray(data.hotkeys)) data.hotkeys = [0, 0, 0];
     while (data.hotkeys.length < 3) data.hotkeys.push(0);
     data.hotkeys = data.hotkeys.slice(0, 3).map((value) => Number(value) || 0);
@@ -333,6 +453,8 @@ function createInventoryCore() {
   }
 
   function loadItemDB() {
+    // Carrega o .db criado no Database Editor.
+    // O arquivo guarda dados de item, incluindo dropPrefab e func { script, functionName }.
     if (state.dbLoaded || state.dbLoading) return;
 
     state.dbLoading = true;
@@ -341,7 +463,8 @@ function createInventoryCore() {
       state.itemDB = Array.isArray(parsed) ? parsed.map(normalizeItemDefinition).filter(Boolean) : [];
       state.dbLoaded = true;
       state.dbLoading = false;
-      ensureSeedItems();
+      getDroppedPrefabPaths().forEach((prefabPath) => preloadDroppedItemPrefab(prefabPath));
+      preloadItemActionScripts();
       refresh();
     }).catch((error) => {
       state.dbLoading = false;
@@ -349,14 +472,8 @@ function createInventoryCore() {
     });
   }
 
-  function ensureSeedItems() {
-    if (!state.dbLoaded || data.items.length > 0) return;
-
-    [3, 3, 3, 2, 1, 4, 5, 6].forEach((id) => addItem(id, 1));
-    data.gold = DEFAULT_GOLD;
-  }
-
   function normalizeItemDefinition(raw) {
+    // Normaliza um registro vindo do itemDB.db para o formato usado internamente.
     if (!raw || typeof raw !== "object") return null;
     const id = Number(raw.id ?? raw.ID);
     if (!Number.isFinite(id)) return null;
@@ -366,41 +483,57 @@ function createInventoryCore() {
       name: String(raw.name ?? raw.Name ?? `Item ${id}`),
       description: String(raw.description ?? raw.info ?? ""),
       icon: String(raw.icon ?? raw.texture ?? ""),
-      func: String(raw.func ?? ""),
+      func: normalizeItemFunctionRef(raw.func),
       type: String(raw.type ?? raw.category ?? "item"),
       stackable: toBool(raw.stackable, true),
       consumable: toBool(raw.consumable ?? raw.isConsumible, false),
       maxStack: Math.max(1, Number(raw.maxStack) || 99),
-      amount: Math.max(1, Number(raw.amount) || 1),
+      amount: readItemAmount(raw, 1),
+      dropPrefab: String(raw.dropPrefab ?? raw.prefabPath ?? raw.physicalPrefab ?? ""),
       raw
     };
   }
 
   function normalizeInventoryItem(raw) {
-    const definition = normalizeItemDefinition(raw) || {
-      id: Number(raw && (raw.id ?? raw.ID)) || 0,
+    // Normaliza um item real dentro do inventario.
+    // Diferente do DB, este objeto pode ter dados de runtime como amount, durabilidade etc.
+    const source = raw && typeof raw === "object" ? raw : {};
+    const rawId = Number(source.id ?? source.ID ?? source.itemId);
+    const sourceDefinition = normalizeItemDefinition(source);
+    const definition = getItemDefinition(rawId) || sourceDefinition || {
+      id: rawId || 0,
       name: "Unknown Item",
       description: "",
       icon: "",
-      func: "",
+      func: normalizeItemFunctionRef(null),
       type: "item",
       stackable: true,
       consumable: false,
       maxStack: 99,
       amount: 1,
-      raw: raw || {}
+      dropPrefab: "",
+      raw: source
     };
+    const merged = {
+      ...definition,
+      ...source
+    };
+    delete merged.raw;
+
     return {
-      id: definition.id,
-      name: definition.name,
-      description: definition.description,
-      icon: definition.icon,
-      func: definition.func,
-      type: definition.type,
-      stackable: definition.stackable,
-      consumable: definition.consumable,
-      maxStack: definition.maxStack,
-      amount: Math.max(1, Number(raw && raw.amount) || definition.amount || 1)
+      ...merged,
+      id: Number(merged.id ?? merged.ID ?? definition.id) || 0,
+      name: String(merged.name ?? merged.Name ?? definition.name ?? "Unknown Item"),
+      description: String(merged.description ?? merged.info ?? definition.description ?? ""),
+      icon: String(merged.icon ?? merged.texture ?? definition.icon ?? ""),
+      func: normalizeItemFunctionRef(merged.func ?? definition.func),
+      type: String(merged.type ?? merged.category ?? definition.type ?? "item"),
+      stackable: toBool(merged.stackable, definition.stackable),
+      consumable: toBool(merged.consumable ?? merged.isConsumible, definition.consumable),
+      maxStack: Math.max(1, Number(merged.maxStack) || Number(definition.maxStack) || 99),
+      dropPrefab: String(merged.dropPrefab ?? merged.prefabPath ?? merged.physicalPrefab ?? definition.dropPrefab ?? ""),
+      amount: readItemAmount(merged, definition.amount || 1),
+      Amount: readItemAmount(merged, definition.amount || 1)
     };
   }
 
@@ -409,15 +542,71 @@ function createInventoryCore() {
     return state.itemDB.find((item) => Number(item.id) === safeId) || null;
   }
 
+  function normalizeItemFunctionRef(value) {
+    // Formato novo: { script: "scripts/itemActions.js", functionName: "useConsumable" }.
+    // Strings antigas ainda sao aceitas como fallback para nao quebrar dados temporarios.
+    if (typeof value === "string") {
+      return {
+        script: "",
+        functionName: value.trim()
+      };
+    }
+
+    const source = value && typeof value === "object" ? value : {};
+    return {
+      script: normalizeAssetPath(source.script ?? source.scriptPath ?? source.path ?? ""),
+      functionName: String(source.functionName ?? source.function ?? source.name ?? "").trim()
+    };
+  }
+
+  function formatFunctionRef(functionRef) {
+    const ref = normalizeItemFunctionRef(functionRef);
+    return ref.script ? `${ref.script}.${ref.functionName}` : ref.functionName;
+  }
+
   function pushItemIntoInventory(item) {
-    if (item.stackable) {
-      const existing = data.items.find((entry) => Number(entry.id) === Number(item.id) && entry.stackable);
-      if (existing) {
-        const nextAmount = Math.min(existing.maxStack || item.maxStack || 99, (Number(existing.amount) || 0) + (Number(item.amount) || 1));
-        if (nextAmount <= existing.amount) return false;
-        existing.amount = nextAmount;
+    // Adiciona item respeitando stack.
+    // Itens stackaveis so juntam se todos os campos, exceto amount, forem iguais.
+    const normalized = normalizeInventoryItem(item);
+
+    if (normalized.stackable) {
+      const itemSignature = getStackSignature(normalized);
+      const maxStack = Math.max(1, Number(normalized.maxStack) || 99);
+      const incomingAmount = readItemAmount(normalized, 1);
+      const targetStack = data.items.find((entry) => (
+        Number(entry.id) === Number(normalized.id)
+        && entry.stackable
+        && getStackSignature(entry) === itemSignature
+      ));
+
+      if (targetStack) {
+        const combinedAmount = readItemAmount(targetStack, 1) + incomingAmount;
+        if (combinedAmount > maxStack) {
+          console.warn(`[RPG Inventory] MaxStack atingido para ${normalized.name}.`);
+          return false;
+        }
+        targetStack.amount = combinedAmount;
+        targetStack.Amount = combinedAmount;
         return true;
       }
+
+      if (data.items.length >= MAX_SLOTS) {
+        console.warn("[RPG Inventory] Inventario cheio.");
+        return false;
+      }
+
+      if (incomingAmount > maxStack) {
+        console.warn(`[RPG Inventory] Stack inicial maior que maxStack para ${normalized.name}.`);
+        return false;
+      }
+
+      data.items.push({
+        ...normalized,
+        amount: incomingAmount,
+        Amount: incomingAmount
+      });
+
+      return true;
     }
 
     if (data.items.length >= MAX_SLOTS) {
@@ -425,27 +614,33 @@ function createInventoryCore() {
       return false;
     }
 
-    data.items.push(normalizeInventoryItem(item));
+    data.items.push(normalized);
     return true;
   }
 
   // ---------------------------------------------------------------------------
-  // Ações de item e hotkeys
+  // Acoes de item
   // ---------------------------------------------------------------------------
 
   function useSelectedItem() {
+    // Usa o item selecionado chamando a funcao configurada no Database Editor.
     const item = getSelectedItem();
     if (!item) return false;
+    const functionRef = normalizeItemFunctionRef(item.func);
 
-    if (!item.func) {
+    if (!functionRef.functionName) {
       console.log(`[RPG Inventory] ${item.name} nao tem funcao de uso configurada.`);
       refresh();
       return false;
     }
 
     const handled = runItemFunction(item);
+    if (handled === "pending") {
+      console.log(`[RPG Inventory] Carregando funcao de item: ${functionRef.script}`);
+      return false;
+    }
     if (!handled) {
-      console.warn(`[RPG Inventory] Funcao de item nao encontrada: ${item.func}`);
+      console.warn(`[RPG Inventory] Funcao de item nao encontrada: ${formatFunctionRef(functionRef)}`);
     }
 
     refresh();
@@ -514,63 +709,588 @@ function createInventoryCore() {
     const item = getSelectedItem();
     if (!item) return false;
 
-    if (!Array.isArray(data.dropList)) data.dropList = [];
-    data.dropList.push({ ...item });
+    const droppedItem = cloneItem(item);
     data.items.splice(state.selectedIndex, 1);
     syncHotkeysAfterInventoryChange();
     state.selectedIndex = clampIndex(Math.min(state.selectedIndex, data.items.length - 1));
-    console.log(`[RPG Inventory] Drop: ${item.name}`);
+
+    const dropPosition = getDropPosition();
+    const prefabPath = getDroppedPrefabPath(droppedItem);
+    const spawned = spawnDroppedPhysicalItem(droppedItem, dropPosition, prefabPath);
+    if (!spawned) queuePendingDrop(droppedItem, dropPosition, prefabPath);
+
+    console.log(`[RPG Inventory] Drop: ${droppedItem.name}`, droppedItem);
     refresh();
     return true;
   }
 
-  function defaultItemAction(item) {
-    const type = String(item.type || "").toUpperCase();
-    if (EQUIP_TYPES.has(type)) {
-      data.equips[type] = { ...item, amount: 1 };
-      removeOneFromSelectedStack();
-      console.log(`[RPG Inventory] Equipado: ${item.name}`);
-      return;
-    }
-
-    if (item.consumable || String(item.type || "").toLowerCase() === "food") {
-      removeOneFromSelectedStack();
-      console.log(`[RPG Inventory] Usado: ${item.name}`);
-      return;
-    }
-
-    console.log(`[RPG Inventory] Item selecionado: ${item.name}`);
-  }
-
   function runItemFunction(item) {
-    if (!item.func) return false;
-    const actions = RPG_ROOT.InventoryActions || null;
-    const action = (actions && actions[item.func]) || (typeof globalThis !== "undefined" ? globalThis[item.func] : null);
+    // Executa uma funcao externa apontada pelo item.
+    // O InventoryCore nao conhece funcoes concretas como useConsumable/equipItem.
+    const functionRef = normalizeItemFunctionRef(item && item.func);
+    if (!functionRef.functionName) return false;
+    const action = resolveItemFunction(functionRef);
+    if (action === "pending") return "pending";
     if (typeof action !== "function") return false;
 
-    action({
+    return action({
       inventory: api,
       item,
       data,
       state,
       edge: typeof EDGE !== "undefined" ? EDGE : null,
-      consumeSelectedItem: removeOneFromSelectedStack,
-      dropSelectedItem
+      consumeSelectedItem: () => consumeInventoryItem(item, 1),
+      dropSelectedItem,
+      equipItem: () => equipInventoryItem(item),
+      unequipItem
     });
+  }
+
+  function equipInventoryItem(item, options = {}) {
+    // Regra baseada no template BGE:
+    // - o type do item define o slot de equipamento;
+    // - itens stackaveis nao equipam por padrao;
+    // - se ja existir item no slot, ele volta ao inventario;
+    // - se nao conseguir devolver o item antigo, faz rollback.
+    if (!item) return false;
+
+    const index = findInventoryItemIndex(item);
+    if (index < 0) return false;
+
+    const source = data.items[index];
+    const slotKey = normalizeEquipSlot(source.type);
+    if (!slotKey || !EQUIP_TYPES.has(slotKey)) {
+      console.warn(`[RPG Inventory] Tipo de equipamento invalido: ${source.type || "(vazio)"}`);
+      return false;
+    }
+
+    const allowStackables = !!options.allowStackables;
+    if (source.stackable && !allowStackables) {
+      console.warn(`[RPG Inventory] Item stackavel nao pode ser equipado: ${source.name}`);
+      return false;
+    }
+
+    const previousSelection = state.selectedIndex;
+    const previousEquipped = data.equips[slotKey] ? cloneItem(data.equips[slotKey]) : null;
+    const originalSourceAmount = readItemAmount(source, 1);
+    let removedSource = false;
+    let equippedItem;
+
+    if (source.stackable) {
+      const currentAmount = readItemAmount(source, 1);
+      equippedItem = {
+        ...cloneItem(source),
+        amount: 1,
+        Amount: 1
+      };
+
+      if (currentAmount <= 1) {
+        data.items.splice(index, 1);
+        removedSource = true;
+      }
+      else {
+        source.amount = currentAmount - 1;
+        source.Amount = source.amount;
+      }
+    } else {
+      equippedItem = cloneItem(source);
+      data.items.splice(index, 1);
+      removedSource = true;
+    }
+
+    data.equips[slotKey] = equippedItem;
+
+    if (previousEquipped && !pushItemIntoInventory(previousEquipped)) {
+      if (source.stackable) {
+        if (removedSource) data.items.splice(Math.min(index, data.items.length), 0, source);
+        else {
+          source.amount = originalSourceAmount;
+          source.Amount = originalSourceAmount;
+        }
+      } else {
+        data.items.splice(Math.min(index, data.items.length), 0, equippedItem);
+      }
+      data.equips[slotKey] = previousEquipped;
+      state.selectedIndex = clampIndex(previousSelection);
+      refresh();
+      return false;
+    }
+
+    syncHotkeysAfterInventoryChange();
+    state.selectedIndex = clampIndex(Math.min(previousSelection, data.items.length - 1));
+    refresh();
     return true;
+  }
+
+  function unequipItem(slotKey) {
+    const safeSlot = normalizeEquipSlot(slotKey);
+    if (!safeSlot || !Object.prototype.hasOwnProperty.call(data.equips, safeSlot)) return false;
+
+    const equippedItem = data.equips[safeSlot];
+    if (!equippedItem) return false;
+
+    if (!pushItemIntoInventory(equippedItem)) {
+      console.warn("[RPG Inventory] Inventario cheio, nao foi possivel desequipar.");
+      return false;
+    }
+
+    data.equips[safeSlot] = null;
+    refresh();
+    return true;
+  }
+
+  function resolveItemFunction(functionRef) {
+    // Resolve a referencia de funcao. Se houver script, ele e carregado sob demanda.
+    const safeName = String(functionRef && functionRef.functionName || "").trim();
+    if (!safeName) return null;
+
+    const safeScriptPath = normalizeAssetPath(functionRef.script || "");
+    if (!safeScriptPath) {
+      return typeof globalThis !== "undefined" && typeof globalThis[safeName] === "function"
+        ? globalThis[safeName]
+        : null;
+    }
+
+    const entry = getItemActionScriptEntry(safeScriptPath);
+    if (!entry || entry.pending) return "pending";
+    return entry.script
+      && entry.script._scope
+      && typeof entry.script._scope[safeName] === "function"
+      ? entry.script._scope[safeName]
+      : null;
+  }
+
+  function getItemActionScriptEntry(scriptPath) {
+    // Cacheia scripts de acoes de item para evitar recarregar a cada uso.
+    const safePath = normalizeAssetPath(scriptPath);
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    if (!safePath || !edgeApi || !edgeApi.engine) return null;
+
+    const cached = state.itemActionScriptCache[safePath];
+    if (cached) return cached;
+
+    const entry = {
+      pending: true,
+      script: null
+    };
+    state.itemActionScriptCache[safePath] = entry;
+
+    edgeApi.engine.loadProjectScriptAsset(safePath).then((asset) => {
+      if (!asset || asset.kind !== "script") {
+        entry.pending = false;
+        return;
+      }
+
+      const runtimeScript = {
+        path: safePath,
+        enabled: true,
+        instance: null,
+        state: {},
+        _started: true,
+        _inventoryCallable: true
+      };
+
+      if (typeof edgeApi.engine._createProjectScriptCall === "function") {
+        runtimeScript._callBridge = edgeApi.engine._createProjectScriptCall(gameObject || null, runtimeScript);
+      }
+
+      if (typeof edgeApi.engine.runScriptSource === "function") {
+        runtimeScript.instance = edgeApi.engine.runScriptSource(gameObject || null, runtimeScript, asset.data, {
+          call: runtimeScript._callBridge || (() => {})
+        });
+      }
+
+      entry.script = runtimeScript;
+      entry.pending = false;
+    }).catch((error) => {
+      entry.pending = false;
+      console.warn(`[RPG Inventory] Falha ao carregar script de item ${safePath}:`, error);
+    });
+
+    return entry;
   }
 
   function removeOneFromSelectedStack() {
+    // Remove apenas 1 unidade do item selecionado. Usado por consumiveis/equipamentos.
     const item = getSelectedItem();
+    return consumeInventoryItem(item, 1);
+  }
+
+  function consumeInventoryItem(item, amount = 1) {
+    // Consome uma quantidade de um item especifico.
+    // Evita depender cegamente do selectedIndex, porque mouse/refresh podem alterar
+    // o estado da UI no mesmo frame da acao.
     if (!item) return false;
 
-    if (item.stackable && item.amount > 1) item.amount -= 1;
-    else data.items.splice(state.selectedIndex, 1);
+    const index = findInventoryItemIndex(item);
+    if (index < 0) return false;
+
+    const target = data.items[index];
+    const currentAmount = readItemAmount(target, 1);
+    const consumeAmount = Math.max(1, Number(amount) || 1);
+
+    if (target.stackable && currentAmount > consumeAmount) {
+      target.amount = currentAmount - consumeAmount;
+      target.Amount = target.amount;
+    } else {
+      data.items.splice(index, 1);
+    }
 
     syncHotkeysAfterInventoryChange();
     state.selectedIndex = clampIndex(state.selectedIndex);
+    refresh();
     return true;
   }
+
+  function findInventoryItemIndex(item) {
+    const byReference = data.items.indexOf(item);
+    if (byReference >= 0) return byReference;
+
+    const selected = data.items[state.selectedIndex];
+    if (selected && Number(selected.id) === Number(item.id)) return state.selectedIndex;
+
+    return data.items.findIndex((entry) => (
+      Number(entry.id) === Number(item.id)
+      && getStackSignature(entry) === getStackSignature(item)
+    ));
+  }
+
+  function transferItemBetweenLists(srcList, dstList, srcIndex, qty = 1, dstMaxSlots = MAX_SLOTS) {
+    // Versao JS da transferencia generica do template BGE.
+    // Move quantidade entre inventario, bau ou outra lista de itens, respeitando stack.
+    if (!Array.isArray(srcList) || !Array.isArray(dstList)) {
+      return { moved: 0, reason: "lista invalida" };
+    }
+
+    const index = Math.floor(Number(srcIndex) || 0);
+    if (index < 0 || index >= srcList.length) {
+      return { moved: 0, reason: "srcIndex invalido" };
+    }
+
+    const source = normalizeInventoryItem(srcList[index]);
+    const available = readItemAmount(source, 1);
+    const requested = Math.max(1, Number(qty) || 1);
+    const limit = Math.max(0, Number(dstMaxSlots) || MAX_SLOTS);
+    let remainingToMove = Math.min(requested, available);
+    let moved = 0;
+
+    if (source.stackable) {
+      const sourceSignature = getStackSignature(source);
+      for (const target of dstList) {
+        if (remainingToMove <= 0) break;
+        if (!target || Number(target.id) !== Number(source.id)) continue;
+        if (getStackSignature(target) !== sourceSignature) continue;
+
+        const targetMax = Math.max(1, Number(target.maxStack) || Number(source.maxStack) || 99);
+        const free = Math.max(0, targetMax - readItemAmount(target, 1));
+        const add = Math.min(free, remainingToMove);
+        if (add <= 0) continue;
+
+        const nextAmount = readItemAmount(target, 1) + add;
+        target.amount = nextAmount;
+        target.Amount = nextAmount;
+        remainingToMove -= add;
+        moved += add;
+      }
+    }
+
+    while (remainingToMove > 0 && dstList.length < limit) {
+      const put = source.stackable
+        ? Math.min(remainingToMove, Math.max(1, Number(source.maxStack) || 99))
+        : 1;
+      const newStack = {
+        ...cloneItem(source),
+        amount: put,
+        Amount: put
+      };
+      dstList.push(newStack);
+      remainingToMove -= put;
+      moved += put;
+      if (!source.stackable) break;
+    }
+
+    if (moved <= 0) {
+      return {
+        moved: 0,
+        reason: dstList.length >= limit ? "destino sem slots" : "limite de stack no destino"
+      };
+    }
+
+    const left = available - moved;
+    if (left > 0) {
+      srcList[index].amount = left;
+      srcList[index].Amount = left;
+    } else {
+      srcList.splice(index, 1);
+    }
+
+    return {
+      moved,
+      reason: moved < Math.min(requested, available)
+        ? (dstList.length >= limit ? "destino sem slots" : "limite de stack no destino")
+        : null
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Itens fisicos no mundo: drop e pickup
+  // ---------------------------------------------------------------------------
+
+  function preloadDroppedItemPrefab(prefabPath = DROPPED_ITEM_PREFAB) {
+    // Prepara o prefab antes do spawn para evitar drop falhar por carregamento atrasado.
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const engine = edgeApi && edgeApi.engine ? edgeApi.engine : null;
+    if (!engine || typeof engine.ensurePrefabRuntimeReady !== "function") return;
+    const safePath = normalizePrefabPath(prefabPath);
+    if (!safePath) return;
+    if (state.dropPrefabLoading[safePath] || state.dropPrefabReady[safePath]) return;
+
+    state.dropPrefabLoading[safePath] = true;
+    engine.ensurePrefabRuntimeReady(safePath).then(() => {
+      state.dropPrefabReady[safePath] = true;
+      state.dropPrefabLoading[safePath] = false;
+      processPendingDrops();
+    }).catch((error) => {
+      state.dropPrefabLoading[safePath] = false;
+      console.warn(`[RPG Inventory] Falha ao preparar prefab de drop (${safePath}):`, error);
+    });
+  }
+
+  function isDroppedItemPrefabReady(prefabPath = DROPPED_ITEM_PREFAB) {
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const engine = edgeApi && edgeApi.engine ? edgeApi.engine : null;
+    const safePath = normalizePrefabPath(prefabPath);
+    if (!safePath) return false;
+    if (!engine || typeof engine.isPrefabRuntimeReady !== "function") return true;
+    const ready = !!engine.isPrefabRuntimeReady(safePath);
+    state.dropPrefabReady[safePath] = ready;
+    if (!ready) preloadDroppedItemPrefab(safePath);
+    return ready;
+  }
+
+  function spawnDroppedPhysicalItem(item, position = getDropPosition(), prefabPath = getDroppedPrefabPath(item)) {
+    if (!item || typeof EDGE === "undefined" || typeof EDGE.spawnPrefab !== "function") return false;
+    const safePath = normalizePrefabPath(prefabPath);
+    if (!isDroppedItemPrefabReady(safePath)) return false;
+
+    const spawned = EDGE.spawnPrefab(safePath, { position });
+    if (!spawned) return false;
+
+    writePhysicalItemVars(spawned, item);
+    return true;
+  }
+
+  function queuePendingDrop(item, position, prefabPath = getDroppedPrefabPath(item)) {
+    ensureDataShape();
+    data.dropList.push({
+      item: cloneItem(item),
+      position: cloneVectorLike(position || getDropPosition()),
+      prefabPath: normalizePrefabPath(prefabPath)
+    });
+  }
+
+  function processPendingDrops() {
+    ensureDataShape();
+    if (data.dropList.length <= 0) return;
+
+    const pending = data.dropList.splice(0, data.dropList.length);
+    pending.forEach((entry) => {
+      const item = cloneItem(entry && entry.item ? entry.item : entry);
+      const position = cloneVectorLike(entry && entry.position ? entry.position : getDropPosition());
+      const prefabPath = normalizePrefabPath(entry && entry.prefabPath ? entry.prefabPath : getDroppedPrefabPath(item));
+      if (!spawnDroppedPhysicalItem(item, position, prefabPath)) {
+        data.dropList.push({ item, position, prefabPath });
+      }
+    });
+  }
+
+  function writePhysicalItemVars(target, item) {
+    // Escreve o item completo no objeto fisico.
+    // Isso preserva amount e campos runtime customizados quando o item e pego de volta.
+    if (!target) return false;
+    if (!Array.isArray(target.vars)) target.vars = [];
+    const normalized = normalizeInventoryItem(item);
+
+    const storedItem = {
+      ...normalized,
+      Amount: Math.max(1, Number(normalized.amount) || Number(normalized.Amount) || 1)
+    };
+    storedItem.amount = storedItem.Amount;
+
+    setObjectVar(target, "itemId", Number(storedItem.id) || 0, "Int");
+    setObjectVar(target, "Amount", storedItem.Amount, "Int");
+    setObjectVar(target, "itemData", JSON.stringify(storedItem), "String");
+    resetPhysicalItemRuntimeState(target);
+    return true;
+  }
+
+  function tryPickupPhysicalItem(physicalObject, other) {
+    // Comportamento dos itens fisicos no mundo.
+    // Fica aqui para manter pickup/drop junto do sistema de inventario, como no template BGE.
+    if (!physicalObject) return false;
+    if (isPhysicalItemAlreadyPicked(physicalObject)) return false;
+    if (!hasTag(other, "Player")) return false;
+
+    const item = readPhysicalItemData(physicalObject);
+    if (!item || !Number.isFinite(Number(item.id)) || Number(item.id) <= 0) {
+      console.warn("[RPG Inventory] Item fisico sem itemId/itemData valido:", physicalObject && physicalObject.name);
+      return false;
+    }
+
+    if (!addItemObject(item)) {
+      console.warn(`[RPG Inventory] Inventario cheio, nao pegou: ${item.name || item.id}`);
+      return false;
+    }
+
+    markPhysicalItemPicked(physicalObject);
+    console.log(`[RPG Inventory] Pegou: ${item.name || `Item ${item.id}`} x${item.amount || item.Amount || 1}`);
+    setTimeout(() => {
+      if (typeof EDGE !== "undefined" && EDGE.destroyObject) {
+        EDGE.destroyObject(physicalObject, { includeChildren: true });
+      }
+    }, 0);
+    return true;
+  }
+
+  function readPhysicalItemData(physicalObject) {
+    const itemData = readObjectVar(physicalObject, "itemData", "");
+    const parsed = parseJSON(itemData);
+    if (parsed && typeof parsed === "object") {
+      parsed.id = Number(parsed.id ?? parsed.ID ?? parsed.itemId) || 0;
+      parsed.amount = readPhysicalAmount(physicalObject, parsed);
+      parsed.Amount = parsed.amount;
+      return parsed;
+    }
+
+    const amount = readPhysicalAmount(physicalObject, null);
+    return {
+      id: Number(readObjectVar(physicalObject, "itemId", 0)) || 0,
+      amount,
+      Amount: amount
+    };
+  }
+
+  function readPhysicalAmount(physicalObject, item = null) {
+    return Math.max(
+      1,
+      Number(item && (item.amount ?? item.Amount))
+      || Number(readObjectVar(physicalObject, "Amount", readObjectVar(physicalObject, "amount", 1)))
+      || 1
+    );
+  }
+
+  function readObjectVar(target, name, fallback = null) {
+    const vars = target && Array.isArray(target.vars) ? target.vars : [];
+    const variable = vars.find((entry) => entry && entry.name === name);
+    return variable ? variable.value : fallback;
+  }
+
+  function parseJSON(value) {
+    if (!value) return null;
+    if (typeof value === "object") return cloneItem(value);
+    if (typeof value !== "string") return null;
+    try {
+      return JSON.parse(value);
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function getPhysicalPickupKey(physicalObject) {
+    return String(
+      (physicalObject && (physicalObject.uuid || physicalObject.id || physicalObject.name))
+      || ""
+    );
+  }
+
+  function isPhysicalItemAlreadyPicked(physicalObject) {
+    const key = getPhysicalPickupKey(physicalObject);
+    return !!key && PICKED_PHYSICAL_ITEMS.has(key);
+  }
+
+  function markPhysicalItemPicked(physicalObject) {
+    const key = getPhysicalPickupKey(physicalObject);
+    if (key) PICKED_PHYSICAL_ITEMS.add(key);
+  }
+
+  function resetPhysicalItemRuntimeState(target) {
+    if (!target) return;
+    const scripts = Array.isArray(target.scripts) ? target.scripts : [];
+    scripts.forEach((script) => {
+      if (!script) return;
+      if (!script.state || typeof script.state !== "object") script.state = {};
+      script.state.picked = false;
+      if (script._scope && script._scope.State) script._scope.State.picked = false;
+    });
+  }
+
+  function getDroppedPrefabPath(item) {
+    const customPath = item && (item.dropPrefab || item.prefabPath || item.physicalPrefab);
+    return normalizePrefabPath(customPath || DROPPED_ITEM_PREFAB);
+  }
+
+  function getDroppedPrefabPaths() {
+    return Array.from(new Set([
+      DROPPED_ITEM_PREFAB,
+      ...state.itemDB.map((item) => item && item.dropPrefab)
+    ].map(normalizePrefabPath).filter(Boolean)));
+  }
+
+  function preloadItemActionScripts() {
+    state.itemDB.forEach((item) => {
+      const functionRef = normalizeItemFunctionRef(item && item.func);
+      if (functionRef.script) getItemActionScriptEntry(functionRef.script);
+    });
+  }
+
+  function normalizeAssetPath(path) {
+    return String(path || "").trim().replace(/\\/g, "/").replace(/^\/+/, "");
+  }
+
+  function normalizePrefabPath(prefabPath) {
+    const normalized = normalizeAssetPath(prefabPath);
+    if (!normalized) return "";
+    return normalized.toLowerCase().endsWith(".prefab") ? normalized : `${normalized}.prefab`;
+  }
+
+  function setObjectVar(target, name, value, type = "String") {
+    const safeName = String(name || "").trim();
+    if (!safeName || !target) return false;
+    if (!Array.isArray(target.vars)) target.vars = [];
+
+    let variable = target.vars.find((entry) => entry && entry.name === safeName);
+    if (!variable) {
+      variable = {
+        name: safeName,
+        type,
+        saveEnabled: false,
+        debugEnabled: true,
+        value
+      };
+      target.vars.push(variable);
+    } else {
+      variable.type = variable.type || type;
+      variable.value = value;
+    }
+    return true;
+  }
+
+  function getDropPosition() {
+    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const player = edgeApi && typeof edgeApi.getObjectByTag === "function" ? edgeApi.getObjectByTag("Player") : null;
+    const base = edgeApi && typeof edgeApi.getValue === "function" && player
+      ? edgeApi.getValue(player, "World Position")
+      : { x: 0, y: 1, z: 0 };
+    return {
+      x: (Number(base && base.x) || 0) + 0.8,
+      y: (Number(base && base.y) || 0) + 0.45,
+      z: (Number(base && base.z) || 0) + 0.8
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hotkeys 1/2/3
+  // ---------------------------------------------------------------------------
 
   function updateHotkeyAssignment() {
     if (pressedAction(INPUT_ACTIONS.HOTKEY_1)) assignSelectedToHotkey(0);
@@ -636,7 +1356,7 @@ function createInventoryCore() {
   }
 
   // ---------------------------------------------------------------------------
-  // Seleção
+  // Navegacao por teclado/joystick e mouse
   // ---------------------------------------------------------------------------
 
   function updateSelectionFromKeyboard() {
@@ -685,7 +1405,7 @@ function createInventoryCore() {
   }
 
   // ---------------------------------------------------------------------------
-  // Interface
+  // Renderizacao da interface
   // ---------------------------------------------------------------------------
 
   function showInterface() {
@@ -761,18 +1481,53 @@ function createInventoryCore() {
     if (visible && EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
     if (!visible && EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
     EDGE.setWidgetVisible(UI.actionPopup, visible);
+    refreshVerticalOptionCursor(ACTION_MENU, state.actionMenuIndex, visible);
     if (!visible) return;
 
     EDGE.setWidgetText(UI.actionPopupName, item.name || "");
     EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.actionPreviewIcon, { texture: item.icon || "" });
     EDGE.setWidgetVisible(UI.actionPreviewIcon, !!item.icon);
 
-    const buttons = [UI.actionUse, UI.actionDrop, UI.actionCancel];
+    refreshVerticalOptionCursor(ACTION_MENU, state.actionMenuIndex, true);
+  }
+
+  function refreshVerticalOptionCursor(menu, selectedIndex, visible = true) {
+    // Helper reutilizavel para menus verticais em cascata.
+    // Basta informar cursor, lista de botoes, x/y, altura e espacamento.
+    if (!menu) return false;
+
+    const buttons = Array.isArray(menu.buttons) ? menu.buttons : [];
+    const safeIndex = wrapIndex(Math.floor(Number(selectedIndex) || 0), buttons.length);
+    const cursorName = menu.cursor || "";
+    const cursorVisible = !!(visible && cursorName && buttons.length > 0);
+
+    if (EDGE.setWidgetVisible && cursorName) EDGE.setWidgetVisible(cursorName, cursorVisible);
+
     buttons.forEach((buttonName, index) => {
-      const selected = index === state.actionMenuIndex;
-      EDGE.setWidgetColor(buttonName, "backgroundColor", selected ? "rgb(100, 135, 198)" : "rgb(80, 110, 170)");
-      EDGE.setWidgetColor(buttonName, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.70)");
+      const selected = cursorVisible && index === safeIndex;
+      EDGE.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
+      EDGE.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
+      EDGE.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
     });
+
+    if (!cursorVisible || !EDGE.applyDataToWidget) return true;
+
+    const x = Number(menu.x) || 0;
+    const y = (Number(menu.y) || 0) + safeIndex * ((Number(menu.height) || 0) + (Number(menu.spacing) || 0));
+    const width = Number(menu.width) || 0;
+    const height = Number(menu.height) || 0;
+
+    EDGE.applyDataToWidget(cursorName, {
+      x,
+      y,
+      width,
+      height,
+      margin: [x, y, -(x + width), -(y + height)]
+    });
+
+    EDGE.setWidgetColor(cursorName, "backgroundColor", "rgba(245, 220, 138, 0.13)");
+    EDGE.setWidgetColor(cursorName, "borderColor", menu.selectedBorder || "#f5dc8a");
+    return true;
   }
 
   function refreshInfo() {
@@ -799,7 +1554,7 @@ function createInventoryCore() {
   }
 
   // ---------------------------------------------------------------------------
-  // Integração com Main e input
+  // Comunicacao com Main/state machine
   // ---------------------------------------------------------------------------
 
   function canOpenInventoryNow() {
@@ -815,6 +1570,10 @@ function createInventoryCore() {
     main.setState(stateName);
   }
 
+  // ---------------------------------------------------------------------------
+  // Entrada/input helpers
+  // ---------------------------------------------------------------------------
+
   function blockOpenUntilToggleReleased() {
     state.waitToggleRelease = isToggleDown();
   }
@@ -825,6 +1584,11 @@ function createInventoryCore() {
 
   function blockActionInputFromGUI() {
     state.waitActionRelease = true;
+    state.guiActionBlockedUntil = Math.max(state.guiActionBlockedUntil, nowMs() + 120);
+  }
+
+  function blockActionInputFromKeyboard() {
+    state.waitActionRelease = isActionDown();
     state.guiActionBlockedUntil = Math.max(state.guiActionBlockedUntil, nowMs() + 120);
   }
 
@@ -863,7 +1627,7 @@ function createInventoryCore() {
   }
 
   // ---------------------------------------------------------------------------
-  // Mouse e utilitários
+  // Mouse e utilitarios
   // ---------------------------------------------------------------------------
 
   function getHoveredSlotIndex() {
@@ -952,6 +1716,10 @@ function createInventoryCore() {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Utilitarios gerais
+  // ---------------------------------------------------------------------------
+
   function resolveProjectPath(path) {
     const normalized = String(path || "").replace(/\\/g, "/").replace(/^\.?\//, "").trim();
     if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//")) return normalized;
@@ -1000,6 +1768,73 @@ function createInventoryCore() {
     return index;
   }
 
+  function cloneItem(item) {
+    if (!item || typeof item !== "object") return {};
+    return JSON.parse(JSON.stringify(item));
+  }
+
+  function cloneVectorLike(value) {
+    return {
+      x: Number(value && value.x) || 0,
+      y: Number(value && value.y) || 0,
+      z: Number(value && value.z) || 0
+    };
+  }
+
+  function getStackSignature(item) {
+    const normalized = normalizeInventoryItem(item);
+    const copy = cloneItem(normalized);
+    delete copy.amount;
+    delete copy.Amount;
+    return stableStringify(copy);
+  }
+
+  function readItemAmount(source, fallback = 1) {
+    if (!source || typeof source !== "object") return Math.max(1, Number(fallback) || 1);
+    return Math.max(
+      1,
+      Number(source.amount ?? source.Amount ?? source.quantity ?? source.qty ?? fallback) || Number(fallback) || 1
+    );
+  }
+
+  function normalizeEquipSlot(value) {
+    const token = String(value || "").trim().toUpperCase();
+    if (token === "OFFHAND") return "OFF-HAND";
+    return token;
+  }
+
+  function hasTag(target, tag) {
+    const wanted = String(tag || "").trim();
+    if (!wanted) return false;
+
+    const visited = new Set();
+    const stack = [target];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (!current || visited.has(current)) continue;
+      visited.add(current);
+
+      if (
+        Array.isArray(current.tags)
+        && current.tags.some((entry) => String(entry || "").trim() === wanted)
+      ) {
+        return true;
+      }
+
+      if (current.userData && current.userData.gameObject) stack.push(current.userData.gameObject);
+      if (current.mesh && current.mesh.userData && current.mesh.userData.gameObject) stack.push(current.mesh.userData.gameObject);
+      if (current.parent) stack.push(current.parent);
+    }
+
+    return false;
+  }
+
+  function stableStringify(value) {
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
+  }
+
   function toBool(value, fallback = false) {
     if (typeof value === "boolean") return value;
     if (typeof value === "number") return value !== 0;
@@ -1016,6 +1851,8 @@ function createInventoryCore() {
     return Date.now();
   }
 
+  // API exposta para outros scripts do template.
+  // Exemplo: RPG_ROOT.Inventory.addItem(1, 3).
   const api = {
     start,
     update: updateInventory,
@@ -1027,10 +1864,15 @@ function createInventoryCore() {
     ensureUI,
     onGUIClick,
     addItem,
+    addItemObject,
     removeItem,
     useSelectedItem,
     consumeSelectedItem: removeOneFromSelectedStack,
     dropSelectedItem,
+    equipItem: equipInventoryItem,
+    unequipItem,
+    transferItemBetweenLists,
+    tryPickupPhysicalItem,
     assignSelectedToHotkey,
     getSelectedItem,
     data,
@@ -1040,10 +1882,13 @@ function createInventoryCore() {
   return api;
 }
 
-RPG_ROOT.Inventory = createInventoryCore();
+RPG_ROOT.Inventory = RPG_ROOT.Inventory || createInventoryCore();
 
 this.Inventory = RPG_ROOT.Inventory;
-this.start = () => RPG_ROOT.Inventory.start();
+this.start = () => {
+  if (isPhysicalInventoryObject(getCurrentScriptObject())) return true;
+  return RPG_ROOT.Inventory.start();
+};
 this.update = update;
 this.openInventory = openInventory;
 this.closeInventory = closeInventory;

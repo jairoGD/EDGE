@@ -6,6 +6,7 @@
   },
   "roots": [
     {
+      "uuid": "2081c6ae-114f-4852-bc80-f2eebcda3d87",
       "name": "Meat Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -13,24 +14,22 @@
       "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "materials/pickups/meat.mat"
+        "/materials/pickups/meat.mat"
       ],
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [
-        "8a040fdd-b4d1-4924-8f54-4d6b4d9c8984"
-      ],
+      "materialUUIDs": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
           "x": 0,
-          "y": 0,
+          "y": 0.45,
           "z": 0
         },
         "rotation": {
@@ -39,9 +38,9 @@
           "z": 0
         },
         "scale": {
-          "x": 0.28,
-          "y": 0.28,
-          "z": 0.28
+          "x": 0.45,
+          "y": 0.45,
+          "z": 0.45
         }
       },
       "physics": {
@@ -52,16 +51,16 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "SPHERE",
+        "colliderType": "BOX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
           "z": 0
         },
         "colliderScale": {
-          "x": 1.4,
-          "y": 1.4,
-          "z": 1.4
+          "x": 1.15,
+          "y": 1.15,
+          "z": 1.15
         },
         "linearFactor": {
           "x": 1,
@@ -80,7 +79,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/itemPickup.logic",
+          "path": "/scripts/inventoryCore.js",
           "enabled": true,
           "state": {}
         }
@@ -91,21 +90,24 @@
       "vars": [
         {
           "name": "itemId",
-          "type": "String",
-          "value": "meat",
-          "saveEnabled": false
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 6
         },
         {
-          "name": "itemName",
-          "type": "String",
-          "value": "Meat",
-          "saveEnabled": false
+          "name": "Amount",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 1
         },
         {
-          "name": "iconPath",
+          "name": "itemData",
           "type": "String",
-          "value": "textures/itemIcons/meat.png",
-          "saveEnabled": false
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "{\"id\":6,\"name\":\"Meat\",\"icon\":\"textures/itemIcons/meat.png\",\"description\":\"Food that can be assigned to a shortcut.\",\"type\":\"food\",\"stackable\":true,\"consumable\":true,\"maxStack\":99,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"useConsumable\"},\"dropPrefab\":\"prefabs/pickups/meat.prefab\",\"Amount\":1}"
         }
       ],
       "children": []

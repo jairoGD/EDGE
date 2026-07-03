@@ -1372,7 +1372,7 @@
           "x": 20,
           "y": 110,
           "width": 760,
-          "height": 330,
+          "height": 370,
           "anchor": [
             0,
             0,
@@ -1387,7 +1387,7 @@
             20,
             110,
             -780,
-            -440
+            -480
           ],
           "text": "",
           "visible": true,
@@ -1398,7 +1398,7 @@
           "vars": [],
           "action": "",
           "color": "#f4f6fb",
-          "backgroundColor": "rgba(51, 77, 132, 0.90)",
+          "backgroundColor": "#334d84",
           "borderColor": "#9ab1e4",
           "borderWidth": 2,
           "radius": 6,
@@ -5990,8 +5990,8 @@
           "type": "label",
           "parentId": "inventory_body",
           "name": "Inventory Gold",
-          "x": 44,
-          "y": 282,
+          "x": 30,
+          "y": 320,
           "width": 220,
           "height": 28,
           "anchor": [
@@ -6005,10 +6005,10 @@
             0
           ],
           "margin": [
-            44,
-            282,
-            -264,
-            -310
+            30,
+            320,
+            -250,
+            -348
           ],
           "text": "◒ 999",
           "visible": true,
@@ -6047,7 +6047,7 @@
           "parentId": "inventory_root",
           "name": "Inventory Footer",
           "x": 20,
-          "y": 450,
+          "y": 490,
           "width": 760,
           "height": 64,
           "anchor": [
@@ -6062,9 +6062,9 @@
           ],
           "margin": [
             20,
-            450,
+            490,
             -780,
-            -514
+            -554
           ],
           "text": "",
           "visible": true,
@@ -7230,153 +7230,6 @@
           "colorTextureLayers": {}
         },
         {
-          "id": "widget-crltkcmr3l85uy",
-          "type": "button",
-          "parentId": null,
-          "name": "Button 22",
-          "x": 146,
-          "y": 175,
-          "width": 180,
-          "height": 48,
-          "anchor": [
-            0,
-            0,
-            0,
-            0
-          ],
-          "pivot": [
-            0.5,
-            0.5
-          ],
-          "margin": [
-            56,
-            151,
-            -236,
-            -199
-          ],
-          "text": "",
-          "visible": true,
-          "enabled": true,
-          "lockChildrenSelection": false,
-          "logicName": "",
-          "scripts": [],
-          "vars": [],
-          "action": "",
-          "color": "#ffffff",
-          "backgroundColor": "#3b82f6",
-          "borderColor": "#8db8ff",
-          "borderWidth": 1,
-          "radius": 8,
-          "fontSize": 18,
-          "fontWeight": 700,
-          "textLayout": "horizontal",
-          "textAlign": "left",
-          "fontItalic": false,
-          "fontPath": "",
-          "textShadowColor": "rgba(0, 0, 0, 0)",
-          "textShadowX": 0,
-          "textShadowY": 0,
-          "textShadowBlur": 0,
-          "textStrokeColor": "rgba(0, 0, 0, 0)",
-          "textStrokeWidth": 0,
-          "rotation": 0,
-          "scaleX": 1,
-          "scaleY": 1,
-          "opacity": 1,
-          "colorTextureLayers": {},
-          "appearanceMode": "default",
-          "clickScale": 0.92,
-          "clickScaleAnimate": false,
-          "clickScaleSpeed": 12,
-          "buttonStates": {
-            "normal": {
-              "color": "#ffffff",
-              "backgroundColor": "#3b82f6",
-              "borderColor": "#8db8ff",
-              "borderWidth": 1,
-              "radius": 8,
-              "fontSize": 18,
-              "fontWeight": 700,
-              "textShadowColor": "rgba(0, 0, 0, 0)",
-              "textShadowX": 0,
-              "textShadowY": 0,
-              "textShadowBlur": 0,
-              "textStrokeColor": "rgba(0, 0, 0, 0)",
-              "textStrokeWidth": 0,
-              "boxShadowColor": "rgba(0, 0, 0, 0)",
-              "boxShadowX": 0,
-              "boxShadowY": 0,
-              "boxShadowBlur": 0,
-              "boxShadowSpread": 0
-            },
-            "over": {
-              "color": "#ffffff",
-              "backgroundColor": "#4d93ff",
-              "borderColor": "#a8caff",
-              "borderWidth": 1,
-              "radius": 8,
-              "fontSize": 18,
-              "fontWeight": 700,
-              "textShadowColor": "rgba(0, 0, 0, 0)",
-              "textShadowX": 0,
-              "textShadowY": 0,
-              "textShadowBlur": 0,
-              "textStrokeColor": "rgba(0, 0, 0, 0)",
-              "textStrokeWidth": 0,
-              "boxShadowColor": "rgba(0, 0, 0, 0)",
-              "boxShadowX": 0,
-              "boxShadowY": 0,
-              "boxShadowBlur": 0,
-              "boxShadowSpread": 0
-            },
-            "click": {
-              "color": "#ffffff",
-              "backgroundColor": "#2f70dc",
-              "borderColor": "#75a9ff",
-              "borderWidth": 1,
-              "radius": 8,
-              "fontSize": 18,
-              "fontWeight": 700,
-              "textShadowColor": "rgba(0, 0, 0, 0)",
-              "textShadowX": 0,
-              "textShadowY": 0,
-              "textShadowBlur": 0,
-              "textStrokeColor": "rgba(0, 0, 0, 0)",
-              "textStrokeWidth": 0,
-              "boxShadowColor": "rgba(0, 0, 0, 0)",
-              "boxShadowX": 0,
-              "boxShadowY": 0,
-              "boxShadowBlur": 0,
-              "boxShadowSpread": 0
-            }
-          },
-          "spriteSheet": {
-            "texturePath": "",
-            "columns": 1,
-            "rows": 1
-          },
-          "spriteStates": {
-            "idle": {
-              "startFrame": 1,
-              "endFrame": 1,
-              "speed": 8,
-              "loop": false
-            },
-            "over": {
-              "startFrame": 1,
-              "endFrame": 1,
-              "speed": 8,
-              "loop": false
-            },
-            "click": {
-              "startFrame": 1,
-              "endFrame": 1,
-              "speed": 8,
-              "loop": false
-            }
-          }
-        },
-        {
           "id": "inventory_slot_cursor",
           "type": "panel",
           "parentId": "inventory_body",
@@ -7491,10 +7344,10 @@
           "vars": [],
           "action": "",
           "color": "#f4f6fb",
-          "backgroundColor": "rgb(45, 68, 118)",
-          "borderColor": "#b9cdf8",
+          "backgroundColor": "#334d84",
+          "borderColor": "#9ab1e4",
           "borderWidth": 2,
-          "radius": 8,
+          "radius": 0,
           "fontSize": 16,
           "fontWeight": 600,
           "textLayout": "horizontal",
@@ -8254,6 +8107,78 @@
               "loop": false
             }
           }
+        },
+        {
+          "id": "inventory_action_cursor",
+          "type": "panel",
+          "parentId": "inventory_action_popup",
+          "name": "Action Menu Cursor",
+          "x": 24,
+          "y": 134,
+          "width": 272,
+          "height": 44,
+          "anchor": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pivot": [
+            0,
+            0
+          ],
+          "margin": [
+            24,
+            134,
+            -296,
+            -178
+          ],
+          "text": "",
+          "visible": false,
+          "enabled": false,
+          "lockChildrenSelection": false,
+          "logicName": "inventory_action_cursor",
+          "scripts": [],
+          "vars": [],
+          "action": "",
+          "color": "#f4f6fb",
+          "backgroundColor": "rgba(245, 220, 138, 0.13)",
+          "borderColor": "#f5dc8a",
+          "borderWidth": 2,
+          "radius": 4,
+          "fontSize": 16,
+          "fontWeight": 600,
+          "textLayout": "horizontal",
+          "textAlign": "left",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {},
+          "panelScrollbarSide": "none",
+          "panelScrollbarTrackColor": "rgba(14, 22, 37, 0.72)",
+          "panelScrollbarTrackRadius": 999,
+          "panelScrollbarTrackBorderWidth": 0,
+          "panelScrollbarTrackBorderColor": "rgba(0, 0, 0, 0)",
+          "panelScrollbarThumbColor": "rgba(124, 171, 252, 0.92)",
+          "panelScrollbarThumbHoverColor": "rgba(158, 197, 255, 0.96)",
+          "panelScrollbarThumbRadius": 999,
+          "panelScrollbarThumbBorderWidth": 1,
+          "panelScrollbarThumbBorderColor": "rgba(8, 13, 22, 0.5)",
+          "panelScrollbarArrowColor": "rgba(255, 255, 255, 0.96)",
+          "panelScrollbarArrowHoverColor": "rgba(74, 101, 145, 0.97)",
+          "panelScrollbarArrowShape": "arrow",
+          "panelScrollbarArrowRadius": 999,
+          "panelScrollbarArrowBorderWidth": 0,
+          "panelScrollbarArrowBorderColor": "rgba(0, 0, 0, 0)"
         }
       ]
     }

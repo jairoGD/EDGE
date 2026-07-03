@@ -6,6 +6,7 @@
   },
   "roots": [
     {
+      "uuid": "00928e0c-a47e-47a6-bd75-4472746bdf8b",
       "name": "Shield Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -13,24 +14,22 @@
       "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "materials/pickups/shield.mat"
+        "/materials/pickups/shield.mat"
       ],
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [
-        "89ed49ba-da32-4a9c-a485-3dd01f87a642"
-      ],
+      "materialUUIDs": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
         "position": {
           "x": 0,
-          "y": 0,
+          "y": 0.45,
           "z": 0
         },
         "rotation": {
@@ -39,9 +38,9 @@
           "z": 0
         },
         "scale": {
-          "x": 0.28,
-          "y": 0.28,
-          "z": 0.28
+          "x": 0.45,
+          "y": 0.45,
+          "z": 0.45
         }
       },
       "physics": {
@@ -52,16 +51,16 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "SPHERE",
+        "colliderType": "BOX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
           "z": 0
         },
         "colliderScale": {
-          "x": 1.4,
-          "y": 1.4,
-          "z": 1.4
+          "x": 1.15,
+          "y": 1.15,
+          "z": 1.15
         },
         "linearFactor": {
           "x": 1,
@@ -80,7 +79,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/itemPickup.logic",
+          "path": "/scripts/inventoryCore.js",
           "enabled": true,
           "state": {}
         }
@@ -91,21 +90,24 @@
       "vars": [
         {
           "name": "itemId",
-          "type": "String",
-          "value": "shield",
-          "saveEnabled": false
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 4
         },
         {
-          "name": "itemName",
-          "type": "String",
-          "value": "Shield",
-          "saveEnabled": false
+          "name": "Amount",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 1
         },
         {
-          "name": "iconPath",
+          "name": "itemData",
           "type": "String",
-          "value": "textures/itemIcons/shield.png",
-          "saveEnabled": false
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "{\"id\":4,\"name\":\"Shield\",\"icon\":\"textures/itemIcons/shield.png\",\"description\":\"A basic shield used in the off hand.\",\"type\":\"Off-HAND\",\"stackable\":false,\"consumable\":false,\"maxStack\":1,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"equipItem\"},\"dropPrefab\":\"prefabs/pickups/shield.prefab\",\"Amount\":1}"
         }
       ],
       "children": []

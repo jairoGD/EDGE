@@ -12,6 +12,7 @@ const DATABASE_FIELD_TYPES = Object.freeze([
     'Scene',
     'Logic',
     'Action',
+    'Func',
     'Script',
     'Color',
     'URL',
@@ -195,6 +196,8 @@ function defaultValueForType(type) {
             return { x: 0, y: 0 };
         case 'Vector3':
             return { x: 0, y: 0, z: 0 };
+        case 'Func':
+            return { script: '', functionName: '' };
         case 'Array':
             return [];
         case 'Object':
@@ -263,6 +266,16 @@ function normalizeValueForType(value, type) {
                 z: Number.isFinite(Number(source.z)) ? Number(source.z) : 0
             };
         }
+        case 'Func': {
+            if (typeof value === 'string') {
+                return { script: '', functionName: value.trim() };
+            }
+            const source = isPlainObject(value) ? value : {};
+            return {
+                script: String(source.script ?? source.scriptPath ?? source.path ?? '').trim(),
+                functionName: String(source.functionName ?? source.function ?? source.name ?? '').trim()
+            };
+        }
         case 'Array':
             return Array.isArray(value) ? cloneValue(value) : [];
         case 'Object':
@@ -297,6 +310,13 @@ function normalizeValueForType(value, type) {
 function inferFieldType(value) {
     if (Array.isArray(value)) return 'Array';
     if (isPlainObject(value)) {
+        const hasFunctionName = Object.prototype.hasOwnProperty.call(value, 'functionName')
+            || Object.prototype.hasOwnProperty.call(value, 'function')
+            || Object.prototype.hasOwnProperty.call(value, 'name');
+        const hasScript = Object.prototype.hasOwnProperty.call(value, 'script')
+            || Object.prototype.hasOwnProperty.call(value, 'scriptPath')
+            || Object.prototype.hasOwnProperty.call(value, 'path');
+        if (hasFunctionName && hasScript) return 'Func';
         const keys = Object.keys(value).sort().join(',');
         if (keys === 'x,y') return 'Vector2';
         if (keys === 'x,y,z') return 'Vector3';
@@ -650,6 +670,69 @@ function createSmallButton(label) {
         fontSize: '11px'
     });
     return button;
+}
+
+function createSelectOption(value, label, options = {}) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    option.disabled = options.disabled === true;
+    Object.assign(option.style, {
+        backgroundColor: '#2b2b2b',
+        color: options.muted ? '#a8a8a8' : '#f0f0f0'
+    });
+    return option;
+}
+
+function extractScriptFunctionNames(source) {
+    const code = String(source || '');
+    const names = [];
+    const seen = new Set();
+    const reserved = new Set([
+        'if', 'for', 'while', 'switch', 'catch', 'function', 'return',
+        'class', 'constructor', 'do', 'else', 'try', 'finally'
+    ]);
+    const push = (name) => {
+        const safe = String(name || '').trim();
+        if (!safe || reserved.has(safe)) return;
+        const key = safe.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        names.push(safe);
+    };
+
+    [
+        /\b(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+        /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
+        /\bthis\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/g,
+        /^\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm
+    ].forEach((pattern) => {
+        let match = null;
+        while ((match = pattern.exec(code)) !== null) push(match[1]);
+    });
+
+    return names.sort((a, b) => a.localeCompare(b));
+}
+
+function resolveProjectFileReadPath(scriptPath) {
+    const normalized = normalizePath(scriptPath).replace(/^\/+/, '');
+    if (!normalized) return '';
+    if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith('/')) return normalizePath(scriptPath);
+    const projectRoot = getProjectRootPath();
+    return projectRoot ? `${projectRoot}/${normalized}` : normalized;
+}
+
+async function loadScriptFunctionNames(scriptPath) {
+    const readPath = resolveProjectFileReadPath(scriptPath);
+    if (!readPath) return [];
+    try {
+        const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
+        if (!response.ok) return [];
+        const source = await response.text();
+        return extractScriptFunctionNames(source);
+    } catch (_error) {
+        return [];
+    }
 }
 
 function getAssetPreviewSrc(value) {
@@ -1069,6 +1152,127 @@ function renderDatabaseEditorPanel(panel) {
                 vectorWrap.appendChild(axisWrap);
             });
             control = vectorWrap;
+        } else if (fieldType === 'Func') {
+            const funcValue = normalizeValueForType(value, 'Func');
+            const funcWrap = document.createElement('div');
+            Object.assign(funcWrap.style, {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(160px, 1fr) 34px minmax(150px, 0.8fr) 34px',
+                gap: '6px',
+                alignItems: 'center'
+            });
+
+            const scriptInput = document.createElement('input');
+            scriptInput.type = 'text';
+            scriptInput.value = funcValue.script;
+            scriptInput.placeholder = 'scripts/itemActions.js';
+            scriptInput.readOnly = true;
+            Object.assign(scriptInput.style, {
+                width: '100%',
+                minHeight: '34px',
+                padding: '8px 10px',
+                fontSize: '11px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-1)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box'
+            });
+            funcWrap.appendChild(scriptInput);
+
+            const browseBtn = createSmallButton('...');
+            browseBtn.title = 'Select script';
+            browseBtn.onclick = () => {
+                const windowRef = getWindowRef();
+                if (!windowRef || typeof windowRef.showPicker !== 'function') {
+                    showToast('File picker is not available.', 'warning');
+                    return;
+                }
+
+                const projectRoot = getProjectRootPath();
+                const scriptsRoot = projectRoot ? `${projectRoot}/scripts` : 'C:/';
+                windowRef.showPicker('Select Script (.js)', scriptsRoot, (pickedPath) => {
+                    if (!pickedPath) return;
+                    const normalizedPickedPath = normalizePath(pickedPath);
+                    if (projectRoot && !isPathInsideRoot(normalizedPickedPath, scriptsRoot)) {
+                        showToast('Select a script inside the project scripts folder.', 'warning');
+                        return;
+                    }
+                    const lowerPath = normalizedPickedPath.toLowerCase();
+                    if (!lowerPath.endsWith('.js') && !lowerPath.endsWith('.mjs') && !lowerPath.endsWith('.cjs')) {
+                        showToast('Select a JavaScript file.', 'warning');
+                        return;
+                    }
+                    commitFieldValue({
+                        script: toProjectRelativePath(normalizedPickedPath),
+                        functionName: ''
+                    });
+                    renderAll();
+                }, ['.js', '.mjs', '.cjs'], { rootPath: scriptsRoot });
+            };
+            funcWrap.appendChild(browseBtn);
+
+            const functionSelect = document.createElement('select');
+            Object.assign(functionSelect.style, {
+                width: '100%',
+                minHeight: '34px',
+                padding: '8px 10px',
+                fontSize: '11px',
+                color: 'var(--editor-text)',
+                background: 'var(--editor-surface-1)',
+                border: '1px solid var(--editor-border)',
+                boxSizing: 'border-box',
+                colorScheme: 'dark'
+            });
+
+            const setFunctionOptions = (functionNames = []) => {
+                const currentValue = String(funcValue.functionName || '').trim();
+                functionSelect.innerHTML = '';
+                functionSelect.appendChild(createSelectOption(
+                    '',
+                    funcValue.script ? 'Select function...' : 'Select script first',
+                    { muted: true }
+                ));
+
+                const seen = new Set();
+                const addOption = (name) => {
+                    const safeName = String(name || '').trim();
+                    if (!safeName) return;
+                    const key = safeName.toLowerCase();
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    functionSelect.appendChild(createSelectOption(safeName, safeName));
+                };
+
+                addOption(currentValue);
+                (Array.isArray(functionNames) ? functionNames : []).forEach(addOption);
+                functionSelect.value = currentValue;
+            };
+
+            setFunctionOptions([]);
+            functionSelect.onchange = () => {
+                commitFieldValue({
+                    script: funcValue.script,
+                    functionName: functionSelect.value
+                });
+            };
+            funcWrap.appendChild(functionSelect);
+
+            if (funcValue.script) {
+                loadScriptFunctionNames(funcValue.script).then((functionNames) => {
+                    if (!functionSelect.isConnected) return;
+                    setFunctionOptions(functionNames);
+                });
+            }
+
+            const clearBtn = createSmallButton('×');
+            clearBtn.title = 'Clear function';
+            clearBtn.onclick = () => {
+                commitFieldValue({ script: '', functionName: '' });
+                renderAll();
+            };
+            funcWrap.appendChild(clearBtn);
+
+            control = funcWrap;
         } else if (fieldType === 'Array' || fieldType === 'Object' || fieldType === 'JSON' || fieldType === 'Any') {
             const textarea = document.createElement('textarea');
             textarea.value = JSON.stringify(value, null, 2);

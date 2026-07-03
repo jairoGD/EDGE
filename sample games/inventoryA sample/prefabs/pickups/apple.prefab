@@ -13,11 +13,11 @@
       "editorRenderMode": "Shaded",
       "editorUnpickable": false,
       "parentUUID": null,
-      "meshPath": "engine/editor/basicGeometry/Sphere.model",
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
       "meshAssetUUID": null,
       "materialPath": null,
       "materialSlots": [
-        "materials/pickups/apple.mat"
+        "/materials/pickups/apple.mat"
       ],
       "materialSlotNames": [
         "DefaultMaterial"
@@ -30,7 +30,7 @@
       "transform": {
         "position": {
           "x": 0,
-          "y": 0,
+          "y": 0.45,
           "z": 0
         },
         "rotation": {
@@ -39,9 +39,9 @@
           "z": 0
         },
         "scale": {
-          "x": 0.28,
-          "y": 0.28,
-          "z": 0.28
+          "x": 0.45,
+          "y": 0.45,
+          "z": 0.45
         }
       },
       "physics": {
@@ -52,16 +52,16 @@
         "restitution": 0,
         "linearDamping": 0.04,
         "angularDamping": 0.1,
-        "colliderType": "SPHERE",
+        "colliderType": "BOX",
         "colliderOffset": {
           "x": 0,
           "y": 0,
           "z": 0
         },
         "colliderScale": {
-          "x": 1.4,
-          "y": 1.4,
-          "z": 1.4
+          "x": 1.15,
+          "y": 1.15,
+          "z": 1.15
         },
         "linearFactor": {
           "x": 1,
@@ -80,7 +80,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/itemPickup.logic",
+          "path": "/scripts/inventoryCore.js",
           "enabled": true,
           "state": {}
         }
@@ -93,8 +93,22 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": false,
-          "value": 0
+          "debugEnabled": true,
+          "value": 1
+        },
+        {
+          "name": "Amount",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": 1
+        },
+        {
+          "name": "itemData",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": true,
+          "value": "{\"id\":1,\"name\":\"Apple\",\"icon\":\"textures/itemIcons/apple.png\",\"description\":\"A simple fruit. Restores a small amount of health.\",\"type\":\"food\",\"stackable\":true,\"consumable\":true,\"maxStack\":99,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"useConsumable\"},\"dropPrefab\":\"prefabs/pickups/apple.prefab\",\"Amount\":1}"
         }
       ],
       "children": []

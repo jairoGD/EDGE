@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "version": 4.7,
+    "type": "Material",
+    "generator": "Material.toJSON"
+  },
+  "uuid": "811cb2bc-2cdb-4542-ba77-0afe46cc6ba4",
+  "type": "MeshStandardMaterial",
+  "name": "Generic Dropped Item Material",
+  "color": 15913821,
+  "emissive": 15913821,
+  "emissiveIntensity": 0.12,
+  "roughness": 0.55,
+  "metalness": 0.05,
+  "envMapRotation": [
+    0,
+    0,
+    0,
+    "XYZ"
+  ],
+  "reflectivity": 1,
+  "refractionRatio": 0.98,
+  "side": 2,
+  "blendColor": 0,
+  "userData": {
+    "textureFlipY": false
+  }
+}
