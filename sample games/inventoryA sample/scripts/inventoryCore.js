@@ -215,7 +215,7 @@ function createInventoryCore() {
 
   function start() {
     ensureDataShape();
-    loadItemDB();
+    loadItemDB({ force: true });
 
     // Antes do DB carregar so conhecemos o fallback generico.
     // Depois do DB, os prefabs de item.dropPrefab tambem sao preparados.
@@ -462,10 +462,12 @@ function createInventoryCore() {
     data.gold = Math.max(0, Number(data.gold) || DEFAULT_GOLD);
   }
 
-  function loadItemDB() {
+  function loadItemDB(options = {}) {
     // Carrega o .db criado no Database Editor.
     // O arquivo guarda dados de item, incluindo dropPrefab e func { script, functionName }.
-    if (state.dbLoaded || state.dbLoading) return;
+    const force = !!(options && options.force);
+    if (state.dbLoading) return;
+    if (state.dbLoaded && !force) return;
 
     state.dbLoading = true;
     fetchTextFile(resolveProjectPath(ITEM_DB_PATH)).then((text) => {
@@ -473,6 +475,7 @@ function createInventoryCore() {
       state.itemDB = Array.isArray(parsed) ? parsed.map(normalizeItemDefinition).filter(Boolean) : [];
       state.dbLoaded = true;
       state.dbLoading = false;
+      ensureDataShape();
       getDroppedPrefabPaths().forEach((prefabPath) => preloadDroppedItemPrefab(prefabPath));
       preloadItemActionScripts();
       refresh();
@@ -492,7 +495,7 @@ function createInventoryCore() {
       id,
       name: String(raw.name ?? raw.Name ?? `Item ${id}`),
       description: String(raw.description ?? raw.info ?? ""),
-      icon: String(raw.icon ?? raw.texture ?? ""),
+      icon: normalizeAssetPath(raw.icon ?? raw.Icon ?? raw.image ?? raw.Image ?? raw.texture ?? raw.Texture ?? raw.sprite ?? raw.Sprite ?? ""),
       func: normalizeItemFunctionRef(raw.func),
       type: String(raw.type ?? raw.category ?? "item"),
       stackable: toBool(raw.stackable, true),
@@ -510,7 +513,8 @@ function createInventoryCore() {
     const source = raw && typeof raw === "object" ? raw : {};
     const rawId = Number(source.id ?? source.ID ?? source.itemId);
     const sourceDefinition = normalizeItemDefinition(source);
-    const definition = getItemDefinition(rawId) || sourceDefinition || {
+    const dbDefinition = getItemDefinition(rawId);
+    const definition = dbDefinition || sourceDefinition || {
       id: rawId || 0,
       name: "Unknown Item",
       description: "",
@@ -529,19 +533,20 @@ function createInventoryCore() {
       ...source
     };
     delete merged.raw;
+    const staticFields = dbDefinition || merged;
 
     return {
       ...merged,
       id: Number(merged.id ?? merged.ID ?? definition.id) || 0,
-      name: String(merged.name ?? merged.Name ?? definition.name ?? "Unknown Item"),
-      description: String(merged.description ?? merged.info ?? definition.description ?? ""),
-      icon: String(merged.icon ?? merged.texture ?? definition.icon ?? ""),
-      func: normalizeItemFunctionRef(merged.func ?? definition.func),
-      type: String(merged.type ?? merged.category ?? definition.type ?? "item"),
-      stackable: toBool(merged.stackable, definition.stackable),
-      consumable: toBool(merged.consumable ?? merged.isConsumible, definition.consumable),
-      maxStack: Math.max(1, Number(merged.maxStack) || Number(definition.maxStack) || 99),
-      dropPrefab: String(merged.dropPrefab ?? merged.prefabPath ?? merged.physicalPrefab ?? definition.dropPrefab ?? ""),
+      name: String(staticFields.name ?? staticFields.Name ?? definition.name ?? "Unknown Item"),
+      description: String(staticFields.description ?? staticFields.info ?? definition.description ?? ""),
+      icon: normalizeAssetPath(staticFields.icon ?? staticFields.Icon ?? staticFields.image ?? staticFields.Image ?? staticFields.texture ?? staticFields.Texture ?? staticFields.sprite ?? staticFields.Sprite ?? definition.icon ?? ""),
+      func: normalizeItemFunctionRef(staticFields.func ?? definition.func),
+      type: String(staticFields.type ?? staticFields.category ?? definition.type ?? "item"),
+      stackable: toBool(staticFields.stackable, definition.stackable),
+      consumable: toBool(staticFields.consumable ?? staticFields.isConsumible, definition.consumable),
+      maxStack: Math.max(1, Number(staticFields.maxStack) || Number(definition.maxStack) || 99),
+      dropPrefab: String(staticFields.dropPrefab ?? staticFields.prefabPath ?? staticFields.physicalPrefab ?? definition.dropPrefab ?? ""),
       amount: readItemAmount(merged, definition.amount || 1),
       Amount: readItemAmount(merged, definition.amount || 1)
     };

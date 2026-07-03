@@ -2,7 +2,7 @@
   {
     "id": 1,
     "name": "Apple",
-    "icon": "textures/itemIcons/apple.png",
+    "icon": "/textures/itemIcons/apple.png",
     "description": "A simple fruit. Restores a small amount of health.",
     "type": "food",
     "stackable": true,
@@ -18,7 +18,7 @@
   {
     "id": 2,
     "name": "Potion",
-    "icon": "textures/itemIcons/potion.png",
+    "icon": "/textures/itemIcons/potion.gif",
     "description": "A red potion. Restores health when used.",
     "type": "food",
     "stackable": true,

@@ -17,7 +17,7 @@ import {
 } from '../../shared/GUIAsset.js?v=39';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v61';
+const GUI_EDITOR_VERSION = 'v62';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -2482,9 +2482,7 @@ class GUIEditorPanelController {
     }
 
     canUseAnimatedGifImageElement(texturePath, columns = 1, rows = 1) {
-        return this.isAnimatedGifTexturePath(texturePath)
-            && Math.max(1, Math.floor(Number(columns) || 1)) === 1
-            && Math.max(1, Math.floor(Number(rows) || 1)) === 1;
+        return this.isAnimatedGifTexturePath(texturePath);
     }
 
     async probeTextureDimensions(path) {

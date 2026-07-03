@@ -740,11 +740,12 @@ function getAssetPreviewSrc(value) {
     if (!path) return '';
     if (/^(https?:|data:|blob:)/i.test(path)) return path;
     const projectRoot = getProjectRootPath();
-    let absolutePath = path;
-    if (projectRoot && !/^[a-z]:\//i.test(path) && !path.startsWith('/')) {
-        absolutePath = `${projectRoot}/${path}`;
+    const normalizedPath = normalizePath(path);
+    let absolutePath = normalizedPath;
+    if (projectRoot && !/^[a-z]:\//i.test(normalizedPath) && !normalizedPath.startsWith('//')) {
+        absolutePath = `${projectRoot}/${normalizedPath.replace(/^\/+/, '')}`;
     }
-    return `/fs/read?path=${encodeURIComponent(normalizePath(absolutePath))}`;
+    return `/fs/read?path=${encodeURIComponent(normalizePath(absolutePath))}&t=${Date.now()}`;
 }
 
 function createMainEditorState(panel) {

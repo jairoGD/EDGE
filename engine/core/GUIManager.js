@@ -1756,9 +1756,7 @@ export class GUIManager {
     }
 
     canUseAnimatedGifImageElement(texturePath, columns = 1, rows = 1) {
-        return this.isAnimatedGifTexturePath(texturePath)
-            && Math.max(1, Math.floor(Number(columns) || 1)) === 1
-            && Math.max(1, Math.floor(Number(rows) || 1)) === 1;
+        return this.isAnimatedGifTexturePath(texturePath);
     }
 
     getButtonSpriteTextureUrl(texturePath) {
