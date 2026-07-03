@@ -86,6 +86,7 @@ function createInventoryCore() {
   // ---------------------------------------------------------------------------
 
   // Interfaces criadas no GUI Editor.
+  const HUD_INTERFACE = "interface_rpg_hud";
   const INTERFACE = "interface_rpg_inventory";
   const ACTION_INTERFACE = "interface_rpg_inventory_action";
 
@@ -112,6 +113,11 @@ function createInventoryCore() {
     hotkeyPrefix: "inventory_hotkey_",
     hotkeyIconPrefix: "inventory_hotkey_icon_",
     hotkeyAmountPrefix: "inventory_hotkey_amount_",
+    hudRoot: "hud_root",
+    hudHotkeyPrefix: "hud_hotkey_",
+    hudHotkeyIconPrefix: "hud_hotkey_icon_",
+    hudHotkeyAmountPrefix: "hud_hotkey_amount_",
+    hudHotkeyFlyIcon: "hud_hotkey_fly_icon",
     actionPopup: "inventory_action_popup",
     actionPreviewIcon: "inventory_action_preview_icon",
     actionPopupName: "inventory_action_popup_name",
@@ -182,6 +188,9 @@ function createInventoryCore() {
     itemDB: [],
     actionMenuOpen: false,
     actionMenuIndex: 0,
+    hotkeyAssignAnim: null,
+    mouseHoverLocked: true,
+    mouseLockPoint: null,
     lastClickedSlot: -1,
     lastClickedAt: 0,
     waitToggleRelease: false,
@@ -211,6 +220,7 @@ function createInventoryCore() {
     // Antes do DB carregar so conhecemos o fallback generico.
     // Depois do DB, os prefabs de item.dropPrefab tambem sao preparados.
     getDroppedPrefabPaths().forEach((prefabPath) => preloadDroppedItemPrefab(prefabPath));
+    showHUD();
     hideInterface();
   }
 
@@ -221,6 +231,8 @@ function createInventoryCore() {
 
     // Drops que aguardam prefab pronto ficam em data.dropList e tentam novamente.
     processPendingDrops();
+    updateHotkeyAssignAnimation();
+    refreshHUDHotkeys();
 
     if (!state.active) {
       // Fora do inventario, as hotkeys continuam podendo usar itens.
@@ -270,6 +282,7 @@ function createInventoryCore() {
     state.selectedIndex = clampIndex(state.selectedIndex);
     state.lastClickedSlot = -1;
     state.lastClickedAt = 0;
+    lockMouseHoverUntilMoved();
     closeActionMenu();
 
     showInterface();
@@ -298,13 +311,25 @@ function createInventoryCore() {
   }
 
   function ensureUI() {
+    showHUD();
     hideInterface();
   }
 
   function onGUIClick(guiEvent) {
-    if (!state.active || !guiEvent) return false;
+    if (!guiEvent) return false;
 
     const logicName = getGUIEventName(guiEvent);
+
+    if (logicName.startsWith(UI.hudHotkeyPrefix)) {
+      const index = Number(logicName.replace(UI.hudHotkeyPrefix, ""));
+      if (Number.isFinite(index)) {
+        blockActionInputFromGUI();
+        consumeHotkey(index);
+        return true;
+      }
+    }
+
+    if (!state.active) return false;
 
     // Cliques da GUI podem cair no mesmo frame do input "Action".
     // Este bloqueio impede duplo acionamento.
@@ -313,12 +338,6 @@ function createInventoryCore() {
     if (logicName === UI.close) {
       consumeGUIActionInput();
       close();
-      return true;
-    }
-
-    if (logicName === UI.actionButton) {
-      consumeGUIActionInput();
-      openActionMenu();
       return true;
     }
 
@@ -345,15 +364,6 @@ function createInventoryCore() {
       if (Number.isFinite(index)) {
         consumeGUIActionInput();
         clickSlot(index);
-        return true;
-      }
-    }
-
-    if (logicName.startsWith(UI.hotkeyPrefix)) {
-      const index = Number(logicName.replace(UI.hotkeyPrefix, ""));
-      if (Number.isFinite(index)) {
-        consumeGUIActionInput();
-        assignSelectedToHotkey(index);
         return true;
       }
     }
@@ -1319,6 +1329,7 @@ function createInventoryCore() {
     state.selectedIndex = itemIndex;
     useSelectedItem();
     state.selectedIndex = clampIndex(Math.min(previousIndex, data.items.length - 1));
+    refreshHUDHotkeys();
     return true;
   }
 
@@ -1327,12 +1338,81 @@ function createInventoryCore() {
     const item = getSelectedItem();
     if (!item || !isHotkeyItem(item)) return false;
 
+    const lockedSlots = new Set([slot]);
     for (let i = 0; i < data.hotkeys.length; i += 1) {
-      if (i !== slot && Number(data.hotkeys[i]) === Number(item.id)) data.hotkeys[i] = 0;
+      if (i !== slot && Number(data.hotkeys[i]) === Number(item.id)) {
+        lockedSlots.add(i);
+        data.hotkeys[i] = 0;
+      }
     }
 
     data.hotkeys[slot] = Number(item.id) || 0;
-    refreshHotkeys();
+    const animationStarted = startHotkeyAssignAnimation(slot, item, Array.from(lockedSlots));
+    if (!animationStarted) refreshHUDHotkeys();
+    return true;
+  }
+
+  function startHotkeyAssignAnimation(slot, item, lockedSlots = [slot]) {
+    if (!item || !EDGE.applyDataToWidget) return false;
+
+    const from = getInventorySlotScreenRect(state.selectedIndex);
+    const to = getHUDHotkeyScreenRect(slot);
+    if (!from || !to) return false;
+
+    state.hotkeyAssignAnim = {
+      slot,
+      lockedSlots,
+      icon: item.icon || "",
+      start: centerOfRect(from),
+      end: centerOfRect(to),
+      startedAt: nowMs(),
+      duration: 400
+    };
+
+    EDGE.applyDataToWidget(UI.hudHotkeyFlyIcon, {
+      texture: item.icon || "",
+      x: state.hotkeyAssignAnim.start.x - 19,
+      y: state.hotkeyAssignAnim.start.y - 19,
+      width: 38,
+      height: 38,
+      margin: [
+        state.hotkeyAssignAnim.start.x - 19,
+        state.hotkeyAssignAnim.start.y - 19,
+        -(state.hotkeyAssignAnim.start.x + 19),
+        -(state.hotkeyAssignAnim.start.y + 19)
+      ]
+    });
+    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
+    return true;
+  }
+
+  function updateHotkeyAssignAnimation() {
+    const anim = state.hotkeyAssignAnim;
+    if (!anim) return false;
+
+    const t = Math.min(1, Math.max(0, (nowMs() - anim.startedAt) / Math.max(1, anim.duration)));
+    const eased = smoothStep(t);
+    const x = lerp(anim.start.x, anim.end.x, eased);
+    const y = lerp(anim.start.y, anim.end.y, eased);
+
+    if (EDGE.applyDataToWidget) {
+      EDGE.applyDataToWidget(UI.hudHotkeyFlyIcon, {
+        texture: anim.icon || "",
+        x: x - 19,
+        y: y - 19,
+        width: 38,
+        height: 38,
+        margin: [x - 19, y - 19, -(x + 19), -(y + 19)]
+      });
+    }
+    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
+
+    if (t >= 1) {
+      EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, false);
+      state.hotkeyAssignAnim = null;
+      refreshHUDHotkeys();
+    }
+
     return true;
   }
 
@@ -1369,6 +1449,7 @@ function createInventoryCore() {
     nextIndex = Math.max(0, Math.min(MAX_SLOTS - 1, nextIndex));
     if (nextIndex !== state.selectedIndex) {
       state.selectedIndex = nextIndex;
+      lockMouseHoverUntilMoved();
       refresh();
     }
   }
@@ -1382,7 +1463,15 @@ function createInventoryCore() {
   }
 
   function updateSelectionFromMouse() {
-    const hovered = getHoveredSlotIndex();
+    const point = getMouseClientPoint();
+    if (!point) return;
+
+    if (state.mouseHoverLocked) {
+      if (!hasMouseMovedSinceLock(point)) return;
+      state.mouseHoverLocked = false;
+    }
+
+    const hovered = getHoveredSlotIndex(point);
     if (hovered < 0 || hovered === state.selectedIndex) return;
 
     state.selectedIndex = hovered;
@@ -1408,11 +1497,18 @@ function createInventoryCore() {
   // Renderizacao da interface
   // ---------------------------------------------------------------------------
 
+  function showHUD() {
+    if (EDGE.addInterface) EDGE.addInterface(HUD_INTERFACE);
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.hudRoot, true);
+    refreshHUDHotkeys();
+  }
+
   function showInterface() {
     if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
     if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
     EDGE.setWidgetVisible(UI.root, true);
-    EDGE.setFocusedWidget && EDGE.setFocusedWidget(UI.slotPrefix + state.selectedIndex);
+    refreshFooterHints();
+    EDGE.clearGuiFocus && EDGE.clearGuiFocus();
   }
 
   function hideInterface() {
@@ -1430,7 +1526,6 @@ function createInventoryCore() {
     EDGE.setWidgetText(UI.gold, `◒ ${data.gold}`);
     refreshSlots();
     refreshInfo();
-    refreshHotkeys();
     refreshActionMenu();
   }
 
@@ -1534,18 +1629,45 @@ function createInventoryCore() {
     const item = getSelectedItem();
     EDGE.setWidgetText(UI.infoName, item ? item.name : "");
     EDGE.setWidgetText(UI.infoDescription, item ? wrapText(item.description || "", 28) : "Selecione um item.");
-    EDGE.setWidgetEnabled(UI.actionButton, !!item);
-    EDGE.setWidgetColor(UI.actionButton, "backgroundColor", item ? "rgba(77, 147, 255, 0.5)" : "rgba(255,255,255,0.08)");
   }
 
-  function refreshHotkeys() {
+  function refreshFooterHints() {
+    if (EDGE.setWidgetText) EDGE.setWidgetText(UI.actionButton, "E  Action");
+    if (EDGE.setWidgetColor) {
+      EDGE.setWidgetColor(UI.actionButton, "backgroundColor", "rgba(77,147,255,0.38)");
+      EDGE.setWidgetColor(UI.actionButton, "borderColor", "rgba(154, 177, 228, 0.62)");
+      EDGE.setWidgetColor(UI.actionButton, "color", "#f4f6fb");
+    }
+
     for (let i = 0; i < 3; i += 1) {
+      const keyName = UI.hotkeyPrefix + i;
+      if (EDGE.setWidgetText) EDGE.setWidgetText(keyName, String(i + 1));
+      if (EDGE.setWidgetVisible) {
+        EDGE.setWidgetVisible(UI.hotkeyIconPrefix + i, false);
+        EDGE.setWidgetVisible(UI.hotkeyAmountPrefix + i, false);
+      }
+    }
+  }
+
+  function refreshHUDHotkeys() {
+    const lockedSlots = state.hotkeyAssignAnim ? state.hotkeyAssignAnim.lockedSlots : [];
+    refreshHotkeyWidgets(UI.hudHotkeyIconPrefix, UI.hudHotkeyAmountPrefix, true, lockedSlots);
+  }
+
+  function refreshHotkeyWidgets(iconPrefix, amountPrefix, updateButtonText = false, skipSlots = []) {
+    const skipped = new Set(Array.isArray(skipSlots) ? skipSlots.map(Number) : [Number(skipSlots)]);
+
+    for (let i = 0; i < 3; i += 1) {
+      if (skipped.has(i)) continue;
+
       const itemId = Number(data.hotkeys[i]) || 0;
       const item = itemId ? (getItemDefinition(itemId) || data.items.find((entry) => Number(entry.id) === itemId)) : null;
       const total = itemId ? countItem(itemId) : 0;
-      const iconName = UI.hotkeyIconPrefix + i;
-      const amountName = UI.hotkeyAmountPrefix + i;
+      const iconName = iconPrefix + i;
+      const amountName = amountPrefix + i;
+      const buttonName = updateButtonText ? UI.hudHotkeyPrefix + i : "";
 
+      if (buttonName && EDGE.setWidgetText) EDGE.setWidgetText(buttonName, item && total > 0 ? "" : String(i + 1));
       EDGE.setWidgetVisible(iconName, !!item && total > 0);
       EDGE.applyDataToWidget && EDGE.applyDataToWidget(iconName, { texture: item && total > 0 ? item.icon : "" });
       EDGE.setWidgetVisible(amountName, !!item && total > 1);
@@ -1630,13 +1752,27 @@ function createInventoryCore() {
   // Mouse e utilitarios
   // ---------------------------------------------------------------------------
 
-  function getHoveredSlotIndex() {
+  function lockMouseHoverUntilMoved() {
+    state.mouseHoverLocked = true;
+    state.mouseLockPoint = getMouseClientPoint();
+  }
+
+  function hasMouseMovedSinceLock(point) {
+    const origin = state.mouseLockPoint;
+    if (!origin) return true;
+
+    const deltaX = Math.abs(Number(point.x) - Number(origin.x));
+    const deltaY = Math.abs(Number(point.y) - Number(origin.y));
+    return deltaX > 2 || deltaY > 2;
+  }
+
+  function getHoveredSlotIndex(point = null) {
     if (typeof document === "undefined" || !document.elementFromPoint) return -1;
 
-    const point = getMouseClientPoint();
-    if (!point) return -1;
+    const safePoint = point || getMouseClientPoint();
+    if (!safePoint) return -1;
 
-    let element = document.elementFromPoint(point.x, point.y);
+    let element = document.elementFromPoint(safePoint.x, safePoint.y);
     while (element) {
       const widgetId = String((element.dataset && element.dataset.widgetId) || "");
       if (widgetId.startsWith(UI.slotPrefix)) {
@@ -1779,6 +1915,60 @@ function createInventoryCore() {
       y: Number(value && value.y) || 0,
       z: Number(value && value.z) || 0
     };
+  }
+
+  function getInventorySlotScreenRect(index) {
+    const slot = Math.max(0, Math.min(MAX_SLOTS - 1, Math.floor(Number(index) || 0)));
+    const col = slot % COLUMNS;
+    const row = Math.floor(slot / COLUMNS);
+    const screen = getScreenSize();
+    const inventoryRootX = screen.width * 0.5 - 400;
+    const inventoryRootY = screen.height * 0.5 - 250;
+    const inventoryBodyX = inventoryRootX + 20;
+    const inventoryBodyY = inventoryRootY + 110;
+    return {
+      x: inventoryBodyX + SLOT_GRID_X + col * (SLOT_SIZE + SLOT_SPACING),
+      y: inventoryBodyY + SLOT_GRID_Y + row * (SLOT_SIZE + SLOT_SPACING),
+      width: SLOT_SIZE,
+      height: SLOT_SIZE
+    };
+  }
+
+  function getHUDHotkeyScreenRect(slot) {
+    const safeSlot = Math.max(0, Math.min(2, Math.floor(Number(slot) || 0)));
+    const screen = getScreenSize();
+    const hudRootX = screen.width - 214;
+    const hudRootY = 20;
+    return {
+      x: hudRootX + 12 + safeSlot * 56,
+      y: hudRootY + 48,
+      width: 48,
+      height: 48
+    };
+  }
+
+  function getScreenSize() {
+    const canvas = getCanvasElement();
+    const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+    const width = Number(rect && rect.width) || Number(canvas && canvas.width) || Number(typeof window !== "undefined" && window.innerWidth) || 1280;
+    const height = Number(rect && rect.height) || Number(canvas && canvas.height) || Number(typeof window !== "undefined" && window.innerHeight) || 720;
+    return { width, height };
+  }
+
+  function centerOfRect(rect) {
+    return {
+      x: (Number(rect && rect.x) || 0) + (Number(rect && rect.width) || 0) * 0.5,
+      y: (Number(rect && rect.y) || 0) + (Number(rect && rect.height) || 0) * 0.5
+    };
+  }
+
+  function lerp(a, b, t) {
+    return Number(a) + (Number(b) - Number(a)) * Number(t);
+  }
+
+  function smoothStep(t) {
+    const clamped = Math.min(1, Math.max(0, Number(t) || 0));
+    return clamped * clamped * (3 - 2 * clamped);
   }
 
   function getStackSignature(item) {
