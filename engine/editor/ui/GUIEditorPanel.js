@@ -14,10 +14,10 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=39';
+} from '../../shared/GUIAsset.js?v=40';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v62';
+const GUI_EDITOR_VERSION = 'v64';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -781,6 +781,7 @@ class GUIEditorPanelController {
         this.guiFontLoadPromises = new Map();
         this.stageColorLayerAnimationTime = 0;
         this.stageHasAnimatedColorLayers = false;
+        this.stageHasAnimatedSprites = false;
         this.colorLayerPreviewRaf = null;
         this.stageScrollbarStates = [];
         this.stageScrollbarSyncHandle = null;
@@ -1229,7 +1230,7 @@ class GUIEditorPanelController {
 
     onColorLayerPreviewTick(_timestamp) {
         this.colorLayerPreviewRaf = null;
-        if (!this.stageHasAnimatedColorLayers || !this.root?.isConnected) {
+        if (!this.root?.isConnected || (!this.stageHasAnimatedColorLayers && !this.stageHasAnimatedSprites)) {
             this.stopColorLayerPreviewLoop();
             return;
         }
@@ -1237,7 +1238,7 @@ class GUIEditorPanelController {
     }
 
     syncColorLayerPreviewLoop() {
-        if (this.stageHasAnimatedColorLayers) {
+        if (this.stageHasAnimatedColorLayers || this.stageHasAnimatedSprites) {
             this.startColorLayerPreviewLoop();
             return;
         }
@@ -2288,6 +2289,7 @@ class GUIEditorPanelController {
     renderStage() {
         this.widgetElementMap.clear();
         this.stageHasAnimatedColorLayers = false;
+        this.stageHasAnimatedSprites = false;
         this.stageColorLayerAnimationTime = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
         this.stageScrollbarStates = [];
         if (this.stageScrollbarSyncHandle !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
@@ -3006,6 +3008,7 @@ class GUIEditorPanelController {
     resolvePreviewSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
         const normalizedPath = normalizeColorTextureLayerPath(texturePath);
         if (!normalizedPath) return '';
+        if (this.isAnimatedGifTexturePath(normalizedPath)) return this.buildAssetUrl(normalizedPath);
         if (this.isPreviewInterfaceMipmapsEnabled()) return this.buildAssetUrl(normalizedPath);
         const renderedUrl = this.getPixelatedSpriteSheetUrl(normalizedPath, columns, rows, frameWidth, frameHeight);
         if (renderedUrl) return renderedUrl;
@@ -3919,7 +3922,13 @@ class GUIEditorPanelController {
         const source = animation && typeof animation === 'object' ? animation : {};
         const safeTotalFrames = Math.max(1, Number(totalFrames) || 1);
         const startFrame = clampInt(source.startFrame, 1, safeTotalFrames, 1);
-        const endFrame = clampInt(source.endFrame, startFrame, safeTotalFrames, startFrame);
+        let endFrame = clampInt(source.endFrame, startFrame, safeTotalFrames, startFrame);
+        const isLegacyDefaultSingleFrame = index === 0
+            && safeTotalFrames > 1
+            && startFrame === 1
+            && endFrame === 1
+            && (!source.name || String(source.name).trim() === 'Animation 1');
+        if (isLegacyDefaultSingleFrame) endFrame = safeTotalFrames;
         const fpsRaw = Number(source.fps ?? source.speed);
 
         return {
@@ -3935,7 +3944,17 @@ class GUIEditorPanelController {
         const sheet = this.getSpriteWidgetSheet(widget);
         const totalFrames = Math.max(1, sheet.columns * sheet.rows);
         const rawAnimations = Array.isArray(widget?.spriteAnimations) ? widget.spriteAnimations : [];
-        return rawAnimations.map((animation, index) => this.normalizeSpriteWidgetAnimation(animation, index, totalFrames));
+        const animations = rawAnimations.map((animation, index) => this.normalizeSpriteWidgetAnimation(animation, index, totalFrames));
+        if (widget?.animateTexture && animations.length === 0 && totalFrames > 1) {
+            animations.push({
+                name: 'Animation 1',
+                startFrame: 1,
+                endFrame: totalFrames,
+                fps: 8,
+                loop: true
+            });
+        }
+        return animations;
     }
 
     getSpriteWidgetActiveAnimationIndex(widget, animations = this.getSpriteWidgetAnimations(widget)) {
@@ -3949,6 +3968,21 @@ class GUIEditorPanelController {
         const animations = this.getSpriteWidgetAnimations(widget);
         const activeIndex = this.getSpriteWidgetActiveAnimationIndex(widget, animations);
         return activeIndex >= 0 ? animations[activeIndex] : null;
+    }
+
+    getSpriteWidgetPreviewFrame(widget, activeAnimation, fallbackFrame = 1) {
+        if (!widget?.animateTexture || !activeAnimation) return fallbackFrame;
+        const startFrame = Math.max(1, Math.floor(Number(activeAnimation.startFrame) || 1));
+        const endFrame = Math.max(startFrame, Math.floor(Number(activeAnimation.endFrame) || startFrame));
+        const frameSpan = endFrame - startFrame;
+        if (frameSpan <= 0) return startFrame;
+
+        this.stageHasAnimatedSprites = true;
+        const fps = Math.max(0.1, Number(activeAnimation.fps) || 8);
+        const frameCount = frameSpan + 1;
+        const frameIndex = Math.floor(this.stageColorLayerAnimationTime * fps) % frameCount;
+        if (activeAnimation.loop === false && frameIndex >= frameSpan) return endFrame;
+        return startFrame + frameIndex;
     }
 
     applyDefaultButtonPreviewStyle(wrapper, widget, stateKey = 'normal') {
@@ -4134,7 +4168,7 @@ class GUIEditorPanelController {
         const totalFrames = Math.max(1, sheet.columns * sheet.rows);
         const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
         const animateTexture = !!widget.animateTexture;
-        const targetFrame = animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+        const targetFrame = this.getSpriteWidgetPreviewFrame(widget, activeAnimation, animateTexture && activeAnimation ? activeAnimation.startFrame : 1);
         const frame = clampInt(targetFrame, 1, totalFrames, 1);
         const frameIndex = Math.max(0, frame - 1);
         const frameX = frameIndex % sheet.columns;
@@ -4189,7 +4223,7 @@ class GUIEditorPanelController {
         const totalFrames = Math.max(1, sheet.columns * sheet.rows);
         const activeAnimation = this.getSpriteWidgetActiveAnimation(widget);
         const animateTexture = !!widget.animateTexture;
-        const targetFrame = animateTexture && activeAnimation ? activeAnimation.startFrame : 1;
+        const targetFrame = this.getSpriteWidgetPreviewFrame(widget, activeAnimation, animateTexture && activeAnimation ? activeAnimation.startFrame : 1);
         const frame = clampInt(targetFrame, 1, totalFrames, 1);
         const frameIndex = Math.max(0, frame - 1);
         const frameX = frameIndex % sheet.columns;

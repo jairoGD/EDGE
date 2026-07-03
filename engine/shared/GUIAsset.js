@@ -1970,6 +1970,7 @@ export function sanitizeWidget(raw = {}) {
             1
         );
         const totalFrames = Math.max(1, columns * rows);
+        const animateTexture = normalizeBoolean(raw.animateTexture, defaults.animateTexture);
         const rawAnimations = Array.isArray(raw.spriteAnimations) ? raw.spriteAnimations : [];
         const spriteAnimations = rawAnimations.map((animation, animationIndex) => (
             sanitizeSpriteWidgetAnimation(
@@ -1979,6 +1980,18 @@ export function sanitizeWidget(raw = {}) {
                 animationIndex
             )
         ));
+        if (animateTexture && totalFrames > 1) {
+            if (spriteAnimations.length === 0) {
+                spriteAnimations.push(createDefaultSpriteWidgetAnimation(1, totalFrames));
+            } else if (
+                spriteAnimations.length === 1
+                && spriteAnimations[0].startFrame === 1
+                && spriteAnimations[0].endFrame === 1
+                && (!rawAnimations[0]?.name || String(rawAnimations[0].name).trim() === 'Animation 1')
+            ) {
+                spriteAnimations[0].endFrame = totalFrames;
+            }
+        }
 
         const maxAnimationIndex = spriteAnimations.length > 0 ? spriteAnimations.length - 1 : -1;
         const requestedAnimationIndex = clampInteger(
@@ -1997,7 +2010,7 @@ export function sanitizeWidget(raw = {}) {
             ?? raw.spriteSheet?.texture,
             defaults.texturePath
         );
-        sanitized.animateTexture = normalizeBoolean(raw.animateTexture, defaults.animateTexture);
+        sanitized.animateTexture = animateTexture;
         sanitized.flipX = normalizeBoolean(raw.flipX, defaults.flipX);
         sanitized.flipY = normalizeBoolean(raw.flipY, defaults.flipY);
         sanitized.spriteSheetColumns = columns;

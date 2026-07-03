@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=39';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=40';
 
 import {
     createWidget,
@@ -21,7 +21,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=39';
+} from '../shared/GUIAsset.js?v=40';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -2333,6 +2333,9 @@ export class GUIManager {
     }
 
     resolveInterfaceSpriteTextureUrl(texturePath, columns, rows, frameWidth, frameHeight) {
+        if (this.isAnimatedGifTexturePath(texturePath)) {
+            return this.getButtonSpriteTextureUrl(texturePath);
+        }
         if (this.useInterfaceMipmaps !== false) {
             return this.getButtonSpriteTextureUrl(texturePath);
         }
@@ -3168,7 +3171,15 @@ export class GUIManager {
         const animations = rawAnimations.map((animation, index) => {
             const source = animation && typeof animation === 'object' ? animation : {};
             const startFrame = clampInt(source.startFrame, 1, totalFrames, 1);
-            const endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+            let endFrame = clampInt(source.endFrame, startFrame, totalFrames, startFrame);
+            const isLegacyDefaultSingleFrame = !!widget?.animateTexture
+                && rawAnimations.length === 1
+                && index === 0
+                && totalFrames > 1
+                && startFrame === 1
+                && endFrame === 1
+                && (!source.name || String(source.name).trim() === 'Animation 1');
+            if (isLegacyDefaultSingleFrame) endFrame = totalFrames;
             const fpsRaw = Number(source.fps ?? source.speed);
             return {
                 name: (typeof source.name === 'string' && source.name.trim()) ? source.name.trim() : `Animation ${index + 1}`,
@@ -3178,6 +3189,15 @@ export class GUIManager {
                 loop: source.loop !== false
             };
         });
+        if (widget?.animateTexture && animations.length === 0 && totalFrames > 1) {
+            animations.push({
+                name: 'Animation 1',
+                startFrame: 1,
+                endFrame: totalFrames,
+                fps: 8,
+                loop: true
+            });
+        }
 
         const activeAnimationIndex = animations.length > 0
             ? clampInt(widget?.activeAnimationIndex, 0, animations.length - 1, 0)
@@ -3537,8 +3557,29 @@ export class GUIManager {
             if (useAnimatedGif) {
                 contentElement.style.position = 'absolute';
                 contentElement.style.isolation = 'isolate';
-                contentElement.textContent = '';
-                const image = createElement('img', {
+                contentElement.style.backgroundImage = 'none';
+                contentElement.style.backgroundColor = 'transparent';
+                contentElement.style.backgroundBlendMode = 'normal';
+                let image = Array.from(contentElement.children || []).find((child) => (
+                    child?.getAttribute && child.getAttribute('data-edge-animated-gif-role') === 'sprite'
+                ));
+                Array.from(contentElement.children || []).forEach((child) => {
+                    if (child !== image && child?.parentNode === contentElement) child.parentNode.removeChild(child);
+                });
+                if (!image) {
+                    image = createElement('img', {
+                        position: 'absolute',
+                        inset: '0',
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'fill',
+                        pointerEvents: 'none',
+                        zIndex: '0'
+                    });
+                    image.setAttribute('data-edge-animated-gif-role', 'sprite');
+                    contentElement.appendChild(image);
+                }
+                Object.assign(image.style, {
                     position: 'absolute',
                     inset: '0',
                     width: '100%',
@@ -3549,8 +3590,10 @@ export class GUIManager {
                 });
                 image.alt = widget.name || 'Sprite';
                 image.draggable = false;
-                image.src = textureUrl;
-                contentElement.appendChild(image);
+                if (image.getAttribute('data-edge-animated-gif-src') !== textureUrl) {
+                    image.setAttribute('data-edge-animated-gif-src', textureUrl);
+                    image.src = textureUrl;
+                }
             } else {
                 contentElement.style.backgroundImage = `url("${textureUrl}")`;
                 contentElement.style.backgroundSize = `${state.sheet.columns * width}px ${state.sheet.rows * height}px`;
@@ -4734,7 +4777,12 @@ export class GUIManager {
             const state = this.resolveSpriteWidgetAnimations(record.widget);
             const activeAnimation = state.activeAnimation;
             const textureUrl = this.getButtonSpriteTextureUrl(state.sheet.texturePath);
-            if (!textureUrl || !state.animateTexture || !activeAnimation) {
+            if (
+                !textureUrl
+                || this.canUseAnimatedGifImageElement(state.sheet.texturePath, state.sheet.columns, state.sheet.rows)
+                || !state.animateTexture
+                || !activeAnimation
+            ) {
                 this.animatedSpriteWidgetRecords.delete(record);
                 return;
             }
@@ -5646,6 +5694,15 @@ export class GUIManager {
         if (record.maskChildContainer?.style) record.maskChildContainer.style.pointerEvents = pointerValue;
     }
 
+    shouldPreserveSpriteAnimatedGifElement(record) {
+        if (!record || !record.widget || record.widget.type !== 'sprite') return false;
+        const state = this.resolveSpriteWidgetAnimations(record.widget);
+        return !!(
+            state?.sheet?.texturePath
+            && this.canUseAnimatedGifImageElement(state.sheet.texturePath, state.sheet.columns, state.sheet.rows)
+        );
+    }
+
     applyWidgetStyles(record) {
         if (!record) return;
         this.animatedColorLayerRecords.delete(record);
@@ -5697,7 +5754,8 @@ export class GUIManager {
             ? 'none'
             : 'grayscale(0.35) brightness(0.85)';
 
-        contentElement.textContent = '';
+        const preserveSpriteGifElement = this.shouldPreserveSpriteAnimatedGifElement(record);
+        if (!preserveSpriteGifElement) contentElement.textContent = '';
         contentElement.style.display = 'block';
         contentElement.style.padding = '0';
         contentElement.style.margin = '0';
@@ -7833,6 +7891,18 @@ export class GUIManager {
         if (!target) return false;
 
         const nextTexturePath = texturePath == null ? '' : String(texturePath).trim();
+        const currentTexturePath = target.widget.texturePath == null ? '' : String(target.widget.texturePath).trim();
+        if (
+            currentTexturePath === nextTexturePath
+            || (
+                currentTexturePath
+                && nextTexturePath
+                && this.resolveAssetPath(currentTexturePath) === this.resolveAssetPath(nextTexturePath)
+            )
+        ) {
+            return true;
+        }
+
         target.widget.texturePath = nextTexturePath;
 
         const runtime = this.ensureSpriteWidgetRuntime(target);

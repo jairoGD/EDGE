@@ -14,7 +14,7 @@ import {
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=39';
+} from '../../shared/GUIAsset.js?v=40';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
