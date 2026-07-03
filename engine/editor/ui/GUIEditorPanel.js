@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=36';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=37';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -14,10 +14,10 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=37';
+} from '../../shared/GUIAsset.js?v=38';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v58';
+const GUI_EDITOR_VERSION = 'v60';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -3727,6 +3727,15 @@ class GUIEditorPanelController {
             : 'none';
     }
 
+    getWidgetSiblingZIndex(interfaceId, widget) {
+        if (!interfaceId || !widget) return 1;
+        const parentId = widget.parentId || null;
+        const siblings = this.editor.getWidgets(interfaceId)
+            .filter((entry) => (entry.parentId || null) === parentId);
+        const siblingIndex = siblings.findIndex((entry) => entry.id === widget.id);
+        return Math.max(1, siblingIndex + 1);
+    }
+
     getButtonVisualState(widget, stateKey = 'normal') {
         const base = {
             color: typeof widget.color === 'string' ? widget.color : '#ffffff',
@@ -5237,6 +5246,7 @@ class GUIEditorPanelController {
             width: Math.max(1, Number(widget.width) || 1),
             height: Math.max(1, Number(widget.height) || 1)
         };
+        const siblingZIndex = this.getWidgetSiblingZIndex(interfaceId, widget);
         const allChildren = this.editor.getWidgetChildren(interfaceId, widget.id);
         const visibleChildren = allChildren.filter((child) => child.visible);
         const wrapper = createElement('div', {
@@ -5246,8 +5256,9 @@ class GUIEditorPanelController {
             width: `${safeRect.width}px`,
             height: `${safeRect.height}px`,
             boxSizing: 'border-box',
-            pointerEvents: 'auto',
-            overflow: 'visible'
+            pointerEvents: widget.xray ? 'none' : 'auto',
+            overflow: 'visible',
+            zIndex: String(siblingZIndex)
         });
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
@@ -5261,7 +5272,7 @@ class GUIEditorPanelController {
                 inset: '0',
                 boxSizing: 'border-box',
                 overflow: 'hidden',
-                pointerEvents: 'auto',
+                pointerEvents: widget.xray ? 'none' : 'auto',
                 zIndex: '1',
                 borderRadius: `${Math.max(0, Number(widget.radius) || 0)}px`
             });
@@ -5279,7 +5290,7 @@ class GUIEditorPanelController {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'visible',
-                pointerEvents: 'auto',
+                pointerEvents: widget.xray ? 'none' : 'auto',
                 zIndex: '1'
             });
             const scrollContent = createElement('div', {
@@ -5289,14 +5300,14 @@ class GUIEditorPanelController {
                 minWidth: '100%',
                 minHeight: '100%',
                 overflow: 'visible',
-                pointerEvents: 'auto'
+                pointerEvents: widget.xray ? 'none' : 'auto'
             });
             const scrollRoot = createElement('div', {
                 position: 'absolute',
                 zIndex: '4',
                 display: 'none',
                 boxSizing: 'border-box',
-                pointerEvents: 'auto'
+                pointerEvents: widget.xray ? 'none' : 'auto'
             });
             const scrollButtonStart = createElement('div', {
                 boxSizing: 'border-box'
@@ -5427,7 +5438,7 @@ class GUIEditorPanelController {
                 wrapper.appendChild(this.createWidgetGizmoOverlay(interfaceId, widget, safeRect));
             }
         } else {
-            wrapper.style.zIndex = '';
+            wrapper.style.zIndex = String(siblingZIndex);
         }
 
         const chip = createElement('div', {
@@ -5879,6 +5890,14 @@ class GUIEditorPanelController {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { enabled: checked });
             });
             this.renderStage();
+        }));
+        stateBlock.body.appendChild(this.createCheckboxField('Xray', !!widget.xray, (checked) => {
+            this.recordEditorMutation('GUI: Toggle Widget Xray', () => {
+                this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { xray: checked });
+            });
+            this.renderStage();
+        }, {
+            title: 'When enabled, this widget ignores mouse hits and lets clicks reach widgets underneath.'
         }));
         genericBody.appendChild(stateBlock.container);
 
@@ -10700,7 +10719,7 @@ export function update(ctx) {
         return { wrapper, input, valueLabel };
     }
 
-    createCheckboxField(label, checked, onCommit) {
+    createCheckboxField(label, checked, onCommit, options = {}) {
         const wrapper = createElement('label', {
             display: 'flex',
             alignItems: 'center',
@@ -10713,6 +10732,11 @@ export function update(ctx) {
         const input = createElement('input');
         input.type = 'checkbox';
         input.checked = !!checked;
+        const title = typeof options.title === 'string' ? options.title.trim() : '';
+        if (title) {
+            wrapper.title = title;
+            input.title = title;
+        }
         input.addEventListener('change', () => onCommit(input.checked));
         wrapper.appendChild(input);
         wrapper.appendChild(document.createTextNode(label));

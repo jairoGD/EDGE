@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=37';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=38';
 
 import {
     createWidget,
@@ -21,7 +21,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=37';
+} from '../shared/GUIAsset.js?v=38';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -2860,6 +2860,14 @@ export class GUIManager {
             : 'none';
     }
 
+    getWidgetSiblingZIndex(guiInterface, widget) {
+        if (!guiInterface || !widget || !Array.isArray(guiInterface.widgets)) return 1;
+        const parentId = widget.parentId || null;
+        const siblings = guiInterface.widgets.filter((entry) => (entry.parentId || null) === parentId);
+        const siblingIndex = siblings.findIndex((entry) => entry.id === widget.id);
+        return Math.max(1, siblingIndex + 1);
+    }
+
     getWidgetRangeState(widget, fallbackMin = 0, fallbackMax = 1, fallbackValue = 0) {
         const range = normalizeWidgetRange(widget?.minValue, widget?.maxValue, fallbackMin, fallbackMax);
         const value = normalizeWidgetValueInRange(widget?.value, range.minValue, range.maxValue, fallbackValue);
@@ -3709,7 +3717,7 @@ export class GUIManager {
 
         if (maskChildContainer?.style) {
             maskChildContainer.style.borderRadius = `${Math.max(0, Number(widget.radius) || 0)}px`;
-            maskChildContainer.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+            maskChildContainer.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
             this.applyMaskTextureToElement(maskChildContainer, state.sheet, 1, width, height, textureUrl, useAnimatedGif);
         }
 
@@ -4455,7 +4463,7 @@ export class GUIManager {
         element.style.border = borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none';
         element.style.borderRadius = `${radius}px`;
         element.style.overflow = 'visible';
-        element.style.zIndex = expanded ? '800' : 'auto';
+        element.style.zIndex = expanded ? '800' : String(record.siblingZIndex || 1);
 
         contentElement.style.display = 'flex';
         contentElement.style.alignItems = 'center';
@@ -5121,6 +5129,7 @@ export class GUIManager {
 
     renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null) {
         const layoutRect = forcedLocalRect || getWidgetLocalRect(widget, containerWidth, containerHeight);
+        const siblingZIndex = this.getWidgetSiblingZIndex(guiInterface, widget);
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${layoutRect.x}px`,
@@ -5129,8 +5138,9 @@ export class GUIManager {
             height: `${layoutRect.height}px`,
             boxSizing: 'border-box',
             overflow: 'visible',
-            pointerEvents: widget.enabled ? 'auto' : 'none',
-            opacity: String(widget.opacity ?? 1)
+            pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
+            opacity: String(widget.opacity ?? 1),
+            zIndex: String(siblingZIndex)
         });
         wrapper.dataset.interfaceId = guiInterface.id;
         wrapper.dataset.widgetId = widget.id;
@@ -5177,7 +5187,7 @@ export class GUIManager {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'visible',
-                pointerEvents: widget.enabled ? 'auto' : 'none',
+                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
                 zIndex: '1'
             });
             panelScrollContent = createElement('div', {
@@ -5187,7 +5197,7 @@ export class GUIManager {
                 minWidth: '100%',
                 minHeight: '100%',
                 overflow: 'visible',
-                pointerEvents: widget.enabled ? 'auto' : 'none'
+                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none'
             });
             panelScrollViewport.appendChild(panelScrollContent);
             wrapper.appendChild(panelScrollViewport);
@@ -5197,7 +5207,7 @@ export class GUIManager {
                 zIndex: '4',
                 display: 'none',
                 boxSizing: 'border-box',
-                pointerEvents: widget.enabled ? 'auto' : 'none'
+                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none'
             });
             panelScrollButtonStart = createElement('div', {
                 boxSizing: 'border-box',
@@ -5295,7 +5305,7 @@ export class GUIManager {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'hidden',
-                pointerEvents: widget.enabled ? 'auto' : 'none',
+                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
                 zIndex: '1'
             });
             wrapper.appendChild(maskChildContainer);
@@ -5352,7 +5362,8 @@ export class GUIManager {
             panelScrollbarThumbHovered: false,
             panelScrollbarStartHovered: false,
             panelScrollbarEndHovered: false,
-            dropdownOptionChildren: null
+            dropdownOptionChildren: null,
+            siblingZIndex
         };
         this.widgetRecordsById.set(widget.id, record);
         if (widget.logicName) {
@@ -5621,6 +5632,22 @@ export class GUIManager {
         return wrapper;
     }
 
+    applyWidgetPointerPolicy(record) {
+        if (!record || !record.widget) return;
+        const acceptsPointer = !!(record.widget.enabled && !record.widget.xray);
+        const pointerValue = acceptsPointer ? 'auto' : 'none';
+        if (record.element?.style) record.element.style.pointerEvents = pointerValue;
+        if (record.contentElement?.style) record.contentElement.style.pointerEvents = pointerValue;
+        if (record.panelScrollViewport?.style) record.panelScrollViewport.style.pointerEvents = pointerValue;
+        if (record.panelScrollContent?.style) record.panelScrollContent.style.pointerEvents = pointerValue;
+        if (record.panelScrollRoot?.style) {
+            record.panelScrollRoot.style.pointerEvents = acceptsPointer
+                ? record.panelScrollRoot.style.pointerEvents || 'auto'
+                : 'none';
+        }
+        if (record.maskChildContainer?.style) record.maskChildContainer.style.pointerEvents = pointerValue;
+    }
+
     applyWidgetStyles(record) {
         if (!record) return;
         this.animatedColorLayerRecords.delete(record);
@@ -5655,7 +5682,7 @@ export class GUIManager {
             element.style.width = `${layoutRect.width}px`;
             element.style.height = `${layoutRect.height}px`;
             element.style.opacity = String(widget.opacity ?? 1);
-            element.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+            element.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
             this.applyWidgetElementTransform(record);
 
         element.style.background = 'transparent';
@@ -5696,7 +5723,7 @@ export class GUIManager {
         contentElement.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
         this.applyWidgetTypography(record, widget.fontSize, widget.fontWeight);
         contentElement.style.filter = 'none';
-        contentElement.style.pointerEvents = widget.enabled ? 'auto' : 'none';
+        contentElement.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
 
         if (isScrollableGUIWidgetType(widget.type)) {
             this.applyColorLayerBackground(element, widget, 'backgroundColor', widget.backgroundColor);
@@ -5831,6 +5858,7 @@ export class GUIManager {
                 this.applyTextEffectsToElement(contentElement, widget);
             }
         } finally {
+            this.applyWidgetPointerPolicy(record);
             this.currentColorLayerRecord = previousColorLayerRecord;
         }
     }

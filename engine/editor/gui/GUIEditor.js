@@ -1,4 +1,4 @@
-﻿import {
+import {
     PROJECT_GUI_FILENAME,
     createDefaultGUIAsset,
     createInterface,
@@ -14,7 +14,7 @@
     sanitizeGUIAsset,
     sanitizeInterface,
     sanitizeWidget
-} from '../../shared/GUIAsset.js?v=37';
+} from '../../shared/GUIAsset.js?v=38';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
