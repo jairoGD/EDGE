@@ -1368,12 +1368,14 @@ function createInventoryCore() {
     const to = getHUDHotkeyScreenRect(slot);
     if (!from || !to) return false;
 
+    const start = guiScreenPointToLocal(centerOfRect(from));
+    const end = guiScreenPointToLocal(centerOfRect(to));
     state.hotkeyAssignAnim = {
       slot,
       lockedSlots,
       icon: item.icon || "",
-      start: centerOfRect(from),
-      end: centerOfRect(to),
+      start,
+      end,
       startedAt: nowMs(),
       duration: 400
     };
@@ -1928,31 +1930,39 @@ function createInventoryCore() {
 
   function getInventorySlotScreenRect(index) {
     const slot = Math.max(0, Math.min(MAX_SLOTS - 1, Math.floor(Number(index) || 0)));
-    const col = slot % COLUMNS;
-    const row = Math.floor(slot / COLUMNS);
-    const screen = getScreenSize();
-    const inventoryRootX = screen.width * 0.5 - 400;
-    const inventoryRootY = screen.height * 0.5 - 250;
-    const inventoryBodyX = inventoryRootX + 20;
-    const inventoryBodyY = inventoryRootY + 110;
-    return {
-      x: inventoryBodyX + SLOT_GRID_X + col * (SLOT_SIZE + SLOT_SPACING),
-      y: inventoryBodyY + SLOT_GRID_Y + row * (SLOT_SIZE + SLOT_SPACING),
-      width: SLOT_SIZE,
-      height: SLOT_SIZE
-    };
+    const rect = getWidgetScreenRect(UI.slotPrefix + slot);
+    if (rect) return rect;
+    return null;
   }
 
   function getHUDHotkeyScreenRect(slot) {
     const safeSlot = Math.max(0, Math.min(2, Math.floor(Number(slot) || 0)));
-    const screen = getScreenSize();
-    const hudRootX = screen.width - 214;
-    const hudRootY = 20;
+    const rect = getWidgetScreenRect(UI.hudHotkeyPrefix + safeSlot);
+    if (rect) return rect;
+    return null;
+  }
+
+  function getWidgetScreenRect(widgetName) {
+    if (typeof EDGE === "undefined" || !EDGE || typeof EDGE.getWidgetScreenRect !== "function") return null;
+    const rect = EDGE.getWidgetScreenRect(widgetName);
+    const width = Number(rect && rect.width) || 0;
+    const height = Number(rect && rect.height) || 0;
+    if (width <= 0 || height <= 0) return null;
     return {
-      x: hudRootX + 12 + safeSlot * 56,
-      y: hudRootY + 48,
-      width: 48,
-      height: 48
+      x: Number(rect.x) || 0,
+      y: Number(rect.y) || 0,
+      width,
+      height
+    };
+  }
+
+  function guiScreenPointToLocal(point) {
+    if (typeof EDGE !== "undefined" && EDGE && typeof EDGE.guiScreenToLocalPoint === "function") {
+      return EDGE.guiScreenToLocalPoint(Number(point && point.x) || 0, Number(point && point.y) || 0);
+    }
+    return {
+      x: Number(point && point.x) || 0,
+      y: Number(point && point.y) || 0
     };
   }
 

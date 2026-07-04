@@ -8,11 +8,11 @@
     "outliner": {
       "collapsedInterfaces": [
         "interface_rpg_inventory_action",
-        "interface_rpg_inventory",
         "interface_rpg_hud",
         "interface_rpg_dialog",
-        "interface_rpg_shop_action",
-        "interface_rpg_shop"
+        "interface_rpg_shop",
+        "interface_rpg_inventory",
+        "interface_rpg_shop_action"
       ],
       "collapsedWidgets": [
         "inventory_info_panel",
@@ -44,7 +44,7 @@
       "id": "interface_rpg_dialog",
       "name": "RPG Dialog",
       "layer": 1,
-      "visible": false,
+      "visible": true,
       "interactive": true,
       "widgets": [
         {
@@ -125,8 +125,8 @@
           "type": "panel",
           "parentId": null,
           "name": "Speaker Name Panel",
-          "x": -380,
-          "y": -134,
+          "x": -376,
+          "y": -136,
           "width": 236,
           "height": 48,
           "anchor": [
@@ -140,10 +140,10 @@
             1
           ],
           "margin": [
-            -380,
-            -182,
-            144,
-            134
+            -376,
+            -184,
+            140,
+            136
           ],
           "text": "",
           "visible": true,
@@ -370,7 +370,7 @@
           "parentId": null,
           "name": "Dialog Options Grid",
           "x": 380,
-          "y": -140,
+          "y": -138,
           "width": 308,
           "height": 186,
           "anchor": [
@@ -385,9 +385,9 @@
           ],
           "margin": [
             72,
-            -326,
+            -324,
             -380,
-            140
+            138
           ],
           "text": "",
           "visible": true,
@@ -1055,7 +1055,7 @@
     {
       "id": "interface_rpg_inventory",
       "name": "RPG Inventory",
-      "layer": 2,
+      "layer": 3,
       "visible": false,
       "interactive": true,
       "widgets": [
@@ -1287,7 +1287,7 @@
             -742,
             -48
           ],
-          "text": "×",
+          "text": "X",
           "visible": true,
           "enabled": true,
           "xray": false,
@@ -1301,7 +1301,7 @@
           "borderColor": "rgba(154, 177, 228, 0.62)",
           "borderWidth": 1,
           "radius": 6,
-          "fontSize": 22,
+          "fontSize": 12,
           "fontWeight": 700,
           "textLayout": "horizontal",
           "textAlign": "center",
@@ -1329,7 +1329,7 @@
               "borderColor": "rgba(154, 177, 228, 0.62)",
               "borderWidth": 1,
               "radius": 6,
-              "fontSize": 22,
+              "fontSize": 12,
               "fontWeight": 700,
               "textShadowColor": "rgba(0, 0, 0, 0.55)",
               "textShadowX": 0,
@@ -6182,7 +6182,7 @@
             -250,
             -348
           ],
-          "text": "◒ 999",
+          "text": "💰 999",
           "visible": true,
           "enabled": true,
           "xray": false,
@@ -8010,7 +8010,7 @@
     {
       "id": "interface_rpg_hud",
       "name": "RPG HUD",
-      "layer": 3,
+      "layer": 4,
       "visible": false,
       "interactive": true,
       "widgets": [
@@ -9353,7 +9353,7 @@
             -280,
             -17
           ],
-          "text": "◒ 0",
+          "text": "â—’ 0",
           "visible": true,
           "enabled": true,
           "xray": true,
@@ -9514,7 +9514,7 @@
           "scaleY": 1,
           "opacity": 1,
           "colorTextureLayers": {},
-          "panelScrollbarSide": "right",
+          "panelScrollbarSide": "none",
           "panelScrollbarTrackColor": "rgba(14, 22, 37, 0.72)",
           "panelScrollbarTrackRadius": 999,
           "panelScrollbarTrackBorderWidth": 0,
@@ -9533,28 +9533,28 @@
         },
         {
           "id": "shop_list_grid",
-          "type": "grid-layout",
+          "type": "virtual-grid-layout",
           "parentId": "shop_list_panel",
-          "name": "Shop List Grid",
+          "name": "Shop Virtual List Grid",
           "x": 0,
           "y": 0,
           "width": 548,
           "height": 288,
           "anchor": [
-            0.5,
-            0.5,
-            0.5,
-            0.5
+            0,
+            0,
+            1,
+            1
           ],
           "pivot": [
-            0.5,
-            0.5
+            0,
+            0
           ],
           "margin": [
-            -274,
-            -144,
-            -274,
-            -144
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
@@ -9623,7 +9623,12 @@
           "panelScrollbarArrowShape": "arrow",
           "panelScrollbarArrowRadius": 999,
           "panelScrollbarArrowBorderWidth": 0,
-          "panelScrollbarArrowBorderColor": "rgba(0, 0, 0, 0)"
+          "panelScrollbarArrowBorderColor": "rgba(0, 0, 0, 0)",
+          "virtualItemCount": 0,
+          "virtualStartIndex": 0,
+          "virtualSlotCount": 6,
+          "virtualScrollStep": 1,
+          "virtualWheelStep": 1
         },
         {
           "id": "shop_slot_0",
@@ -12043,7 +12048,7 @@
             -297,
             -17
           ],
-          "text": "×",
+          "text": "Ã—",
           "visible": true,
           "enabled": true,
           "xray": false,
@@ -12244,7 +12249,7 @@
     {
       "id": "interface_rpg_shop_action",
       "name": "RPG Shop Action Menu",
-      "layer": 0,
+      "layer": 2,
       "visible": false,
       "interactive": true,
       "widgets": [

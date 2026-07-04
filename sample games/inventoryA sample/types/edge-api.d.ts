@@ -438,6 +438,8 @@ interface EdgeAPI {
   getWidgetChildList(ref: EdgeWidgetRef): EdgeWidget[];
   getWidgetRect(ref: EdgeWidgetRef): EdgeRect | null;
   getWidgetScreenRect(ref: EdgeWidgetRef): EdgeRect | null;
+  guiScreenToLocalPoint(x?: number, y?: number): EdgeVector2;
+  guiLocalToScreenPoint(x?: number, y?: number): EdgeVector2;
   scrollWidgetToChild(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options?: Record<string, any>): any;
   scrollWidgetBy(ref: EdgeWidgetRef, dx?: number, dy?: number, options?: Record<string, any>): any;
   getWidgetScroll(ref: EdgeWidgetRef): EdgeVector2;

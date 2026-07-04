@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=85';
+import { GUIManager } from '../../core/GUIManager.js?v=94';
 
 export function createDebugDisplayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -215,6 +215,12 @@ export function createDebugDisplayController(options = {}) {
         }
         const runtimeContainer = getSimulationRuntimeContainer();
         const runtimeRectResolver = () => {
+            if (engine && typeof engine.getRenderViewportRect === 'function') {
+                const renderViewport = engine.getRenderViewportRect();
+                if (renderViewport && renderViewport.width > 0 && renderViewport.height > 0) {
+                    return renderViewport;
+                }
+            }
             const host = getSimulationRuntimeContainer();
             if (host && typeof host.getBoundingClientRect === 'function') {
                 return host.getBoundingClientRect();

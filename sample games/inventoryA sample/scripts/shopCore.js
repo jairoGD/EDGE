@@ -47,7 +47,7 @@ function createShopCore() {
 
   const INTERFACE = "interface_rpg_shop";
   const ACTION_INTERFACE = "interface_rpg_shop_action";
-  const VISIBLE_SLOTS = 6;
+  const VISIBLE_SLOTS = 6; // Quantidade de slots-template dentro do Virtual Grid.
   const COIN = "◒";
 
   const UI = {
@@ -57,6 +57,7 @@ function createShopCore() {
     modalBlocker: "shop_modal_blocker",
     gold: "shop_gold",
     description: "shop_description",
+    listGrid: "shop_list_grid",
     slotPrefix: "shop_slot_",
     iconPrefix: "shop_slot_icon_",
     namePrefix: "shop_slot_name_",
@@ -105,6 +106,9 @@ function createShopCore() {
     items: [],
     shopItemIds: [],
     target: null,
+    gridItemCount: -1,
+    gridStartIndex: -1,
+    gridSlotCount: VISIBLE_SLOTS,
     mouseHoverLocked: true,
     mouseLockPoint: null,
     waitActionRelease: false
@@ -171,6 +175,7 @@ function createShopCore() {
     if (state.mode === "sell") state.items = getInventoryItems();
     else state.items = resolveBuyItems(state.shopItemIds);
 
+    syncVirtualGridScroll();
     updateActionReleaseLock();
     refresh();
     if (isOpeningInputFrame()) return true;
@@ -227,7 +232,10 @@ function createShopCore() {
     if (logicName.startsWith(UI.slotPrefix)) {
       const visibleIndex = Number(logicName.replace(UI.slotPrefix, ""));
       if (Number.isFinite(visibleIndex)) {
-        const itemIndex = state.scrollIndex + visibleIndex;
+        const eventVirtualIndex = Number(guiEvent && guiEvent.widget && guiEvent.widget.virtualIndex);
+        const itemIndex = Number.isFinite(eventVirtualIndex) && eventVirtualIndex >= 0
+          ? eventVirtualIndex
+          : state.scrollIndex + visibleIndex;
         if (itemIndex >= 0 && itemIndex < state.items.length) {
           state.selectedIndex = itemIndex;
           openActionMenu();
@@ -248,6 +256,9 @@ function createShopCore() {
     state.actionIndex = 0;
     state.actionQty = 1;
     state.openedAt = nowMs();
+    state.gridItemCount = -1;
+    state.gridStartIndex = -1;
+    state.gridSlotCount = VISIBLE_SLOTS;
     lockMouseHoverUntilMoved();
     showInterface();
     refresh();
@@ -387,7 +398,7 @@ function createShopCore() {
     }
 
     data.gold = Math.max(0, (Number(data.gold) || 0) + qty * price);
-    clampSelection();
+    clampSelection(true);
     console.log(`[RPG Shop] Vendeu ${item.name} x${qty}.`);
     return true;
   }
@@ -449,15 +460,42 @@ function createShopCore() {
 
   function refresh() {
     if (!state.active) return;
-    clampSelection();
+    clampSelection(false);
     state.scrollIndex = clampScrollIndex(state.scrollIndex);
 
     EDGE.setWidgetText(UI.title, state.mode === "sell" ? "Sell Item" : "Buy Item");
     EDGE.setWidgetText(UI.gold, `${COIN} ${getGold()}`);
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.modalBlocker, !!state.actionOpen);
+    refreshVirtualGrid(false);
     refreshSlots();
     refreshDescription();
     refreshActionMenu();
+  }
+
+  function refreshVirtualGrid(force = false) {
+    const itemCount = state.items.length;
+    const startIndex = clampScrollIndex(state.scrollIndex);
+    state.scrollIndex = startIndex;
+
+    let applied = false;
+    if (EDGE.setVirtualGridItemCount && EDGE.setVirtualGridStartIndex) {
+      applied = EDGE.setVirtualGridItemCount(UI.listGrid, itemCount) !== false;
+      applied = EDGE.setVirtualGridStartIndex(UI.listGrid, startIndex) !== false && applied;
+    } else if (EDGE.setGridLayoutSettings) {
+      applied = EDGE.setGridLayoutSettings(UI.listGrid, {
+        itemCount,
+        startIndex,
+        slotCount: VISIBLE_SLOTS,
+        scrollStep: 1,
+        wheelStep: 1
+      });
+    }
+
+    if (applied !== false) {
+      state.gridItemCount = itemCount;
+      state.gridStartIndex = startIndex;
+      state.gridSlotCount = VISIBLE_SLOTS;
+    }
   }
 
   function refreshSlots() {
@@ -550,9 +588,9 @@ function createShopCore() {
       state.mouseHoverLocked = false;
     }
 
-    const hovered = getHoveredSlotIndex(point);
-    if (hovered < 0) return;
-    const itemIndex = state.scrollIndex + hovered;
+    const hovered = getHoveredSlotInfo(point);
+    if (!hovered || hovered.visibleIndex < 0) return;
+    const itemIndex = hovered.itemIndex;
     if (itemIndex < 0 || itemIndex >= state.items.length || itemIndex === state.selectedIndex) return;
     state.selectedIndex = itemIndex;
     refresh();
@@ -566,10 +604,31 @@ function createShopCore() {
   }
 
   function getHoveredSlotIndex(point = null) {
-    const widget = getHoveredWidgetName(point);
-    if (!widget.startsWith(UI.slotPrefix)) return -1;
-    const index = Number(widget.replace(UI.slotPrefix, ""));
-    return Number.isFinite(index) ? index : -1;
+    const info = getHoveredSlotInfo(point);
+    return info ? info.visibleIndex : -1;
+  }
+
+  function getHoveredSlotInfo(point = null) {
+    if (typeof document === "undefined" || !document.elementFromPoint) return null;
+    const safePoint = point || getMouseClientPoint();
+    if (!safePoint) return null;
+    let element = document.elementFromPoint(safePoint.x, safePoint.y);
+    while (element) {
+      const widgetId = String((element.dataset && element.dataset.widgetId) || "");
+      if (widgetId.startsWith(UI.slotPrefix)) {
+        const visibleIndex = Number(widgetId.replace(UI.slotPrefix, ""));
+        if (!Number.isFinite(visibleIndex)) return null;
+        const virtualIndex = Number(element.dataset && element.dataset.virtualIndex);
+        return {
+          visibleIndex,
+          itemIndex: Number.isFinite(virtualIndex) && virtualIndex >= 0
+            ? virtualIndex
+            : state.scrollIndex + visibleIndex
+        };
+      }
+      element = element.parentElement;
+    }
+    return null;
   }
 
   function getHoveredActionIndex() {
@@ -709,9 +768,26 @@ function createShopCore() {
     ), 0);
   }
 
-  function clampSelection() {
+  function clampSelection(keepVisible = true) {
     state.selectedIndex = Math.max(0, Math.min(Math.max(0, state.items.length - 1), Math.floor(Number(state.selectedIndex) || 0)));
-    ensureSelectionVisible();
+    if (keepVisible) ensureSelectionVisible();
+  }
+
+  function syncVirtualGridScroll() {
+    if (!EDGE.getVirtualGridVisibleRange) return;
+    const range = EDGE.getVirtualGridVisibleRange(UI.listGrid);
+    const startIndex = Number(range && range.startIndex);
+    if (!Number.isFinite(startIndex)) return;
+    const nextScrollIndex = clampScrollIndex(startIndex);
+    const scrollChanged = nextScrollIndex !== state.scrollIndex;
+    state.scrollIndex = nextScrollIndex;
+    if (
+      scrollChanged
+      && state.items.length > 0
+      && (state.selectedIndex < state.scrollIndex || state.selectedIndex >= state.scrollIndex + VISIBLE_SLOTS)
+    ) {
+      state.selectedIndex = Math.min(state.items.length - 1, state.scrollIndex);
+    }
   }
 
   function ensureSelectionVisible() {

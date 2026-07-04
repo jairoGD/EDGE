@@ -376,7 +376,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '34';
+        this.runtimeVersion = '41';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetRecordsById = new Map();
@@ -447,6 +447,7 @@ export class GUIManager {
         this.boundLockedCanvasPointerUp = this.handleLockedCanvasPointerUp.bind(this);
         this.boundLockedCanvasPointerCancel = this.handleLockedCanvasPointerCancel.bind(this);
         this.boundLockedCanvasWheel = this.handleLockedCanvasWheel.bind(this);
+        this.boundWheel = this.handleWheel.bind(this);
         this.boundRootSelectStart = (event) => {
             const tagName = String(event?.target?.tagName || '').toUpperCase();
             if (tagName === 'INPUT' || tagName === 'TEXTAREA') return;
@@ -479,6 +480,7 @@ export class GUIManager {
         document.addEventListener('visibilitychange', this.boundVisibilityChange);
         document.addEventListener('pointerlockchange', this.boundPointerLockChange);
         window.addEventListener('pointerdown', this.boundPointerDown, true);
+        this.root.addEventListener('wheel', this.boundWheel, { capture: true, passive: false });
         this.root.addEventListener('selectstart', this.boundRootSelectStart);
         this.root.addEventListener('dragstart', this.boundRootDragStart);
         const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
@@ -507,6 +509,7 @@ export class GUIManager {
         document.removeEventListener('visibilitychange', this.boundVisibilityChange);
         document.removeEventListener('pointerlockchange', this.boundPointerLockChange);
         window.removeEventListener('pointerdown', this.boundPointerDown, true);
+        this.root?.removeEventListener('wheel', this.boundWheel, true);
         this.root?.removeEventListener('selectstart', this.boundRootSelectStart);
         this.root?.removeEventListener('dragstart', this.boundRootDragStart);
         const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
@@ -1154,6 +1157,82 @@ export class GUIManager {
         return this.getWidgetRecordFromTarget(target);
     }
 
+    getEventClientPoint(event = null) {
+        if (this.isPointerLockedToCanvas()) {
+            return this.getLockedCursorClientPoint();
+        }
+        const eventX = Number(event?.clientX);
+        const eventY = Number(event?.clientY);
+        if (Number.isFinite(eventX) && Number.isFinite(eventY)) {
+            return { x: eventX, y: eventY };
+        }
+        return this.getLockedCursorClientPoint();
+    }
+
+    getWidgetRecordDepth(record) {
+        let depth = 0;
+        let current = record;
+        const visited = new Set();
+        while (current?.widget?.parentId && !visited.has(current.widget.id)) {
+            visited.add(current.widget.id);
+            current = this.widgetRecordsById.get(current.widget.parentId) || null;
+            if (current) depth += 1;
+        }
+        return depth;
+    }
+
+    isScrollableRecordAtPoint(record, clientX, clientY) {
+        if (!record?.widget || !record.widget.enabled || !record.panelScrollViewport) return false;
+        if (!isScrollableGUIWidgetType(record.widget.type)) return false;
+        const behavior = resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none');
+        if (!behavior.enabled || behavior.axis === 'none') return false;
+
+        const rect = record.panelScrollViewport.getBoundingClientRect();
+        const x = Number(clientX);
+        const y = Number(clientY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    getScrollableWidgetRecordsFromWheelEvent(event = null) {
+        const point = this.getEventClientPoint(event);
+        const records = [];
+        const seen = new Set();
+        const pushRecord = (record) => {
+            if (!record?.widget?.id || seen.has(record.widget.id)) return;
+            if (!this.isScrollableRecordAtPoint(record, point.x, point.y)) return;
+            seen.add(record.widget.id);
+            records.push(record);
+        };
+
+        let current = this.getWidgetRecordFromTarget(event ? event.target : null);
+        const visited = new Set();
+        while (current?.widget && !visited.has(current.widget.id)) {
+            visited.add(current.widget.id);
+            pushRecord(current);
+            current = current.widget.parentId
+                ? (this.widgetRecordsById.get(current.widget.parentId) || null)
+                : null;
+        }
+
+        const underPoint = [];
+        this.widgetRecordsById.forEach((record) => {
+            if (seen.has(record?.widget?.id)) return;
+            if (this.isScrollableRecordAtPoint(record, point.x, point.y)) {
+                underPoint.push(record);
+            }
+        });
+        underPoint
+            .sort((a, b) => {
+                const depthDiff = this.getWidgetRecordDepth(b) - this.getWidgetRecordDepth(a);
+                if (depthDiff !== 0) return depthDiff;
+                return (Number(b.siblingZIndex) || 0) - (Number(a.siblingZIndex) || 0);
+            })
+            .forEach(pushRecord);
+
+        return records;
+    }
+
     getLockedCursorClientPoint() {
         const rect = this.getRuntimeContainerRect();
         return {
@@ -1256,25 +1335,46 @@ export class GUIManager {
 
         const box = rect || viewport.getBoundingClientRect();
         const axis = behavior.axis === 'x' ? 'x' : 'y';
+        const getLocalPrimarySize = (element) => {
+            if (!element) return 0;
+            const size = axis === 'y'
+                ? (Number(element.offsetHeight) || Number(element.clientHeight))
+                : (Number(element.offsetWidth) || Number(element.clientWidth));
+            return Number.isFinite(size) && size > 0 ? size : 0;
+        };
+        const viewportLocalWidth = Math.max(1, Number(viewport.clientWidth) || Number(record?.layoutRect?.width) || 1);
+        const viewportLocalHeight = Math.max(1, Number(viewport.clientHeight) || Number(record?.layoutRect?.height) || 1);
+        const screenScaleX = Math.max(0.0001, (Number(box.width) || viewportLocalWidth) / viewportLocalWidth);
+        const screenScaleY = Math.max(0.0001, (Number(box.height) || viewportLocalHeight) / viewportLocalHeight);
+        const trackSlotSize = getLocalPrimarySize(record?.panelScrollTrackSlot);
+        const buttonStartSize = getLocalPrimarySize(record?.panelScrollButtonStart) || PANEL_SCROLLBAR_BUTTON_SIZE;
+        const buttonEndSize = getLocalPrimarySize(record?.panelScrollButtonEnd) || PANEL_SCROLLBAR_BUTTON_SIZE;
+        const rawTrackStart = record?.panelScrollTrackSlot
+            ? (axis === 'y' ? Number(record.panelScrollTrackSlot.offsetTop) : Number(record.panelScrollTrackSlot.offsetLeft))
+            : buttonStartSize;
+        const trackStart = Number.isFinite(rawTrackStart)
+            ? clamp(rawTrackStart, 0, Math.max(0, axis === 'y' ? viewportLocalHeight : viewportLocalWidth))
+            : buttonStartSize;
         if (this.isVirtualGridLayoutWidget(widget)) {
             const state = this.getVirtualGridState(widget, record?.virtualGridVisibleChildren);
             if (!state) return null;
             const totalSize = axis === 'y'
-                ? Math.max(1, Number(box.height) || Number(viewport.clientHeight) || 1)
-                : Math.max(1, Number(box.width) || Number(viewport.clientWidth) || 1);
+                ? viewportLocalHeight
+                : viewportLocalWidth;
             const viewportSize = Math.max(1, state.slotCount);
             const contentSize = Math.max(viewportSize, state.itemCount);
             const maxScroll = Math.max(0, state.maxStartIndex);
             const buttonSize = PANEL_SCROLLBAR_BUTTON_SIZE;
             const thickness = PANEL_SCROLLBAR_THICKNESS;
-            const trackSize = Math.max(1, totalSize - buttonSize * 2);
+            const trackSize = Math.max(1, trackSlotSize || (totalSize - buttonStartSize - buttonEndSize));
             const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
             const thumbSize = maxScroll > 0
-                ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+                ? Math.max(18, Math.min(trackSize, trackSize * visibleRatio))
                 : trackSize;
             const thumbTravel = Math.max(0, trackSize - thumbSize);
             const scroll = clamp(state.startIndex, 0, maxScroll);
-            const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+            const scrollRatio = maxScroll > 0 ? clamp(scroll / maxScroll, 0, 1) : 0;
+            const thumbPos = thumbTravel > 0 ? scrollRatio * thumbTravel : 0;
             return {
                 axis,
                 behavior,
@@ -1286,14 +1386,20 @@ export class GUIManager {
                 thumbSize,
                 thumbTravel,
                 thumbPos,
+                scroll,
                 buttonSize,
+                buttonStartSize,
+                buttonEndSize,
+                trackStart,
+                screenScaleX,
+                screenScaleY,
                 thickness,
                 virtual: true
             };
         }
         const totalSize = axis === 'y'
-            ? Math.max(1, Number(box.height) || Number(viewport.clientHeight) || 1)
-            : Math.max(1, Number(box.width) || Number(viewport.clientWidth) || 1);
+            ? viewportLocalHeight
+            : viewportLocalWidth;
         const contentSize = axis === 'y'
             ? Math.max(1, Number(viewport.scrollHeight) || 1)
             : Math.max(1, Number(viewport.scrollWidth) || 1);
@@ -1303,16 +1409,17 @@ export class GUIManager {
         const maxScroll = Math.max(0, contentSize - viewportSize);
         const buttonSize = PANEL_SCROLLBAR_BUTTON_SIZE;
         const thickness = PANEL_SCROLLBAR_THICKNESS;
-        const trackSize = Math.max(1, totalSize - buttonSize * 2);
+        const trackSize = Math.max(1, trackSlotSize || (totalSize - buttonStartSize - buttonEndSize));
         const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
         const thumbSize = maxScroll > 0
-            ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+            ? Math.max(18, Math.min(trackSize, trackSize * visibleRatio))
             : trackSize;
         const thumbTravel = Math.max(0, trackSize - thumbSize);
         const scroll = axis === 'y'
             ? clamp(Number(viewport.scrollTop) || 0, 0, maxScroll)
             : clamp(Number(viewport.scrollLeft) || 0, 0, maxScroll);
-        const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+        const scrollRatio = maxScroll > 0 ? clamp(scroll / maxScroll, 0, 1) : 0;
+        const thumbPos = thumbTravel > 0 ? scrollRatio * thumbTravel : 0;
         return {
             axis,
             behavior,
@@ -1324,7 +1431,13 @@ export class GUIManager {
             thumbSize,
             thumbTravel,
             thumbPos,
+            scroll,
             buttonSize,
+            buttonStartSize,
+            buttonEndSize,
+            trackStart,
+            screenScaleX,
+            screenScaleY,
             thickness
         };
     }
@@ -1341,23 +1454,27 @@ export class GUIManager {
         if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
 
         const primaryLocal = metrics.axis === 'y'
-            ? (y - rect.top)
-            : (x - rect.left);
+            ? (y - rect.top) / metrics.screenScaleY
+            : (x - rect.left) / metrics.screenScaleX;
         const crossLocal = metrics.axis === 'y'
-            ? (metrics.behavior.side === 'left' ? (x - rect.left) : (rect.right - x))
-            : (metrics.behavior.side === 'up' ? (y - rect.top) : (rect.bottom - y));
+            ? (metrics.behavior.side === 'left'
+                ? (x - rect.left) / metrics.screenScaleX
+                : (rect.right - x) / metrics.screenScaleX)
+            : (metrics.behavior.side === 'up'
+                ? (y - rect.top) / metrics.screenScaleY
+                : (rect.bottom - y) / metrics.screenScaleY);
 
         if (crossLocal < 0 || crossLocal > metrics.thickness) return null;
         if (primaryLocal < 0 || primaryLocal > metrics.totalSize) return null;
 
-        if (primaryLocal <= metrics.buttonSize) {
+        if (primaryLocal <= metrics.trackStart) {
             return { ...metrics.behavior, axis: metrics.axis, part: 'button-start', metrics };
         }
-        if (primaryLocal >= metrics.totalSize - metrics.buttonSize) {
+        if (primaryLocal >= metrics.trackStart + metrics.trackSize) {
             return { ...metrics.behavior, axis: metrics.axis, part: 'button-end', metrics };
         }
 
-        const trackLocal = clamp(primaryLocal - metrics.buttonSize, 0, metrics.trackSize);
+        const trackLocal = clamp(primaryLocal - metrics.trackStart, 0, metrics.trackSize);
         const thumbStart = metrics.thumbPos;
         const thumbEnd = metrics.thumbPos + metrics.thumbSize;
         const part = (trackLocal >= thumbStart && trackLocal <= thumbEnd) ? 'thumb' : 'track';
@@ -1384,6 +1501,61 @@ export class GUIManager {
         return true;
     }
 
+    getWheelDeltaForScrollbar(event, metrics) {
+        if (!metrics) return 0;
+        const deltaX = Number(event?.deltaX) || 0;
+        const deltaY = Number(event?.deltaY) || 0;
+        let delta = metrics.axis === 'y'
+            ? (deltaY || deltaX)
+            : (Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY);
+
+        const mode = Number(event?.deltaMode) || 0;
+        if (mode === 1) delta *= 32;
+        else if (mode === 2) delta *= Math.max(1, Number(metrics.viewportSize) || 1);
+        return delta;
+    }
+
+    applyWheelToScrollableRecord(record, event = null) {
+        if (!record?.panelScrollViewport || !record?.widget?.enabled) return false;
+        const metrics = this.getPanelScrollbarDragMetrics(record);
+        if (!metrics || metrics.maxScroll <= 0) return false;
+
+        const delta = this.getWheelDeltaForScrollbar(event, metrics);
+        if (Math.abs(delta) < 0.01) return false;
+
+        if (metrics.virtual) {
+            const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
+            const direction = delta >= 0 ? 1 : -1;
+            return this.scrollVirtualGridRuntime(record.widget, direction * Math.max(1, state?.wheelStep || 1));
+        }
+
+        const viewport = record.panelScrollViewport;
+        if (metrics.axis === 'y') {
+            const previous = Number(viewport.scrollTop) || 0;
+            const next = clamp(previous + delta, 0, metrics.maxScroll);
+            if (Math.abs(next - previous) <= 0.001) return false;
+            viewport.scrollTop = next;
+        } else {
+            const previous = Number(viewport.scrollLeft) || 0;
+            const next = clamp(previous + delta, 0, metrics.maxScroll);
+            if (Math.abs(next - previous) <= 0.001) return false;
+            viewport.scrollLeft = next;
+        }
+        this.applyPanelScrollbarVisualStyle(record);
+        return true;
+    }
+
+    handleWheel(event) {
+        if (!event || this.isEditableTarget(event.target)) return;
+        const records = this.getScrollableWidgetRecordsFromWheelEvent(event);
+        for (const record of records) {
+            if (!this.applyWheelToScrollableRecord(record, event)) continue;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+    }
+
     applyPanelScrollFromClientPoint(record, clientX, clientY, hit = null) {
         const viewport = record?.panelScrollViewport;
         if (!viewport) return false;
@@ -1403,8 +1575,10 @@ export class GUIManager {
         const y = Number(clientY);
         if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
 
-        const primaryLocal = metrics.axis === 'y' ? (y - rect.top) : (x - rect.left);
-        const trackLocal = clamp(primaryLocal - metrics.buttonSize, 0, metrics.trackSize);
+        const primaryLocal = metrics.axis === 'y'
+            ? (y - rect.top) / metrics.screenScaleY
+            : (x - rect.left) / metrics.screenScaleX;
+        const trackLocal = clamp(primaryLocal - metrics.trackStart, 0, metrics.trackSize);
         const thumbCenter = clamp(trackLocal - (metrics.thumbSize * 0.5), 0, metrics.thumbTravel);
         const nextScroll = metrics.thumbTravel > 0
             ? (thumbCenter / metrics.thumbTravel) * metrics.maxScroll
@@ -1453,7 +1627,7 @@ export class GUIManager {
             dragAxisClient += axisDelta;
             payload.dragAxisClient = dragAxisClient;
 
-            const pointerLocal = clamp(dragAxisClient - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+            const pointerLocal = clamp(((dragAxisClient - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
             const rawOffset = Number(payload.thumbGrabOffset);
             const grabOffset = Number.isFinite(rawOffset)
                 ? clamp(rawOffset, 0, metrics.thumbSize)
@@ -1476,7 +1650,7 @@ export class GUIManager {
         dragAxisClientX += axisDeltaX;
         payload.dragAxisClient = dragAxisClientX;
 
-        const pointerLocalX = clamp(dragAxisClientX - rect.left - metrics.buttonSize, 0, metrics.trackSize);
+        const pointerLocalX = clamp(((dragAxisClientX - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize);
         const rawOffsetX = Number(payload.thumbGrabOffset);
         const grabOffsetX = Number.isFinite(rawOffsetX)
             ? clamp(rawOffsetX, 0, metrics.thumbSize)
@@ -1509,8 +1683,8 @@ export class GUIManager {
                 let thumbGrabOffset = null;
                 if (metrics) {
                     const pointerLocal = metrics.axis === 'x'
-                        ? clamp(point.x - rect.left - metrics.buttonSize, 0, metrics.trackSize)
-                        : clamp(point.y - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+                        ? clamp(((point.x - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize)
+                        : clamp(((point.y - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
                     thumbGrabOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
                 }
                 this.activeHoldWidgets.set(this.lockedPointerHoldKey, {
@@ -1657,38 +1831,13 @@ export class GUIManager {
 
     handleLockedCanvasWheel(event) {
         if (!this.isPointerLockedToCanvas()) return;
-        const record = this.getWidgetRecordAtCursor();
-        if (!record || !record.widget || !record.panelScrollViewport || !record.widget.enabled) return;
-        if (!isScrollableGUIWidgetType(record.widget.type)) return;
-
-        const behavior = resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none');
-        if (!behavior.enabled || behavior.axis === 'none') return;
-
-        const viewport = record.panelScrollViewport;
-        const metrics = this.getPanelScrollbarDragMetrics(record);
-        if (metrics?.virtual && metrics.maxScroll > 0) {
-            const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
-            const delta = metrics.axis === 'y'
-                ? ((Number(event.deltaY) || 0) || (Number(event.deltaX) || 0))
-                : (Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
-                    ? (Number(event.deltaX) || 0)
-                    : (Number(event.deltaY) || 0));
-            this.scrollVirtualGridRuntime(record.widget, (delta >= 0 ? 1 : -1) * Math.max(1, state?.wheelStep || 1));
+        const records = this.getScrollableWidgetRecordsFromWheelEvent(event);
+        for (const record of records) {
+            if (!this.applyWheelToScrollableRecord(record, event)) continue;
             event.preventDefault();
             event.stopPropagation();
             return;
         }
-        if (behavior.axis === 'y') {
-            viewport.scrollTop += Number(event.deltaY) || 0;
-        } else {
-            const delta = Math.abs(Number(event.deltaX) || 0) > Math.abs(Number(event.deltaY) || 0)
-                ? (Number(event.deltaX) || 0)
-                : (Number(event.deltaY) || 0);
-            viewport.scrollLeft += delta;
-        }
-
-        event.preventDefault();
-        event.stopPropagation();
     }
 
     syncWindowState() {
@@ -2681,8 +2830,8 @@ export class GUIManager {
             if (!metrics) return;
             const rect = viewport.getBoundingClientRect();
             const pointerLocal = metrics.axis === 'x'
-                ? clamp(event.clientX - rect.left - metrics.buttonSize, 0, metrics.trackSize)
-                : clamp(event.clientY - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+                ? clamp(((event.clientX - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize)
+                : clamp(((event.clientY - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
             record.panelScrollbarDragPointerId = event.pointerId;
             record.panelScrollbarDragOffset = clamp(pointerLocal - metrics.thumbPos, 0, metrics.thumbSize);
             record.panelScrollbarThumbHovered = true;
@@ -2700,8 +2849,8 @@ export class GUIManager {
             const metrics = this.getPanelScrollbarDragMetrics(record, rect);
             if (!metrics || metrics.maxScroll <= 0 || metrics.thumbTravel <= 0) return;
             const pointerLocal = metrics.axis === 'x'
-                ? clamp(event.clientX - rect.left - metrics.buttonSize, 0, metrics.trackSize)
-                : clamp(event.clientY - rect.top - metrics.buttonSize, 0, metrics.trackSize);
+                ? clamp(((event.clientX - rect.left) / metrics.screenScaleX) - metrics.trackStart, 0, metrics.trackSize)
+                : clamp(((event.clientY - rect.top) / metrics.screenScaleY) - metrics.trackStart, 0, metrics.trackSize);
             const nextThumbPos = clamp(pointerLocal - (Number(record.panelScrollbarDragOffset) || 0), 0, metrics.thumbTravel);
             const nextScroll = (nextThumbPos / metrics.thumbTravel) * metrics.maxScroll;
             if (metrics.virtual) {
@@ -2900,12 +3049,14 @@ export class GUIManager {
             thumb.style.left = '0';
             thumb.style.right = '0';
             thumb.style.top = `${metrics.thumbPos}px`;
+            thumb.style.bottom = 'auto';
             thumb.style.height = `${metrics.thumbSize}px`;
             thumb.style.width = '100%';
         } else {
             thumb.style.top = '0';
             thumb.style.bottom = '0';
             thumb.style.left = `${metrics.thumbPos}px`;
+            thumb.style.right = 'auto';
             thumb.style.width = `${metrics.thumbSize}px`;
             thumb.style.height = '100%';
         }
@@ -6758,6 +6909,26 @@ export class GUIManager {
         };
     }
 
+    guiScreenToLocalPoint(x = 0, y = 0) {
+        const layout = this.getRuntimeLayoutSpace(this.getRuntimeContainerRect());
+        const scaleX = Math.max(0.0001, Number(layout.scaleX) || 1);
+        const scaleY = Math.max(0.0001, Number(layout.scaleY) || 1);
+        return {
+            x: ((Number(x) || 0) - (Number(layout.contentOffsetX) || 0)) / scaleX,
+            y: ((Number(y) || 0) - (Number(layout.contentOffsetY) || 0)) / scaleY
+        };
+    }
+
+    guiLocalToScreenPoint(x = 0, y = 0) {
+        const layout = this.getRuntimeLayoutSpace(this.getRuntimeContainerRect());
+        const scaleX = Math.max(0.0001, Number(layout.scaleX) || 1);
+        const scaleY = Math.max(0.0001, Number(layout.scaleY) || 1);
+        return {
+            x: (Number(x) || 0) * scaleX + (Number(layout.contentOffsetX) || 0),
+            y: (Number(y) || 0) * scaleY + (Number(layout.contentOffsetY) || 0)
+        };
+    }
+
     resolveScrollableWidgetRecord(ref) {
         const record = this.resolveWidgetRecord(ref);
         return record?.panelScrollViewport ? record : null;
@@ -7404,7 +7575,9 @@ export class GUIManager {
     setVirtualGridItemCount(ref, itemCount = 0) {
         const target = this.resolveWidgetHierarchyTarget(ref);
         if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
-        target.widget.virtualItemCount = Math.max(0, Math.floor(Number(itemCount) || 0));
+        const nextItemCount = Math.max(0, Math.floor(Number(itemCount) || 0));
+        if (Number(target.widget.virtualItemCount) === nextItemCount) return true;
+        target.widget.virtualItemCount = nextItemCount;
         this.getVirtualGridState(target.widget);
         this.render();
         return true;
@@ -7414,7 +7587,9 @@ export class GUIManager {
         const target = this.resolveWidgetHierarchyTarget(ref);
         if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
         const state = this.getVirtualGridState(target.widget);
-        target.widget.virtualStartIndex = clampInt(startIndex, 0, state?.maxStartIndex || 0, 0);
+        const nextStartIndex = clampInt(startIndex, 0, state?.maxStartIndex || 0, 0);
+        if (Number(target.widget.virtualStartIndex) === nextStartIndex) return true;
+        target.widget.virtualStartIndex = nextStartIndex;
         this.render();
         return true;
     }

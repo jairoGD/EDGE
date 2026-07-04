@@ -21,14 +21,14 @@ import { SpotLight } from './SpotLight.js?v=105';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=14'; // EDGE API
+import { EDGEAPI } from './api/EDGEAPI.js?v=15'; // EDGE API
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=223';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=85';
+import { GUIManager } from './GUIManager.js?v=94';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
@@ -401,6 +401,16 @@ export class Engine {
         if ('outputEncoding' in this.renderer) this.renderer.outputEncoding = THREE.sRGBEncoding;
         this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.toneMappingExposure = 1.0;
+        this._renderViewportRect = {
+            x: 0,
+            y: 0,
+            width: Math.max(1, Number(window.innerWidth) || 1),
+            height: Math.max(1, Number(window.innerHeight) || 1),
+            canvasWidth: Math.max(1, Number(window.innerWidth) || 1),
+            canvasHeight: Math.max(1, Number(window.innerHeight) || 1),
+            fixedAspect: false,
+            aspect: Math.max(0.0001, (Number(window.innerWidth) || 1) / Math.max(1, Number(window.innerHeight) || 1))
+        };
 
         this.postProcessConfig = { ...DEFAULT_POST_PROCESS_CONFIG };
         this.postProcessEnabled = false;
@@ -5197,10 +5207,37 @@ export class Engine {
             width = this.canvas.parentElement.clientWidth || width;
             height = this.canvas.parentElement.clientHeight || height;
         }
+        if (this._renderViewportRect && this._renderViewportRect.fixedAspect) {
+            width = this._renderViewportRect.width || width;
+            height = this._renderViewportRect.height || height;
+        }
 
         return {
             width: Math.max(1, Math.floor(width)),
             height: Math.max(1, Math.floor(height))
+        };
+    }
+
+    getRenderViewportRect() {
+        const viewport = this._renderViewportRect || {};
+        const canvasRect = this.canvas && typeof this.canvas.getBoundingClientRect === 'function'
+            ? this.canvas.getBoundingClientRect()
+            : { left: 0, top: 0, width: viewport.canvasWidth || viewport.width || 1, height: viewport.canvasHeight || viewport.height || 1 };
+        const canvasWidth = Math.max(1, Number(viewport.canvasWidth) || Number(canvasRect.width) || 1);
+        const canvasHeight = Math.max(1, Number(viewport.canvasHeight) || Number(canvasRect.height) || 1);
+        const cssScaleX = Math.max(0.0001, (Number(canvasRect.width) || canvasWidth) / canvasWidth);
+        const cssScaleY = Math.max(0.0001, (Number(canvasRect.height) || canvasHeight) / canvasHeight);
+        return {
+            left: (Number(canvasRect.left) || 0) + (Number(viewport.x) || 0) * cssScaleX,
+            top: (Number(canvasRect.top) || 0) + (Number(viewport.y) || 0) * cssScaleY,
+            x: (Number(viewport.x) || 0) * cssScaleX,
+            y: (Number(viewport.y) || 0) * cssScaleY,
+            width: Math.max(1, (Number(viewport.width) || canvasWidth) * cssScaleX),
+            height: Math.max(1, (Number(viewport.height) || canvasHeight) * cssScaleY),
+            canvasWidth: Math.max(1, Number(canvasRect.width) || canvasWidth),
+            canvasHeight: Math.max(1, Number(canvasRect.height) || canvasHeight),
+            fixedAspect: !!viewport.fixedAspect,
+            aspect: Number(viewport.aspect) || ((Number(viewport.width) || canvasWidth) / Math.max(1, Number(viewport.height) || canvasHeight))
         };
     }
 
@@ -6768,6 +6805,16 @@ export class Engine {
 
         // Always set the renderer size to the full available area
         this.renderer.setSize(width, height, false);
+        this._renderViewportRect = {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            canvasWidth: width,
+            canvasHeight: height,
+            fixedAspect: false,
+            aspect: width / Math.max(1, height)
+        };
 
         // Check if the current camera is a Scene Camera with a fixed aspect ratio
         let isFixedFormat = false;
@@ -6781,6 +6828,15 @@ export class Engine {
                 const fh = camObj.resolutionHeight || 1080;
                 targetAspect = fh !== 0 ? (fw / fh) : (16 / 9);
             }
+        }
+        if (!isFixedFormat && this.isEditorMode && this.isPlaying) {
+            const gcData = (typeof window !== 'undefined' && window.gcData && typeof window.gcData === 'object')
+                ? window.gcData
+                : {};
+            const fallbackWidth = Math.max(1, Number(gcData.windowWidth) || 1280);
+            const fallbackHeight = Math.max(1, Number(gcData.windowHeight) || 720);
+            isFixedFormat = true;
+            targetAspect = fallbackWidth / fallbackHeight;
         }
 
         if (isFixedFormat) {
@@ -6805,6 +6861,16 @@ export class Engine {
             this.renderer.setViewport(viewportX, viewportY, viewportWidth, viewportHeight);
             this.renderer.setScissor(viewportX, viewportY, viewportWidth, viewportHeight);
             this.renderer.setScissorTest(true);
+            this._renderViewportRect = {
+                x: viewportX,
+                y: viewportY,
+                width: viewportWidth,
+                height: viewportHeight,
+                canvasWidth: width,
+                canvasHeight: height,
+                fixedAspect: true,
+                aspect: targetAspect
+            };
 
             if (this.camera.userData && this.camera.userData.gameObject && typeof this.camera.userData.gameObject.applyProjectionAspect === 'function') {
                 this.camera.userData.gameObject.applyProjectionAspect(targetAspect);
@@ -6815,6 +6881,16 @@ export class Engine {
             // Normal stretch behavior (Full screen)
             this.renderer.setViewport(0, 0, width, height);
             this.renderer.setScissorTest(false);
+            this._renderViewportRect = {
+                x: 0,
+                y: 0,
+                width,
+                height,
+                canvasWidth: width,
+                canvasHeight: height,
+                fixedAspect: false,
+                aspect: width / Math.max(1, height)
+            };
 
             if (this.camera) {
                 if (this.camera.userData && this.camera.userData.gameObject && typeof this.camera.userData.gameObject.applyProjectionAspect === 'function') {

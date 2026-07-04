@@ -18,7 +18,7 @@ import {
 } from '../../shared/GUIAsset.js?v=41';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
-const GUI_EDITOR_VERSION = 'v65';
+const GUI_EDITOR_VERSION = 'v70';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -3150,7 +3150,7 @@ class GUIEditorPanelController {
             const trackSize = Math.max(1, screenSize - buttonSize * 2);
             const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
             const thumbSize = maxScroll > 0
-                ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+                ? Math.max(18, Math.min(trackSize, trackSize * visibleRatio))
                 : trackSize;
             const thumbTravel = Math.max(0, trackSize - thumbSize);
             const previewStart = Number.isFinite(Number(state.virtualPreviewStartIndex))
@@ -3158,7 +3158,8 @@ class GUIEditorPanelController {
                 : virtual.virtualStartIndex;
             const scroll = clamp(previewStart, 0, maxScroll);
             state.virtualPreviewStartIndex = scroll;
-            const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+            const scrollRatio = maxScroll > 0 ? clamp(scroll / maxScroll, 0, 1) : 0;
+            const thumbPos = thumbTravel > 0 ? scrollRatio * thumbTravel : 0;
             return {
                 axis,
                 behavior,
@@ -3171,6 +3172,7 @@ class GUIEditorPanelController {
                 thumbSize,
                 thumbTravel,
                 thumbPos,
+                scroll,
                 buttonSize,
                 thickness,
                 screenScale: 1,
@@ -3192,13 +3194,14 @@ class GUIEditorPanelController {
         const trackSize = Math.max(1, viewportSize - buttonSize * 2);
         const visibleRatio = clamp(viewportSize / contentSize, 0, 1);
         const thumbSize = maxScroll > 0
-            ? Math.max(18, Math.min(trackSize, Math.round(trackSize * visibleRatio)))
+            ? Math.max(18, Math.min(trackSize, trackSize * visibleRatio))
             : trackSize;
         const thumbTravel = Math.max(0, trackSize - thumbSize);
         const scroll = axis === 'y'
             ? clamp(Number(viewport.scrollTop) || 0, 0, maxScroll)
             : clamp(Number(viewport.scrollLeft) || 0, 0, maxScroll);
-        const thumbPos = (maxScroll > 0 && thumbTravel > 0) ? (scroll / maxScroll) * thumbTravel : 0;
+        const scrollRatio = maxScroll > 0 ? clamp(scroll / maxScroll, 0, 1) : 0;
+        const thumbPos = thumbTravel > 0 ? scrollRatio * thumbTravel : 0;
         return {
             axis,
             behavior,
@@ -3211,6 +3214,7 @@ class GUIEditorPanelController {
             thumbSize,
             thumbTravel,
             thumbPos,
+            scroll,
             buttonSize,
             thickness,
             screenScale: screenSize / viewportSize
@@ -3577,11 +3581,13 @@ class GUIEditorPanelController {
             thumb.style.left = '0';
             thumb.style.right = '0';
             thumb.style.top = `${metrics.thumbPos}px`;
+            thumb.style.bottom = 'auto';
             thumb.style.height = `${metrics.thumbSize}px`;
         } else {
             thumb.style.top = '0';
             thumb.style.bottom = '0';
             thumb.style.left = `${metrics.thumbPos}px`;
+            thumb.style.right = 'auto';
             thumb.style.width = `${metrics.thumbSize}px`;
         }
 
@@ -12554,13 +12560,6 @@ window.uiOpenProjectGUIEditor = async function () {
         if (controller) await controller.loadCurrentProject();
     }
 };
-
-
-
-
-
-
-
 
 
 

@@ -576,6 +576,14 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetScreenRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
     }
 
+    guiScreenToLocalPoint(x = 0, y = 0) {
+        return this.engine.guiManager ? this.engine.guiManager.guiScreenToLocalPoint(x, y) : { x: Number(x) || 0, y: Number(y) || 0 };
+    }
+
+    guiLocalToScreenPoint(x = 0, y = 0) {
+        return this.engine.guiManager ? this.engine.guiManager.guiLocalToScreenPoint(x, y) : { x: Number(x) || 0, y: Number(y) || 0 };
+    }
+
     scrollWidgetToChild(ref, childRef, options) {
         return this.engine.guiManager ? this.engine.guiManager.scrollWidgetToChild(ref, childRef, options || {}) : false;
     }
