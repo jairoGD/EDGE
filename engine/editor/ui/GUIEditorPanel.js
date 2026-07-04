@@ -1527,9 +1527,10 @@ class GUIEditorPanelController {
 
         this.stageViewport.addEventListener('wheel', (event) => {
             event.preventDefault();
+            event.stopPropagation();
             const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
             this.zoomAt(event.clientX, event.clientY, factor);
-        }, { passive: false });
+        }, { capture: true, passive: false });
 
         this.inspectorResizeHandle = createElement('div', {
             width: `${GUI_SIDE_PANE_LIMITS.resizeHandle}px`,

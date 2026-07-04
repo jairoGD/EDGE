@@ -9653,8 +9653,8 @@
           "type": "virtual-grid-layout",
           "parentId": "shop_list_panel",
           "name": "Shop Virtual List Grid",
-          "x": 37,
-          "y": 22,
+          "x": 0,
+          "y": 0,
           "width": 548,
           "height": 288,
           "anchor": [
@@ -9668,10 +9668,10 @@
             0
           ],
           "margin": [
-            37,
-            22,
-            -37,
-            -22
+            0,
+            0,
+            0,
+            0
           ],
           "text": "",
           "visible": true,
