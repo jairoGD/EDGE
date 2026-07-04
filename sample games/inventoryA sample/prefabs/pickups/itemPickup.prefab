@@ -6,7 +6,6 @@
   },
   "roots": [
     {
-      "uuid": "7f0befd2-3db7-43a1-9fc0-05859e15e8d7",
       "name": "Dropped Item Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -23,7 +22,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "811cb2bc-2cdb-4542-ba77-0afe46cc6ba4"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -92,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"func\":{\"script\":\"\",\"functionName\":\"\"},\"Amount\":1}"
         }
       ],

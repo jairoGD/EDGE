@@ -443,10 +443,12 @@ function createShopCore() {
     if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
     if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
     EDGE.setWidgetVisible(UI.root, true);
+    setShopListInteractive(true);
     EDGE.clearGuiFocus && EDGE.clearGuiFocus();
   }
 
   function hideInterface() {
+    setShopListInteractive(true);
     if (EDGE.setWidgetVisible) {
       EDGE.setWidgetVisible(UI.actionRoot, false);
       EDGE.setWidgetVisible(UI.modalBlocker, false);
@@ -466,10 +468,21 @@ function createShopCore() {
     EDGE.setWidgetText(UI.title, state.mode === "sell" ? "Sell Item" : "Buy Item");
     EDGE.setWidgetText(UI.gold, `${COIN} ${getGold()}`);
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.modalBlocker, !!state.actionOpen);
+    setShopListInteractive(!state.actionOpen);
     refreshVirtualGrid(false);
     refreshSlots();
     refreshDescription();
     refreshActionMenu();
+  }
+
+  function setShopListInteractive(interactive) {
+    if (EDGE.setVirtualGridInteractive) {
+      EDGE.setVirtualGridInteractive(UI.listGrid, !!interactive);
+      return;
+    }
+    if (EDGE.setWidgetInteractive) {
+      EDGE.setWidgetInteractive(UI.listGrid, !!interactive);
+    }
   }
 
   function refreshVirtualGrid(force = false) {

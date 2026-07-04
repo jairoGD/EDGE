@@ -648,6 +648,10 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.setVirtualGridStartIndex(ref, startIndex) : false;
     }
 
+    setVirtualGridInteractive(ref, interactive) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridInteractive(ref, interactive) : false;
+    }
+
     scrollVirtualGrid(ref, delta = 1) {
         return this.engine.guiManager ? this.engine.guiManager.scrollVirtualGrid(ref, delta) : false;
     }
@@ -796,6 +800,10 @@ export class EDGEAPI {
 
     setWidgetEnabled(ref, enabled) {
         return this.engine.guiManager ? this.engine.guiManager.setWidgetEnabled(ref, enabled) : false;
+    }
+
+    setWidgetInteractive(ref, interactive) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetInteractive(ref, interactive) : false;
     }
 
     getSwitchWidgetValue(ref) {

@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=41';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=42';
 
 import {
     createWidget,
@@ -22,7 +22,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=41';
+} from '../shared/GUIAsset.js?v=42';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -376,7 +376,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '41';
+        this.runtimeVersion = '42';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetRecordsById = new Map();
@@ -1182,7 +1182,7 @@ export class GUIManager {
     }
 
     isScrollableRecordAtPoint(record, clientX, clientY) {
-        if (!record?.widget || !record.widget.enabled || !record.panelScrollViewport) return false;
+        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget) || !record.panelScrollViewport) return false;
         if (!isScrollableGUIWidgetType(record.widget.type)) return false;
         const behavior = resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none');
         if (!behavior.enabled || behavior.axis === 'none') return false;
@@ -1483,6 +1483,7 @@ export class GUIManager {
 
     stepPanelScrollbar(record, direction = 1, axis = null) {
         const viewport = record?.panelScrollViewport;
+        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
         if (!viewport) return false;
         const metrics = this.getPanelScrollbarDragMetrics(record);
         if (!metrics || metrics.maxScroll <= 0) return false;
@@ -1516,7 +1517,7 @@ export class GUIManager {
     }
 
     applyWheelToScrollableRecord(record, event = null) {
-        if (!record?.panelScrollViewport || !record?.widget?.enabled) return false;
+        if (!record?.panelScrollViewport || !record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
         const metrics = this.getPanelScrollbarDragMetrics(record);
         if (!metrics || metrics.maxScroll <= 0) return false;
 
@@ -1558,6 +1559,7 @@ export class GUIManager {
 
     applyPanelScrollFromClientPoint(record, clientX, clientY, hit = null) {
         const viewport = record?.panelScrollViewport;
+        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
         if (!viewport) return false;
         const rect = viewport.getBoundingClientRect();
         const resolvedHit = hit || this.getPanelScrollbarHit(record, clientX, clientY);
@@ -1598,6 +1600,7 @@ export class GUIManager {
 
     applyPanelScrollFromDragPayload(payload) {
         const record = payload?.record;
+        if (!record?.widget || !this.isWidgetPointerInteractive(record.widget)) return false;
         if (!record?.panelScrollViewport) return false;
         const viewport = record.panelScrollViewport;
         const point = this.getLockedCursorClientPoint();
@@ -1667,7 +1670,7 @@ export class GUIManager {
     handleLockedCanvasPointerDown(event) {
         if (!this.isPointerLockedToCanvas()) return;
         const record = this.getWidgetRecordAtCursor();
-        if (!record || !record.widget || !record.widget.enabled) return;
+        if (!record || !record.widget || !this.isWidgetPointerInteractive(record.widget)) return;
         if (
             isScrollableGUIWidgetType(record.widget.type)
             && resolvePanelScrollbarBehavior(record.widget.panelScrollbarSide, 'none').enabled
@@ -2739,7 +2742,7 @@ export class GUIManager {
         viewport.addEventListener('scroll', sync);
         viewport.addEventListener('wheel', (event) => {
             const metrics = this.getPanelScrollbarDragMetrics(record);
-            if (metrics?.virtual && metrics.maxScroll > 0 && record.widget?.enabled) {
+            if (metrics?.virtual && metrics.maxScroll > 0 && this.isWidgetPointerInteractive(record.widget)) {
                 const state = this.getVirtualGridState(record.widget, record?.virtualGridVisibleChildren);
                 const delta = metrics.axis === 'y'
                     ? ((Number(event.deltaY) || 0) || (Number(event.deltaX) || 0))
@@ -2755,7 +2758,7 @@ export class GUIManager {
         }, { passive: false });
 
         root.addEventListener('wheel', (event) => {
-            if (!record.widget?.enabled) return;
+            if (!this.isWidgetPointerInteractive(record.widget)) return;
             const metrics = this.getPanelScrollbarDragMetrics(record);
             if (!metrics || metrics.maxScroll <= 0) return;
             const delta = metrics.axis === 'y'
@@ -2807,23 +2810,23 @@ export class GUIManager {
         });
 
         buttonStart.addEventListener('pointerdown', (event) => {
-            if (!record.widget?.enabled) return;
+            if (!this.isWidgetPointerInteractive(record.widget)) return;
             stop(event);
             this.stepPanelScrollbar(record, -1);
         });
         buttonEnd.addEventListener('pointerdown', (event) => {
-            if (!record.widget?.enabled) return;
+            if (!this.isWidgetPointerInteractive(record.widget)) return;
             stop(event);
             this.stepPanelScrollbar(record, 1);
         });
         trackSlot.addEventListener('pointerdown', (event) => {
-            if (!record.widget?.enabled || event.target === thumb) return;
+            if (!this.isWidgetPointerInteractive(record.widget) || event.target === thumb) return;
             stop(event);
             this.applyPanelScrollFromClientPoint(record, event.clientX, event.clientY);
         });
 
         thumb.addEventListener('pointerdown', (event) => {
-            if (!record.widget?.enabled) return;
+            if (!this.isWidgetPointerInteractive(record.widget)) return;
             stop(event);
             const hit = this.getPanelScrollbarHit(record, event.clientX, event.clientY);
             const metrics = hit?.metrics || this.getPanelScrollbarDragMetrics(record);
@@ -2908,7 +2911,7 @@ export class GUIManager {
         if (!viewport || !root || !trackSlot || !track || !thumb || !buttonStart || !buttonStartFill || !buttonStartGlyphBorder || !buttonStartGlyph || !buttonEnd || !buttonEndFill || !buttonEndGlyphBorder || !buttonEndGlyph) return;
 
         const metrics = this.getPanelScrollbarDragMetrics(record);
-        const enabled = !!record?.widget?.enabled;
+        const enabled = this.isWidgetPointerInteractive(record?.widget);
         const visuals = this.resolvePanelScrollbarVisualStyle(record.widget);
         if (!metrics) {
             root.style.display = 'none';
@@ -5458,9 +5461,14 @@ export class GUIManager {
         });
     }
 
-    renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null) {
+    isWidgetPointerInteractive(widget) {
+        return !!(widget && widget.enabled && widget.interactive !== false && !widget.xray);
+    }
+
+    renderWidget(guiInterface, widget, containerWidth, containerHeight, forcedLocalRect = null, inheritedPointerInteractive = true) {
         const layoutRect = forcedLocalRect || getWidgetLocalRect(widget, containerWidth, containerHeight);
         const siblingZIndex = this.getWidgetSiblingZIndex(guiInterface, widget);
+        const acceptsPointer = !!(inheritedPointerInteractive && this.isWidgetPointerInteractive(widget));
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${layoutRect.x}px`,
@@ -5469,7 +5477,7 @@ export class GUIManager {
             height: `${layoutRect.height}px`,
             boxSizing: 'border-box',
             overflow: 'visible',
-            pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
+            pointerEvents: acceptsPointer ? 'auto' : 'none',
             opacity: String(widget.opacity ?? 1),
             zIndex: String(siblingZIndex)
         });
@@ -5518,7 +5526,7 @@ export class GUIManager {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'visible',
-                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none',
+                pointerEvents: acceptsPointer ? 'auto' : 'none',
                 zIndex: '1'
             });
             panelScrollContent = createElement('div', {
@@ -5528,7 +5536,7 @@ export class GUIManager {
                 minWidth: '100%',
                 minHeight: '100%',
                 overflow: 'visible',
-                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none'
+                pointerEvents: acceptsPointer ? 'auto' : 'none'
             });
             panelScrollViewport.appendChild(panelScrollContent);
             wrapper.appendChild(panelScrollViewport);
@@ -5538,7 +5546,7 @@ export class GUIManager {
                 zIndex: '4',
                 display: 'none',
                 boxSizing: 'border-box',
-                pointerEvents: (widget.enabled && !widget.xray) ? 'auto' : 'none'
+                pointerEvents: acceptsPointer ? 'auto' : 'none'
             });
             panelScrollButtonStart = createElement('div', {
                 boxSizing: 'border-box',
@@ -5687,6 +5695,7 @@ export class GUIManager {
             panelScrollViewport,
             panelScrollContent,
             maskChildContainer,
+            inheritedPointerInteractive: acceptsPointer,
             panelScrollbarInitialized: false,
             panelScrollbarDragPointerId: null,
             panelScrollbarDragOffset: 0,
@@ -5960,7 +5969,7 @@ export class GUIManager {
             const virtualIndex = isVirtualGridLayout ? ((virtualState?.startIndex || 0) + slotIndex) : -1;
             if (isVirtualGridLayout && (!virtualState || virtualIndex >= virtualState.itemCount)) return;
             const forcedChildRect = childLayoutById ? childLayoutById.get(child.id) || null : null;
-            const childElement = this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect);
+            const childElement = this.renderWidget(guiInterface, child, layoutRect.width, layoutRect.height, forcedChildRect, acceptsPointer);
             if (isVirtualGridLayout) {
                 childElement.dataset.virtualGridId = widget.id;
                 childElement.dataset.virtualSlotIndex = String(slotIndex);
@@ -5985,7 +5994,7 @@ export class GUIManager {
 
     applyWidgetPointerPolicy(record) {
         if (!record || !record.widget) return;
-        const acceptsPointer = !!(record.widget.enabled && !record.widget.xray);
+        const acceptsPointer = !!(record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(record.widget));
         const pointerValue = acceptsPointer ? 'auto' : 'none';
         if (record.element?.style) record.element.style.pointerEvents = pointerValue;
         if (record.contentElement?.style) record.contentElement.style.pointerEvents = pointerValue;
@@ -6042,7 +6051,8 @@ export class GUIManager {
             element.style.width = `${layoutRect.width}px`;
             element.style.height = `${layoutRect.height}px`;
             element.style.opacity = String(widget.opacity ?? 1);
-            element.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
+            const acceptsPointer = !!(record.inheritedPointerInteractive !== false && this.isWidgetPointerInteractive(widget));
+            element.style.pointerEvents = acceptsPointer ? 'auto' : 'none';
             this.applyWidgetElementTransform(record);
 
         element.style.background = 'transparent';
@@ -6084,7 +6094,7 @@ export class GUIManager {
         contentElement.style.border = `${widget.borderWidth}px solid ${widget.borderColor}`;
         this.applyWidgetTypography(record, widget.fontSize, widget.fontWeight);
         contentElement.style.filter = 'none';
-        contentElement.style.pointerEvents = (widget.enabled && !widget.xray) ? 'auto' : 'none';
+        contentElement.style.pointerEvents = acceptsPointer ? 'auto' : 'none';
 
         if (isScrollableGUIWidgetType(widget.type)) {
             this.applyColorLayerBackground(element, widget, 'backgroundColor', widget.backgroundColor);
@@ -8006,6 +8016,19 @@ export class GUIManager {
             applyStyleOnRecord: true,
             renderOnAssetChange: true
         });
+    }
+
+    setWidgetInteractive(ref, interactive) {
+        return this._setWidgetBooleanFlag(ref, 'interactive', interactive, {
+            renderOnRecordChange: true,
+            renderOnAssetChange: true
+        });
+    }
+
+    setVirtualGridInteractive(ref, interactive) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return false;
+        return this.setWidgetInteractive(ref, interactive);
     }
 
     resolveSwitchWidgetControlTarget(ref) {

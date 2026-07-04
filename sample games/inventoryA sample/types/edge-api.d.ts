@@ -456,6 +456,7 @@ interface EdgeAPI {
   setGridLayoutSettings(ref: EdgeWidgetRef, options: EdgeGridLayoutOptions): any;
   setVirtualGridItemCount(ref: EdgeWidgetRef, itemCount: number): any;
   setVirtualGridStartIndex(ref: EdgeWidgetRef, startIndex: number): any;
+  setVirtualGridInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
   scrollVirtualGrid(ref: EdgeWidgetRef, delta?: number): any;
   getVirtualGridVisibleRange(ref: EdgeWidgetRef): EdgeVirtualGridRange;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
@@ -493,6 +494,7 @@ interface EdgeAPI {
   setWidgetValue(ref: EdgeWidgetRef, valueType: string, value: any): any;
   setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): any;
   setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): any;
+  setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
   getSwitchWidgetValue(ref: EdgeWidgetRef): boolean;
   setSwitchWidgetValue(ref: EdgeWidgetRef, checked: boolean): any;
   getSliderWidgetPercent(ref: EdgeWidgetRef): number;

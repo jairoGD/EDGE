@@ -6,7 +6,6 @@
   },
   "roots": [
     {
-      "uuid": "2081c6ae-114f-4852-bc80-f2eebcda3d87",
       "name": "Meat Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -23,7 +22,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "8a040fdd-b4d1-4924-8f54-4d6b4d9c8984"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -92,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 6
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"id\":6,\"name\":\"Meat\",\"icon\":\"textures/itemIcons/meat.png\",\"description\":\"Food that can be assigned to a shortcut.\",\"type\":\"food\",\"stackable\":true,\"consumable\":true,\"maxStack\":99,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"useConsumable\"},\"dropPrefab\":\"prefabs/pickups/meat.prefab\",\"Amount\":1}"
         }
       ],

@@ -6,7 +6,6 @@
   },
   "roots": [
     {
-      "uuid": "eb62245e-cd6f-4555-ad6b-b3cede14657d",
       "name": "Sword Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -23,7 +22,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "269b80f2-03fe-496b-8d54-b70e8b40e98f"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -92,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 3
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"id\":3,\"name\":\"Sword\",\"icon\":\"textures/itemIcons/sword.png\",\"description\":\"A balanced one-handed sword.\",\"type\":\"WEAPON\",\"stackable\":false,\"consumable\":false,\"maxStack\":1,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"equipItem\"},\"dropPrefab\":\"prefabs/pickups/sword.prefab\",\"Amount\":1}"
         }
       ],

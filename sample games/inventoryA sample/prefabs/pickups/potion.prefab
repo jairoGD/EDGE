@@ -6,7 +6,6 @@
   },
   "roots": [
     {
-      "uuid": "eb47cba7-6173-422a-b2dc-07bf2e714578",
       "name": "Potion Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -23,7 +22,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "99841ec3-54fb-4a38-8295-66029b03ad5a"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -92,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 2
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 3
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"id\":2,\"name\":\"Potion\",\"icon\":\"textures/itemIcons/potion.png\",\"description\":\"A red potion. Restores health when used.\",\"type\":\"food\",\"stackable\":true,\"consumable\":true,\"maxStack\":99,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"useConsumable\"},\"dropPrefab\":\"prefabs/pickups/potion.prefab\",\"Amount\":3}"
         }
       ],

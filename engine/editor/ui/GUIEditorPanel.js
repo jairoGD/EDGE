@@ -15,7 +15,7 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=41';
+} from '../../shared/GUIAsset.js?v=42';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 
 const GUI_EDITOR_VERSION = 'v70';

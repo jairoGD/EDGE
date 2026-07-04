@@ -6,7 +6,6 @@
   },
   "roots": [
     {
-      "uuid": "67a01711-c22c-4ce0-bfb5-4f3a1b5b66c7",
       "name": "Helmet Pickup",
       "type": "GameObject",
       "invisible": false,
@@ -23,7 +22,9 @@
       "materialSlotNames": [
         "DefaultMaterial"
       ],
-      "materialUUIDs": [],
+      "materialUUIDs": [
+        "4588d61a-eb58-4eaa-999c-4a5d7ae84eb9"
+      ],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -92,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 5
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"id\":5,\"name\":\"Helmet\",\"icon\":\"textures/itemIcons/helmet.png\",\"description\":\"Light head protection.\",\"type\":\"HEAD\",\"stackable\":false,\"consumable\":false,\"maxStack\":1,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"equipItem\"},\"dropPrefab\":\"prefabs/pickups/helmet.prefab\",\"Amount\":1}"
         }
       ],

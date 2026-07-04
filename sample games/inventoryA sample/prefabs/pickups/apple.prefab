@@ -93,21 +93,21 @@
           "name": "itemId",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "Amount",
           "type": "Int",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": 1
         },
         {
           "name": "itemData",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "{\"id\":1,\"name\":\"Apple\",\"icon\":\"textures/itemIcons/apple.png\",\"description\":\"A simple fruit. Restores a small amount of health.\",\"type\":\"food\",\"stackable\":true,\"consumable\":true,\"maxStack\":99,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"useConsumable\"},\"dropPrefab\":\"prefabs/pickups/apple.prefab\",\"Amount\":1}"
         }
       ],
