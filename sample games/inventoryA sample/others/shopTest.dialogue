@@ -14,6 +14,7 @@
         },
         {
           "type": "choice",
+          "speaker": "Shop",
           "prompt": "Escolha uma opcao.",
           "choices": [
             {

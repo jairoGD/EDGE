@@ -5,6 +5,12 @@ const ROW_SELECTED_COLOR = 'rgba(52, 152, 219, 0.22)';
 const COMMAND_COLOR = 'var(--editor-accent)';
 const VALUE_COLOR = 'var(--editor-text)';
 const MUTED_COLOR = 'var(--editor-text-soft)';
+const COMMAND_ICON_PATHS = Object.freeze({
+    text: 'engine/editor/ui/icons/dialogue.svg',
+    choice: 'engine/editor/ui/icons/question.svg',
+    function: 'engine/editor/ui/icons/Javascript.svg',
+    setSheet: 'engine/editor/ui/icons/branch.svg'
+});
 
 function getWindowRef() {
     return typeof window !== 'undefined' ? window : globalThis.window;
@@ -87,6 +93,7 @@ function createTextCommand() {
 function createChoiceCommand() {
     return {
         type: 'choice',
+        speaker: '',
         prompt: '',
         choices: [
             { label: 'Option 1', commands: [] },
@@ -132,6 +139,7 @@ function normalizeCommand(raw) {
         const choices = hasChoices ? raw.choices : createChoiceCommand().choices;
         return {
             type: 'choice',
+            speaker: String(raw.speaker || raw.name || ''),
             prompt: String(raw.prompt || ''),
             choices: choices.map((choice, index) => ({
                 label: String(choice && choice.label ? choice.label : `Option ${index + 1}`),
@@ -224,6 +232,29 @@ function createSmallButton(label) {
         padding: '0 6px'
     });
     return button;
+}
+
+function createCommandIcon(type, title = '') {
+    const icon = document.createElement('span');
+    const path = COMMAND_ICON_PATHS[type] || COMMAND_ICON_PATHS.text;
+    Object.assign(icon.style, {
+        width: '16px',
+        height: '16px',
+        flex: '0 0 16px',
+        display: 'inline-block',
+        opacity: '0.95',
+        backgroundColor: VALUE_COLOR,
+        maskImage: `url("${path}")`,
+        WebkitMaskImage: `url("${path}")`,
+        maskRepeat: 'no-repeat',
+        WebkitMaskRepeat: 'no-repeat',
+        maskPosition: 'center',
+        WebkitMaskPosition: 'center',
+        maskSize: 'contain',
+        WebkitMaskSize: 'contain'
+    });
+    icon.title = title || type;
+    return icon;
 }
 
 function applyInputStyle(input) {
@@ -754,17 +785,32 @@ function renderDialogueEditorPanel(panel) {
         rowIndexRef.index += 1;
         row.onclick = () => selectCommand(path);
 
-        const marker = document.createElement('span');
-        marker.textContent = '◆';
-        marker.style.color = MUTED_COLOR;
-        marker.style.flex = '0 0 auto';
-        row.appendChild(marker);
+        const iconType = command.type === 'choice'
+            ? 'choice'
+            : (command.type === 'function' ? 'function' : (command.type === 'setSheet' ? 'setSheet' : 'text'));
+        row.appendChild(createCommandIcon(iconType, iconType));
 
         if (command.type === 'choice') {
             const label = document.createElement('span');
             label.textContent = 'Show Choices';
             label.style.color = COMMAND_COLOR;
             row.appendChild(label);
+
+            const speaker = applyInputStyle(document.createElement('input'));
+            speaker.value = command.speaker || '';
+            speaker.placeholder = 'Speaker';
+            speaker.style.color = VALUE_COLOR;
+            speaker.style.minWidth = '120px';
+            speaker.oninput = () => {
+                command.speaker = speaker.value;
+                markDirty();
+            };
+            row.appendChild(speaker);
+
+            const separator = document.createElement('span');
+            separator.textContent = ':';
+            separator.style.color = MUTED_COLOR;
+            row.appendChild(separator);
 
             const prompt = applyInputStyle(document.createElement('input'));
             prompt.value = command.prompt || '';
@@ -965,7 +1011,7 @@ function renderDialogueEditorPanel(panel) {
         const speaker = applyInputStyle(document.createElement('input'));
         speaker.value = command.speaker || '';
         speaker.placeholder = 'Speaker';
-        speaker.style.color = COMMAND_COLOR;
+        speaker.style.color = VALUE_COLOR;
         speaker.oninput = () => {
             command.speaker = speaker.value;
             markDirty();

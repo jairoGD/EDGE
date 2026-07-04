@@ -714,7 +714,7 @@ function createDialogCore() {
       const choices = Array.isArray(command.choices) ? command.choices : [];
       return [
         "question",
-        "",
+        String(command.speaker || ""),
         [String(command.prompt || "")].concat(choices.map((choice, index) => (
           String(choice && choice.label ? choice.label : `Option ${index + 1}`)
         ))),
@@ -981,6 +981,7 @@ function createDialogCore() {
       if (command.type === "choice") {
         return {
           type: "choice",
+          speaker: String(command.speaker || command.name || ""),
           prompt: String(command.prompt || ""),
           choices: Array.isArray(command.choices) ? command.choices.map((choice, index) => ({
             label: String(choice && choice.label ? choice.label : `Option ${index + 1}`),
