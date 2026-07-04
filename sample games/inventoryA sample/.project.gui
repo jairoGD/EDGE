@@ -44,7 +44,7 @@
       "id": "interface_rpg_dialog",
       "name": "RPG Dialog",
       "layer": 1,
-      "visible": true,
+      "visible": false,
       "interactive": true,
       "widgets": [
         {
@@ -9122,7 +9122,7 @@
       "id": "interface_rpg_shop",
       "name": "RPG Shop",
       "layer": 5,
-      "visible": false,
+      "visible": true,
       "interactive": true,
       "widgets": [
         {
@@ -12028,8 +12028,8 @@
           "type": "button",
           "parentId": "shop_header",
           "name": "Shop Close",
-          "x": 280,
-          "y": 0,
+          "x": 564,
+          "y": 14,
           "width": 34,
           "height": 34,
           "anchor": [
@@ -12043,12 +12043,12 @@
             0
           ],
           "margin": [
-            263,
-            -17,
-            -297,
-            -17
+            564,
+            14,
+            -598,
+            -48
           ],
-          "text": "Ã—",
+          "text": "x",
           "visible": true,
           "enabled": true,
           "xray": false,

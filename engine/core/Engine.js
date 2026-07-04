@@ -411,6 +411,7 @@ export class Engine {
             fixedAspect: false,
             aspect: Math.max(0.0001, (Number(window.innerWidth) || 1) / Math.max(1, Number(window.innerHeight) || 1))
         };
+        this._lastRendererHostSizeKey = '';
 
         this.postProcessConfig = { ...DEFAULT_POST_PROCESS_CONFIG };
         this.postProcessEnabled = false;
@@ -1210,6 +1211,7 @@ export class Engine {
         this.time.reset();
         this._animationIntentFrame = 0;
         this.isPlaying = true;
+        this.onResize();
         this._startGlobalLogicRuntime();
         this._startGlobalScriptRuntimes();
         this.updateLighting(); // Apply visibility changes
@@ -2038,6 +2040,7 @@ export class Engine {
         }
 
         this._syncActiveCameraDependencies();
+        this.onResize();
         return true;
     }
 
@@ -5199,6 +5202,103 @@ export class Engine {
         return entry;
     }
 
+    _measureRendererHostSize() {
+        let width = Math.max(1, Number(window.innerWidth) || 0);
+        let height = Math.max(1, Number(window.innerHeight) || 0);
+        const docBody = typeof document !== 'undefined' ? document.body : null;
+        const docElement = typeof document !== 'undefined' ? document.documentElement : null;
+
+        const applyRectSize = (rect) => {
+            if (!rect) return false;
+            const nextWidth = Math.round(Number(rect.width) || 0);
+            const nextHeight = Math.round(Number(rect.height) || 0);
+            if (nextWidth > 0 && nextHeight > 0) {
+                width = nextWidth;
+                height = nextHeight;
+                return true;
+            }
+            return false;
+        };
+
+        if (typeof document !== 'undefined' && document.fullscreenElement && typeof document.fullscreenElement.getBoundingClientRect === 'function') {
+            applyRectSize(document.fullscreenElement.getBoundingClientRect());
+        } else if (this.canvas && this.canvas.parentElement && typeof this.canvas.parentElement.getBoundingClientRect === 'function') {
+            const parentElement = this.canvas.parentElement;
+            const isDocumentRootParent = parentElement === docBody || parentElement === docElement;
+            if (!isDocumentRootParent) {
+                applyRectSize(parentElement.getBoundingClientRect());
+            }
+        } else if (this.canvas && typeof this.canvas.getBoundingClientRect === 'function') {
+            applyRectSize(this.canvas.getBoundingClientRect());
+        }
+
+        return {
+            width: Math.max(1, Math.round(width)),
+            height: Math.max(1, Math.round(height))
+        };
+    }
+
+    _getRendererHostSizeKey() {
+        const size = this._measureRendererHostSize();
+        const gcData = (typeof window !== 'undefined' && window.gcData && typeof window.gcData === 'object')
+            ? window.gcData
+            : {};
+        const gameWidth = Math.max(1, Number(gcData.windowWidth) || 1280);
+        const gameHeight = Math.max(1, Number(gcData.windowHeight) || 720);
+        const cameraObject = this.camera && this.camera.userData ? this.camera.userData.gameObject : null;
+        const cameraAspectKey = cameraObject && cameraObject.fixedAspect
+            ? `${Number(cameraObject.resolutionWidth) || 1920}x${Number(cameraObject.resolutionHeight) || 1080}`
+            : 'free';
+
+        return [
+            size.width,
+            size.height,
+            this.isEditorMode ? 'editor' : 'runtime',
+            this.isPlaying ? 'play' : 'edit',
+            `${gameWidth}x${gameHeight}`,
+            cameraAspectKey
+        ].join('|');
+    }
+
+    _ensureRendererViewportSizeCurrent() {
+        const nextKey = this._getRendererHostSizeKey();
+        if (nextKey === this._lastRendererHostSizeKey) return;
+        this.onResize();
+    }
+
+    _applyRenderViewportState() {
+        if (!this.renderer) return;
+        const viewport = this._renderViewportRect || {};
+        const canvasWidth = Math.max(1, Number(viewport.canvasWidth) || Number(viewport.width) || 1);
+        const canvasHeight = Math.max(1, Number(viewport.canvasHeight) || Number(viewport.height) || 1);
+        const x = Math.round(Number(viewport.x) || 0);
+        const y = Math.round(Number(viewport.y) || 0);
+        const width = Math.max(1, Math.round(Number(viewport.width) || canvasWidth));
+        const height = Math.max(1, Math.round(Number(viewport.height) || canvasHeight));
+
+        this.renderer.setViewport(x, y, width, height);
+        if (viewport.fixedAspect) {
+            this.renderer.setScissor(x, y, width, height);
+            this.renderer.setScissorTest(true);
+        } else {
+            this.renderer.setScissorTest(false);
+        }
+    }
+
+    _clearMainRenderTarget() {
+        if (!this.renderer) return;
+        const viewport = this._renderViewportRect || {};
+        if (viewport.fixedAspect) {
+            const canvasWidth = Math.max(1, Math.round(Number(viewport.canvasWidth) || Number(viewport.width) || 1));
+            const canvasHeight = Math.max(1, Math.round(Number(viewport.canvasHeight) || Number(viewport.height) || 1));
+            this.renderer.setViewport(0, 0, canvasWidth, canvasHeight);
+            this.renderer.setScissorTest(false);
+            this.renderer.clear();
+        }
+        this._applyRenderViewportState();
+        this.renderer.clear();
+    }
+
     _getPostProcessViewportSize() {
         let width = window.innerWidth || 1;
         let height = window.innerHeight || 1;
@@ -6650,13 +6750,14 @@ export class Engine {
 
         // Reset stats at the start of the frame (autoReset is false)
         this.renderer.info.reset();
+        this._ensureRendererViewportSizeCurrent();
 
         const rStart = performance.now();
         this._refreshManagedAnimatedGifTexturesForFrame();
         this._updateLayerDepthFactorUniformsForFrame();
         this._updateLayerSceneColorUniformsForFrame();
         this._updateLayerOpticsSceneCaptureUniformsForFrame();
-        this.renderer.clear();
+        this._clearMainRenderTarget();
         this._renderMainScene();
 
         // Render gizmos only when not playing inside editor.
@@ -6774,34 +6875,9 @@ export class Engine {
     }
 
     onResize() {
-        let width = Math.max(1, Number(window.innerWidth) || 0);
-        let height = Math.max(1, Number(window.innerHeight) || 0);
-        const docBody = typeof document !== 'undefined' ? document.body : null;
-        const docElement = typeof document !== 'undefined' ? document.documentElement : null;
-
-        const applyRectSize = (rect) => {
-            if (!rect) return false;
-            const nextWidth = Math.round(Number(rect.width) || 0);
-            const nextHeight = Math.round(Number(rect.height) || 0);
-            if (nextWidth > 0 && nextHeight > 0) {
-                width = nextWidth;
-                height = nextHeight;
-                return true;
-            }
-            return false;
-        };
-
-        if (typeof document !== 'undefined' && document.fullscreenElement && typeof document.fullscreenElement.getBoundingClientRect === 'function') {
-            applyRectSize(document.fullscreenElement.getBoundingClientRect());
-        } else if (this.canvas && this.canvas.parentElement && typeof this.canvas.parentElement.getBoundingClientRect === 'function') {
-            const parentElement = this.canvas.parentElement;
-            const isDocumentRootParent = parentElement === docBody || parentElement === docElement;
-            if (!isDocumentRootParent) {
-                applyRectSize(parentElement.getBoundingClientRect());
-            }
-        } else if (this.canvas && typeof this.canvas.getBoundingClientRect === 'function') {
-            applyRectSize(this.canvas.getBoundingClientRect());
-        }
+        const hostSize = this._measureRendererHostSize();
+        const width = hostSize.width;
+        const height = hostSize.height;
 
         // Always set the renderer size to the full available area
         this.renderer.setSize(width, height, false);
@@ -6820,7 +6896,8 @@ export class Engine {
         let isFixedFormat = false;
         let targetAspect = width / height;
 
-        if (this.camera && this.camera.userData && this.camera.userData.gameObject) {
+        const shouldUseCameraFixedAspect = !(this.isEditorMode && this.isPlaying);
+        if (shouldUseCameraFixedAspect && this.camera && this.camera.userData && this.camera.userData.gameObject) {
             const camObj = this.camera.userData.gameObject;
             if (camObj.fixedAspect) {
                 isFixedFormat = true;
@@ -6828,15 +6905,6 @@ export class Engine {
                 const fh = camObj.resolutionHeight || 1080;
                 targetAspect = fh !== 0 ? (fw / fh) : (16 / 9);
             }
-        }
-        if (!isFixedFormat && this.isEditorMode && this.isPlaying) {
-            const gcData = (typeof window !== 'undefined' && window.gcData && typeof window.gcData === 'object')
-                ? window.gcData
-                : {};
-            const fallbackWidth = Math.max(1, Number(gcData.windowWidth) || 1280);
-            const fallbackHeight = Math.max(1, Number(gcData.windowHeight) || 720);
-            isFixedFormat = true;
-            targetAspect = fallbackWidth / fallbackHeight;
         }
 
         if (isFixedFormat) {
@@ -6936,6 +7004,7 @@ export class Engine {
                 this.postProcessAODepthTarget.depthTexture.needsUpdate = true;
             }
         }
+        this._lastRendererHostSizeKey = this._getRendererHostSizeKey();
     }
 
     // --- GAME OBJECT MANAGEMENT ---
