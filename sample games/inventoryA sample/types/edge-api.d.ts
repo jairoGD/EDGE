@@ -459,6 +459,8 @@ interface EdgeAPI {
   setVirtualGridInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
   scrollVirtualGrid(ref: EdgeWidgetRef, delta?: number): any;
   getVirtualGridVisibleRange(ref: EdgeWidgetRef): EdgeVirtualGridRange;
+  getVirtualGridSlotRect(ref: EdgeWidgetRef, slotIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  getVirtualGridItemRect(ref: EdgeWidgetRef, virtualIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
   setWidgetData(ref: EdgeWidgetRef, key: string, value: any): any;
   getWidgetData(ref: EdgeWidgetRef, key: string, fallback?: any): any;

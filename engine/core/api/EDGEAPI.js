@@ -662,6 +662,14 @@ export class EDGEAPI {
             : { startIndex: 0, endIndex: 0, slotCount: 0, itemCount: 0, maxStartIndex: 0 };
     }
 
+    getVirtualGridSlotRect(ref, slotIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridSlotRect(ref, slotIndex, relativeToRef) : null;
+    }
+
+    getVirtualGridItemRect(ref, virtualIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridItemRect(ref, virtualIndex, relativeToRef) : null;
+    }
+
     refreshWidgetLayout(ref = null) {
         return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
     }

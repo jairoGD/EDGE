@@ -376,7 +376,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '42';
+        this.runtimeVersion = '43';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetRecordsById = new Map();
@@ -6917,6 +6917,64 @@ export class GUIManager {
             width: Number(rect.width) || 0,
             height: Number(rect.height) || 0
         };
+    }
+
+    getWidgetRuntimeLocalRectFromElement(record, relativeToRef = null) {
+        if (!record?.element || typeof record.element.getBoundingClientRect !== 'function') return this.getWidgetRect(record?.widget || '');
+        const rect = record.element.getBoundingClientRect();
+        if (relativeToRef) {
+            const relativeRecord = this.resolveWidgetRecord(relativeToRef);
+            if (relativeRecord?.element && typeof relativeRecord.element.getBoundingClientRect === 'function') {
+                const relativeRect = relativeRecord.element.getBoundingClientRect();
+                const relativeLayout = this.getWidgetRuntimeLayout(relativeRecord);
+                const relativeWidth = Math.max(1, Number(relativeLayout?.localRect?.width) || Number(relativeRecord.widget?.width) || 1);
+                const relativeHeight = Math.max(1, Number(relativeLayout?.localRect?.height) || Number(relativeRecord.widget?.height) || 1);
+                const scaleX = relativeWidth / Math.max(0.0001, Number(relativeRect.width) || relativeWidth);
+                const scaleY = relativeHeight / Math.max(0.0001, Number(relativeRect.height) || relativeHeight);
+                return {
+                    x: ((Number(rect.left) || 0) - (Number(relativeRect.left) || 0)) * scaleX,
+                    y: ((Number(rect.top) || 0) - (Number(relativeRect.top) || 0)) * scaleY,
+                    width: Math.max(0, (Number(rect.width) || 0) * scaleX),
+                    height: Math.max(0, (Number(rect.height) || 0) * scaleY)
+                };
+            }
+        }
+        const topLeft = this.guiScreenToLocalPoint(Number(rect.left) || 0, Number(rect.top) || 0);
+        const bottomRight = this.guiScreenToLocalPoint(
+            (Number(rect.left) || 0) + (Number(rect.width) || 0),
+            (Number(rect.top) || 0) + (Number(rect.height) || 0)
+        );
+        return {
+            x: Number(topLeft.x) || 0,
+            y: Number(topLeft.y) || 0,
+            width: Math.max(0, (Number(bottomRight.x) || 0) - (Number(topLeft.x) || 0)),
+            height: Math.max(0, (Number(bottomRight.y) || 0) - (Number(topLeft.y) || 0))
+        };
+    }
+
+    getVirtualGridSlotRecord(ref, slotOrVirtualIndex = 0, options = {}) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || target.widget.type !== 'virtual-grid-layout') return null;
+        const useVirtualIndex = options.virtualIndex === true || options.by === 'virtual' || options.mode === 'virtual';
+        const wantedIndex = Math.floor(Number(slotOrVirtualIndex) || 0);
+        const records = Array.from(this.widgetRecordsById.values());
+        return records.find((record) => {
+            if (!record?.widget || record.virtualGridId !== target.widget.id) return false;
+            const recordIndex = useVirtualIndex
+                ? Math.floor(Number(record.virtualIndex) || 0)
+                : Math.floor(Number(record.virtualSlotIndex) || 0);
+            return recordIndex === wantedIndex;
+        }) || null;
+    }
+
+    getVirtualGridSlotRect(ref, slotIndex = 0, relativeToRef = null) {
+        const record = this.getVirtualGridSlotRecord(ref, slotIndex, { by: 'slot' });
+        return record ? this.getWidgetRuntimeLocalRectFromElement(record, relativeToRef) : null;
+    }
+
+    getVirtualGridItemRect(ref, virtualIndex = 0, relativeToRef = null) {
+        const record = this.getVirtualGridSlotRecord(ref, virtualIndex, { by: 'virtual' });
+        return record ? this.getWidgetRuntimeLocalRectFromElement(record, relativeToRef) : null;
     }
 
     guiScreenToLocalPoint(x = 0, y = 0) {

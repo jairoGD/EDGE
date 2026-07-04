@@ -57,7 +57,9 @@ function createShopCore() {
     modalBlocker: "shop_modal_blocker",
     gold: "shop_gold",
     description: "shop_description",
+    listPanel: "shop_list_panel",
     listGrid: "shop_list_grid",
+    slotCursor: "shop_slot_cursor",
     slotPrefix: "shop_slot_",
     iconPrefix: "shop_slot_icon_",
     namePrefix: "shop_slot_name_",
@@ -471,6 +473,7 @@ function createShopCore() {
     setShopListInteractive(!state.actionOpen);
     refreshVirtualGrid(false);
     refreshSlots();
+    refreshSlotCursor();
     refreshDescription();
     refreshActionMenu();
   }
@@ -527,6 +530,72 @@ function createShopCore() {
       EDGE.setWidgetText(UI.namePrefix + i, item ? item.name : "");
       EDGE.setWidgetText(UI.pricePrefix + i, item ? `${COIN} ${state.mode === "sell" ? getSellPrice(item) : getBuyPrice(item)}` : "");
     }
+  }
+
+  function refreshSlotCursor() {
+    const visibleIndex = state.selectedIndex - state.scrollIndex;
+    const visible = !!(
+      state.active
+      && !state.actionOpen
+      && visibleIndex >= 0
+      && visibleIndex < VISIBLE_SLOTS
+      && state.selectedIndex >= 0
+      && state.selectedIndex < state.items.length
+    );
+
+    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.slotCursor, visible);
+    if (!visible || !EDGE.applyDataToWidget) return;
+
+    const rect = getSelectedSlotRect(visibleIndex);
+    if (!rect) {
+      EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.slotCursor, false);
+      return;
+    }
+    const cursorWidth = Math.max(1, Number(rect.width) || 1);
+    const cursorHeight = Math.max(1, Number(rect.height) || 1);
+    const parentRect = EDGE.getWidgetRect ? EDGE.getWidgetRect(UI.listPanel) : null;
+    const parentWidth = Math.max(1, Number(parentRect && parentRect.width) || 1);
+    const parentHeight = Math.max(1, Number(parentRect && parentRect.height) || 1);
+    const x = Number(rect.x) + cursorWidth / 2 - parentWidth / 2;
+    const y = Number(rect.y) + cursorHeight / 2 - parentHeight / 2;
+    EDGE.applyDataToWidget(UI.slotCursor, {
+      x,
+      y,
+      width: cursorWidth,
+      height: cursorHeight,
+      margin: [
+        x - cursorWidth / 2,
+        y - cursorHeight / 2,
+        -(x + cursorWidth / 2),
+        -(y + cursorHeight / 2)
+      ]
+    });
+  }
+
+  function getSelectedSlotRect(visibleIndex) {
+    if (EDGE.getVirtualGridItemRect) {
+      const rect = EDGE.getVirtualGridItemRect(UI.listGrid, state.selectedIndex, UI.listPanel);
+      if (isValidRect(rect)) return rect;
+    }
+    if (EDGE.getVirtualGridSlotRect) {
+      const rect = EDGE.getVirtualGridSlotRect(UI.listGrid, visibleIndex, UI.listPanel);
+      if (isValidRect(rect)) return rect;
+    }
+    if (EDGE.getWidgetRect) {
+      const rect = EDGE.getWidgetRect(UI.slotPrefix + visibleIndex);
+      if (isValidRect(rect)) return rect;
+    }
+    return null;
+  }
+
+  function isValidRect(rect) {
+    return !!(
+      rect
+      && Number.isFinite(Number(rect.x))
+      && Number.isFinite(Number(rect.y))
+      && Number(rect.width) > 0
+      && Number(rect.height) > 0
+    );
   }
 
   function refreshDescription() {
