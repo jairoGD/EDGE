@@ -376,7 +376,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '43';
+        this.runtimeVersion = '44';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetRecordsById = new Map();
@@ -6893,6 +6893,60 @@ export class GUIManager {
             .filter(Boolean);
     }
 
+    resolveWidgetChildTarget(parentRef, childRefOrIndex = 0, options = {}) {
+        const parentTarget = this.resolveWidgetHierarchyTarget(parentRef);
+        if (!parentTarget?.widget) return null;
+
+        const children = this.getWidgetChildren(parentTarget.widget.id, options);
+        if (!children.length) return null;
+
+        if (typeof childRefOrIndex === 'number') {
+            const index = Math.max(0, Math.floor(Number(childRefOrIndex) || 0));
+            const child = children[index] || null;
+            if (!child) return null;
+            return {
+                parent: parentTarget,
+                child,
+                index,
+                record: this.resolveWidgetRecord(child.id)
+            };
+        }
+
+        const directChild = this.resolveWidgetHierarchyTarget(childRefOrIndex);
+        if (directChild?.widget) {
+            const index = children.findIndex((child) => String(child?.id || '') === String(directChild.widget.id || ''));
+            if (index >= 0) {
+                return {
+                    parent: parentTarget,
+                    child: directChild.widget,
+                    index,
+                    record: directChild.record || this.resolveWidgetRecord(directChild.widget.id)
+                };
+            }
+        }
+
+        const query = String(childRefOrIndex || '').trim().toLowerCase();
+        if (!query) return null;
+
+        const index = children.findIndex((entry) => {
+            const candidates = [
+                entry?.name,
+                entry?.logicName,
+                entry?.id
+            ].map((value) => String(value || '').trim().toLowerCase());
+            return candidates.includes(query);
+        });
+        if (index < 0) return null;
+
+        const child = children[index] || null;
+        return child ? {
+            parent: parentTarget,
+            child,
+            index,
+            record: this.resolveWidgetRecord(child.id)
+        } : null;
+    }
+
     getWidgetRect(ref) {
         const record = this.resolveWidgetRecord(ref);
         const widget = record?.widget || this.resolveWidgetInAsset(ref);
@@ -6950,6 +7004,46 @@ export class GUIManager {
             width: Math.max(0, (Number(bottomRight.x) || 0) - (Number(topLeft.x) || 0)),
             height: Math.max(0, (Number(bottomRight.y) || 0) - (Number(topLeft.y) || 0))
         };
+    }
+
+    getWidgetChildRect(parentRef, childRefOrIndex = 0, relativeToRef = null, options = {}) {
+        const target = this.resolveWidgetChildTarget(parentRef, childRefOrIndex, options);
+        if (!target?.record) return null;
+        return this.getWidgetRuntimeLocalRectFromElement(target.record, relativeToRef || parentRef);
+    }
+
+    getWidgetChildRects(parentRef, relativeToRef = null, options = {}) {
+        const parentTarget = this.resolveWidgetHierarchyTarget(parentRef);
+        if (!parentTarget?.widget) return [];
+        return this.getWidgetChildren(parentTarget.widget.id, options)
+            .map((child, index) => {
+                const record = this.resolveWidgetRecord(child.id);
+                if (!record) return null;
+                return {
+                    index,
+                    widget: this.createWidgetHierarchyRef(record),
+                    id: String(child.id || ''),
+                    name: String(child.name || child.logicName || child.id || ''),
+                    rect: this.getWidgetRuntimeLocalRectFromElement(record, relativeToRef || parentRef)
+                };
+            })
+            .filter(Boolean);
+    }
+
+    getPanelChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
+    }
+
+    getGridLayoutChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
+    }
+
+    getTabsPageRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
+    }
+
+    getDropdownOptionRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.getWidgetChildRect(ref, childRefOrIndex, relativeToRef);
     }
 
     getVirtualGridSlotRecord(ref, slotOrVirtualIndex = 0, options = {}) {

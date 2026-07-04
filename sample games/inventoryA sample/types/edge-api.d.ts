@@ -438,6 +438,12 @@ interface EdgeAPI {
   getWidgetChildList(ref: EdgeWidgetRef): EdgeWidget[];
   getWidgetRect(ref: EdgeWidgetRef): EdgeRect | null;
   getWidgetScreenRect(ref: EdgeWidgetRef): EdgeRect | null;
+  getWidgetChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeRect | null;
+  getWidgetChildRects(ref: EdgeWidgetRef, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeWidgetChildRect[];
+  getPanelChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  getGridLayoutChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  getTabsPageRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
+  getDropdownOptionRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   guiScreenToLocalPoint(x?: number, y?: number): EdgeVector2;
   guiLocalToScreenPoint(x?: number, y?: number): EdgeVector2;
   scrollWidgetToChild(ref: EdgeWidgetRef, childRef: EdgeWidgetRef, options?: Record<string, any>): any;
@@ -1035,6 +1041,14 @@ interface EdgeVirtualGridRange {
   slotCount: number;
   itemCount: number;
   maxStartIndex: number;
+}
+
+interface EdgeWidgetChildRect {
+  index: number;
+  widget: EdgeWidget | null;
+  id: string;
+  name: string;
+  rect: EdgeRect;
 }
 
 export {};

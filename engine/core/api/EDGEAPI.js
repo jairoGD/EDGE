@@ -576,6 +576,34 @@ export class EDGEAPI {
         return this.engine.guiManager ? this.engine.guiManager.getWidgetScreenRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
     }
 
+    getWidgetChildRect(ref, childRefOrIndex = 0, relativeToRef = null, options = {}) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetChildRect(ref, childRefOrIndex, relativeToRef, options || {})
+            : null;
+    }
+
+    getWidgetChildRects(ref, relativeToRef = null, options = {}) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetChildRects(ref, relativeToRef, options || {})
+            : [];
+    }
+
+    getPanelChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getPanelChildRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getGridLayoutChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutChildRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getTabsPageRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getTabsPageRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getDropdownOptionRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getDropdownOptionRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
     guiScreenToLocalPoint(x = 0, y = 0) {
         return this.engine.guiManager ? this.engine.guiManager.guiScreenToLocalPoint(x, y) : { x: Number(x) || 0, y: Number(y) || 0 };
     }
