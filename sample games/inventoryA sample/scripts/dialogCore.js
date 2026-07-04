@@ -49,6 +49,13 @@ function update() {
   }
 }
 
+function onGUIClick(guiEvent) {
+  if (RPG_ROOT.DialogCore && typeof RPG_ROOT.DialogCore.onGUIClick === "function") {
+    return RPG_ROOT.DialogCore.onGUIClick(guiEvent);
+  }
+  return false;
+}
+
 /*
   O loader de scripts da EDGE executa o arquivo dentro de um escopo próprio.
   Funções declaradas com "function nome()" existem no arquivo, mas o node
@@ -70,6 +77,8 @@ function createDialogCore() {
     hint: "dialog_hint",
     close: "dialog_close_btn",
     optionsPanel: "dialog_options_panel",
+    optionsOverlay: "dialog_options_overlay",
+    optionCursor: "dialog_options_cursor",
     optionPrefix: "dialog_option_"
   };
 
@@ -85,7 +94,37 @@ function createDialogCore() {
   const DEFAULT_DIALOG_NUMBER = 1;
   const DEFAULT_DIALOGUE_PATH = "others/npcTaberneiro.dialogue";
   const DEFAULT_DIALOGUE_SHEET = "";
-  const TYPEWRITER_MS_PER_CHAR = 26;
+
+  /*
+    Configuracoes gerais do dialogo.
+
+    enableTypewriter:
+      true  = o texto aparece aos poucos.
+      false = o texto aparece inteiro imediatamente.
+
+    allowSkipTypewriter:
+      true  = Confirm/click termina a animacao do texto atual.
+      false = Confirm/click so avanca depois que o texto terminou sozinho.
+
+    typewriterMsPerChar:
+      Velocidade da animacao em milissegundos por caractere.
+      0 mostra o texto instantaneamente. Valores maiores deixam mais lento.
+
+    hintTextWhenTyping:
+      Texto mostrado no canto inferior direito enquanto o texto ainda esta
+      sendo escrito.
+
+    hintTextWhenReady:
+      Texto mostrado no canto inferior direito depois que o texto terminou.
+  */
+  const CONFIG = {
+    enableTypewriter: true,
+    allowSkipTypewriter: false,
+    typewriterMsPerChar: 20,
+    hintTextWhenTyping: "",
+    hintTextWhenReady: "➤"
+  };
+
   const TEXT_WRAP_COLS = 70;
   const OPTION_WRAP_COLS = 28;
   const MAX_OPTIONS = 4;
@@ -123,6 +162,8 @@ function createDialogCore() {
   const dialogueAssetCache = {};
   const dialogueAssetLoads = {};
   const functionScriptCache = {};
+
+  installPointerSelectListeners();
 
   // ---------------------------------------------------------------------------
   // API pública
@@ -417,11 +458,12 @@ function createDialogCore() {
     if (!line || getLineKind(line) !== "question") return true;
 
     if (!typewriterDone()) {
-      finishTypewriter();
-      refresh();
+      trySkipTypewriter();
       return true;
     }
 
+    state.selectedOption = index;
+    refreshOptions(getQuestionOptions(line));
     chooseOption(index);
     return true;
   }
@@ -430,8 +472,7 @@ function createDialogCore() {
     if (isOpeningInputFrame()) return;
 
     if (!typewriterDone()) {
-      finishTypewriter();
-      refresh();
+      trySkipTypewriter();
       return;
     }
 
@@ -457,21 +498,9 @@ function createDialogCore() {
     const options = getQuestionOptions(line);
     if (options.length <= 0) return;
 
-    updateSelectionFromMouse(options.length);
     updateSelectionFromKeyboard(options.length);
 
     if (isKeyboardConfirmPressed()) chooseOption(state.selectedOption);
-
-    const hoveredOption = getHoveredOptionIndex(options.length);
-    if (hoveredOption >= 0 && mousePressed()) chooseOption(hoveredOption);
-  }
-
-  function updateSelectionFromMouse(optionCount) {
-    const hoveredOption = getHoveredOptionIndex(optionCount);
-    if (hoveredOption < 0 || hoveredOption === state.selectedOption) return;
-
-    state.selectedOption = hoveredOption;
-    refreshOptions(getQuestionOptions(getCurrentLine()));
   }
 
   function updateSelectionFromKeyboard(optionCount) {
@@ -1079,8 +1108,8 @@ function createDialogCore() {
       : String(line[2] || "");
 
     EDGE.setWidgetText(UI.name, speaker);
-    EDGE.setWidgetText(UI.text, typewriter(text, TYPEWRITER_MS_PER_CHAR, TEXT_WRAP_COLS));
-    EDGE.setWidgetText(UI.hint, typewriterDone() ? "Confirm / click: advance    Cancel: close" : "Confirm / click: skip");
+    EDGE.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
+    EDGE.setWidgetText(UI.hint, getHintText());
 
     if (kind === "question" && typewriterDone()) refreshOptions(getQuestionOptions(line));
     else clearOptions();
@@ -1093,7 +1122,9 @@ function createDialogCore() {
       + Math.max(0, optionCount - 1) * OPTION_GRID_SPACING_Y;
 
     EDGE.setWidgetVisible(UI.optionsPanel, true);
+    EDGE.setWidgetVisible(UI.optionsOverlay, true);
     setWidgetValue(UI.optionsPanel, "height", gridHeight);
+    setWidgetValue(UI.optionsOverlay, "height", gridHeight);
 
     for (let i = 0; i < MAX_OPTIONS; i += 1) {
       const optionName = UI.optionPrefix + i;
@@ -1102,19 +1133,87 @@ function createDialogCore() {
       EDGE.setWidgetEnabled(optionName, visible);
       if (!visible) continue;
 
-      const marker = i === state.selectedOption ? "> " : "";
-      EDGE.setWidgetText(optionName, marker + wrapText(options[i], OPTION_WRAP_COLS));
-      EDGE.setWidgetColor(optionName, "backgroundColor", i === state.selectedOption ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0)");
-      EDGE.setWidgetColor(optionName, "borderColor", i === state.selectedOption ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0)");
+      EDGE.setWidgetText(optionName, wrapText(options[i], OPTION_WRAP_COLS));
+      EDGE.setWidgetColor(optionName, "backgroundColor", "rgba(255,255,255,0)");
+      EDGE.setWidgetColor(optionName, "borderColor", "rgba(255,255,255,0)");
     }
+
+    refreshOptionCursor(optionCount);
   }
 
   function clearOptions() {
     EDGE.setWidgetVisible(UI.optionsPanel, false);
+    EDGE.setWidgetVisible(UI.optionsOverlay, false);
+    EDGE.setWidgetVisible(UI.optionCursor, false);
 
     for (let i = 0; i < MAX_OPTIONS; i += 1) {
       EDGE.setWidgetVisible(UI.optionPrefix + i, false);
     }
+  }
+
+  function refreshOptionCursor(optionCount) {
+    const safeCount = Math.min(Math.max(0, Number(optionCount) || 0), MAX_OPTIONS);
+    const safeIndex = wrapIndex(state.selectedOption, safeCount);
+    const visible = !!(state.active && safeCount > 0 && typewriterDone());
+
+    EDGE.setWidgetVisible(UI.optionCursor, visible);
+    if (!visible || !EDGE.applyDataToWidget) return;
+
+    const rect = getOptionRect(safeIndex);
+    if (!isValidRect(rect)) {
+      EDGE.setWidgetVisible(UI.optionCursor, false);
+      return;
+    }
+
+    const cursorWidth = Math.max(1, Number(rect.width) || 1);
+    const cursorHeight = Math.max(1, Number(rect.height) || 1);
+    const parentRect = EDGE.getWidgetRect ? EDGE.getWidgetRect(UI.optionsOverlay) : null;
+    const parentWidth = Math.max(1, Number(parentRect && parentRect.width) || 1);
+    const parentHeight = Math.max(1, Number(parentRect && parentRect.height) || 1);
+    const x = Number(rect.x) + cursorWidth / 2 - parentWidth / 2;
+    const y = Number(rect.y) + cursorHeight / 2 - parentHeight / 2;
+
+    EDGE.applyDataToWidget(UI.optionCursor, {
+      x,
+      y,
+      width: cursorWidth,
+      height: cursorHeight,
+      margin: [
+        x - cursorWidth / 2,
+        y - cursorHeight / 2,
+        -(x + cursorWidth / 2),
+        -(y + cursorHeight / 2)
+      ]
+    });
+  }
+
+  function getOptionRect(index) {
+    if (EDGE.getGridLayoutChildRect) {
+      const rect = EDGE.getGridLayoutChildRect(UI.optionsPanel, index, UI.optionsPanel);
+      if (isValidRect(rect)) return rect;
+    }
+
+    if (EDGE.getWidgetChildRect) {
+      const rect = EDGE.getWidgetChildRect(UI.optionsPanel, UI.optionPrefix + index, UI.optionsPanel);
+      if (isValidRect(rect)) return rect;
+    }
+
+    if (EDGE.getWidgetRect) {
+      const rect = EDGE.getWidgetRect(UI.optionPrefix + index);
+      if (isValidRect(rect)) return rect;
+    }
+
+    return null;
+  }
+
+  function isValidRect(rect) {
+    return !!(
+      rect
+      && Number.isFinite(Number(rect.x))
+      && Number.isFinite(Number(rect.y))
+      && Number(rect.width) > 0
+      && Number(rect.height) > 0
+    );
   }
 
   function showInterface() {
@@ -1142,19 +1241,26 @@ function createDialogCore() {
 
   function typewriter(text, msPerChar, cols) {
     const wrapped = wrapText(text, cols);
-    const key = wrapped + "|" + msPerChar + "|" + cols;
+    const safeMsPerChar = getTypewriterMsPerChar(msPerChar);
+    const instant = !CONFIG.enableTypewriter || safeMsPerChar <= 0;
+    const key = wrapped + "|" + safeMsPerChar + "|" + cols + "|" + (CONFIG.enableTypewriter ? "type" : "instant");
     const now = nowMs();
 
     if (state.typewriterKey !== key) {
       state.typewriterKey = key;
       state.typewriterText = wrapped;
-      state.typewriterIndex = 0;
-      state.typewriterNextAt = now + msPerChar;
+      state.typewriterIndex = instant ? wrapped.length : 0;
+      state.typewriterNextAt = instant ? now : now + safeMsPerChar;
+    }
+
+    if (instant) {
+      state.typewriterIndex = state.typewriterText.length;
+      return state.typewriterText;
     }
 
     while (state.typewriterIndex < state.typewriterText.length && now >= state.typewriterNextAt) {
       state.typewriterIndex += 1;
-      state.typewriterNextAt += msPerChar;
+      state.typewriterNextAt += safeMsPerChar;
     }
 
     return state.typewriterText.slice(0, state.typewriterIndex);
@@ -1166,6 +1272,25 @@ function createDialogCore() {
 
   function finishTypewriter() {
     state.typewriterIndex = state.typewriterText.length;
+  }
+
+  function trySkipTypewriter() {
+    if (!CONFIG.allowSkipTypewriter) return false;
+    finishTypewriter();
+    refresh();
+    return true;
+  }
+
+  function getTypewriterMsPerChar(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return 0;
+    return Math.max(0, numeric);
+  }
+
+  function getHintText() {
+    if (typewriterDone()) return String(CONFIG.hintTextWhenReady || "");
+    if (CONFIG.allowSkipTypewriter) return String(CONFIG.hintTextWhenTyping || "");
+    return String(CONFIG.hintTextWhenTypingLocked || CONFIG.hintTextWhenTyping || "");
   }
 
   function resetTypewriter() {
@@ -1216,69 +1341,171 @@ function createDialogCore() {
     return pressedAction(INPUT_ACTIONS.CANCEL);
   }
 
-  function mousePressed() {
-    return pressedAction(INPUT_ACTIONS.POINTER_SELECT);
-  }
-
   function pressedAction(actionName) {
     return !!(Input && Input.pressed && Input.pressed(actionName));
   }
 
-  function getHoveredOptionIndex(optionCount) {
-    if (typeof document === "undefined" || !document.elementFromPoint) return -1;
+  function installPointerSelectListeners() {
+    const eventTarget = typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : null);
+    if (!eventTarget || !eventTarget.addEventListener) return;
 
-    const point = getMouseClientPoint();
-    if (!point) return -1;
-
-    let element = document.elementFromPoint(point.x, point.y);
-    while (element) {
-      const widgetId = String((element.dataset && element.dataset.widgetId) || "");
-      if (widgetId.startsWith(UI.optionPrefix)) {
-        const index = Number(widgetId.replace(UI.optionPrefix, ""));
-        return Number.isFinite(index) && index >= 0 && index < optionCount ? index : -1;
-      }
-
-      element = element.parentElement;
+    const previous = eventTarget.__RPGDialogPointerListeners;
+    if (previous) {
+      if (previous.down) eventTarget.removeEventListener.call(eventTarget, "pointerdown", previous.down, true);
+      if (previous.move) eventTarget.removeEventListener.call(eventTarget, "pointermove", previous.move, true);
+      if (previous.mouseMove) eventTarget.removeEventListener.call(eventTarget, "mousemove", previous.mouseMove, true);
+      eventTarget.__RPGDialogPointerListeners = null;
+    }
+    if (eventTarget.__RPGDialogPointerSelectListener) {
+      eventTarget.removeEventListener.call(eventTarget, "pointerdown", eventTarget.__RPGDialogPointerSelectListener, true);
+      eventTarget.__RPGDialogPointerSelectListener = null;
     }
 
-    return -1;
+    const moveHandler = (event) => {
+      if (!state.active || !event) return;
+      const line = getCurrentLine();
+      if (!line || getLineKind(line) !== "question" || !typewriterDone()) return;
+
+      const options = getQuestionOptions(line);
+      const point = getPointerClientPoint(event);
+      const hoveredOption = getHoveredOptionIndexFromClientPoint(point.x, point.y, options.length);
+      if (hoveredOption < 0 || hoveredOption === state.selectedOption) return;
+
+      state.selectedOption = hoveredOption;
+      refreshOptions(options);
+    };
+
+    const downHandler = (event) => {
+      if (!state.active || !event || event.button !== 0) return;
+
+      const point = getPointerClientPoint(event);
+      const logicName = getWidgetNameAtClientPoint(point.x, point.y);
+      if (!logicName) return;
+
+      const handled = onGUIClick({
+        logicName,
+        widgetId: logicName,
+        action: logicName,
+        widget: {
+          id: logicName,
+          logicName,
+          action: logicName
+        }
+      });
+      if (!handled) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    eventTarget.__RPGDialogPointerListeners = { down: downHandler, move: moveHandler, mouseMove: moveHandler };
+    eventTarget.addEventListener.call(eventTarget, "pointermove", moveHandler, true);
+    eventTarget.addEventListener.call(eventTarget, "mousemove", moveHandler, true);
+    eventTarget.addEventListener.call(eventTarget, "pointerdown", downHandler, true);
   }
 
-  function getMouseClientPoint() {
-    const mouse = getMouseState();
-    if (!mouse) return null;
+  function getHoveredOptionIndexFromClientPoint(clientX, clientY, optionCount) {
+    const logicName = getWidgetNameAtClientPoint(clientX, clientY);
+    if (!logicName.startsWith(UI.optionPrefix)) return -1;
+    const index = Number(logicName.replace(UI.optionPrefix, ""));
+    return Number.isFinite(index) && index >= 0 && index < optionCount ? index : -1;
+  }
 
-    const clientX = Number(mouse.clientX);
-    const clientY = Number(mouse.clientY);
-    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
-      return { x: clientX, y: clientY };
+  function getPointerClientPoint(event) {
+    const manager = getGUIManager();
+    if (manager && typeof manager.getEventClientPoint === "function") {
+      const point = manager.getEventClientPoint(event);
+      if (isValidPoint(point)) return point;
     }
 
-    const x = Number(mouse.x);
-    const y = Number(mouse.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const eventX = Number(event && event.clientX);
+    const eventY = Number(event && event.clientY);
+    if (Number.isFinite(eventX) && Number.isFinite(eventY)) {
+      return { x: eventX, y: eventY };
+    }
 
-    const canvas = getCanvasElement();
-    const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
-    if (!rect) return { x, y };
+    return getEngineCursorClientPoint();
+  }
 
+  function getEngineCursorClientPoint() {
+    const manager = getGUIManager();
+    if (manager && typeof manager.getLockedCursorClientPoint === "function") {
+      const point = manager.getLockedCursorClientPoint();
+      if (isValidPoint(point)) return point;
+    }
+
+    const mouse = EDGE && EDGE.getMousePosition ? EDGE.getMousePosition() : null;
+    const runtimeRect = manager && typeof manager.getRuntimeContainerRect === "function"
+      ? manager.getRuntimeContainerRect()
+      : null;
+    const x = Number(mouse && mouse.x) + Number((runtimeRect && runtimeRect.left) || 0);
+    const y = Number(mouse && mouse.y) + Number((runtimeRect && runtimeRect.top) || 0);
     return {
-      x: rect.left + x,
-      y: rect.top + y
+      x: Number.isFinite(x) ? x : 0,
+      y: Number.isFinite(y) ? y : 0
     };
   }
 
-  function getMouseState() {
-    if (EDGE && EDGE.getMousePosition) return EDGE.getMousePosition();
-    if (Input && Input.mouse) return Input.mouse;
-    return null;
+  function getGUIManager() {
+    return (EDGE && EDGE.engine && EDGE.engine.guiManager)
+      || (globalThis.EDGE && globalThis.EDGE.engine && globalThis.EDGE.engine.guiManager)
+      || null;
   }
 
-  function getCanvasElement() {
-    if (EDGE && EDGE.canvas) return EDGE.canvas;
-    if (EDGE && EDGE.engine && EDGE.engine.canvas) return EDGE.engine.canvas;
-    if (typeof document !== "undefined" && document.querySelector) return document.querySelector("canvas");
-    return null;
+  function isValidPoint(point) {
+    return !!(
+      point
+      && Number.isFinite(Number(point.x))
+      && Number.isFinite(Number(point.y))
+    );
+  }
+
+  function getWidgetNameAtClientPoint(clientX, clientY) {
+    if (typeof document === "undefined") return "";
+
+    const x = Number(clientX);
+    const y = Number(clientY);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return "";
+
+    const elements = typeof document.elementsFromPoint === "function"
+      ? document.elementsFromPoint(x, y)
+      : (typeof document.elementFromPoint === "function" ? [document.elementFromPoint(x, y)] : []);
+
+    const foundWidgetIds = [];
+    for (const startElement of elements) {
+      let element = startElement;
+      while (element) {
+        const widgetId = String(
+          (element.dataset && element.dataset.widgetId)
+          || (element.getAttribute && element.getAttribute("data-widget-id"))
+          || ""
+        );
+        if (isUsablePointerWidget(widgetId) && !foundWidgetIds.includes(widgetId)) {
+          foundWidgetIds.push(widgetId);
+        }
+        element = element.parentElement;
+      }
+    }
+
+    const optionWidget = foundWidgetIds.find((widgetId) => widgetId.startsWith(UI.optionPrefix));
+    if (optionWidget) return optionWidget;
+
+    const directActionWidget = foundWidgetIds.find((widgetId) => (
+      widgetId === UI.close
+      || widgetId === UI.text
+      || widgetId === UI.hint
+      || widgetId === UI.window
+    ));
+    if (directActionWidget) return directActionWidget;
+
+    return foundWidgetIds[0] || "";
+  }
+
+  function isUsablePointerWidget(widgetId) {
+    if (!widgetId) return false;
+    if (widgetId === UI.optionsOverlay) return false;
+    if (widgetId === UI.optionCursor) return false;
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -1329,6 +1556,7 @@ function createDialogCore() {
     isActive,
     isSelfUpdating: () => true,
     ensureUI,
+    CONFIG,
     state
   };
 
@@ -1342,3 +1570,4 @@ this.openDialog = openDialog;
 this.openNpcDialog = openNpcDialog;
 this.closeDialog = closeDialog;
 this.update = update;
+this.onGUIClick = onGUIClick;
