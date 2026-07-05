@@ -96,39 +96,27 @@ function createDialogCore() {
   const DEFAULT_DIALOGUE_PATH = "others/npcTaberneiro.dialogue";
   const DEFAULT_DIALOGUE_SHEET = "";
 
-  /*
-    Configuracoes gerais do dialogo.
-
-    enableTypewriter:
-      true  = o texto aparece aos poucos.
-      false = o texto aparece inteiro imediatamente.
-
-    allowSkipTypewriter:
-      true  = Confirm/click termina a animacao do texto atual.
-      false = Confirm/click so avanca depois que o texto terminou sozinho.
-
-    typewriterMsPerChar:
-      Velocidade da animacao em milissegundos por caractere.
-      0 mostra o texto instantaneamente. Valores maiores deixam mais lento.
-
-    hintTextWhenTyping:
-      Texto mostrado no canto inferior direito enquanto o texto ainda esta
-      sendo escrito.
-
-    hintTextWhenReady:
-      Texto mostrado no canto inferior direito depois que o texto terminou.
-
-    speakerImageMissingTextOffsetX:
-      Offset aplicado no X do widget de texto quando a fala/pergunta nao tem
-      imagem de speaker. Use 0 para desativar.
-  */
   const CONFIG = {
+    // Enables the letter-by-letter text animation.
     enableTypewriter: true,
+
+    // Allows Confirm/click to skip the current typewriter animation.
     allowSkipTypewriter: false,
+
+    // Typewriter speed in milliseconds per character. Use 0 for instant text.
     typewriterMsPerChar: 20,
+
+    // Hint shown while the current text is still being typed.
     hintTextWhenTyping: "",
+
+    // Hint shown after the current text is fully visible.
     hintTextWhenReady: "➤",
-    speakerImageMissingTextOffsetX: -100
+
+    // Enables speaker portraits and text offset when no portrait is set.
+    enableSpeakerImage: true,
+
+    // X offset added to the dialogue text when no speaker image is set.
+    speakerImageOffsetX: -100
   };
 
   const TEXT_WRAP_COLS = 70;
@@ -1173,8 +1161,8 @@ function createDialogCore() {
       ? Number(state.textMissingImageOffsetX) || 0
       : 0;
     const baseX = currentX - previousOffset;
-    const nextOffset = shouldApplyMissingImageOffset
-      ? Number(CONFIG.speakerImageMissingTextOffsetX) || 0
+    const nextOffset = CONFIG.enableSpeakerImage && shouldApplyMissingImageOffset
+      ? Number(CONFIG.speakerImageOffsetX) || 0
       : 0;
 
     setWidgetValue(UI.text, "position x", baseX + nextOffset);
