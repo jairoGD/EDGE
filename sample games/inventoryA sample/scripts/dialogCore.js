@@ -117,13 +117,18 @@ function createDialogCore() {
 
     hintTextWhenReady:
       Texto mostrado no canto inferior direito depois que o texto terminou.
+
+    speakerImageMissingTextOffsetX:
+      Offset aplicado no X do widget de texto quando a fala/pergunta nao tem
+      imagem de speaker. Use 0 para desativar.
   */
   const CONFIG = {
     enableTypewriter: true,
     allowSkipTypewriter: false,
     typewriterMsPerChar: 20,
     hintTextWhenTyping: "",
-    hintTextWhenReady: "➤"
+    hintTextWhenReady: "➤",
+    speakerImageMissingTextOffsetX: -100
   };
 
   const TEXT_WRAP_COLS = 70;
@@ -155,6 +160,8 @@ function createDialogCore() {
     waitInteractRelease: false,
     waitInteractReleaseStartedAt: 0,
     pendingOpenKey: "",
+    textMissingImageOffsetApplied: false,
+    textMissingImageOffsetX: 0,
     executedCommandKeys: {}
   };
 
@@ -1115,16 +1122,19 @@ function createDialogCore() {
 
     EDGE.setWidgetText(UI.name, speaker);
     EDGE.setWidgetVisible(UI.namePanel, speaker.length > 0);
-    refreshSpeakerImage(line);
+    const imagePath = getLineImagePath(line);
+    refreshSpeakerImage(imagePath);
     EDGE.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
     EDGE.setWidgetText(UI.hint, getHintText());
+    refreshDialogTextPosition(imagePath.length === 0);
 
     if (kind === "question" && typewriterDone()) refreshOptions(getQuestionOptions(line));
     else clearOptions();
   }
 
-  function refreshSpeakerImage(line) {
-    const imagePath = getLineImagePath(line);
+  function refreshSpeakerImage(imagePath) {
+    if (!widgetExists(UI.speakerImage)) return;
+
     const hasImage = imagePath.length > 0;
 
     if (!hasImage) {
@@ -1151,6 +1161,48 @@ function createDialogCore() {
     );
 
     return normalizeAssetPath(value);
+  }
+
+  function refreshDialogTextPosition(shouldApplyMissingImageOffset) {
+    if (!widgetExists(UI.text)) return;
+
+    const currentX = getWidgetPositionX(UI.text);
+    if (!Number.isFinite(currentX)) return;
+
+    const previousOffset = state.textMissingImageOffsetApplied
+      ? Number(state.textMissingImageOffsetX) || 0
+      : 0;
+    const baseX = currentX - previousOffset;
+    const nextOffset = shouldApplyMissingImageOffset
+      ? Number(CONFIG.speakerImageMissingTextOffsetX) || 0
+      : 0;
+
+    setWidgetValue(UI.text, "position x", baseX + nextOffset);
+    state.textMissingImageOffsetApplied = nextOffset !== 0;
+    state.textMissingImageOffsetX = nextOffset;
+  }
+
+  function getWidgetPositionX(ref) {
+    if (EDGE.getWidgetValue) {
+      const value = Number(EDGE.getWidgetValue(ref, "position x"));
+      if (Number.isFinite(value)) return value;
+    }
+
+    if (EDGE.getWidget) {
+      const widget = EDGE.getWidget(ref);
+      const value = Number(widget && widget.x);
+      if (Number.isFinite(value)) return value;
+    }
+
+    const rect = EDGE.getWidgetRect ? EDGE.getWidgetRect(ref) : null;
+    const rectX = Number(rect && rect.x);
+    return Number.isFinite(rectX) ? rectX : Number.NaN;
+  }
+
+  function widgetExists(ref) {
+    if (!ref) return false;
+    if (EDGE.getWidget) return !!EDGE.getWidget(ref);
+    return true;
   }
 
   function refreshOptions(options) {
@@ -1255,18 +1307,31 @@ function createDialogCore() {
   }
 
   function showInterface() {
+    restoreDialogTextPosition();
     if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
     EDGE.setWidgetVisible(UI.window, true);
     EDGE.setWidgetVisible(UI.namePanel, false);
-    EDGE.setWidgetVisible(UI.speakerImage, false);
+    if (widgetExists(UI.speakerImage)) EDGE.setWidgetVisible(UI.speakerImage, false);
   }
 
   function hideInterface() {
     clearOptions();
-    EDGE.setWidgetVisible(UI.speakerImage, false);
+    restoreDialogTextPosition();
+    if (widgetExists(UI.speakerImage)) EDGE.setWidgetVisible(UI.speakerImage, false);
     EDGE.setWidgetVisible(UI.namePanel, false);
     EDGE.setWidgetVisible(UI.window, false);
     if (EDGE.removeInterface) EDGE.removeInterface(INTERFACE);
+  }
+
+  function restoreDialogTextPosition() {
+    if (!widgetExists(UI.text)) return;
+    if (state.textMissingImageOffsetApplied) {
+      const currentX = getWidgetPositionX(UI.text);
+      const offset = Number(state.textMissingImageOffsetX) || 0;
+      if (Number.isFinite(currentX)) setWidgetValue(UI.text, "position x", currentX - offset);
+    }
+    state.textMissingImageOffsetApplied = false;
+    state.textMissingImageOffsetX = 0;
   }
 
   function setWidgetValue(ref, valueType, value) {
