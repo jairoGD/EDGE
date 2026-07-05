@@ -9,7 +9,6 @@
       "collapsedInterfaces": [
         "interface_rpg_inventory_action",
         "interface_rpg_hud",
-        "interface_rpg_dialog",
         "interface_rpg_inventory",
         "interface_rpg_shop_action",
         "interface_rpg_shop"
@@ -40,7 +39,10 @@
         "shop_slot_2",
         "shop_slot_3",
         "shop_slot_4",
-        "shop_slot_5"
+        "shop_slot_5",
+        "dialog_name_panel",
+        "dialog_options_panel",
+        "dialog_options_overlay"
       ]
     },
     "widgetTemplates": []
@@ -132,7 +134,7 @@
           "type": "panel",
           "parentId": null,
           "name": "Speaker Name Panel",
-          "x": -376,
+          "x": -379,
           "y": -136,
           "width": 236,
           "height": 48,
@@ -147,9 +149,9 @@
             1
           ],
           "margin": [
-            -376,
+            -379,
             -184,
-            140,
+            143,
             136
           ],
           "text": "",
@@ -264,7 +266,7 @@
           "type": "label",
           "parentId": "dialog_window",
           "name": "Dialog Text",
-          "x": 116,
+          "x": 114,
           "y": 18,
           "width": 626,
           "height": 79,
@@ -279,9 +281,9 @@
             0
           ],
           "margin": [
-            116,
+            114,
             18,
-            -742,
+            -740,
             -97
           ],
           "text": "",
@@ -1215,37 +1217,37 @@
           "panelScrollbarArrowBorderColor": "rgba(0, 0, 0, 0)"
         },
         {
-          "id": "widget-zmhvl7mr78cisc",
+          "id": "dialog_speaker_image",
           "type": "sprite",
-          "parentId": null,
-          "name": "Sprite 1",
-          "x": 318,
-          "y": 644.5,
+          "parentId": "dialog_window",
+          "name": "Speaker Image",
+          "x": 11,
+          "y": -12,
           "width": 94,
           "height": 89,
           "anchor": [
             0,
+            1,
             0,
-            0,
-            0
+            1
           ],
           "pivot": [
-            0.5,
-            0.5
+            0,
+            1
           ],
           "margin": [
-            271,
-            600,
-            -365,
-            -689
+            11,
+            -101,
+            -105,
+            12
           ],
           "text": "Sprite",
-          "visible": true,
+          "visible": false,
           "enabled": true,
-          "interactive": true,
-          "xray": false,
+          "interactive": false,
+          "xray": true,
           "lockChildrenSelection": false,
-          "logicName": "",
+          "logicName": "dialog_speaker_image",
           "scripts": [],
           "vars": [],
           "action": "",

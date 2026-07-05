@@ -87,13 +87,14 @@ function createDefaultDialogueData() {
 }
 
 function createTextCommand() {
-    return { type: 'text', speaker: '', text: '' };
+    return { type: 'text', speaker: '', image: '', text: '' };
 }
 
 function createChoiceCommand() {
     return {
         type: 'choice',
         speaker: '',
+        image: '',
         prompt: '',
         choices: [
             { label: 'Option 1', commands: [] },
@@ -140,6 +141,7 @@ function normalizeCommand(raw) {
         return {
             type: 'choice',
             speaker: String(raw.speaker || raw.name || ''),
+            image: String(raw.image || raw.texture || raw.portrait || ''),
             prompt: String(raw.prompt || ''),
             choices: choices.map((choice, index) => ({
                 label: String(choice && choice.label ? choice.label : `Option ${index + 1}`),
@@ -168,6 +170,7 @@ function normalizeCommand(raw) {
     return {
         type: 'text',
         speaker: String(raw.speaker || raw.name || ''),
+        image: String(raw.image || raw.texture || raw.portrait || ''),
         text: String(raw.text || '')
     };
 }
@@ -255,6 +258,68 @@ function createCommandIcon(type, title = '') {
     });
     icon.title = title || type;
     return icon;
+}
+
+function createTexturePickerField(value, onChange) {
+    const field = document.createElement('span');
+    Object.assign(field.style, {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        minWidth: '150px'
+    });
+
+    const input = applyInputStyle(document.createElement('input'));
+    input.value = value || '';
+    input.placeholder = 'Speaker image';
+    input.readOnly = true;
+    Object.assign(input.style, {
+        minWidth: '120px',
+        width: '150px',
+        color: VALUE_COLOR
+    });
+    field.appendChild(input);
+
+    const pickBtn = createSmallButton('...');
+    pickBtn.title = 'Select texture';
+    pickBtn.onclick = (event) => {
+        event.stopPropagation();
+        const windowRef = getWindowRef();
+        if (!windowRef || typeof windowRef.showPicker !== 'function') {
+            showToast('Texture picker is not available.', 'warning');
+            return;
+        }
+
+        const projectRoot = getProjectRootPath();
+        const texturesRoot = projectRoot ? `${projectRoot}/textures` : 'C:/';
+        const extensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.ktx2'];
+        windowRef.showPicker('Select Speaker Image', texturesRoot, (pickedPath) => {
+            if (!pickedPath) return;
+            const normalizedPickedPath = normalizePath(pickedPath);
+            if (projectRoot && !isPathInsideRoot(normalizedPickedPath, texturesRoot)) {
+                showToast('Select a texture inside the project textures folder.', 'warning');
+                return;
+            }
+            const lowerPath = normalizedPickedPath.toLowerCase();
+            if (!extensions.some((extension) => lowerPath.endsWith(extension))) {
+                showToast('Select a valid texture file.', 'warning');
+                return;
+            }
+
+            onChange(toProjectRelativePath(normalizedPickedPath));
+        }, extensions, { rootPath: texturesRoot });
+    };
+    field.appendChild(pickBtn);
+
+    const clearBtn = createSmallButton('×');
+    clearBtn.title = 'Clear speaker image';
+    clearBtn.onclick = (event) => {
+        event.stopPropagation();
+        onChange('');
+    };
+    field.appendChild(clearBtn);
+
+    return field;
 }
 
 function applyInputStyle(input) {
@@ -807,6 +872,12 @@ function renderDialogueEditorPanel(panel) {
             };
             row.appendChild(speaker);
 
+            row.appendChild(createTexturePickerField(command.image || '', (value) => {
+                command.image = value;
+                markDirty();
+                renderAll();
+            }));
+
             const separator = document.createElement('span');
             separator.textContent = ':';
             separator.style.color = MUTED_COLOR;
@@ -1017,6 +1088,12 @@ function renderDialogueEditorPanel(panel) {
             markDirty();
         };
         row.appendChild(speaker);
+
+        row.appendChild(createTexturePickerField(command.image || '', (value) => {
+            command.image = value;
+            markDirty();
+            renderAll();
+        }));
 
         const separator = document.createElement('span');
         separator.textContent = ':';

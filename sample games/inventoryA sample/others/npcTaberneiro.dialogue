@@ -10,11 +10,13 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "textures/barman.png",
                     "text": "Bem-vindo. Este dialogo veio de um arquivo .dialogue criado pelo Dialogue Editor."
                 },
                 {
                     "type": "choice",
                     "speaker": "",
+                    "image": "textures/barman.png",
                     "prompt": "O que voce quer fazer?",
                     "choices": [
                         {
@@ -63,11 +65,13 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "obrigado"
                 },
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "volte sempre"
                 }
             ]
@@ -79,6 +83,7 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "Ja volto com seu pedido."
                 },
                 {
@@ -89,6 +94,7 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "Aqui esta. Essa fala veio depois de uma Call Function."
                 },
                 {
@@ -109,11 +115,13 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "Dizem que agora os dialogos podem virar assets reutilizaveis da engine."
                 },
                 {
                     "type": "choice",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "prompt": "Quer continuar?",
                     "choices": [
                         {
@@ -145,6 +153,7 @@
                 {
                     "type": "choice",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "prompt": "Mais alguma coisa?",
                     "choices": [
                         {
@@ -185,6 +194,7 @@
                 {
                     "type": "text",
                     "speaker": "Taberneiro",
+                    "image": "",
                     "text": "Tudo bem. Interaja comigo de novo quando quiser testar outro fluxo."
                 }
             ]

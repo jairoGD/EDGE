@@ -73,6 +73,7 @@ function createDialogCore() {
     window: "dialog_window",
     namePanel: "dialog_name_panel",
     name: "dialog_name",
+    speakerImage: "dialog_speaker_image",
     text: "dialog_text",
     hint: "dialog_hint",
     close: "dialog_close_btn",
@@ -734,7 +735,9 @@ function createDialogCore() {
     return [
       "text",
       String(command.speaker || ""),
-      String(command.text || "")
+      String(command.text || ""),
+      null,
+      command
     ];
   }
 
@@ -982,6 +985,7 @@ function createDialogCore() {
         return {
           type: "choice",
           speaker: String(command.speaker || command.name || ""),
+          image: normalizeAssetPath(command.image || command.texture || command.portrait || ""),
           prompt: String(command.prompt || ""),
           choices: Array.isArray(command.choices) ? command.choices.map((choice, index) => ({
             label: String(choice && choice.label ? choice.label : `Option ${index + 1}`),
@@ -1005,6 +1009,7 @@ function createDialogCore() {
       return {
         type: "text",
         speaker: String(command.speaker || command.name || ""),
+        image: normalizeAssetPath(command.image || command.texture || command.portrait || ""),
         text: String(command.text || "")
       };
     });
@@ -1110,11 +1115,42 @@ function createDialogCore() {
 
     EDGE.setWidgetText(UI.name, speaker);
     EDGE.setWidgetVisible(UI.namePanel, speaker.length > 0);
+    refreshSpeakerImage(line);
     EDGE.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
     EDGE.setWidgetText(UI.hint, getHintText());
 
     if (kind === "question" && typewriterDone()) refreshOptions(getQuestionOptions(line));
     else clearOptions();
+  }
+
+  function refreshSpeakerImage(line) {
+    const imagePath = getLineImagePath(line);
+    const hasImage = imagePath.length > 0;
+
+    if (!hasImage) {
+      EDGE.setWidgetVisible(UI.speakerImage, false);
+      return;
+    }
+
+    if (EDGE.setSpriteWidgetTexture) {
+      EDGE.setSpriteWidgetTexture(UI.speakerImage, imagePath);
+    }
+    EDGE.setWidgetVisible(UI.speakerImage, true);
+  }
+
+  function getLineImagePath(line) {
+    if (!Array.isArray(line)) return "";
+
+    const meta = line[4];
+    const direct = line[5];
+    const value = (
+      direct
+      || (typeof meta === "string" ? meta : "")
+      || (meta && (meta.image || meta.texture || meta.portrait))
+      || ""
+    );
+
+    return normalizeAssetPath(value);
   }
 
   function refreshOptions(options) {
@@ -1222,10 +1258,12 @@ function createDialogCore() {
     if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
     EDGE.setWidgetVisible(UI.window, true);
     EDGE.setWidgetVisible(UI.namePanel, false);
+    EDGE.setWidgetVisible(UI.speakerImage, false);
   }
 
   function hideInterface() {
     clearOptions();
+    EDGE.setWidgetVisible(UI.speakerImage, false);
     EDGE.setWidgetVisible(UI.namePanel, false);
     EDGE.setWidgetVisible(UI.window, false);
     if (EDGE.removeInterface) EDGE.removeInterface(INTERFACE);

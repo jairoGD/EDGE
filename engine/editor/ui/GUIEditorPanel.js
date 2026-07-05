@@ -2390,8 +2390,9 @@ class GUIEditorPanelController {
                 layer.style.outlineOffset = '-2px';
             }
 
+            const showHiddenForEditing = guiInterface.id === this.editor.selectedInterfaceId;
             const widgets = this.editor.getWidgets(guiInterface.id)
-                .filter((widget) => !widget.parentId && widget.visible);
+                .filter((widget) => !widget.parentId && (widget.visible || showHiddenForEditing));
             widgets.forEach((widget) => {
                 layer.appendChild(this.renderWidgetElement(guiInterface.id, widget));
             });
@@ -5397,7 +5398,8 @@ class GUIEditorPanelController {
         };
         const siblingZIndex = this.getWidgetSiblingZIndex(interfaceId, widget);
         const allChildren = this.editor.getWidgetChildren(interfaceId, widget.id);
-        const visibleChildren = allChildren.filter((child) => child.visible);
+        const showHiddenForEditing = interfaceId === this.editor.selectedInterfaceId;
+        const visibleChildren = allChildren.filter((child) => child.visible || showHiddenForEditing);
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${safeRect.x}px`,
@@ -5405,9 +5407,9 @@ class GUIEditorPanelController {
             width: `${safeRect.width}px`,
             height: `${safeRect.height}px`,
             boxSizing: 'border-box',
-            pointerEvents: widget.xray ? 'none' : 'auto',
+            pointerEvents: 'auto',
             overflow: 'visible',
-            zIndex: String(siblingZIndex)
+            zIndex: String(widget.visible ? siblingZIndex : 0)
         });
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
@@ -5421,7 +5423,7 @@ class GUIEditorPanelController {
                 inset: '0',
                 boxSizing: 'border-box',
                 overflow: 'hidden',
-                pointerEvents: widget.xray ? 'none' : 'auto',
+                pointerEvents: 'auto',
                 zIndex: '1',
                 borderRadius: `${Math.max(0, Number(widget.radius) || 0)}px`
             });
@@ -5439,7 +5441,7 @@ class GUIEditorPanelController {
                 bottom: '0',
                 boxSizing: 'border-box',
                 overflow: 'visible',
-                pointerEvents: widget.xray ? 'none' : 'auto',
+                pointerEvents: 'auto',
                 zIndex: '1'
             });
             const scrollContent = createElement('div', {
@@ -5449,14 +5451,14 @@ class GUIEditorPanelController {
                 minWidth: '100%',
                 minHeight: '100%',
                 overflow: 'visible',
-                pointerEvents: widget.xray ? 'none' : 'auto'
+                pointerEvents: 'auto'
             });
             const scrollRoot = createElement('div', {
                 position: 'absolute',
                 zIndex: '4',
                 display: 'none',
                 boxSizing: 'border-box',
-                pointerEvents: widget.xray ? 'none' : 'auto'
+                pointerEvents: 'auto'
             });
             const scrollButtonStart = createElement('div', {
                 boxSizing: 'border-box'
@@ -5569,7 +5571,13 @@ class GUIEditorPanelController {
             childRenderContainer = scrollContent;
         }
 
-        wrapper.style.opacity = String(widget.opacity);
+        wrapper.style.opacity = widget.visible
+            ? String(widget.opacity)
+            : String(Math.max(0.35, (Number(widget.opacity) || 1) * 0.45));
+        if (!widget.visible) {
+            wrapper.style.outline = '1px dashed rgba(255, 255, 255, 0.38)';
+            wrapper.title = `${widget.name || widget.id} (hidden in runtime)`;
+        }
         if (!widget.enabled && widget.type !== 'sprite') wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
         const managedByParentLayout = this.isWidgetManagedByManagedParent(interfaceId, widget);
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
@@ -12561,9 +12569,3 @@ window.uiOpenProjectGUIEditor = async function () {
         if (controller) await controller.loadCurrentProject();
     }
 };
-
-
-
-
-
-
