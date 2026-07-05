@@ -45,10 +45,22 @@ function createShopCore() {
   // Configuracao geral
   // ---------------------------------------------------------------------------
 
-  const INTERFACE = "interface_rpg_shop";
-  const ACTION_INTERFACE = "interface_rpg_shop_action";
-  const VISIBLE_SLOTS = 6; // Quantidade de slots-template dentro do Virtual Grid.
-  const COIN = "◒";
+  const CONFIG = {
+    // Interface created in the GUI Editor.
+    interface: "interface_rpg_shop",
+
+    // Action popup interface created in the GUI Editor.
+    actionInterface: "interface_rpg_shop_action",
+
+    // Number of slot templates inside the Virtual Grid.
+    visibleSlots: 6,
+
+    // Text/icon shown before gold and item prices.
+    coinIcon: "◒",
+
+    // Text/icon shown before the amount owned by the player in each shop slot.
+    ownedItemIcon: "👜"
+  };
 
   const UI = {
     root: "shop_root",
@@ -63,6 +75,7 @@ function createShopCore() {
     slotPrefix: "shop_slot_",
     iconPrefix: "shop_slot_icon_",
     namePrefix: "shop_slot_name_",
+    ownedPrefix: "shop_slot_owned_",
     pricePrefix: "shop_slot_price_",
     actionRoot: "shop_action_root",
     actionIcon: "shop_action_icon",
@@ -110,7 +123,7 @@ function createShopCore() {
     target: null,
     gridItemCount: -1,
     gridStartIndex: -1,
-    gridSlotCount: VISIBLE_SLOTS,
+    gridSlotCount: CONFIG.visibleSlots,
     mouseHoverLocked: true,
     mouseLockPoint: null,
     waitActionRelease: false
@@ -265,7 +278,7 @@ function createShopCore() {
     state.openedAt = nowMs();
     state.gridItemCount = -1;
     state.gridStartIndex = -1;
-    state.gridSlotCount = VISIBLE_SLOTS;
+    state.gridSlotCount = CONFIG.visibleSlots;
     lockMouseHoverUntilMoved();
     showInterface();
     refresh();
@@ -284,7 +297,7 @@ function createShopCore() {
     state.actionOpen = true;
     state.actionIndex = 0;
     state.actionQty = 1;
-    if (EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
+    if (EDGE.addInterface) EDGE.addInterface(CONFIG.actionInterface);
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, true);
     refresh();
     return true;
@@ -295,7 +308,7 @@ function createShopCore() {
     state.actionIndex = 0;
     state.actionQty = 1;
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, false);
-    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    if (EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
     refresh();
   }
 
@@ -451,8 +464,8 @@ function createShopCore() {
   // ---------------------------------------------------------------------------
 
   function showInterface() {
-    if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
-    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    if (EDGE.addInterface) EDGE.addInterface(CONFIG.interface);
+    if (EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
     EDGE.setWidgetVisible(UI.root, true);
     setShopListInteractive(true);
     EDGE.clearGuiFocus && EDGE.clearGuiFocus();
@@ -466,8 +479,8 @@ function createShopCore() {
       EDGE.setWidgetVisible(UI.root, false);
     }
     if (EDGE.removeInterface) {
-      EDGE.removeInterface(ACTION_INTERFACE);
-      EDGE.removeInterface(INTERFACE);
+      EDGE.removeInterface(CONFIG.actionInterface);
+      EDGE.removeInterface(CONFIG.interface);
     }
   }
 
@@ -477,7 +490,7 @@ function createShopCore() {
     state.scrollIndex = clampScrollIndex(state.scrollIndex);
 
     EDGE.setWidgetText(UI.title, state.mode === "sell" ? "Sell Item" : "Buy Item");
-    EDGE.setWidgetText(UI.gold, `${COIN} ${getGold()}`);
+    EDGE.setWidgetText(UI.gold, `${CONFIG.coinIcon} ${getGold()}`);
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.modalBlocker, !!state.actionOpen);
     setShopListInteractive(!state.actionOpen);
     refreshVirtualGrid(false);
@@ -510,7 +523,7 @@ function createShopCore() {
       applied = EDGE.setGridLayoutSettings(UI.listGrid, {
         itemCount,
         startIndex,
-        slotCount: VISIBLE_SLOTS,
+        slotCount: CONFIG.visibleSlots,
         scrollStep: 1,
         wheelStep: 1
       });
@@ -519,12 +532,12 @@ function createShopCore() {
     if (applied !== false) {
       state.gridItemCount = itemCount;
       state.gridStartIndex = startIndex;
-      state.gridSlotCount = VISIBLE_SLOTS;
+      state.gridSlotCount = CONFIG.visibleSlots;
     }
   }
 
   function refreshSlots() {
-    for (let i = 0; i < VISIBLE_SLOTS; i += 1) {
+    for (let i = 0; i < CONFIG.visibleSlots; i += 1) {
       const itemIndex = state.scrollIndex + i;
       const item = state.items[itemIndex] || null;
       const selected = itemIndex === state.selectedIndex;
@@ -537,7 +550,8 @@ function createShopCore() {
       EDGE.setWidgetVisible(UI.iconPrefix + i, !!item);
       EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.iconPrefix + i, { texture: item ? item.icon : "" });
       EDGE.setWidgetText(UI.namePrefix + i, item ? item.name : "");
-      EDGE.setWidgetText(UI.pricePrefix + i, item ? `${COIN} ${state.mode === "sell" ? getSellPrice(item) : getBuyPrice(item)}` : "");
+      EDGE.setWidgetText(UI.ownedPrefix + i, item ? formatOwnedAmount(item) : "");
+      EDGE.setWidgetText(UI.pricePrefix + i, item ? `${CONFIG.coinIcon} ${state.mode === "sell" ? getSellPrice(item) : getBuyPrice(item)}` : "");
     }
   }
 
@@ -547,7 +561,7 @@ function createShopCore() {
       state.active
       && !state.actionOpen
       && visibleIndex >= 0
-      && visibleIndex < VISIBLE_SLOTS
+      && visibleIndex < CONFIG.visibleSlots
       && state.selectedIndex >= 0
       && state.selectedIndex < state.items.length
     );
@@ -615,8 +629,8 @@ function createShopCore() {
   function refreshActionMenu() {
     const item = getSelectedItem();
     const visible = !!(state.actionOpen && item);
-    if (visible && EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
-    if (!visible && EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    if (visible && EDGE.addInterface) EDGE.addInterface(CONFIG.actionInterface);
+    if (!visible && EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
     if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, visible);
     if (!visible) return;
 
@@ -859,6 +873,11 @@ function createShopCore() {
     ), 0);
   }
 
+  function formatOwnedAmount(item) {
+    const icon = String(CONFIG.ownedItemIcon || "");
+    return `${icon}${countInventoryItem(item && item.id)}`;
+  }
+
   function clampSelection(keepVisible = true) {
     state.selectedIndex = Math.max(0, Math.min(Math.max(0, state.items.length - 1), Math.floor(Number(state.selectedIndex) || 0)));
     if (keepVisible) ensureSelectionVisible();
@@ -875,7 +894,7 @@ function createShopCore() {
     if (
       scrollChanged
       && state.items.length > 0
-      && (state.selectedIndex < state.scrollIndex || state.selectedIndex >= state.scrollIndex + VISIBLE_SLOTS)
+      && (state.selectedIndex < state.scrollIndex || state.selectedIndex >= state.scrollIndex + CONFIG.visibleSlots)
     ) {
       state.selectedIndex = Math.min(state.items.length - 1, state.scrollIndex);
     }
@@ -883,14 +902,14 @@ function createShopCore() {
 
   function ensureSelectionVisible() {
     if (state.selectedIndex < state.scrollIndex) state.scrollIndex = state.selectedIndex;
-    if (state.selectedIndex >= state.scrollIndex + VISIBLE_SLOTS) {
-      state.scrollIndex = state.selectedIndex - VISIBLE_SLOTS + 1;
+    if (state.selectedIndex >= state.scrollIndex + CONFIG.visibleSlots) {
+      state.scrollIndex = state.selectedIndex - CONFIG.visibleSlots + 1;
     }
     state.scrollIndex = clampScrollIndex(state.scrollIndex);
   }
 
   function clampScrollIndex(index) {
-    return Math.max(0, Math.min(Math.max(0, state.items.length - VISIBLE_SLOTS), Math.floor(Number(index) || 0)));
+    return Math.max(0, Math.min(Math.max(0, state.items.length - CONFIG.visibleSlots), Math.floor(Number(index) || 0)));
   }
 
   function readObjectVar(target, name, fallback = null) {
@@ -993,6 +1012,7 @@ function createShopCore() {
     onGUIClick,
     buyItem,
     sellItem,
+    CONFIG,
     data: state,
     state
   };

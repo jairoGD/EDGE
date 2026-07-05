@@ -1125,6 +1125,19 @@ class GUIEditorPanelController {
         return widget || null;
     }
 
+    isWidgetEffectivelyVisible(interfaceId, widget) {
+        let current = widget || null;
+        const visited = new Set();
+        while (current) {
+            if (visited.has(current.id)) break;
+            visited.add(current.id);
+            if (current.visible === false) return false;
+            if (!current.parentId) break;
+            current = this.editor.getWidgetById(interfaceId, current.parentId) || null;
+        }
+        return true;
+    }
+
     resolveSelectableWidget(interfaceId, widgetOrId) {
         const widget = typeof widgetOrId === 'string'
             ? this.editor.getWidgetById(interfaceId, widgetOrId)
@@ -2139,6 +2152,8 @@ class GUIEditorPanelController {
         }, meta));
         item.appendChild(textBlock);
 
+        item.appendChild(this.createOutlinerWidgetVisibilityToggle(interfaceId, widget));
+
         const groupLockButton = this.createOutlinerChildrenSelectionLockButton(interfaceId, widget, hasChildren);
         if (groupLockButton) {
             item.appendChild(groupLockButton);
@@ -2152,6 +2167,47 @@ class GUIEditorPanelController {
             });
         }
         return container;
+    }
+
+    createOutlinerWidgetVisibilityToggle(interfaceId, widget) {
+        const visible = widget.visible !== false;
+        const color = visible ? '#81d69c' : '#72819b';
+        const button = createElement('button', {
+            width: '22px',
+            minWidth: '22px',
+            height: '22px',
+            border: 'none',
+            borderRadius: '4px',
+            background: 'transparent',
+            cursor: 'pointer',
+            padding: '0',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: '0'
+        });
+        button.type = 'button';
+        button.title = visible ? 'Hide widget' : 'Show widget';
+        const icon = createMaskedIcon(
+            visible ? INTERFACE_SHOW_ICON_PATH : INTERFACE_HIDE_ICON_PATH,
+            { size: 13, color }
+        );
+        icon.style.opacity = visible ? '1' : '0.72';
+        icon.style.pointerEvents = 'none';
+        button.appendChild(icon);
+        button.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        });
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const updated = this.recordEditorMutation('GUI: Toggle Widget Visibility', () => (
+                this.editor.updateWidget(interfaceId, widget.id, { visible: !visible })
+            ));
+            if (updated) this.renderAll();
+        });
+        return button;
     }
 
     normalizeOutlinerSearchQuery(value) {
@@ -2390,9 +2446,8 @@ class GUIEditorPanelController {
                 layer.style.outlineOffset = '-2px';
             }
 
-            const showHiddenForEditing = guiInterface.id === this.editor.selectedInterfaceId;
             const widgets = this.editor.getWidgets(guiInterface.id)
-                .filter((widget) => !widget.parentId && (widget.visible || showHiddenForEditing));
+                .filter((widget) => !widget.parentId && widget.visible);
             widgets.forEach((widget) => {
                 layer.appendChild(this.renderWidgetElement(guiInterface.id, widget));
             });
@@ -5398,8 +5453,8 @@ class GUIEditorPanelController {
         };
         const siblingZIndex = this.getWidgetSiblingZIndex(interfaceId, widget);
         const allChildren = this.editor.getWidgetChildren(interfaceId, widget.id);
-        const showHiddenForEditing = interfaceId === this.editor.selectedInterfaceId;
-        const visibleChildren = allChildren.filter((child) => child.visible || showHiddenForEditing);
+        const visibleChildren = allChildren.filter((child) => child.visible);
+        const effectivelyVisible = this.isWidgetEffectivelyVisible(interfaceId, widget);
         const wrapper = createElement('div', {
             position: 'absolute',
             left: `${safeRect.x}px`,
@@ -5407,9 +5462,9 @@ class GUIEditorPanelController {
             width: `${safeRect.width}px`,
             height: `${safeRect.height}px`,
             boxSizing: 'border-box',
-            pointerEvents: 'auto',
+            pointerEvents: effectivelyVisible ? 'auto' : 'none',
             overflow: 'visible',
-            zIndex: String(widget.visible ? siblingZIndex : 0)
+            zIndex: String(siblingZIndex)
         });
         wrapper.dataset.interfaceId = interfaceId;
         wrapper.dataset.widgetId = widget.id;
@@ -5571,13 +5626,7 @@ class GUIEditorPanelController {
             childRenderContainer = scrollContent;
         }
 
-        wrapper.style.opacity = widget.visible
-            ? String(widget.opacity)
-            : String(Math.max(0.35, (Number(widget.opacity) || 1) * 0.45));
-        if (!widget.visible) {
-            wrapper.style.outline = '1px dashed rgba(255, 255, 255, 0.38)';
-            wrapper.title = `${widget.name || widget.id} (hidden in runtime)`;
-        }
+        wrapper.style.opacity = String(widget.opacity);
         if (!widget.enabled && widget.type !== 'sprite') wrapper.style.filter = 'grayscale(0.35) brightness(0.85)';
         const managedByParentLayout = this.isWidgetManagedByManagedParent(interfaceId, widget);
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;

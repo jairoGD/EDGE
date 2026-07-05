@@ -337,6 +337,30 @@ function createInventoryCore() {
     // Este bloqueio impede duplo acionamento.
     const consumeGUIActionInput = () => blockActionInputFromGUI();
 
+    if (state.actionMenuOpen) {
+      if (logicName === UI.actionUse) {
+        consumeGUIActionInput();
+        confirmActionMenu(0);
+        return true;
+      }
+
+      if (logicName === UI.actionDrop) {
+        consumeGUIActionInput();
+        confirmActionMenu(1);
+        return true;
+      }
+
+      if (logicName === UI.actionCancel) {
+        consumeGUIActionInput();
+        playTemplateSE("confirmSE");
+        closeActionMenu();
+        return true;
+      }
+
+      // Menu de acao aberto = modal. O painel do inventario ao fundo nao responde.
+      return true;
+    }
+
     if (logicName === UI.close) {
       consumeGUIActionInput();
       playTemplateSE("confirmSE");
