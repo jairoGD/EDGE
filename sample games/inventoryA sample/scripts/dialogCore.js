@@ -1103,12 +1103,13 @@ function createDialogCore() {
     if (!line) return;
 
     const kind = getLineKind(line);
-    const speaker = String(line[1] || "");
+    const speaker = String(line[1] || "").trim();
     const text = kind === "question"
       ? String((Array.isArray(line[2]) && line[2][0]) || "")
       : String(line[2] || "");
 
     EDGE.setWidgetText(UI.name, speaker);
+    EDGE.setWidgetVisible(UI.namePanel, speaker.length > 0);
     EDGE.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
     EDGE.setWidgetText(UI.hint, getHintText());
 
@@ -1220,7 +1221,7 @@ function createDialogCore() {
   function showInterface() {
     if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
     EDGE.setWidgetVisible(UI.window, true);
-    EDGE.setWidgetVisible(UI.namePanel, true);
+    EDGE.setWidgetVisible(UI.namePanel, false);
   }
 
   function hideInterface() {

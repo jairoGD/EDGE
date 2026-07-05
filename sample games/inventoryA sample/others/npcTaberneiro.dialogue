@@ -14,7 +14,7 @@
                 },
                 {
                     "type": "choice",
-                    "speaker": "Taberneiro",
+                    "speaker": "",
                     "prompt": "O que voce quer fazer?",
                     "choices": [
                         {
