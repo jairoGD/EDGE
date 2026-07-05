@@ -565,7 +565,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/testNPC.logic",
+          "path": "/logics/NPC.logic",
           "enabled": true,
           "state": {}
         }
@@ -1596,7 +1596,7 @@
       },
       "scripts": [
         {
-          "path": "/logics/Shop.logic",
+          "path": "/logics/NPC.logic",
           "enabled": true,
           "state": {}
         }

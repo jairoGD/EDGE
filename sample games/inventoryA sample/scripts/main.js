@@ -26,7 +26,22 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     setGameplayLockFlag: true,
 
     // Quando true, outros scripts podem consultar data.interfaceOpen.
-    setInterfaceOpenFlag: true
+    setInterfaceOpenFlag: true,
+
+    // Sound messages. Any object can receive these messages and play audio.
+    selectSE: "selectSE",
+    confirmSE: "confirmSE",
+    getItemSE: "getItemSE",
+    buyItemSE: "buyItemSE",
+    sellItemSE: "sellItemSE",
+    openInventorySE: "openInventorySE",
+    dropItemSE: "dropItemSE",
+    dialogSE: "dialogSE",
+    dialogAdvanceSE: "dialogAdvanceSE",
+    openShopSE: "openShopSE",
+    closeShopSE: "closeShopSE",
+    setHotKeyMoveSE: "setHotKeyMoveSE",
+    setHotKeySE: "setHotKeySE"
   };
 
   const STATES = {
@@ -331,6 +346,70 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return RPG_ROOT.Shop || null;
   }
 
+  function playSelectSE() {
+    return playSE("selectSE");
+  }
+
+  function playConfirmSE() {
+    return playSE("confirmSE");
+  }
+
+  function playGetItemSE() {
+    return playSE("getItemSE");
+  }
+
+  function playBuyItemSE() {
+    return playSE("buyItemSE");
+  }
+
+  function playSellItemSE() {
+    return playSE("sellItemSE");
+  }
+
+  function playOpenInventorySE() {
+    return playSE("openInventorySE");
+  }
+
+  function playDropItemSE() {
+    return playSE("dropItemSE");
+  }
+
+  function playDialogSE() {
+    return playSE("dialogSE");
+  }
+
+  function playDialogAdvanceSE() {
+    return playSE("dialogAdvanceSE");
+  }
+
+  function playOpenShopSE() {
+    return playSE("openShopSE");
+  }
+
+  function playCloseShopSE() {
+    return playSE("closeShopSE");
+  }
+
+  function playSetHotKeyMoveSE() {
+    return playSE("setHotKeyMoveSE");
+  }
+
+  function playSetHotKeySE() {
+    return playSE("setHotKeySE");
+  }
+
+  function playSE(configKey, content = null) {
+    return sendSoundMessage(CONFIG[configKey], content);
+  }
+
+  function sendSoundMessage(messageName, content = null) {
+    const safeMessage = String(messageName || "").trim();
+    if (!safeMessage) return false;
+    if (!EDGE || !EDGE.System || typeof EDGE.System.sendMessage !== "function") return false;
+    EDGE.System.sendMessage(safeMessage, undefined, content);
+    return true;
+  }
+
   function setGameplayLocks(interfaceOpen) {
     const locked = !!interfaceOpen;
 
@@ -417,6 +496,22 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     closeInventory,
     openShop,
     closeShop,
+
+    playSE,
+    playSelectSE,
+    playConfirmSE,
+    playGetItemSE,
+    playBuyItemSE,
+    playSellItemSE,
+    playOpenInventorySE,
+    playDropItemSE,
+    playDialogSE,
+    playDialogAdvanceSE,
+    playOpenShopSE,
+    playCloseShopSE,
+    playSetHotKeyMoveSE,
+    playSetHotKeySE,
+    sendSoundMessage,
 
     canOpenInterface,
     isGameplayMode

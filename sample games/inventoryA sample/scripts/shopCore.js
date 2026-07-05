@@ -164,6 +164,7 @@ function createShopCore() {
     state.actionOpen = false;
     hideInterface();
     setMainState("GAMEPLAY");
+    playTemplateSE("closeShopSE");
     return true;
   }
 
@@ -209,6 +210,7 @@ function createShopCore() {
     if (state.actionOpen) {
       if (logicName === UI.actionConfirm) {
         state.actionIndex = 0;
+        playTemplateSE("confirmSE");
         confirmAction();
         consumeActionInput();
         return true;
@@ -216,6 +218,7 @@ function createShopCore() {
 
       if (logicName === UI.actionCancel) {
         state.actionIndex = 1;
+        playTemplateSE("confirmSE");
         confirmAction();
         consumeActionInput();
         return true;
@@ -226,6 +229,7 @@ function createShopCore() {
     }
 
     if (logicName === UI.close) {
+      playTemplateSE("confirmSE");
       close();
       consumeActionInput();
       return true;
@@ -240,6 +244,7 @@ function createShopCore() {
           : state.scrollIndex + visibleIndex;
         if (itemIndex >= 0 && itemIndex < state.items.length) {
           state.selectedIndex = itemIndex;
+          playTemplateSE("confirmSE");
           openActionMenu();
         }
         consumeActionInput();
@@ -265,6 +270,7 @@ function createShopCore() {
     showInterface();
     refresh();
     setMainState("SHOP");
+    playTemplateSE("openShopSE");
     return true;
   }
 
@@ -320,6 +326,7 @@ function createShopCore() {
     }
 
     if (!isActionInputBlocked() && pressedAction(INPUT_ACTIONS.ACTION)) {
+      playTemplateSE("confirmSE");
       confirmAction();
     }
   }
@@ -373,6 +380,7 @@ function createShopCore() {
     }
 
     console.log(`[RPG Shop] Comprou ${item.name} x${bought}. Antes: ${beforeCount}, depois: ${countInventoryItem(item.id)}.`);
+    playTemplateSE("buyItemSE", { item: cloneItem(item), amount: bought });
     return true;
   }
 
@@ -402,6 +410,7 @@ function createShopCore() {
     data.gold = Math.max(0, (Number(data.gold) || 0) + qty * price);
     clampSelection(true);
     console.log(`[RPG Shop] Vendeu ${item.name} x${qty}.`);
+    playTemplateSE("sellItemSE", { item: cloneItem(item), amount: qty });
     return true;
   }
 
@@ -958,6 +967,12 @@ function createShopCore() {
   function setMainState(stateName) {
     const main = RPG_ROOT.Main || null;
     if (main && typeof main.setState === "function") main.setState(stateName);
+  }
+
+  function playTemplateSE(configKey, content = null) {
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.playSE === "function") return main.playSE(configKey, content);
+    return false;
   }
 
   function nowMs() {

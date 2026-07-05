@@ -191,6 +191,7 @@ function createDialogCore() {
 
     showInterface();
     refresh();
+    playTemplateSE("dialogSE");
     return true;
   }
 
@@ -225,6 +226,7 @@ function createDialogCore() {
 
     showInterface();
     refresh();
+    playTemplateSE("dialogSE");
     return true;
   }
 
@@ -426,6 +428,7 @@ function createDialogCore() {
     }
 
     if (isKeyboardConfirmPressed()) {
+      playTemplateSE("dialogAdvanceSE");
       advanceCurrentTextLine(line);
     }
   }
@@ -436,11 +439,13 @@ function createDialogCore() {
     const logicName = getGUIEventName(guiEvent);
 
     if (logicName === UI.close) {
+      playTemplateSE("confirmSE");
       close();
       return true;
     }
 
     if (logicName === UI.window || logicName === UI.text || logicName === UI.hint) {
+      playTemplateSE("dialogAdvanceSE");
       advanceFromPointer();
       return true;
     }
@@ -458,7 +463,10 @@ function createDialogCore() {
       return true;
     }
 
+    const changed = index !== state.selectedOption;
     state.selectedOption = index;
+    if (changed) playSelectSE();
+    playTemplateSE("confirmSE");
     refreshOptions(getQuestionOptions(line));
     chooseOption(index);
     return true;
@@ -496,17 +504,22 @@ function createDialogCore() {
 
     updateSelectionFromKeyboard(options.length);
 
-    if (isKeyboardConfirmPressed()) chooseOption(state.selectedOption);
+    if (isKeyboardConfirmPressed()) {
+      playTemplateSE("confirmSE");
+      chooseOption(state.selectedOption);
+    }
   }
 
   function updateSelectionFromKeyboard(optionCount) {
     if (pressedAction(INPUT_ACTIONS.UP)) {
       state.selectedOption = wrapIndex(state.selectedOption - 1, optionCount);
+      playSelectSE();
       refreshOptions(getQuestionOptions(getCurrentLine()));
     }
 
     if (pressedAction(INPUT_ACTIONS.DOWN)) {
       state.selectedOption = wrapIndex(state.selectedOption + 1, optionCount);
+      playSelectSE();
       refreshOptions(getQuestionOptions(getCurrentLine()));
     }
   }
@@ -1072,6 +1085,16 @@ function createDialogCore() {
     main.setState(stateName);
   }
 
+  function playSelectSE() {
+    playTemplateSE("selectSE");
+  }
+
+  function playTemplateSE(configKey, content = null) {
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.playSE === "function") return main.playSE(configKey, content);
+    return false;
+  }
+
   function blockOpenUntilInteractReleased() {
     state.waitInteractRelease = isInteractDown();
     state.waitInteractReleaseStartedAt = state.waitInteractRelease ? nowMs() : 0;
@@ -1465,6 +1488,7 @@ function createDialogCore() {
       if (hoveredOption < 0 || hoveredOption === state.selectedOption) return;
 
       state.selectedOption = hoveredOption;
+      playSelectSE();
       refreshOptions(options);
     };
 

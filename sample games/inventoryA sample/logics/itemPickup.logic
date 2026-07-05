@@ -1,8 +1,31 @@
 {
+    "globalState": {
+        "id": "__global_main__",
+        "name": "Main",
+        "color": "#1f7a3f",
+        "nodes": [
+            {
+                "id": "node_xnfnbo1jh",
+                "type": "EDGE-start",
+                "x": 50,
+                "y": 50,
+                "data": {}
+            },
+            {
+                "id": "node_okz6d3ux8",
+                "type": "EDGE-update",
+                "x": 50,
+                "y": 150,
+                "data": {}
+            }
+        ],
+        "links": [],
+        "comment": ""
+    },
     "states": [
         {
             "id": "state_pickup_main",
-            "name": "Main",
+            "name": "Idle",
             "color": "#1f5f8b",
             "nodes": [
                 {
@@ -458,8 +481,8 @@
     "activeStateId": "state_pickup_main",
     "startupStateId": "state_pickup_main",
     "transform": {
-        "x": 78.1284188526916,
-        "y": -952.6959787135074,
-        "zoom": 1.328670750000015
+        "x": 389.93838162684165,
+        "y": -55.06554129743077,
+        "zoom": 0.3622193775004163
     }
 }

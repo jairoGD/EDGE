@@ -11,7 +11,8 @@
         "interface_rpg_hud",
         "interface_rpg_inventory",
         "interface_rpg_shop_action",
-        "interface_rpg_shop"
+        "interface_rpg_shop",
+        "interface_rpg_dialog"
       ],
       "collapsedWidgets": [
         "inventory_info_panel",
@@ -52,7 +53,7 @@
       "id": "interface_rpg_dialog",
       "name": "RPG Dialog",
       "layer": 1,
-      "visible": true,
+      "visible": false,
       "interactive": true,
       "widgets": [
         {
@@ -8326,7 +8327,7 @@
       "id": "interface_rpg_hud",
       "name": "RPG HUD",
       "layer": 4,
-      "visible": false,
+      "visible": true,
       "interactive": true,
       "widgets": [
         {
@@ -9436,6 +9437,69 @@
           "textShadowX": 0,
           "textShadowY": 1,
           "textShadowBlur": 2,
+          "textStrokeColor": "rgba(0, 0, 0, 0)",
+          "textStrokeWidth": 0,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1,
+          "opacity": 1,
+          "colorTextureLayers": {}
+        },
+        {
+          "id": "widget-1xve8xmr7iom7d",
+          "type": "label",
+          "parentId": null,
+          "name": "Label 4",
+          "x": 1024.5,
+          "y": -71.5,
+          "width": 177,
+          "height": 55,
+          "anchor": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "margin": [
+            936,
+            -99,
+            -1113,
+            44
+          ],
+          "text": "SE Speaker  ⚠️",
+          "visible": true,
+          "enabled": true,
+          "interactive": true,
+          "xray": false,
+          "lockChildrenSelection": false,
+          "logicName": "",
+          "scripts": [
+            {
+              "path": "logics/sound.logic",
+              "enabled": true
+            }
+          ],
+          "vars": [],
+          "action": "",
+          "color": "#f4f6fb",
+          "backgroundColor": "transparent",
+          "borderColor": "#d9e4ff",
+          "borderWidth": 0,
+          "radius": 0,
+          "fontSize": 24,
+          "fontWeight": 600,
+          "textLayout": "horizontal",
+          "textAlign": "left",
+          "fontItalic": false,
+          "fontPath": "",
+          "textShadowColor": "rgba(0, 0, 0, 0)",
+          "textShadowX": 0,
+          "textShadowY": 0,
+          "textShadowBlur": 0,
           "textStrokeColor": "rgba(0, 0, 0, 0)",
           "textStrokeWidth": 0,
           "rotation": 0,

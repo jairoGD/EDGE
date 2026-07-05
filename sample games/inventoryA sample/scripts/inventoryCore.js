@@ -288,6 +288,7 @@ function createInventoryCore() {
     showInterface();
     refresh();
     setMainState("INVENTORY");
+    playTemplateSE("openInventorySE");
     return true;
   }
 
@@ -324,6 +325,7 @@ function createInventoryCore() {
       const index = Number(logicName.replace(UI.hudHotkeyPrefix, ""));
       if (Number.isFinite(index)) {
         blockActionInputFromGUI();
+        playTemplateSE("confirmSE");
         consumeHotkey(index);
         return true;
       }
@@ -337,6 +339,7 @@ function createInventoryCore() {
 
     if (logicName === UI.close) {
       consumeGUIActionInput();
+      playTemplateSE("confirmSE");
       close();
       return true;
     }
@@ -355,6 +358,7 @@ function createInventoryCore() {
 
     if (logicName === UI.actionCancel) {
       consumeGUIActionInput();
+      playTemplateSE("confirmSE");
       closeActionMenu();
       return true;
     }
@@ -670,6 +674,7 @@ function createInventoryCore() {
     const item = getSelectedItem();
     if (!item) return false;
 
+    playTemplateSE("confirmSE");
     state.actionMenuOpen = true;
     state.actionMenuIndex = 0;
     refreshActionMenu();
@@ -695,11 +700,13 @@ function createInventoryCore() {
 
     if (pressedAction(INPUT_ACTIONS.UP)) {
       state.actionMenuIndex = wrapIndex(state.actionMenuIndex - 1, 3);
+      playSelectSE();
       refreshActionMenu();
     }
 
     if (pressedAction(INPUT_ACTIONS.DOWN)) {
       state.actionMenuIndex = wrapIndex(state.actionMenuIndex + 1, 3);
+      playSelectSE();
       refreshActionMenu();
     }
 
@@ -710,6 +717,7 @@ function createInventoryCore() {
 
   function confirmActionMenu(index = state.actionMenuIndex) {
     const safeIndex = wrapIndex(index, 3);
+    playTemplateSE("confirmSE");
     if (safeIndex === 0) {
       closeActionMenu();
       useSelectedItem();
@@ -739,6 +747,7 @@ function createInventoryCore() {
     if (!spawned) queuePendingDrop(droppedItem, dropPosition, prefabPath);
 
     console.log(`[RPG Inventory] Drop: ${droppedItem.name}`, droppedItem);
+    playTemplateSE("dropItemSE", { item: cloneItem(droppedItem) });
     refresh();
     return true;
   }
@@ -1163,6 +1172,7 @@ function createInventoryCore() {
 
     markPhysicalItemPicked(physicalObject);
     console.log(`[RPG Inventory] Pegou: ${item.name || `Item ${item.id}`} x${item.amount || item.Amount || 1}`);
+    playTemplateSE("getItemSE", { item: cloneItem(item) });
     setTimeout(() => {
       if (typeof EDGE !== "undefined" && EDGE.destroyObject) {
         EDGE.destroyObject(physicalObject, { includeChildren: true });
@@ -1356,8 +1366,12 @@ function createInventoryCore() {
     }
 
     data.hotkeys[slot] = Number(item.id) || 0;
+    playTemplateSE("setHotKeyMoveSE", { slot, item: cloneItem(item) });
     const animationStarted = startHotkeyAssignAnimation(slot, item, Array.from(lockedSlots));
-    if (!animationStarted) refreshHUDHotkeys();
+    if (!animationStarted) {
+      refreshHUDHotkeys();
+      playTemplateSE("setHotKeySE", { slot, item: cloneItem(item) });
+    }
     return true;
   }
 
@@ -1420,8 +1434,11 @@ function createInventoryCore() {
 
     if (t >= 1) {
       EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, false);
+      const completedSlot = anim.slot;
+      const completedItem = data.items.find((item) => Number(item.id) === Number(data.hotkeys[completedSlot])) || null;
       state.hotkeyAssignAnim = null;
       refreshHUDHotkeys();
+      playTemplateSE("setHotKeySE", { slot: completedSlot, item: completedItem ? cloneItem(completedItem) : null });
     }
 
     return true;
@@ -1460,6 +1477,7 @@ function createInventoryCore() {
     nextIndex = Math.max(0, Math.min(MAX_SLOTS - 1, nextIndex));
     if (nextIndex !== state.selectedIndex) {
       state.selectedIndex = nextIndex;
+      playSelectSE();
       lockMouseHoverUntilMoved();
       refresh();
     }
@@ -1470,6 +1488,7 @@ function createInventoryCore() {
     if (hovered < 0 || hovered === state.actionMenuIndex) return;
 
     state.actionMenuIndex = hovered;
+    playSelectSE();
     refreshActionMenu();
   }
 
@@ -1486,12 +1505,15 @@ function createInventoryCore() {
     if (hovered < 0 || hovered === state.selectedIndex) return;
 
     state.selectedIndex = hovered;
+    playSelectSE();
     refresh();
   }
 
   function clickSlot(index) {
     const slot = Math.max(0, Math.min(MAX_SLOTS - 1, Math.floor(Number(index) || 0)));
+    const changed = slot !== state.selectedIndex;
     state.selectedIndex = slot;
+    if (changed) playSelectSE();
 
     if (data.items[slot]) openActionMenu();
     else {
@@ -1701,6 +1723,16 @@ function createInventoryCore() {
     const main = RPG_ROOT.Main || null;
     if (!main || typeof main.setState !== "function") return;
     main.setState(stateName);
+  }
+
+  function playSelectSE() {
+    playTemplateSE("selectSE");
+  }
+
+  function playTemplateSE(configKey, content = null) {
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.playSE === "function") return main.playSE(configKey, content);
+    return false;
   }
 
   // ---------------------------------------------------------------------------
