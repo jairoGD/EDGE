@@ -1,0 +1,169 @@
+{
+    "globalState": {
+        "id": "__global_main__",
+        "name": "Main",
+        "color": "#1f7a3f",
+        "nodes": [
+            {
+                "id": "node_euk6kphri",
+                "type": "EDGE-start",
+                "x": 50,
+                "y": 50,
+                "data": {}
+            },
+            {
+                "id": "node_dmp5ddh2i",
+                "type": "EDGE-update",
+                "x": 50,
+                "y": 150,
+                "data": {}
+            }
+        ],
+        "links": [],
+        "comment": ""
+    },
+    "states": [
+        {
+            "id": "state_1783315138987",
+            "name": "Idle",
+            "color": "#1f5f8b",
+            "nodes": [
+                {
+                    "id": "node_mo7wt6cxp",
+                    "type": "EDGE-start",
+                    "x": 79,
+                    "y": -3,
+                    "data": {}
+                },
+                {
+                    "id": "node_t4bqi5qug",
+                    "type": "EDGE-update",
+                    "x": 331.0767204851786,
+                    "y": 204.35599723969335,
+                    "data": {}
+                },
+                {
+                    "id": "node_e1hzym2kl",
+                    "type": "EDGE-set-widget-text",
+                    "x": 547.767735423007,
+                    "y": 59.49290904658527,
+                    "data": {
+                        "text": "teste de notificacao"
+                    }
+                },
+                {
+                    "id": "node_iwy5bjap9",
+                    "type": "EDGE-get-widget-children",
+                    "x": 44.007508158340784,
+                    "y": 101.71468004680514,
+                    "data": {
+                        "mode": "By Index",
+                        "index": 0,
+                        "widgetId": ""
+                    }
+                },
+                {
+                    "id": "node_alf2udors",
+                    "type": "EDGE-receive-message",
+                    "x": -219.36251651780003,
+                    "y": 46.84594031781984,
+                    "data": {
+                        "messageName": "warning"
+                    }
+                },
+                {
+                    "id": "node_a0mwoxnrq",
+                    "type": "EDGE-set-widget-opacity",
+                    "x": 1179.6920564054458,
+                    "y": 260.7923879921385,
+                    "data": {
+                        "opacity": 0
+                    }
+                },
+                {
+                    "id": "node_xnk02350e",
+                    "type": "EDGE-get-owner",
+                    "x": 53.36350081668667,
+                    "y": 300.4957722924523,
+                    "data": {}
+                },
+                {
+                    "id": "node_13fbeivm4",
+                    "type": "EDGE-animation-curve",
+                    "x": 510.7238178062355,
+                    "y": 388.22568595597227,
+                    "data": {
+                        "curveData": {
+                            "keys": [
+                                {
+                                    "time": 0,
+                                    "value": 0.00479015097028368
+                                },
+                                {
+                                    "time": 0.3019575119862397,
+                                    "value": 0.618386726470139
+                                },
+                                {
+                                    "time": 0.7639629857165611,
+                                    "value": 0.9760839866190298
+                                },
+                                {
+                                    "time": 1,
+                                    "value": 0.9982941856869794
+                                }
+                            ],
+                            "selectedKeyIndex": 1
+                        },
+                        "duration": 3,
+                        "loop": true
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_8ag99rbnb",
+                    "sNode": "node_iwy5bjap9",
+                    "sPort": "child",
+                    "tNode": "node_e1hzym2kl",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_78r8mr9kk",
+                    "sNode": "node_mo7wt6cxp",
+                    "sPort": "execOut",
+                    "tNode": "node_e1hzym2kl",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_u1qbj6go7",
+                    "sNode": "node_xnk02350e",
+                    "sPort": "owner",
+                    "tNode": "node_a0mwoxnrq",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_gjkovrqpp",
+                    "sNode": "node_13fbeivm4",
+                    "sPort": "output",
+                    "tNode": "node_a0mwoxnrq",
+                    "tPort": "opacity"
+                },
+                {
+                    "id": "link_sov3gi5jr",
+                    "sNode": "node_t4bqi5qug",
+                    "sPort": "execOut",
+                    "tNode": "node_a0mwoxnrq",
+                    "tPort": "execIn"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1783315138987",
+    "startupStateId": null,
+    "transform": {
+        "x": 168.0985788833616,
+        "y": 20.653766453267792,
+        "zoom": 0.5945956425864934
+    }
+}
