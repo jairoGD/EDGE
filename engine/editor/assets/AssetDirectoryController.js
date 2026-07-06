@@ -2409,7 +2409,8 @@ export function createAssetDirectoryController(options = {}) {
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',
                         js: 'engine/editor/ui/icons/Javascript.svg',
-                        db: 'engine/editor/ui/icons/storage.svg'
+                        db: 'engine/editor/ui/icons/storage.svg',
+                        dialogue: 'engine/editor/ui/icons/dialogue.svg'
                     };
                     if (TEXTURE_EXTENSIONS.has(ext)) {
                         const previewUrl = getAssetFilePreviewUrl(filePath);

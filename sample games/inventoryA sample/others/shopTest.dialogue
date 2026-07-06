@@ -1,55 +1,62 @@
 {
-  "version": 1,
-  "format": "EDGE_DIALOGUE",
-  "initialSheet": "sheet_inicio",
-  "sheets": [
-    {
-      "id": "sheet_inicio",
-      "name": "Sheet Inicio",
-      "commands": [
+    "version": 1,
+    "format": "EDGE_DIALOGUE",
+    "initialSheet": "sheet_inicio",
+    "sheets": [
         {
-          "type": "text",
-          "speaker": "Shop",
-          "text": "Bem-vindo. O que voce deseja fazer?"
-        },
-        {
-          "type": "choice",
-          "speaker": "Shop",
-          "prompt": "Escolha uma opcao.",
-          "choices": [
-            {
-              "label": "Comprar",
-              "commands": [
+            "id": "sheet_inicio",
+            "name": "Sheet Inicio",
+            "commands": [
                 {
-                  "type": "function",
-                  "script": "scripts/rpgDialogueActions.js",
-                  "functionName": "abrirCompra"
-                }
-              ]
-            },
-            {
-              "label": "Vender",
-              "commands": [
+                    "type": "text",
+                    "speaker": "Shop",
+                    "image": "",
+                    "text": "Bem-vindo. O que voce deseja fazer?"
+                },
                 {
-                  "type": "function",
-                  "script": "scripts/rpgDialogueActions.js",
-                  "functionName": "abrirVenda"
+                    "type": "choice",
+                    "speaker": "Shop",
+                    "image": "",
+                    "prompt": "Escolha uma opcao.",
+                    "choices": [
+                        {
+                            "label": "Comprar",
+                            "commands": [
+                                {
+                                    "type": "message",
+                                    "message": "warning",
+                                    "content": "werweraeasdfasdasdfdf"
+                                },
+                                {
+                                    "type": "function",
+                                    "script": "scripts/rpgDialogueActions.js",
+                                    "functionName": "abrirCompra"
+                                }
+                            ]
+                        },
+                        {
+                            "label": "Vender",
+                            "commands": [
+                                {
+                                    "type": "function",
+                                    "script": "scripts/rpgDialogueActions.js",
+                                    "functionName": "abrirVenda"
+                                }
+                            ]
+                        },
+                        {
+                            "label": "Cancelar",
+                            "commands": [
+                                {
+                                    "type": "function",
+                                    "script": "scripts/rpgDialogueActions.js",
+                                    "functionName": "encerrar"
+                                }
+                            ]
+                        }
+                    ]
                 }
-              ]
-            },
-            {
-              "label": "Cancelar",
-              "commands": [
-                {
-                  "type": "function",
-                  "script": "scripts/rpgDialogueActions.js",
-                  "functionName": "encerrar"
-                }
-              ]
-            }
-          ]
+            ]
         }
-      ]
-    }
-  ]
+    ]
 }

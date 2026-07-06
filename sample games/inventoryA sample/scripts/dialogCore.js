@@ -407,6 +407,12 @@ function createDialogCore() {
       return;
     }
 
+    if (getLineKind(line) === "message") {
+      sendDialogueMessage(line[1], line[2]);
+      advanceSentence();
+      return;
+    }
+
     if (getLineKind(line) === "function") {
       const result = runDialogueFunction(line[1], line[2], line[3]);
       if (result === "pending") return;
@@ -741,6 +747,10 @@ function createDialogCore() {
       return ["setSheet", String(command.sheet || "")];
     }
 
+    if (command.type === "message") {
+      return ["message", String(command.message || command.messageName || ""), String(command.content || ""), command];
+    }
+
     return [
       "text",
       String(command.speaker || ""),
@@ -1015,6 +1025,14 @@ function createDialogCore() {
         return { type: "setSheet", sheet: String(command.sheet || command.sheetId || "") };
       }
 
+      if (command.type === "message") {
+        return {
+          type: "message",
+          message: String(command.message || command.messageName || command.name || ""),
+          content: String(command.content || command.value || "")
+        };
+      }
+
       return {
         type: "text",
         speaker: String(command.speaker || command.name || ""),
@@ -1094,6 +1112,49 @@ function createDialogCore() {
     const main = RPG_ROOT.Main || null;
     if (main && typeof main.playSE === "function") return main.playSE(configKey, content);
     return false;
+  }
+
+  function sendDialogueMessage(messageName, content = "") {
+    const safeMessage = String(messageName || "").trim();
+    if (!safeMessage) return false;
+
+    const payload = parseDialogueMessageContent(content);
+    try {
+      if (typeof EDGE !== "undefined" && EDGE.System && typeof EDGE.System.sendMessage === "function") {
+        EDGE.System.sendMessage(safeMessage, undefined, payload);
+        return true;
+      }
+
+      if (typeof EDGE !== "undefined" && typeof EDGE.sendMessage === "function") {
+        EDGE.sendMessage(safeMessage, undefined, payload);
+        return true;
+      }
+    } catch (error) {
+      console.warn("[dialogCore] Failed to send dialogue message:", safeMessage, error);
+    }
+
+    return false;
+  }
+
+  function parseDialogueMessageContent(content) {
+    if (content === undefined || content === null) return "";
+    if (typeof content !== "string") return content;
+
+    const text = content.trim();
+    if (!text) return "";
+
+    const first = text[0];
+    const looksLikeJson = first === "{" || first === "[" || first === "\""
+      || first === "-" || (first >= "0" && first <= "9")
+      || text === "true" || text === "false" || text === "null";
+
+    if (!looksLikeJson) return content;
+
+    try {
+      return JSON.parse(text);
+    } catch (_error) {
+      return content;
+    }
   }
 
   function blockOpenUntilInteractReleased() {

@@ -101,7 +101,7 @@
           "type": "Int",
           "saveEnabled": false,
           "debugEnabled": false,
-          "value": 3
+          "value": 1
         },
         {
           "name": "itemData",

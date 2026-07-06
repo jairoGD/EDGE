@@ -9,7 +9,8 @@ const COMMAND_ICON_PATHS = Object.freeze({
     text: 'engine/editor/ui/icons/dialogue.svg',
     choice: 'engine/editor/ui/icons/question.svg',
     function: 'engine/editor/ui/icons/Javascript.svg',
-    setSheet: 'engine/editor/ui/icons/branch.svg'
+    setSheet: 'engine/editor/ui/icons/branch.svg',
+    message: 'engine/editor/ui/icons/letter.svg'
 });
 
 function getWindowRef() {
@@ -111,6 +112,10 @@ function createSetSheetCommand(sheetId = '') {
     return { type: 'setSheet', sheet: sheetId };
 }
 
+function createMessageCommand() {
+    return { type: 'message', message: '', content: '' };
+}
+
 function sanitizeId(value, fallback = 'sheet') {
     const safe = String(value || '')
         .trim()
@@ -164,6 +169,14 @@ function normalizeCommand(raw) {
         return {
             type: 'setSheet',
             sheet: String(raw.sheet || raw.sheetId || '')
+        };
+    }
+
+    if (type === 'message') {
+        return {
+            type: 'message',
+            message: String(raw.message || raw.messageName || raw.name || ''),
+            content: String(raw.content || raw.value || '')
         };
     }
 
@@ -472,11 +485,13 @@ function renderDialogueEditorPanel(panel) {
     const addChoiceBtn = createToolbarButton('Add Choice');
     const addFunctionBtn = createToolbarButton('Call Function');
     const addSetSheetBtn = createToolbarButton('Set Dialogue Sheet');
+    const addMessageBtn = createToolbarButton('Message');
     const saveBtn = createToolbarButton('Save');
     toolbar.appendChild(addTextBtn);
     toolbar.appendChild(addChoiceBtn);
     toolbar.appendChild(addFunctionBtn);
     toolbar.appendChild(addSetSheetBtn);
+    toolbar.appendChild(addMessageBtn);
     toolbar.appendChild(saveBtn);
 
     const fileInfo = document.createElement('div');
@@ -852,7 +867,7 @@ function renderDialogueEditorPanel(panel) {
 
         const iconType = command.type === 'choice'
             ? 'choice'
-            : (command.type === 'function' ? 'function' : (command.type === 'setSheet' ? 'setSheet' : 'text'));
+            : (command.type === 'function' ? 'function' : (command.type === 'setSheet' ? 'setSheet' : (command.type === 'message' ? 'message' : 'text')));
         row.appendChild(createCommandIcon(iconType, iconType));
 
         if (command.type === 'choice') {
@@ -1074,6 +1089,44 @@ function renderDialogueEditorPanel(panel) {
             return;
         }
 
+        if (command.type === 'message') {
+            const label = document.createElement('span');
+            label.textContent = 'Send Message';
+            label.style.color = COMMAND_COLOR;
+            row.appendChild(label);
+
+            const message = applyInputStyle(document.createElement('input'));
+            message.value = command.message || '';
+            message.placeholder = 'Message';
+            message.style.minWidth = '180px';
+            message.style.color = VALUE_COLOR;
+            message.oninput = () => {
+                command.message = message.value;
+                markDirty();
+            };
+            row.appendChild(message);
+
+            const separator = document.createElement('span');
+            separator.textContent = ':';
+            separator.style.color = MUTED_COLOR;
+            row.appendChild(separator);
+
+            const content = applyInputStyle(document.createElement('input'));
+            content.value = command.content || '';
+            content.placeholder = 'Content';
+            content.style.flex = '1';
+            content.style.color = VALUE_COLOR;
+            content.oninput = () => {
+                command.content = content.value;
+                markDirty();
+            };
+            row.appendChild(content);
+
+            row.appendChild(createActionButtons(path));
+            editor.appendChild(row);
+            return;
+        }
+
         const label = document.createElement('span');
         label.textContent = 'Text';
         label.style.color = COMMAND_COLOR;
@@ -1179,6 +1232,7 @@ function renderDialogueEditorPanel(panel) {
     addChoiceBtn.onclick = () => insertCommand(createChoiceCommand());
     addFunctionBtn.onclick = () => insertCommand(createFunctionCommand());
     addSetSheetBtn.onclick = () => insertCommand(createSetSheetCommand(state.data.initialSheet));
+    addMessageBtn.onclick = () => insertCommand(createMessageCommand());
     saveBtn.onclick = save;
     addSheetBtn.onclick = () => {
         const sheetId = ensureUniqueSheetId(state.data, `sheet_${state.data.sheets.length + 1}`);
