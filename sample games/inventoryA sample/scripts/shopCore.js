@@ -256,7 +256,9 @@ function createShopCore() {
           ? eventVirtualIndex
           : state.scrollIndex + visibleIndex;
         if (itemIndex >= 0 && itemIndex < state.items.length) {
+          const changed = itemIndex !== state.selectedIndex;
           state.selectedIndex = itemIndex;
+          if (changed) playTemplateSE("selectSE");
           playTemplateSE("confirmSE");
           openActionMenu();
         }
@@ -322,6 +324,7 @@ function createShopCore() {
 
     if (pressedAction(INPUT_ACTIONS.UP) || pressedAction(INPUT_ACTIONS.DOWN)) {
       state.actionIndex = state.actionIndex === 0 ? 1 : 0;
+      playTemplateSE("selectSE");
       refreshActionMenu();
     }
 
@@ -679,6 +682,7 @@ function createShopCore() {
     nextIndex = Math.max(0, Math.min(Math.max(0, state.items.length - 1), nextIndex));
     if (nextIndex !== state.selectedIndex) {
       state.selectedIndex = nextIndex;
+      playTemplateSE("selectSE");
       ensureSelectionVisible();
       lockMouseHoverUntilMoved();
       refresh();
@@ -698,6 +702,7 @@ function createShopCore() {
     const itemIndex = hovered.itemIndex;
     if (itemIndex < 0 || itemIndex >= state.items.length || itemIndex === state.selectedIndex) return;
     state.selectedIndex = itemIndex;
+    playTemplateSE("selectSE");
     refresh();
   }
 
@@ -705,6 +710,7 @@ function createShopCore() {
     const hovered = getHoveredActionIndex();
     if (hovered < 0 || hovered === state.actionIndex) return;
     state.actionIndex = hovered;
+    playTemplateSE("selectSE");
     refreshActionMenu();
   }
 

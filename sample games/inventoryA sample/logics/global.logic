@@ -1,8 +1,64 @@
 {
+    "globalState": {
+        "id": "__global_main__",
+        "name": "Main",
+        "color": "#1f7a3f",
+        "nodes": [
+            {
+                "id": "node_090g36p27",
+                "type": "EDGE-start",
+                "x": 50,
+                "y": 50,
+                "data": {}
+            },
+            {
+                "id": "node_85g763tml",
+                "type": "EDGE-update",
+                "x": 50,
+                "y": 150,
+                "data": {}
+            },
+            {
+                "id": "node_cdmxobelu",
+                "type": "EDGE-receive-message",
+                "x": 40.796698769630154,
+                "y": 260.96524609193335,
+                "data": {
+                    "messageName": "testeMsgGlobal"
+                }
+            },
+            {
+                "id": "node_qc2eqr15h",
+                "type": "EDGE-print",
+                "x": 357.9956259755306,
+                "y": 266.3997034712544,
+                "data": {
+                    "value": ""
+                }
+            }
+        ],
+        "links": [
+            {
+                "id": "link_ltjsilhnx",
+                "sNode": "node_cdmxobelu",
+                "sPort": "execOut",
+                "tNode": "node_qc2eqr15h",
+                "tPort": "execIn"
+            },
+            {
+                "id": "link_mrkv91pb3",
+                "sNode": "node_cdmxobelu",
+                "sPort": "content",
+                "tNode": "node_qc2eqr15h",
+                "tPort": "value"
+            }
+        ],
+        "comment": ""
+    },
     "states": [
         {
             "id": "state_inventory_main",
-            "name": "Main",
+            "name": "Idle",
             "nodes": [
                 {
                     "id": "n_start",
@@ -26,8 +82,8 @@
     "activeStateId": "state_inventory_main",
     "startupStateId": "state_inventory_main",
     "transform": {
-        "x": 12.329623104241364,
-        "y": 69.82350922660677,
-        "zoom": 1.183456794631883
+        "x": 17.2587200283902,
+        "y": -25.242952775667163,
+        "zoom": 1.1834567946318826
     }
 }

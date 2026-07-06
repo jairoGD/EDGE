@@ -111,6 +111,16 @@ export function createDebugDisplayController(options = {}) {
         }
     }
 
+    function clearSelectionForSimulation() {
+        if (typeof windowRef.applySelectionState === 'function') {
+            windowRef.applySelectionState([]);
+            return;
+        }
+        if (typeof windowRef.clearSelection === 'function') {
+            windowRef.clearSelection(false);
+        }
+    }
+
     function applySceneInitialCameraForSimulation(engine, preferredCameraName = '') {
         if (!engine) return;
         if (typeof engine.activateSceneCamera === 'function') {
@@ -283,6 +293,8 @@ export function createDebugDisplayController(options = {}) {
             currentSceneInitialCamera: windowRef.currentSceneInitialCamera || '',
             editorCameraTargetBeforePlay: engine.editorCamera ? engine.editorCamera.camera : null
         };
+
+        clearSelectionForSimulation();
 
         clearRuntimeProjectScriptCache(engine);
         ensureRuntimeGUIManagerForSimulation(engine);

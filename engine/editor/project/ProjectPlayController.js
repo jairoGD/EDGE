@@ -36,7 +36,19 @@ export function createProjectPlayController(options = {}) {
         return false;
     }
 
+    function isPrefabEditModeActive() {
+        return !!(windowRef.isPrefabEditMode || windowRef.editingPrefabPath);
+    }
+
+    function blockPlayWhileEditingPrefab() {
+        if (!isPrefabEditModeActive()) return false;
+        showToast('Exit prefab edit mode before playing the game.', 'warning');
+        return true;
+    }
+
     async function playGameExternal() {
+        if (blockPlayWhileEditingPrefab()) return;
+
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
             showToast('No project open!', 'error');
@@ -94,6 +106,8 @@ export function createProjectPlayController(options = {}) {
     }
 
     async function playGameInEditor() {
+        if (blockPlayWhileEditingPrefab()) return false;
+
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
             showToast('No project open!', 'error');
