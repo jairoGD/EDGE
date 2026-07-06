@@ -95,6 +95,20 @@ function createShopCore() {
     POINTER_SELECT: "rpg_pointer_select"
   };
 
+  // Warning messages sent through sendMessage("warning", ...).
+  // Keep them here so template text is easy to edit or translate later.
+  const WARNINGS = {
+    cannotOpenShop: "Cannot open the shop right now.",
+    selectItem: "Select an item.",
+    inventoryUnavailable: "Inventory is unavailable.",
+    itemNotForSale: (itemName) => `${itemName || "This item"} is not for sale.`,
+    notEnoughGold: "Not enough gold.",
+    inventoryFull: "Inventory is full.",
+    itemNotInInventory: "This item is not in the inventory.",
+    itemCannotBeSold: (itemName) => `${itemName || "This item"} cannot be sold.`,
+    invalidAmount: "Invalid amount."
+  };
+
   const ACTION_MENU = {
     buttons: [UI.actionConfirm, UI.actionCancel],
     cursor: UI.actionCursor,
@@ -152,7 +166,7 @@ function createShopCore() {
 
   function openBuy(target, context = {}) {
     if (!canOpenShopNow()) {
-      notifyWarning("Não é possível abrir a loja agora.");
+      notifyWarning(WARNINGS.cannotOpenShop);
       return false;
     }
     state.mode = "buy";
@@ -167,7 +181,7 @@ function createShopCore() {
 
   function openSell(target, context = {}) {
     if (!canOpenShopNow()) {
-      notifyWarning("Não é possível abrir a loja agora.");
+      notifyWarning(WARNINGS.cannotOpenShop);
       return false;
     }
     state.mode = "sell";
@@ -303,7 +317,7 @@ function createShopCore() {
   function openActionMenu() {
     const item = getSelectedItem();
     if (!item) {
-      notifyWarning("Selecione um item.");
+      notifyWarning(WARNINGS.selectItem);
       return false;
     }
     state.actionOpen = true;
@@ -367,7 +381,7 @@ function createShopCore() {
     const item = getSelectedItem();
     if (!item) {
       closeActionMenu();
-      notifyWarning("Selecione um item.");
+      notifyWarning(WARNINGS.selectItem);
       return false;
     }
 
@@ -385,23 +399,23 @@ function createShopCore() {
     const price = getBuyPrice(item);
     const qty = Math.min(amount, getMaxBuyAmount(item));
     if (!inventory || !data) {
-      notifyWarning("Inventário indisponível.");
+      notifyWarning(WARNINGS.inventoryUnavailable);
       return false;
     }
     if (!item) {
-      notifyWarning("Selecione um item.");
+      notifyWarning(WARNINGS.selectItem);
       return false;
     }
     if (price <= 0) {
-      notifyWarning(`${item.name || "Este item"} não está à venda.`);
+      notifyWarning(WARNINGS.itemNotForSale(item.name));
       return false;
     }
     if ((Number(data.gold) || 0) < price) {
-      notifyWarning("Dinheiro insuficiente.");
+      notifyWarning(WARNINGS.notEnoughGold);
       return false;
     }
     if (qty <= 0) {
-      notifyWarning("Inventário cheio.");
+      notifyWarning(WARNINGS.inventoryFull);
       console.log("[RPG Shop] Compra bloqueada: inventario cheio.");
       return false;
     }
@@ -420,7 +434,7 @@ function createShopCore() {
 
     if (bought <= 0) {
       data.gold = beforeGold;
-      notifyWarning((Number(data.gold) || 0) < price ? "Dinheiro insuficiente." : "Inventário cheio.");
+      notifyWarning((Number(data.gold) || 0) < price ? WARNINGS.notEnoughGold : WARNINGS.inventoryFull);
       console.log("[RPG Shop] Nao foi possivel comprar.");
       return false;
     }
@@ -433,23 +447,23 @@ function createShopCore() {
   function sellItem(item, amount) {
     const data = getInventoryData();
     if (!data) {
-      notifyWarning("Inventário indisponível.");
+      notifyWarning(WARNINGS.inventoryUnavailable);
       return false;
     }
     const index = getInventoryItems().indexOf(item);
     if (index < 0) {
-      notifyWarning("Este item não está no inventário.");
+      notifyWarning(WARNINGS.itemNotInInventory);
       return false;
     }
 
     const price = getSellPrice(item);
     const qty = Math.min(amount, getMaxSellAmount(item));
     if (price <= 0) {
-      notifyWarning(`${item && item.name ? item.name : "Este item"} não pode ser vendido.`);
+      notifyWarning(WARNINGS.itemCannotBeSold(item && item.name));
       return false;
     }
     if (qty <= 0) {
-      notifyWarning("Quantidade inválida.");
+      notifyWarning(WARNINGS.invalidAmount);
       return false;
     }
 
