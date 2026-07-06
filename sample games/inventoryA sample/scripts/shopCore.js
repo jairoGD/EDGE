@@ -151,7 +151,10 @@ function createShopCore() {
   }
 
   function openBuy(target, context = {}) {
-    if (!canOpenShopNow()) return false;
+    if (!canOpenShopNow()) {
+      notifyWarning("Não é possível abrir a loja agora.");
+      return false;
+    }
     state.mode = "buy";
     state.target = target || null;
     state.shopItemIds = parseShopItemIds(
@@ -163,7 +166,10 @@ function createShopCore() {
   }
 
   function openSell(target, context = {}) {
-    if (!canOpenShopNow()) return false;
+    if (!canOpenShopNow()) {
+      notifyWarning("Não é possível abrir a loja agora.");
+      return false;
+    }
     state.mode = "sell";
     state.target = target || null;
     state.shopItemIds = [];
@@ -201,7 +207,8 @@ function createShopCore() {
       return true;
     }
 
-    if (pressedAction(INPUT_ACTIONS.CANCEL)) {
+    if (pressedCancelAction()) {
+      markCancelInputHandled();
       close();
       return true;
     }
@@ -241,7 +248,7 @@ function createShopCore() {
       return true;
     }
 
-    if (logicName === UI.close) {
+    if (isCloseWidgetEvent(guiEvent, logicName)) {
       playTemplateSE("confirmSE");
       close();
       consumeActionInput();
@@ -295,7 +302,10 @@ function createShopCore() {
 
   function openActionMenu() {
     const item = getSelectedItem();
-    if (!item) return false;
+    if (!item) {
+      notifyWarning("Selecione um item.");
+      return false;
+    }
     state.actionOpen = true;
     state.actionIndex = 0;
     state.actionQty = 1;
@@ -317,7 +327,8 @@ function createShopCore() {
   function updateActionMenuInput() {
     updateActionSelectionFromMouse();
 
-    if (pressedAction(INPUT_ACTIONS.CANCEL)) {
+    if (pressedCancelAction()) {
+      markCancelInputHandled();
       closeActionMenu();
       return;
     }
@@ -356,6 +367,7 @@ function createShopCore() {
     const item = getSelectedItem();
     if (!item) {
       closeActionMenu();
+      notifyWarning("Selecione um item.");
       return false;
     }
 
@@ -372,8 +384,25 @@ function createShopCore() {
     const data = getInventoryData();
     const price = getBuyPrice(item);
     const qty = Math.min(amount, getMaxBuyAmount(item));
-    if (!inventory || !data || price <= 0 || qty <= 0) {
-      console.log("[RPG Shop] Compra bloqueada: dinheiro insuficiente ou inventario cheio.");
+    if (!inventory || !data) {
+      notifyWarning("Inventário indisponível.");
+      return false;
+    }
+    if (!item) {
+      notifyWarning("Selecione um item.");
+      return false;
+    }
+    if (price <= 0) {
+      notifyWarning(`${item.name || "Este item"} não está à venda.`);
+      return false;
+    }
+    if ((Number(data.gold) || 0) < price) {
+      notifyWarning("Dinheiro insuficiente.");
+      return false;
+    }
+    if (qty <= 0) {
+      notifyWarning("Inventário cheio.");
+      console.log("[RPG Shop] Compra bloqueada: inventario cheio.");
       return false;
     }
 
@@ -391,6 +420,7 @@ function createShopCore() {
 
     if (bought <= 0) {
       data.gold = beforeGold;
+      notifyWarning((Number(data.gold) || 0) < price ? "Dinheiro insuficiente." : "Inventário cheio.");
       console.log("[RPG Shop] Nao foi possivel comprar.");
       return false;
     }
@@ -402,13 +432,26 @@ function createShopCore() {
 
   function sellItem(item, amount) {
     const data = getInventoryData();
-    if (!data) return false;
+    if (!data) {
+      notifyWarning("Inventário indisponível.");
+      return false;
+    }
     const index = getInventoryItems().indexOf(item);
-    if (index < 0) return false;
+    if (index < 0) {
+      notifyWarning("Este item não está no inventário.");
+      return false;
+    }
 
     const price = getSellPrice(item);
     const qty = Math.min(amount, getMaxSellAmount(item));
-    if (price <= 0 || qty <= 0) return false;
+    if (price <= 0) {
+      notifyWarning(`${item && item.name ? item.name : "Este item"} não pode ser vendido.`);
+      return false;
+    }
+    if (qty <= 0) {
+      notifyWarning("Quantidade inválida.");
+      return false;
+    }
 
     if (item.stackable) {
       const current = readItemAmount(item, 1);
@@ -706,6 +749,15 @@ function createShopCore() {
     refresh();
   }
 
+  function handleCancel() {
+    if (!state.active) return false;
+    if (state.actionOpen) {
+      closeActionMenu();
+      return true;
+    }
+    return close();
+  }
+
   function updateActionSelectionFromMouse() {
     const hovered = getHoveredActionIndex();
     if (hovered < 0 || hovered === state.actionIndex) return;
@@ -789,6 +841,17 @@ function createShopCore() {
 
   function pressedAction(actionName) {
     return !!(Input && Input.pressed && Input.pressed(actionName));
+  }
+
+  function pressedCancelAction() {
+    const down = !!(Input && Input.down && Input.down(INPUT_ACTIONS.CANCEL));
+    if (!down) {
+      state.waitCancelRelease = false;
+      return false;
+    }
+    if (state.waitCancelRelease) return false;
+    state.waitCancelRelease = true;
+    return true;
   }
 
   function updateActionReleaseLock() {
@@ -982,6 +1045,22 @@ function createShopCore() {
     return String(guiEvent.logicName || guiEvent.widgetId || guiEvent.action || widget.logicName || widget.id || widget.action || "");
   }
 
+  function isCloseWidgetEvent(guiEvent, logicName = "") {
+    const widget = guiEvent && guiEvent.widget ? guiEvent.widget : {};
+    const candidates = [
+      logicName,
+      guiEvent && guiEvent.logicName,
+      guiEvent && guiEvent.widgetId,
+      guiEvent && guiEvent.action,
+      widget.logicName,
+      widget.id,
+      widget.action,
+      widget.name
+    ].map((value) => String(value || "").trim());
+
+    return candidates.some((value) => value === UI.close);
+  }
+
   function canOpenShopNow() {
     const main = RPG_ROOT.Main || null;
     if (!main || typeof main.canOpenInterface !== "function") return true;
@@ -1000,6 +1079,37 @@ function createShopCore() {
     return false;
   }
 
+  function notifyWarning(message, content = null) {
+    const safeMessage = String(message || "").trim();
+    if (!safeMessage) return false;
+
+    const payload = content && typeof content === "object"
+      ? { message: safeMessage, ...content }
+      : safeMessage;
+
+    if (typeof EDGE !== "undefined" && EDGE) {
+      if (EDGE.System && typeof EDGE.System.sendMessage === "function") {
+        EDGE.System.sendMessage("warning", undefined, payload);
+        return true;
+      }
+      if (typeof EDGE.sendMessage === "function") {
+        EDGE.sendMessage("warning", undefined, payload);
+        return true;
+      }
+    }
+
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.sendSoundMessage === "function") {
+      return main.sendSoundMessage("warning", payload);
+    }
+
+    return false;
+  }
+
+  function markCancelInputHandled() {
+    RPG_ROOT.cancelInputHandledAt = nowMs();
+  }
+
   function nowMs() {
     if (typeof performance !== "undefined" && performance.now) return performance.now();
     return Date.now();
@@ -1016,6 +1126,7 @@ function createShopCore() {
     isSelfUpdating: () => true,
     ensureUI,
     onGUIClick,
+    handleCancel,
     buyItem,
     sellItem,
     CONFIG,

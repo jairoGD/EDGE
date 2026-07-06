@@ -28,6 +28,12 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     // Quando true, outros scripts podem consultar data.interfaceOpen.
     setInterfaceOpenFlag: true,
 
+    // Input Mapping action used to close the currently open RPG window.
+    cancelAction: "rpg_cancel",
+
+    // Prevents another script from handling the same cancel press twice.
+    cancelHandledWindowMs: 80,
+
     // Sound messages. Any object can receive these messages and play audio.
     selectSE: "selectSE",
     confirmSE: "confirmSE",
@@ -69,12 +75,15 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
   }
 
   function update() {
+    updateCancelReleaseLock();
+
     if (data.justEntered) {
       onEnterState(data.state);
       data.justEntered = false;
       return;
     }
 
+    if (handleGlobalCancelInput()) return;
     updateCurrentState();
   }
 
@@ -301,6 +310,42 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return true;
   }
 
+  function handleGlobalCancelInput() {
+    if (!isCancelPressed()) return false;
+    if (!isInterfaceState(data.state)) return false;
+    if (isCancelInputRecentlyHandled()) return false;
+
+    const controller = getActiveInterfaceController();
+    if (controller && typeof controller.handleCancel === "function") {
+      if (controller.handleCancel()) {
+        markCancelInputHandled();
+        return true;
+      }
+    }
+
+    if (data.state === STATES.DIALOG) {
+      markCancelInputHandled();
+      return closeDialog();
+    }
+    if (data.state === STATES.INVENTORY) {
+      markCancelInputHandled();
+      return closeInventory();
+    }
+    if (data.state === STATES.SHOP) {
+      markCancelInputHandled();
+      return closeShop();
+    }
+
+    return false;
+  }
+
+  function getActiveInterfaceController() {
+    if (data.state === STATES.DIALOG) return getDialogCore();
+    if (data.state === STATES.INVENTORY) return getInventoryCore();
+    if (data.state === STATES.SHOP) return getShopCore();
+    return null;
+  }
+
   function canOpenInterface() {
     return data.state === STATES.GAMEPLAY;
   }
@@ -410,6 +455,31 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return true;
   }
 
+  function isCancelPressed() {
+    if (!isCancelDown()) return false;
+    if (data.waitCancelRelease) return false;
+    data.waitCancelRelease = true;
+    return true;
+  }
+
+  function isCancelDown() {
+    return !!(Input && Input.down && Input.down(CONFIG.cancelAction));
+  }
+
+  function updateCancelReleaseLock() {
+    if (!isCancelDown()) data.waitCancelRelease = false;
+  }
+
+  function markCancelInputHandled() {
+    RPG_ROOT.cancelInputHandledAt = nowMs();
+  }
+
+  function isCancelInputRecentlyHandled() {
+    const handledAt = Number(RPG_ROOT.cancelInputHandledAt);
+    if (!Number.isFinite(handledAt)) return false;
+    return nowMs() - handledAt <= CONFIG.cancelHandledWindowMs;
+  }
+
   function setGameplayLocks(interfaceOpen) {
     const locked = !!interfaceOpen;
 
@@ -475,6 +545,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       .replace(/[^a-zA-Z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "")
       .toUpperCase();
+  }
+
+  function nowMs() {
+    if (typeof performance !== "undefined" && performance.now) return performance.now();
+    return Date.now();
   }
 
   return {

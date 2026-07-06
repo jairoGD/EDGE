@@ -237,8 +237,9 @@ function createInventoryCore() {
     if (!state.active) {
       // Fora do inventario, as hotkeys continuam podendo usar itens.
       updateHotkeyConsumption();
-      if (pressedAction(INPUT_ACTIONS.TOGGLE) && canOpenInventoryNow()) {
-        open();
+      if (pressedAction(INPUT_ACTIONS.TOGGLE)) {
+        if (canOpenInventoryNow()) open();
+        else notifyWarning("Não é possível abrir o inventário agora.");
       }
       return;
     }
@@ -253,7 +254,8 @@ function createInventoryCore() {
       return;
     }
 
-    if (pressedAction(INPUT_ACTIONS.CANCEL) || pressedAction(INPUT_ACTIONS.TOGGLE)) {
+    if (pressedCancelAction() || pressedAction(INPUT_ACTIONS.TOGGLE)) {
+      if (state.waitCancelRelease) markCancelInputHandled();
       close();
       return;
     }
@@ -272,7 +274,10 @@ function createInventoryCore() {
 
     updateToggleReleaseLock();
     if (state.waitToggleRelease) return false;
-    if (!canOpenInventoryNow()) return false;
+    if (!canOpenInventoryNow()) {
+      notifyWarning("Não é possível abrir o inventário agora.");
+      return false;
+    }
 
     ensureDataShape();
     loadItemDB();
@@ -406,6 +411,7 @@ function createInventoryCore() {
     const itemData = getItemDefinition(itemId);
     if (!itemData) {
       console.warn(`[RPG Inventory] Item nao encontrado no DB: ${itemId}`);
+      notifyWarning(`Item não encontrado: ${itemId}.`);
       return false;
     }
 
@@ -426,6 +432,7 @@ function createInventoryCore() {
     const item = normalizeInventoryItem(rawItem);
     if (!item || !Number.isFinite(Number(item.id)) || Number(item.id) <= 0) {
       console.warn("[RPG Inventory] Item fisico invalido:", rawItem);
+      notifyWarning("Item inválido.");
       return false;
     }
 
@@ -630,6 +637,7 @@ function createInventoryCore() {
         const combinedAmount = readItemAmount(targetStack, 1) + incomingAmount;
         if (combinedAmount > maxStack) {
           console.warn(`[RPG Inventory] MaxStack atingido para ${normalized.name}.`);
+          notifyWarning(`${normalized.name || "Item"} atingiu o limite de stack.`);
           return false;
         }
         targetStack.amount = combinedAmount;
@@ -639,11 +647,13 @@ function createInventoryCore() {
 
       if (data.items.length >= MAX_SLOTS) {
         console.warn("[RPG Inventory] Inventario cheio.");
+        notifyWarning("Inventário cheio.");
         return false;
       }
 
       if (incomingAmount > maxStack) {
         console.warn(`[RPG Inventory] Stack inicial maior que maxStack para ${normalized.name}.`);
+        notifyWarning(`${normalized.name || "Item"} excede o limite de stack.`);
         return false;
       }
 
@@ -658,6 +668,7 @@ function createInventoryCore() {
 
     if (data.items.length >= MAX_SLOTS) {
       console.warn("[RPG Inventory] Inventario cheio.");
+      notifyWarning("Inventário cheio.");
       return false;
     }
 
@@ -672,11 +683,15 @@ function createInventoryCore() {
   function useSelectedItem() {
     // Usa o item selecionado chamando a funcao configurada no Database Editor.
     const item = getSelectedItem();
-    if (!item) return false;
+    if (!item) {
+      notifyWarning("Selecione um item.");
+      return false;
+    }
     const functionRef = normalizeItemFunctionRef(item.func);
 
     if (!functionRef.functionName) {
       console.log(`[RPG Inventory] ${item.name} nao tem funcao de uso configurada.`);
+      notifyWarning(`${item.name || "Este item"} não pode ser usado.`);
       refresh();
       return false;
     }
@@ -688,6 +703,7 @@ function createInventoryCore() {
     }
     if (!handled) {
       console.warn(`[RPG Inventory] Funcao de item nao encontrada: ${formatFunctionRef(functionRef)}`);
+      notifyWarning(`Não foi possível usar ${item.name || "este item"}.`);
     }
 
     refresh();
@@ -696,7 +712,10 @@ function createInventoryCore() {
 
   function openActionMenu() {
     const item = getSelectedItem();
-    if (!item) return false;
+    if (!item) {
+      notifyWarning("Selecione um item.");
+      return false;
+    }
 
     playTemplateSE("confirmSE");
     state.actionMenuOpen = true;
@@ -714,10 +733,20 @@ function createInventoryCore() {
     return true;
   }
 
+  function handleCancel() {
+    if (!state.active) return false;
+    if (state.actionMenuOpen) {
+      closeActionMenu();
+      return true;
+    }
+    return close();
+  }
+
   function updateActionMenuInput() {
     updateActionSelectionFromMouse();
 
-    if (pressedAction(INPUT_ACTIONS.CANCEL)) {
+    if (pressedCancelAction()) {
+      markCancelInputHandled();
       closeActionMenu();
       return;
     }
@@ -758,7 +787,10 @@ function createInventoryCore() {
 
   function dropSelectedItem() {
     const item = getSelectedItem();
-    if (!item) return false;
+    if (!item) {
+      notifyWarning("Selecione um item para dropar.");
+      return false;
+    }
 
     const droppedItem = cloneItem(item);
     data.items.splice(state.selectedIndex, 1);
@@ -813,12 +845,14 @@ function createInventoryCore() {
     const slotKey = normalizeEquipSlot(source.type);
     if (!slotKey || !EQUIP_TYPES.has(slotKey)) {
       console.warn(`[RPG Inventory] Tipo de equipamento invalido: ${source.type || "(vazio)"}`);
+      notifyWarning(`${source.name || "Este item"} não pode ser equipado.`);
       return false;
     }
 
     const allowStackables = !!options.allowStackables;
     if (source.stackable && !allowStackables) {
       console.warn(`[RPG Inventory] Item stackavel nao pode ser equipado: ${source.name}`);
+      notifyWarning(`${source.name || "Este item"} não pode ser equipado.`);
       return false;
     }
 
@@ -865,6 +899,7 @@ function createInventoryCore() {
       data.equips[slotKey] = previousEquipped;
       state.selectedIndex = clampIndex(previousSelection);
       refresh();
+      notifyWarning("Inventário cheio. Não foi possível trocar o equipamento.");
       return false;
     }
 
@@ -883,6 +918,7 @@ function createInventoryCore() {
 
     if (!pushItemIntoInventory(equippedItem)) {
       console.warn("[RPG Inventory] Inventario cheio, nao foi possivel desequipar.");
+      notifyWarning("Inventário cheio. Não foi possível desequipar.");
       return false;
     }
 
@@ -972,10 +1008,16 @@ function createInventoryCore() {
     // Consome uma quantidade de um item especifico.
     // Evita depender cegamente do selectedIndex, porque mouse/refresh podem alterar
     // o estado da UI no mesmo frame da acao.
-    if (!item) return false;
+    if (!item) {
+      notifyWarning("Selecione um item.");
+      return false;
+    }
 
     const index = findInventoryItemIndex(item);
-    if (index < 0) return false;
+    if (index < 0) {
+      notifyWarning("Este item não está mais no inventário.");
+      return false;
+    }
 
     const target = data.items[index];
     const currentAmount = readItemAmount(target, 1);
@@ -1186,6 +1228,7 @@ function createInventoryCore() {
     const item = readPhysicalItemData(physicalObject);
     if (!item || !Number.isFinite(Number(item.id)) || Number(item.id) <= 0) {
       console.warn("[RPG Inventory] Item fisico sem itemId/itemData valido:", physicalObject && physicalObject.name);
+      notifyWarning("Item inválido.");
       return false;
     }
 
@@ -1360,11 +1403,15 @@ function createInventoryCore() {
   function consumeHotkey(index) {
     const slot = Math.max(0, Math.min(2, Math.floor(Number(index) || 0)));
     const itemId = Number(data.hotkeys[slot]) || 0;
-    if (!itemId) return false;
+    if (!itemId) {
+      notifyWarning("Nenhum item neste atalho.");
+      return false;
+    }
 
     const itemIndex = data.items.findIndex((entry) => Number(entry.id) === itemId);
     if (itemIndex < 0) {
       data.hotkeys[slot] = 0;
+      notifyWarning("O item deste atalho não está mais no inventário.");
       return false;
     }
 
@@ -1379,7 +1426,14 @@ function createInventoryCore() {
   function assignSelectedToHotkey(index) {
     const slot = Math.max(0, Math.min(2, Math.floor(Number(index) || 0)));
     const item = getSelectedItem();
-    if (!item || !isHotkeyItem(item)) return false;
+    if (!item) {
+      notifyWarning("Selecione um item para colocar no atalho.");
+      return false;
+    }
+    if (!isHotkeyItem(item)) {
+      notifyWarning(`${item.name || "Este item"} não pode ser colocado no atalho.`);
+      return false;
+    }
 
     const lockedSlots = new Set([slot]);
     for (let i = 0; i < data.hotkeys.length; i += 1) {
@@ -1759,6 +1813,37 @@ function createInventoryCore() {
     return false;
   }
 
+  function notifyWarning(message, content = null) {
+    const safeMessage = String(message || "").trim();
+    if (!safeMessage) return false;
+
+    const payload = content && typeof content === "object"
+      ? { message: safeMessage, ...content }
+      : safeMessage;
+
+    if (typeof EDGE !== "undefined" && EDGE) {
+      if (EDGE.System && typeof EDGE.System.sendMessage === "function") {
+        EDGE.System.sendMessage("warning", undefined, payload);
+        return true;
+      }
+      if (typeof EDGE.sendMessage === "function") {
+        EDGE.sendMessage("warning", undefined, payload);
+        return true;
+      }
+    }
+
+    const main = RPG_ROOT.Main || null;
+    if (main && typeof main.sendSoundMessage === "function") {
+      return main.sendSoundMessage("warning", payload);
+    }
+
+    return false;
+  }
+
+  function markCancelInputHandled() {
+    RPG_ROOT.cancelInputHandledAt = nowMs();
+  }
+
   // ---------------------------------------------------------------------------
   // Entrada/input helpers
   // ---------------------------------------------------------------------------
@@ -1809,6 +1894,17 @@ function createInventoryCore() {
 
   function pressedAction(actionName) {
     return !!(Input && Input.pressed && Input.pressed(actionName));
+  }
+
+  function pressedCancelAction() {
+    const down = !!(Input && Input.down && Input.down(INPUT_ACTIONS.CANCEL));
+    if (!down) {
+      state.waitCancelRelease = false;
+      return false;
+    }
+    if (state.waitCancelRelease) return false;
+    state.waitCancelRelease = true;
+    return true;
   }
 
   function isOpeningInputFrame() {
@@ -2128,6 +2224,7 @@ function createInventoryCore() {
     isSelfUpdating: () => true,
     ensureUI,
     onGUIClick,
+    handleCancel,
     addItem,
     addItemObject,
     removeItem,

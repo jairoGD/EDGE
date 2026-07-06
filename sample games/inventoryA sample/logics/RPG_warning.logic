@@ -31,22 +31,22 @@
                 {
                     "id": "node_mo7wt6cxp",
                     "type": "EDGE-start",
-                    "x": 79,
-                    "y": -3,
+                    "x": -238.97136094664822,
+                    "y": -179.38586909347018,
                     "data": {}
                 },
                 {
                     "id": "node_t4bqi5qug",
                     "type": "EDGE-update",
-                    "x": 331.0767204851786,
-                    "y": 204.35599723969335,
+                    "x": -212.93293475597932,
+                    "y": -79.64904336414645,
                     "data": {}
                 },
                 {
                     "id": "node_e1hzym2kl",
                     "type": "EDGE-set-widget-text",
-                    "x": 547.767735423007,
-                    "y": 59.49290904658527,
+                    "x": 505.8224228713883,
+                    "y": 51.41208218473413,
                     "data": {
                         "text": "teste de notificacao"
                     }
@@ -54,8 +54,8 @@
                 {
                     "id": "node_iwy5bjap9",
                     "type": "EDGE-get-widget-children",
-                    "x": 44.007508158340784,
-                    "y": 101.71468004680514,
+                    "x": 288.32926990090203,
+                    "y": 99.2293673709225,
                     "data": {
                         "mode": "By Index",
                         "index": 0,
@@ -65,8 +65,8 @@
                 {
                     "id": "node_alf2udors",
                     "type": "EDGE-receive-message",
-                    "x": -219.36251651780003,
-                    "y": 46.84594031781984,
+                    "x": -303.4561211427516,
+                    "y": 74.44884660773687,
                     "data": {
                         "messageName": "warning"
                     }
@@ -74,8 +74,8 @@
                 {
                     "id": "node_a0mwoxnrq",
                     "type": "EDGE-set-widget-opacity",
-                    "x": 1179.6920564054458,
-                    "y": 260.7923879921385,
+                    "x": 1246.0549378408818,
+                    "y": 56.51225957072904,
                     "data": {
                         "opacity": 0
                     }
@@ -83,40 +83,87 @@
                 {
                     "id": "node_xnk02350e",
                     "type": "EDGE-get-owner",
-                    "x": 53.36350081668667,
-                    "y": 300.4957722924523,
+                    "x": 881.806724332572,
+                    "y": -51.58616650126521,
                     "data": {}
                 },
                 {
                     "id": "node_13fbeivm4",
                     "type": "EDGE-animation-curve",
-                    "x": 510.7238178062355,
-                    "y": 388.22568595597227,
+                    "x": 828.0459747360707,
+                    "y": 143.83553520353144,
                     "data": {
                         "curveData": {
                             "keys": [
                                 {
                                     "time": 0,
-                                    "value": 0.00479015097028368
+                                    "value": 0.021192151516820523,
+                                    "inHandle": {
+                                        "time": 0,
+                                        "value": 0
+                                    },
+                                    "outHandle": {
+                                        "time": 0.035749810110778726,
+                                        "value": 0.40483473173358797
+                                    }
                                 },
                                 {
-                                    "time": 0.3019575119862397,
-                                    "value": 0.618386726470139
+                                    "time": 0.29556593167829653,
+                                    "value": 1,
+                                    "inHandle": {
+                                        "time": -0.1969218044801287,
+                                        "value": -0.005953451937258714
+                                    },
+                                    "outHandle": {
+                                        "time": 0.16662614225241662,
+                                        "value": 0
+                                    }
                                 },
                                 {
-                                    "time": 0.7639629857165611,
-                                    "value": 0.9760839866190298
+                                    "time": 0.7552717880189412,
+                                    "value": 1,
+                                    "inHandle": {
+                                        "time": -0.20828267781552068,
+                                        "value": 0
+                                    },
+                                    "outHandle": {
+                                        "time": 0.18934788892320065,
+                                        "value": -0.032208990459054676
+                                    }
                                 },
                                 {
                                     "time": 1,
-                                    "value": 0.9982941856869794
+                                    "value": 0,
+                                    "inHandle": {
+                                        "time": -0.047806407500930015,
+                                        "value": 0.5153286623092882
+                                    },
+                                    "outHandle": {
+                                        "time": 0,
+                                        "value": 0
+                                    }
                                 }
                             ],
                             "selectedKeyIndex": 1
                         },
                         "duration": 3,
-                        "loop": true
+                        "loop": false,
+                        "playMode": "Play Stop"
                     }
+                },
+                {
+                    "id": "node_0tev6y0so",
+                    "type": "EDGE-branch",
+                    "x": 1588.0436950328951,
+                    "y": 245.99652283234798,
+                    "data": {}
+                },
+                {
+                    "id": "node_3vjc5jjtp",
+                    "type": "EDGE-get-owner",
+                    "x": -68.32163152530146,
+                    "y": 200.1227167067911,
+                    "data": {}
                 }
             ],
             "links": [
@@ -126,13 +173,6 @@
                     "sPort": "child",
                     "tNode": "node_e1hzym2kl",
                     "tPort": "widget"
-                },
-                {
-                    "id": "link_78r8mr9kk",
-                    "sNode": "node_mo7wt6cxp",
-                    "sPort": "execOut",
-                    "tNode": "node_e1hzym2kl",
-                    "tPort": "execIn"
                 },
                 {
                     "id": "link_u1qbj6go7",
@@ -149,10 +189,52 @@
                     "tPort": "opacity"
                 },
                 {
-                    "id": "link_sov3gi5jr",
+                    "id": "link_ez2u16f50",
+                    "sNode": "node_alf2udors",
+                    "sPort": "content",
+                    "tNode": "node_e1hzym2kl",
+                    "tPort": "text"
+                },
+                {
+                    "id": "link_oppfis9tk",
+                    "sNode": "node_13fbeivm4",
+                    "sPort": "finished",
+                    "tNode": "node_0tev6y0so",
+                    "tPort": "condition"
+                },
+                {
+                    "id": "link_x4p9usage",
+                    "sNode": "node_a0mwoxnrq",
+                    "sPort": "execOut",
+                    "tNode": "node_0tev6y0so",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_j9k20uf0z",
+                    "sNode": "node_alf2udors",
+                    "sPort": "execOut",
+                    "tNode": "node_e1hzym2kl",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_03ff4ca0g",
+                    "sNode": "node_3vjc5jjtp",
+                    "sPort": "owner",
+                    "tNode": "node_iwy5bjap9",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_m1a0bckfu",
                     "sNode": "node_t4bqi5qug",
                     "sPort": "execOut",
                     "tNode": "node_a0mwoxnrq",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_9q0n3wd76",
+                    "sNode": "node_e1hzym2kl",
+                    "sPort": "execOut",
+                    "tNode": "node_13fbeivm4",
                     "tPort": "execIn"
                 }
             ],
@@ -162,8 +244,8 @@
     "activeStateId": "state_1783315138987",
     "startupStateId": null,
     "transform": {
-        "x": 168.0985788833616,
-        "y": 20.653766453267792,
-        "zoom": 0.5945956425864934
+        "x": -351.42603677738134,
+        "y": 55.65303809697306,
+        "zoom": 0.5945956425864922
     }
 }

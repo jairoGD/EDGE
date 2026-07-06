@@ -249,6 +249,7 @@ export class NodeRegistry {
                 width: 250,
                 description: 'Outputs a looping or one-shot animated float sampled from an editable multi-key animation curve over time.',
                 inputs: [
+                    { id: 'execIn', label: '', type: 'exec' },
                     {
                         id: 'curveData',
                         label: '',
@@ -276,15 +277,26 @@ export class NodeRegistry {
                         description: 'Animation duration in seconds.'
                     },
                     {
-                        id: 'loop',
-                        label: 'Loop',
-                        type: 'toggle',
+                        id: 'playMode',
+                        label: 'Mode',
+                        type: 'select',
                         inline: true,
-                        defaultValue: true
+                        options: ['Play', 'Play Stop', 'Play End', 'Loop', 'Loop End'],
+                        defaultValue: 'Play Stop',
+                        optionDescriptions: {
+                            'Play': 'Runs only while this node keeps receiving/evaluating. If the signal stops, the animation stops there and starts over on the next signal.',
+                            'Play Stop': 'A single pulse starts the animation and it keeps going to the end. Another pulse while playing restarts it from the beginning.',
+                            'Play End': 'A pulse starts the animation and it keeps going to the end. Extra pulses while playing are ignored.',
+                            'Loop': 'A single pulse starts an infinite loop. It keeps looping until the state is reset.',
+                            'Loop End': 'Loops while pulses keep arriving. When pulses stop, it finishes the current loop and then stops.'
+                        },
+                        description: 'Controls how the curve starts, restarts, stops, or loops.'
                     }
                 ],
                 outputs: [
-                    { id: 'output', label: 'Value', type: 'float' }
+                    { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'output', label: 'Value', type: 'float' },
+                    { id: 'finished', label: 'Finished', type: 'boolean', description: 'True when a one-shot curve reaches the end. In Loop mode, true for one frame when a cycle wraps.' }
                 ]
             },
             'EDGE-apply-impulse': {
@@ -1691,6 +1703,7 @@ export class NodeRegistry {
             'EDGE-branch': {
                 type: 'EDGE-branch',
                 title: 'BRANCH',
+                description: 'Routes execution to True or False based on a boolean condition.',
                 category: 'Flow',
                 color: '#444',
                 inputs: [
@@ -1705,6 +1718,7 @@ export class NodeRegistry {
             'EDGE-do-once': {
                 type: 'EDGE-do-once',
                 title: 'DO ONCE',
+                description: 'Lets the first pulse pass, then blocks until Reset is triggered.',
                 category: 'Flow',
                 color: '#27ae60',
                 inputs: [
@@ -1719,6 +1733,7 @@ export class NodeRegistry {
             'EDGE-gate': {
                 type: 'EDGE-gate',
                 title: 'GATE',
+                description: 'Opens, closes, or toggles a flow gate; Enter only passes while open.',
                 category: 'Flow',
                 color: '#27ae60',
                 inputs: [
@@ -1777,6 +1792,7 @@ export class NodeRegistry {
             'EDGE-flip-flop': {
                 type: 'EDGE-flip-flop',
                 title: 'FLIP FLOP',
+                description: 'Alternates each pulse between A and B outputs.',
                 category: 'Flow',
                 color: '#27ae60',
                 inputs: [
@@ -4430,6 +4446,7 @@ export class NodeRegistry {
             'EDGE-set-global-state': {
                 type: 'EDGE-set-global-state',
                 title: 'SET GLOBAL STATE',
+                description: 'Changes the active global logic state by name.',
                 category: 'Flow',
                 color: '#8e44ad',
                 inputs: [
@@ -4476,6 +4493,7 @@ export class NodeRegistry {
             'EDGE-get-global-state': {
                 type: 'EDGE-get-global-state',
                 title: 'GET GLOBAL STATE',
+                description: 'Outputs the current global logic state name.',
                 category: 'Flow',
                 color: '#8e44ad',
                 outputs: [
@@ -4671,6 +4689,7 @@ export class NodeRegistry {
             'EDGE-or-flow': {
                 type: 'EDGE-or-flow',
                 title: 'OR',
+                description: 'Continues execution when at least one input condition is true.',
                 category: 'Flow',
                 color: '#8e44ad',
                 inputs: [
@@ -4684,6 +4703,7 @@ export class NodeRegistry {
             'EDGE-not-flow': {
                 type: 'EDGE-not-flow',
                 title: 'NOT',
+                description: 'Inverts a boolean condition before continuing execution.',
                 category: 'Flow',
                 color: '#c0392b',
                 inputs: [
@@ -4696,6 +4716,7 @@ export class NodeRegistry {
             'EDGE-sequence': {
                 type: 'EDGE-sequence',
                 title: 'SEQUENCE',
+                description: 'Runs multiple exec outputs in order from one input pulse.',
                 category: 'Flow',
                 color: '#1abc9c',
                 inputs: [
@@ -4708,6 +4729,7 @@ export class NodeRegistry {
             'EDGE-case': {
                 type: 'EDGE-case',
                 title: 'CASE',
+                description: 'Compares an input value against cases and fires the matching output.',
                 category: 'Flow',
                 color: '#16a085',
                 inputs: [

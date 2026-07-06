@@ -7038,6 +7038,90 @@ const LogicUI = {
         return Math.max(0, Math.min(1, numeric));
     },
 
+    _normalizeAnimationCurveHandleOffset(value) {
+        if (!value || typeof value !== 'object') return null;
+        const time = Number(value.time);
+        const handleValue = Number(value.value);
+        if (!Number.isFinite(time) || !Number.isFinite(handleValue)) return null;
+        return {
+            time: Math.max(-1, Math.min(1, time)),
+            value: Math.max(-1, Math.min(1, handleValue))
+        };
+    },
+
+    _getAnimationCurveSlope(keys, index) {
+        const previous = keys[Math.max(0, index - 1)];
+        const current = keys[index];
+        const next = keys[Math.min(keys.length - 1, index + 1)];
+        const leftDt = Math.max(1e-5, current.time - previous.time);
+        const rightDt = Math.max(1e-5, next.time - current.time);
+        if (index === 0) return (next.value - current.value) / rightDt;
+        if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
+        return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
+    },
+
+    _getAnimationCurveAutoHandleOffset(keys, index, direction) {
+        const current = keys[index];
+        if (!current) return { time: 0, value: 0 };
+        if (direction === 'in') {
+            if (index <= 0) return { time: 0, value: 0 };
+            const dt = Math.max(1e-5, current.time - keys[index - 1].time);
+            const time = -dt / 3;
+            return {
+                time,
+                value: Math.max(-1, Math.min(1, this._getAnimationCurveSlope(keys, index) * time))
+            };
+        }
+        if (index >= keys.length - 1) return { time: 0, value: 0 };
+        const dt = Math.max(1e-5, keys[index + 1].time - current.time);
+        const time = dt / 3;
+        return {
+            time,
+            value: Math.max(-1, Math.min(1, this._getAnimationCurveSlope(keys, index) * time))
+        };
+    },
+
+    _getAnimationCurveHandlePoint(keys, index, direction) {
+        const key = keys[index];
+        if (!key) return { x: 0, y: 0 };
+        const fallback = this._getAnimationCurveAutoHandleOffset(keys, index, direction);
+        const handle = this._normalizeAnimationCurveHandleOffset(
+            direction === 'in' ? key.inHandle : key.outHandle
+        ) || fallback;
+        const minX = direction === 'in'
+            ? (keys[index - 1] ? keys[index - 1].time : key.time)
+            : key.time;
+        const maxX = direction === 'in'
+            ? key.time
+            : (keys[index + 1] ? keys[index + 1].time : key.time);
+        return {
+            x: Math.max(minX, Math.min(maxX, key.time + handle.time)),
+            y: this._clampUnitValue(key.value + handle.value, key.value)
+        };
+    },
+
+    _sampleAnimationCurveBezierSegment(start, controlA, controlB, end, x) {
+        const cubic = (a, b, c, d, t) => {
+            const inv = 1 - t;
+            return (inv * inv * inv * a)
+                + (3 * inv * inv * t * b)
+                + (3 * inv * t * t * c)
+                + (t * t * t * d);
+        };
+
+        let low = 0;
+        let high = 1;
+        let t = 0;
+        for (let index = 0; index < 24; index += 1) {
+            t = (low + high) * 0.5;
+            const sampleX = cubic(start.time, controlA.x, controlB.x, end.time, t);
+            if (sampleX < x) low = t;
+            else high = t;
+        }
+
+        return this._clampUnitValue(cubic(start.value, controlA.y, controlB.y, end.value, t), 0);
+    },
+
     _normalizeAnimationCurveValue(value) {
         const source = value && typeof value === 'object' ? value : {};
         const defaultKeys = Array.isArray(source.keys) && source.keys.length >= 2
@@ -7053,13 +7137,15 @@ const LogicUI = {
                 const fallbackTime = index === 0 ? 0 : (index === defaultKeys.length - 1 ? 1 : (index / Math.max(1, defaultKeys.length - 1)));
                 return {
                     time: this._clampUnitValue(safeKey.time !== undefined ? safeKey.time : fallbackTime, fallbackTime),
-                    value: this._clampUnitValue(safeKey.value !== undefined ? safeKey.value : 0, 0)
+                    value: this._clampUnitValue(safeKey.value !== undefined ? safeKey.value : 0, 0),
+                    inHandle: this._normalizeAnimationCurveHandleOffset(safeKey.inHandle),
+                    outHandle: this._normalizeAnimationCurveHandleOffset(safeKey.outHandle)
                 };
             })
             .sort((a, b) => a.time - b.time);
 
         if (normalizedKeys.length < 2) {
-            normalizedKeys.push({ time: 1, value: normalizedKeys[0] ? normalizedKeys[0].value : 1 });
+            normalizedKeys.push({ time: 1, value: normalizedKeys[0] ? normalizedKeys[0].value : 1, inHandle: null, outHandle: null });
         }
 
         normalizedKeys[0].time = 0;
@@ -7069,6 +7155,11 @@ const LogicUI = {
             const nextTime = normalizedKeys[index + 1].time;
             normalizedKeys[index].time = Math.max(previousTime, Math.min(nextTime, normalizedKeys[index].time));
         }
+
+        normalizedKeys.forEach((key, index) => {
+            key.inHandle = key.inHandle || this._getAnimationCurveAutoHandleOffset(normalizedKeys, index, 'in');
+            key.outHandle = key.outHandle || this._getAnimationCurveAutoHandleOffset(normalizedKeys, index, 'out');
+        });
 
         const selectedKeyIndexRaw = Number(source.selectedKeyIndex);
         const selectedKeyIndex = Number.isInteger(selectedKeyIndexRaw)
@@ -7089,32 +7180,17 @@ const LogicUI = {
         if (safeX <= keys[0].time) return keys[0].value;
         if (safeX >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
 
-        const getSlope = (index) => {
-            const previous = keys[Math.max(0, index - 1)];
-            const current = keys[index];
-            const next = keys[Math.min(keys.length - 1, index + 1)];
-            const leftDt = Math.max(1e-5, current.time - previous.time);
-            const rightDt = Math.max(1e-5, next.time - current.time);
-            if (index === 0) return (next.value - current.value) / rightDt;
-            if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
-            return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
-        };
-
         for (let index = 0; index < keys.length - 1; index += 1) {
             const start = keys[index];
             const end = keys[index + 1];
             if (safeX < start.time || safeX > end.time) continue;
-            const duration = Math.max(1e-5, end.time - start.time);
-            const t = (safeX - start.time) / duration;
-            const t2 = t * t;
-            const t3 = t2 * t;
-            const m0 = getSlope(index) * duration;
-            const m1 = getSlope(index + 1) * duration;
-            const h00 = (2 * t3) - (3 * t2) + 1;
-            const h10 = t3 - (2 * t2) + t;
-            const h01 = (-2 * t3) + (3 * t2);
-            const h11 = t3 - t2;
-            return Math.max(0, Math.min(1, (h00 * start.value) + (h10 * m0) + (h01 * end.value) + (h11 * m1)));
+            return this._sampleAnimationCurveBezierSegment(
+                start,
+                this._getAnimationCurveHandlePoint(keys, index, 'out'),
+                this._getAnimationCurveHandlePoint(keys, index + 1, 'in'),
+                end,
+                safeX
+            );
         }
 
         return keys[keys.length - 1].value;
@@ -7211,6 +7287,8 @@ const LogicUI = {
         node.data[port.id] = safeCurve;
 
         const keyHandles = [];
+        const tangentHandles = {};
+        const tangentHandleElements = [];
         const padding = { left: 12, right: 12, top: 10, bottom: 14 };
         const getPlotMetrics = () => {
             const layoutWidth = Math.max(1, viewport.clientWidth || 1);
@@ -7239,6 +7317,15 @@ const LogicUI = {
             };
         };
 
+        const toHandleCanvasPoint = (curve, keyIndex, direction) => {
+            const { plotWidth, plotHeight } = getPlotMetrics();
+            const point = this._getAnimationCurveHandlePoint(curve.keys, keyIndex, direction);
+            return {
+                x: padding.left + (this._clampUnitValue(point.x, 0) * plotWidth),
+                y: padding.top + ((1 - this._clampUnitValue(point.y, 0)) * plotHeight)
+            };
+        };
+
         const fromPointer = (clientX, clientY) => {
             const { rect, plotWidth, plotHeight, scaleX, scaleY } = getPlotMetrics();
             const localX = (clientX - rect.left) * scaleX;
@@ -7257,6 +7344,35 @@ const LogicUI = {
         };
 
         let syncInputs = () => {};
+
+        const ensureTangentHandle = (direction) => {
+            if (tangentHandles[direction]) return tangentHandles[direction];
+            const handle = document.createElement('div');
+            Object.assign(handle.style, {
+                position: 'absolute',
+                width: '8px',
+                height: '8px',
+                marginLeft: '-4px',
+                marginTop: '-4px',
+                borderRadius: '50%',
+                border: '1px solid #ffd66b',
+                background: '#1b1b1b',
+                boxSizing: 'border-box',
+                cursor: 'grab',
+                pointerEvents: 'auto',
+                zIndex: '4'
+            });
+            handle.dataset.handleDirection = direction;
+            handle.addEventListener('mousedown', (event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                startTangentDrag(direction, event);
+            });
+            handlesLayer.appendChild(handle);
+            tangentHandles[direction] = handle;
+            tangentHandleElements.push(handle);
+            return handle;
+        };
 
         const draw = () => {
             const curve = ensureSelectedKey();
@@ -7280,6 +7396,24 @@ const LogicUI = {
                 context.moveTo(padding.left, y);
                 context.lineTo(padding.left + metrics.plotWidth, y);
                 context.stroke();
+            }
+
+            const selectedKey = curve.keys[curve.selectedKeyIndex];
+            if (selectedKey) {
+                const keyPoint = toCanvasPoint(selectedKey);
+                context.strokeStyle = '#e4b84f';
+                context.lineWidth = 1.5;
+                ['in', 'out'].forEach((direction) => {
+                    const visible = direction === 'in'
+                        ? curve.selectedKeyIndex > 0
+                        : curve.selectedKeyIndex < curve.keys.length - 1;
+                    if (!visible) return;
+                    const handlePoint = toHandleCanvasPoint(curve, curve.selectedKeyIndex, direction);
+                    context.beginPath();
+                    context.moveTo(keyPoint.x, keyPoint.y);
+                    context.lineTo(handlePoint.x, handlePoint.y);
+                    context.stroke();
+                });
             }
 
             context.strokeStyle = '#d6a7ff';
@@ -7335,6 +7469,18 @@ const LogicUI = {
                 handle.style.borderColor = isSelected ? '#1a3f63' : '#111';
             });
 
+            ['in', 'out'].forEach((direction) => {
+                const handle = ensureTangentHandle(direction);
+                const visible = direction === 'in'
+                    ? curve.selectedKeyIndex > 0
+                    : curve.selectedKeyIndex < curve.keys.length - 1;
+                handle.style.display = visible ? 'block' : 'none';
+                if (!visible) return;
+                const point = toHandleCanvasPoint(curve, curve.selectedKeyIndex, direction);
+                handle.style.left = `${point.x}px`;
+                handle.style.top = `${point.y}px`;
+            });
+
             syncInputs();
         };
 
@@ -7344,6 +7490,7 @@ const LogicUI = {
             const previous = curve.keys[index - 1] || curve.keys[index];
             const next = curve.keys[index + 1] || curve.keys[index];
             const updated = {
+                ...curve.keys[index],
                 time: this._clampUnitValue(nextKey.time, curve.keys[index].time),
                 value: this._clampUnitValue(nextKey.value, curve.keys[index].value)
             };
@@ -7358,6 +7505,7 @@ const LogicUI = {
         };
 
         let activeKeyIndex = null;
+        let activeTangentDirection = null;
         const moveSelectedKeyFromEvent = (event) => {
             if (activeKeyIndex === null) return;
             updateKey(activeKeyIndex, fromPointer(event.clientX, event.clientY));
@@ -7372,6 +7520,51 @@ const LogicUI = {
             moveSelectedKeyFromEvent(event);
             window.addEventListener('mousemove', moveSelectedKeyFromEvent);
             window.addEventListener('mouseup', stopDrag);
+        };
+
+        const updateSelectedTangentFromEvent = (event) => {
+            if (!activeTangentDirection) return;
+            const curve = ensureSelectedKey();
+            const keyIndex = curve.selectedKeyIndex;
+            const key = curve.keys[keyIndex];
+            if (!key) return;
+
+            const pointer = fromPointer(event.clientX, event.clientY);
+            const minTime = activeTangentDirection === 'in'
+                ? (curve.keys[keyIndex - 1] ? curve.keys[keyIndex - 1].time : key.time)
+                : key.time;
+            const maxTime = activeTangentDirection === 'in'
+                ? key.time
+                : (curve.keys[keyIndex + 1] ? curve.keys[keyIndex + 1].time : key.time);
+            const safeTime = Math.max(minTime, Math.min(maxTime, pointer.time));
+            const handle = {
+                time: Math.max(-1, Math.min(1, safeTime - key.time)),
+                value: Math.max(-1, Math.min(1, pointer.value - key.value))
+            };
+
+            if (activeTangentDirection === 'in') key.inHandle = handle;
+            else key.outHandle = handle;
+            node.data[port.id] = this._normalizeAnimationCurveValue(curve);
+            draw();
+            this.notifyNodeDataChanged(node);
+        };
+
+        const stopTangentDrag = () => {
+            activeTangentDirection = null;
+            tangentHandleElements.forEach((handle) => {
+                handle.style.cursor = 'grab';
+            });
+            window.removeEventListener('mousemove', updateSelectedTangentFromEvent);
+            window.removeEventListener('mouseup', stopTangentDrag);
+        };
+
+        const startTangentDrag = (direction, event) => {
+            activeTangentDirection = direction;
+            const handle = tangentHandles[direction];
+            if (handle) handle.style.cursor = 'grabbing';
+            updateSelectedTangentFromEvent(event);
+            window.addEventListener('mousemove', updateSelectedTangentFromEvent);
+            window.addEventListener('mouseup', stopTangentDrag);
         };
 
         viewport.addEventListener('mousedown', (event) => {
@@ -11672,8 +11865,9 @@ const LogicUI = {
             select.appendChild(el);
         });
 
-        select.value = (node.data[port.id] !== undefined) ? node.data[port.id] : (options[0] || '');
-        if (node.data[port.id] === undefined && options[0]) node.data[port.id] = options[0];
+        const defaultValue = port.defaultValue !== undefined ? port.defaultValue : (options[0] || '');
+        select.value = (node.data[port.id] !== undefined) ? node.data[port.id] : defaultValue;
+        if (node.data[port.id] === undefined && defaultValue !== undefined) node.data[port.id] = defaultValue;
         const updateSelectTitle = () => {
             const description = port.optionDescriptions && port.optionDescriptions[select.value]
                 ? String(port.optionDescriptions[select.value])

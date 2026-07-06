@@ -418,6 +418,7 @@ function createDialogCore() {
     refresh();
 
     if (isBackPressed()) {
+      markCancelInputHandled();
       close();
       return;
     }
@@ -1454,11 +1455,22 @@ function createDialogCore() {
   }
 
   function isBackPressed() {
-    return pressedAction(INPUT_ACTIONS.CANCEL);
+    return pressedCancelAction();
   }
 
   function pressedAction(actionName) {
     return !!(Input && Input.pressed && Input.pressed(actionName));
+  }
+
+  function pressedCancelAction() {
+    const down = !!(Input && Input.down && Input.down(INPUT_ACTIONS.CANCEL));
+    if (!down) {
+      state.waitCancelRelease = false;
+      return false;
+    }
+    if (state.waitCancelRelease) return false;
+    state.waitCancelRelease = true;
+    return true;
   }
 
   function installPointerSelectListeners() {
@@ -1654,6 +1666,16 @@ function createDialogCore() {
     return Date.now();
   }
 
+  function handleCancel() {
+    if (!state.active) return false;
+    close();
+    return true;
+  }
+
+  function markCancelInputHandled() {
+    RPG_ROOT.cancelInputHandledAt = nowMs();
+  }
+
   const api = {
     start,
     open,
@@ -1669,6 +1691,7 @@ function createDialogCore() {
     advance_sentence: advanceSentence,
     close,
     close_dialog: close,
+    handleCancel,
     consumeCloseRequested,
     isActive,
     isSelfUpdating: () => true,

@@ -114,6 +114,10 @@
         {
           "type": "gamepad-button",
           "value": "1"
+        },
+        {
+          "type": "key",
+          "value": "backspace"
         }
       ]
     },

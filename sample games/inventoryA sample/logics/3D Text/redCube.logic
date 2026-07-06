@@ -76,12 +76,12 @@
                 {
                     "id": "node_ycur09xun",
                     "type": "EDGE-send-message",
-                    "x": 244.6480231325463,
-                    "y": 1434.7183654796622,
+                    "x": 260.2042342687388,
+                    "y": 1425.5260588991848,
                     "data": {
                         "targetMode": "All Objects",
-                        "messageName": "testeMsgGlobal",
-                        "content": "mensagem recebida"
+                        "messageName": "warning",
+                        "content": "aviso recebido"
                     }
                 }
             ],
@@ -114,8 +114,8 @@
     "activeStateId": "state_1780662106014",
     "startupStateId": null,
     "transform": {
-        "x": 296.98210050097464,
-        "y": -1032.9306535558164,
-        "zoom": 0.8408926841105203
+        "x": 12.433800258954506,
+        "y": -1451.2019101695853,
+        "zoom": 1.189212391659474
     }
 }

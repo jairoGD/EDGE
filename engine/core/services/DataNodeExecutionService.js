@@ -49,6 +49,84 @@ export class DataNodeExecutionService {
         return Math.max(min, Math.min(max, numeric));
     }
 
+    _normalizeAnimationCurveHandleOffset(value) {
+        if (!value || typeof value !== 'object') return null;
+        const time = Number(value.time);
+        const handleValue = Number(value.value);
+        if (!Number.isFinite(time) || !Number.isFinite(handleValue)) return null;
+        return {
+            time: this._clamp(time, -1, 1),
+            value: this._clamp(handleValue, -1, 1)
+        };
+    }
+
+    _getAnimationCurveSlope(keys, index) {
+        const previous = keys[Math.max(0, index - 1)];
+        const current = keys[index];
+        const next = keys[Math.min(keys.length - 1, index + 1)];
+        const leftDt = Math.max(1e-5, current.time - previous.time);
+        const rightDt = Math.max(1e-5, next.time - current.time);
+        if (index === 0) return (next.value - current.value) / rightDt;
+        if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
+        return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
+    }
+
+    _getAnimationCurveAutoHandleOffset(keys, index, direction) {
+        const current = keys[index];
+        if (!current) return { time: 0, value: 0 };
+        if (direction === 'in') {
+            if (index <= 0) return { time: 0, value: 0 };
+            const dt = Math.max(1e-5, current.time - keys[index - 1].time);
+            const time = -dt / 3;
+            return { time, value: this._clamp(this._getAnimationCurveSlope(keys, index) * time, -1, 1) };
+        }
+        if (index >= keys.length - 1) return { time: 0, value: 0 };
+        const dt = Math.max(1e-5, keys[index + 1].time - current.time);
+        const time = dt / 3;
+        return { time, value: this._clamp(this._getAnimationCurveSlope(keys, index) * time, -1, 1) };
+    }
+
+    _getAnimationCurveHandlePoint(keys, index, direction) {
+        const key = keys[index];
+        if (!key) return { x: 0, y: 0 };
+        const fallback = this._getAnimationCurveAutoHandleOffset(keys, index, direction);
+        const handle = this._normalizeAnimationCurveHandleOffset(
+            direction === 'in' ? key.inHandle : key.outHandle
+        ) || fallback;
+        const minX = direction === 'in'
+            ? (keys[index - 1] ? keys[index - 1].time : key.time)
+            : key.time;
+        const maxX = direction === 'in'
+            ? key.time
+            : (keys[index + 1] ? keys[index + 1].time : key.time);
+        return {
+            x: this._clamp(key.time + handle.time, minX, maxX),
+            y: this._clamp(key.value + handle.value, 0, 1)
+        };
+    }
+
+    _sampleAnimationCurveBezierSegment(start, controlA, controlB, end, x) {
+        const cubic = (a, b, c, d, t) => {
+            const inv = 1 - t;
+            return (inv * inv * inv * a)
+                + (3 * inv * inv * t * b)
+                + (3 * inv * t * t * c)
+                + (t * t * t * d);
+        };
+
+        let low = 0;
+        let high = 1;
+        let localT = 0;
+        for (let index = 0; index < 24; index += 1) {
+            localT = (low + high) * 0.5;
+            const sampleX = cubic(start.time, controlA.x, controlB.x, end.time, localT);
+            if (sampleX < x) low = localT;
+            else high = localT;
+        }
+
+        return this._clamp(cubic(start.value, controlA.y, controlB.y, end.value, localT), 0, 1);
+    }
+
     _sanitizeAnimationCurveData(value) {
         const source = value && typeof value === 'object' ? value : {};
         const rawKeys = Array.isArray(source.keys) && source.keys.length >= 2
@@ -63,12 +141,14 @@ export class DataNodeExecutionService {
                 const fallbackTime = index === 0 ? 0 : (index === rawKeys.length - 1 ? 1 : (index / Math.max(1, rawKeys.length - 1)));
                 return {
                     time: this._clamp(safeKey.time !== undefined ? safeKey.time : fallbackTime, 0, 1),
-                    value: this._clamp(safeKey.value !== undefined ? safeKey.value : 0, 0, 1)
+                    value: this._clamp(safeKey.value !== undefined ? safeKey.value : 0, 0, 1),
+                    inHandle: this._normalizeAnimationCurveHandleOffset(safeKey.inHandle),
+                    outHandle: this._normalizeAnimationCurveHandleOffset(safeKey.outHandle)
                 };
             })
             .sort((a, b) => a.time - b.time);
 
-        if (keys.length < 2) keys.push({ time: 1, value: keys[0] ? keys[0].value : 1 });
+        if (keys.length < 2) keys.push({ time: 1, value: keys[0] ? keys[0].value : 1, inHandle: null, outHandle: null });
         keys[0].time = 0;
         keys[keys.length - 1].time = 1;
         for (let index = 1; index < keys.length - 1; index += 1) {
@@ -76,6 +156,10 @@ export class DataNodeExecutionService {
             const nextTime = keys[index + 1].time;
             keys[index].time = this._clamp(keys[index].time, previousTime, nextTime);
         }
+        keys.forEach((key, index) => {
+            key.inHandle = key.inHandle || this._getAnimationCurveAutoHandleOffset(keys, index, 'in');
+            key.outHandle = key.outHandle || this._getAnimationCurveAutoHandleOffset(keys, index, 'out');
+        });
         return {
             keys,
             selectedKeyIndex: Math.max(0, Math.min(keys.length - 1, Math.trunc(Number(source.selectedKeyIndex) || 0)))
@@ -90,32 +174,17 @@ export class DataNodeExecutionService {
         if (safeX <= keys[0].time) return keys[0].value;
         if (safeX >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
 
-        const getSlope = (index) => {
-            const previous = keys[Math.max(0, index - 1)];
-            const current = keys[index];
-            const next = keys[Math.min(keys.length - 1, index + 1)];
-            const leftDt = Math.max(1e-5, current.time - previous.time);
-            const rightDt = Math.max(1e-5, next.time - current.time);
-            if (index === 0) return (next.value - current.value) / rightDt;
-            if (index === keys.length - 1) return (current.value - previous.value) / leftDt;
-            return (next.value - previous.value) / Math.max(1e-5, next.time - previous.time);
-        };
-
         for (let index = 0; index < keys.length - 1; index += 1) {
             const start = keys[index];
             const end = keys[index + 1];
             if (safeX < start.time || safeX > end.time) continue;
-            const duration = Math.max(1e-5, end.time - start.time);
-            const localT = (safeX - start.time) / duration;
-            const t2 = localT * localT;
-            const t3 = t2 * localT;
-            const m0 = getSlope(index) * duration;
-            const m1 = getSlope(index + 1) * duration;
-            const h00 = (2 * t3) - (3 * t2) + 1;
-            const h10 = t3 - (2 * t2) + localT;
-            const h01 = (-2 * t3) + (3 * t2);
-            const h11 = t3 - t2;
-            return this._clamp((h00 * start.value) + (h10 * m0) + (h01 * end.value) + (h11 * m1), 0, 1);
+            return this._sampleAnimationCurveBezierSegment(
+                start,
+                this._getAnimationCurveHandlePoint(keys, index, 'out'),
+                this._getAnimationCurveHandlePoint(keys, index + 1, 'in'),
+                end,
+                safeX
+            );
         }
 
         return keys[keys.length - 1].value;
@@ -1005,29 +1074,136 @@ export class DataNodeExecutionService {
             : 0;
         const durationRaw = Number(runtime.resolveData(node, 'duration'));
         const duration = Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : 2;
-        const loop = runtime.resolveData(node, 'loop') !== false;
+        const rawMode = runtime.resolveData(node, 'playMode');
+        const hasMode = rawMode !== null && rawMode !== undefined && String(rawMode).trim() !== '';
+        const hasLegacyLoop = !!(node && node.data && Object.prototype.hasOwnProperty.call(node.data, 'loop'));
+        const legacyLoop = hasLegacyLoop ? runtime.resolveData(node, 'loop') !== false : false;
+        const mode = String(hasMode ? rawMode : (hasLegacyLoop ? (legacyLoop ? 'Loop' : 'Play Stop') : 'Play Stop')).trim().toLowerCase();
         const curve = this._sanitizeAnimationCurveData(runtime.resolveData(node, 'curveData'));
+        const deltaTime = typeof runtime.getDeltaTime === 'function'
+            ? Math.max(0, Number(runtime.getDeltaTime()) || 0)
+            : 0;
+        const frameWindow = Math.max(1 / 120, deltaTime * 1.5);
+        const continuityWindow = Math.max(0.05, deltaTime * 2.5);
+        const explicitPulse = runtime.triggeredPort === 'execIn';
 
-        if (state._animationCurveStateToken !== activeStateId) {
+        const resetState = state._animationCurveStateToken !== activeStateId
+            || state._animationCurveMode !== mode;
+        if (resetState) {
             state._animationCurveStateToken = activeStateId;
+            state._animationCurveMode = mode;
+            state._animationCurveStartedAt = null;
+            state._animationCurveCycle = 0;
+            state._animationCurveRunning = false;
+            state._animationCurveProgress = 0;
+            state._animationCurveStopAfterCycle = false;
+            state._animationCurveUsesExecPulse = false;
+            state._animationCurveLastEvalTime = null;
+            state._animationCurveLastPulseTime = null;
+        }
+
+        const lastEvalRaw = state._animationCurveLastEvalTime;
+        const lastEvalTime = Number(lastEvalRaw);
+        const hasLastEvalTime = lastEvalRaw !== null
+            && lastEvalRaw !== undefined
+            && Number.isFinite(lastEvalTime);
+        const freshEvaluation = !hasLastEvalTime
+            || (elapsedTime - lastEvalTime) > continuityWindow;
+        state._animationCurveLastEvalTime = elapsedTime;
+
+        if (explicitPulse) {
+            state._animationCurveUsesExecPulse = true;
+            state._animationCurveLastPulseTime = elapsedTime;
+        }
+
+        const usesExecPulse = !!state._animationCurveUsesExecPulse;
+        const lastPulseRaw = state._animationCurveLastPulseTime;
+        const lastPulseTime = Number(lastPulseRaw);
+        const hasLastPulseTime = lastPulseRaw !== null
+            && lastPulseRaw !== undefined
+            && Number.isFinite(lastPulseTime);
+        const pulseIsCurrentFrame = explicitPulse
+            || (usesExecPulse && hasLastPulseTime && (elapsedTime - lastPulseTime) <= frameWindow);
+        const signalActive = usesExecPulse ? pulseIsCurrentFrame : true;
+        const startPulse = explicitPulse || (!usesExecPulse && freshEvaluation);
+
+        const startAnimation = () => {
+            state._animationCurveStartedAt = elapsedTime;
+            state._animationCurveCycle = 0;
+            state._animationCurveRunning = true;
+            state._animationCurveProgress = 0;
+            state._animationCurveStopAfterCycle = false;
+        };
+
+        if (state._animationCurveStartedAt === null
+            || state._animationCurveStartedAt === undefined
+            || !Number.isFinite(Number(state._animationCurveStartedAt))) {
             state._animationCurveStartedAt = elapsedTime;
         }
 
-        if (!Number.isFinite(Number(state._animationCurveStartedAt))) {
-            state._animationCurveStartedAt = elapsedTime;
+        if (mode === 'play') {
+            if (signalActive) {
+                if (startPulse || !state._animationCurveRunning) startAnimation();
+            } else {
+                state._animationCurveRunning = false;
+            }
+        } else if (mode === 'play stop') {
+            if (startPulse) startAnimation();
+        } else if (mode === 'play end') {
+            if (startPulse && !state._animationCurveRunning) startAnimation();
+        } else if (mode === 'loop') {
+            if (startPulse && !state._animationCurveRunning) startAnimation();
+        } else if (mode === 'loop end') {
+            if (signalActive) {
+                if (startPulse && !state._animationCurveRunning) startAnimation();
+                state._animationCurveStopAfterCycle = false;
+            } else if (state._animationCurveRunning) {
+                state._animationCurveStopAfterCycle = true;
+            }
+        } else if (startPulse) {
+            startAnimation();
         }
 
-        let localElapsed = Math.max(0, elapsedTime - (Number(state._animationCurveStartedAt) || 0));
-        if (loop) {
-            localElapsed = duration > 0 ? (localElapsed % duration) : 0;
-        } else {
-            localElapsed = Math.min(duration, localElapsed);
+        let progress = this._clamp(Number(state._animationCurveProgress) || 0, 0, 1);
+        let finished = false;
+        const isLoopMode = mode === 'loop' || mode === 'loop end';
+
+        if (state._animationCurveRunning) {
+            const rawElapsed = Math.max(0, elapsedTime - (Number(state._animationCurveStartedAt) || 0));
+            if (isLoopMode) {
+                const previousCycle = Math.max(0, Math.trunc(Number(state._animationCurveCycle) || 0));
+                const currentCycle = duration > 0 ? Math.floor(rawElapsed / duration) : 0;
+                const wrapped = rawElapsed > 0 && currentCycle > previousCycle;
+                state._animationCurveCycle = currentCycle;
+
+                if (mode === 'loop end' && state._animationCurveStopAfterCycle && wrapped) {
+                    progress = 1;
+                    finished = true;
+                    state._animationCurveRunning = false;
+                    state._animationCurveStopAfterCycle = false;
+                } else {
+                    progress = duration > 0 ? ((rawElapsed % duration) / duration) : 0;
+                    finished = wrapped;
+                }
+            } else {
+                progress = duration > 0 ? this._clamp(rawElapsed / duration, 0, 1) : 1;
+                finished = rawElapsed >= duration;
+                if (finished) {
+                    state._animationCurveRunning = false;
+                    progress = 1;
+                }
+            }
+            state._animationCurveProgress = progress;
         }
 
-        const progress = duration > 0 ? this._clamp(localElapsed / duration, 0, 1) : 1;
         data.output = this._sampleAnimationCurve(curve, progress);
         data.progress = progress;
-        return { handled: true, stop: false };
+        data.finished = finished;
+
+        if (explicitPulse && !runtime.skipFollow && typeof runtime.followExec === 'function') {
+            runtime.followExec('execOut');
+        }
+        return { handled: true, stop: explicitPulse };
     }
 
     handleNode(node, runtime = {}) {
