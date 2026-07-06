@@ -432,14 +432,14 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 2.5374044125106847,
+          "x": -10.965017045041183,
           "y": -0.264247363278324,
-          "z": -0.385933753922989
+          "z": -6.188680275437465
         },
         "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
+          "x": -3.141592653589793,
+          "y": 0.29904461388211584,
+          "z": -3.141592653589793
         },
         "scale": {
           "x": 1,
@@ -1545,9 +1545,9 @@
       "parentBoneName": null,
       "transform": {
         "position": {
-          "x": 4.75317480525775,
+          "x": 0.6307428517442295,
           "y": 1.198458097159391,
-          "z": -9.378652901078183
+          "z": -10.152595547807849
         },
         "rotation": {
           "x": 0,
@@ -1609,22 +1609,29 @@
           "name": "dialoguePath",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "others/shopTest.dialogue"
         },
         {
           "name": "dialogueSheet",
           "type": "String",
           "saveEnabled": false,
-          "debugEnabled": true,
+          "debugEnabled": false,
           "value": "sheet_inicio"
         },
         {
           "name": "shopItems",
           "type": "String",
           "saveEnabled": false,
+          "debugEnabled": false,
+          "value": "21,22,23,24,1,2,6,3,4,5"
+        },
+        {
+          "name": "craftItems",
+          "type": "String",
+          "saveEnabled": false,
           "debugEnabled": true,
-          "value": "1,2,6,3,4,5,3,2,1,2,6,3,4,5,3,2,1,2,6,3,4,5,3,2,1,2,6,3,4,5,3,2,1,2,6,3,4,5,3,2"
+          "value": "3,4,5,7"
         }
       ],
       "children": [
@@ -3299,80 +3306,6 @@
       "prefabPath": "/prefabs/pickups/helmet.prefab"
     },
     {
-      "name": "helmet.021",
-      "uuid": "bd2d7963-93e9-4195-92ba-368bc5cb35d9",
-      "type": "PrefabActor",
-      "invisible": false,
-      "runtimeInvisible": false,
-      "editorRenderMode": "Shaded",
-      "editorUnpickable": false,
-      "parentUUID": null,
-      "meshPath": null,
-      "meshAssetUUID": null,
-      "materialPath": null,
-      "materialSlots": [],
-      "materialSlotNames": [],
-      "materialUUIDs": [],
-      "activeMaterialSlotIndex": 0,
-      "parentBoneName": null,
-      "transform": {
-        "position": {
-          "x": -9.097432383775669,
-          "y": 0,
-          "z": -3.030475234810221
-        },
-        "rotation": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "scale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        }
-      },
-      "physics": {
-        "type": "NONE",
-        "triggerDetectionEnabled": false,
-        "mass": 1,
-        "friction": 1,
-        "restitution": 0,
-        "linearDamping": 0.04,
-        "angularDamping": 0.1,
-        "colliderType": "BOX",
-        "colliderOffset": {
-          "x": 0,
-          "y": 0,
-          "z": 0
-        },
-        "colliderScale": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "linearFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "angularFactor": {
-          "x": 1,
-          "y": 1,
-          "z": 1
-        },
-        "fallSpeed": 15,
-        "characterStepHeight": 0.35,
-        "characterMaxSlopeAngleDeg": 60,
-        "characterSurfaceFrictionScale": 1
-      },
-      "scripts": [],
-      "tags": [],
-      "vars": [],
-      "children": [],
-      "prefabPath": "/prefabs/pickups/helmet.prefab"
-    },
-    {
       "name": "helmet.022",
       "uuid": "9d3027e2-bcd3-48d9-9851-47232b82fd5b",
       "type": "PrefabActor",
@@ -3519,6 +3452,1266 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/helmet.prefab"
+    },
+    {
+      "name": "CraftTest",
+      "uuid": "bbfbc1ca-82ce-4b11-8f99-e29ed1c40f62",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Capsule.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/blue.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "cc57bca6-5a2d-46e8-87fa-4f2d671c7191"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 9.681076300101646,
+          "y": 1.198458097159391,
+          "z": -5.863673930046227
+        },
+        "rotation": {
+          "x": 0.06630414042257012,
+          "y": -1.3788982383453372,
+          "z": 0.044551477829735474
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/logics/NPC.logic",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "NPC"
+      ],
+      "vars": [
+        {
+          "name": "dialoguePath",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": "others/RPG_Craft.dialogue"
+        },
+        {
+          "name": "dialogueSheet",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": "sheet_1"
+        },
+        {
+          "name": "craftItems",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": "3,4,5,7"
+        }
+      ],
+      "children": [
+        {
+          "name": "test NPC.002",
+          "uuid": "261f850c-5aa7-4c14-8fd0-c1c0a811c058",
+          "type": "Text3D",
+          "invisible": false,
+          "runtimeInvisible": false,
+          "editorRenderMode": "Shaded",
+          "editorUnpickable": false,
+          "parentUUID": "bbfbc1ca-82ce-4b11-8f99-e29ed1c40f62",
+          "meshPath": null,
+          "meshAssetUUID": null,
+          "materialPath": null,
+          "materialSlots": [],
+          "materialSlotNames": [],
+          "materialUUIDs": [],
+          "activeMaterialSlotIndex": 0,
+          "parentBoneName": null,
+          "transform": {
+            "position": {
+              "x": -8.881784197001252e-16,
+              "y": 1.6045535200322603,
+              "z": -3.552713678800501e-15
+            },
+            "rotation": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "scale": {
+              "x": 0.49636631732828046,
+              "y": 0.49636631732828046,
+              "z": 0.49636631732828046
+            }
+          },
+          "physics": {
+            "type": "NONE",
+            "triggerDetectionEnabled": false,
+            "mass": 1,
+            "friction": 1,
+            "restitution": 0,
+            "linearDamping": 0.04,
+            "angularDamping": 0.1,
+            "colliderType": "BOX",
+            "colliderOffset": {
+              "x": 0,
+              "y": 0,
+              "z": 0
+            },
+            "colliderScale": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "linearFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "angularFactor": {
+              "x": 1,
+              "y": 1,
+              "z": 1
+            },
+            "fallSpeed": 15,
+            "characterStepHeight": 0.35,
+            "characterMaxSlopeAngleDeg": 60,
+            "characterSurfaceFrictionScale": 1
+          },
+          "scripts": [],
+          "tags": [],
+          "vars": [],
+          "children": [],
+          "text3D": {
+            "textValue": "Craft\n",
+            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "fontSize": 1,
+            "depth": 0.001,
+            "curveSegments": 8,
+            "steps": 1,
+            "bevelEnabled": false,
+            "bevelThickness": 0.02,
+            "bevelSize": 0.015,
+            "bevelSegments": 2,
+            "align": "center",
+            "lineHeight": 1.2,
+            "letterSpacing": 0,
+            "bold": false,
+            "italic": false,
+            "italicSlant": 0.18,
+            "textColor": "#ffffff",
+            "metalness": 0,
+            "roughness": 0.55
+          }
+        }
+      ]
+    },
+    {
+      "name": "test NPC.002",
+      "uuid": "261f850c-5aa7-4c14-8fd0-c1c0a811c058",
+      "type": "Text3D",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": "bbfbc1ca-82ce-4b11-8f99-e29ed1c40f62",
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -8.881784197001252e-16,
+          "y": 1.6045535200322603,
+          "z": -3.552713678800501e-15
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.49636631732828046,
+          "y": 0.49636631732828046,
+          "z": 0.49636631732828046
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "text3D": {
+        "textValue": "Craft\n",
+        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontSize": 1,
+        "depth": 0.001,
+        "curveSegments": 8,
+        "steps": 1,
+        "bevelEnabled": false,
+        "bevelThickness": 0.02,
+        "bevelSize": 0.015,
+        "bevelSegments": 2,
+        "align": "center",
+        "lineHeight": 1.2,
+        "letterSpacing": 0,
+        "bold": false,
+        "italic": false,
+        "italicSlant": 0.18,
+        "textColor": "#ffffff",
+        "metalness": 0,
+        "roughness": 0.55
+      }
+    },
+    {
+      "name": "Bronze Ingot",
+      "uuid": "fc1b691a-1db5-4afc-8d51-3019768d0458",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -11.340760855268087,
+          "y": -2.220446049250313e-16,
+          "z": -9.094831409098006
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Bronze Ingot.prefab"
+    },
+    {
+      "name": "Bronze Ingot.001",
+      "uuid": "2cdbe1db-07c3-46c8-a2c1-779b36cc6965",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -12.62591546540079,
+          "y": -2.220446049250313e-16,
+          "z": -8.829042553750844
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Bronze Ingot.prefab"
+    },
+    {
+      "name": "Bronze Ingot.002",
+      "uuid": "c4e17eae-cad2-49b2-b1c3-1e2b99418fac",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -12.595461633494308,
+          "y": -2.220446049250313e-16,
+          "z": -10.00647407014644
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Bronze Ingot.prefab"
+    },
+    {
+      "name": "Wood",
+      "uuid": "2f3abb17-3f53-413c-afb3-1c4d838b72c2",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -12.61666736094873,
+          "y": 0,
+          "z": -12.273035284643592
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Wood.prefab"
+    },
+    {
+      "name": "Wood.001",
+      "uuid": "fc8ac07b-867e-490d-bde0-fcd236cca447",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -11.159193236095863,
+          "y": 0,
+          "z": -11.51320164419779
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Wood.prefab"
+    },
+    {
+      "name": "Wood.002",
+      "uuid": "9ba7807c-c24f-4980-93c9-047a568e501e",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -12.54851035139145,
+          "y": 0,
+          "z": -11.05296705382998
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Wood.prefab"
+    },
+    {
+      "name": "Wood.003",
+      "uuid": "ae6d5d04-a154-4b6f-be86-70eb1dc57dae",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -11.306803524086568,
+          "y": 0,
+          "z": -12.561526676279748
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Wood.prefab"
+    },
+    {
+      "name": "Stone",
+      "uuid": "5c1451f1-bf42-42a4-9281-0b1c4c85a811",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -12.07712332576605,
+          "y": -2.220446049250313e-16,
+          "z": -11.735408432762608
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Stone.prefab"
+    },
+    {
+      "name": "Stone.001",
+      "uuid": "e7189fbf-cce1-4c3d-bafc-d50240592723",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -11.142486493183835,
+          "y": -2.220446049250313e-16,
+          "z": -10.472934442476367
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Stone.prefab"
+    },
+    {
+      "name": "Stone.002",
+      "uuid": "1b4275ed-07e7-4549-af1c-02d48202e2c8",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -10.08396474181306,
+          "y": -2.220446049250313e-16,
+          "z": -12.171403455640162
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Stone.prefab"
+    },
+    {
+      "name": "Rope",
+      "uuid": "c52220f0-66e0-4ffd-80fd-d02d694e93f6",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -9.05960602485285,
+          "y": -2.220446049250313e-16,
+          "z": -10.623117293087777
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Rope.prefab"
+    },
+    {
+      "name": "Rope.001",
+      "uuid": "fd451b40-de00-4495-91d2-b26238c35171",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -10.188600412561449,
+          "y": -2.220446049250313e-16,
+          "z": -10.79355991686423
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Rope.prefab"
+    },
+    {
+      "name": "Rope.002",
+      "uuid": "2401d2f3-d749-4efd-aea9-7e11f8d29e76",
+      "type": "PrefabActor",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": null,
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [],
+      "materialSlotNames": [],
+      "materialUUIDs": [],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -10.0799584911128,
+          "y": -2.220446049250313e-16,
+          "z": -9.63460154083191
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": [],
+      "prefabPath": "/prefabs/pickups/Rope.prefab"
     }
   ],
   "initialCamera": "main Camera"

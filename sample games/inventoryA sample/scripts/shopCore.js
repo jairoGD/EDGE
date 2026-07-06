@@ -17,15 +17,21 @@ const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
 */
 
 function openBuyShop(target, context) {
-  return RPG_ROOT.Shop.openBuy(target, context);
+  const safeContext = getDialogueCallContext(context);
+  closeDialogueBeforeOpeningInterface(context);
+  return RPG_ROOT.Shop.openBuy(target || getDialogueTarget(context), safeContext);
 }
 
 function openSellShop(target, context) {
-  return RPG_ROOT.Shop.openSell(target, context);
+  const safeContext = getDialogueCallContext(context);
+  closeDialogueBeforeOpeningInterface(context);
+  return RPG_ROOT.Shop.openSell(target || getDialogueTarget(context), safeContext);
 }
 
 function openShop(target, context) {
-  return RPG_ROOT.Shop.open(target, context);
+  const safeContext = getDialogueCallContext(context);
+  closeDialogueBeforeOpeningInterface(context);
+  return RPG_ROOT.Shop.open(target || getDialogueTarget(context), safeContext);
 }
 
 function closeShop() {
@@ -38,6 +44,26 @@ function update() {
     RPG_ROOT.Shop.update();
   }
   return true;
+}
+
+function getDialogueCallContext(context) {
+  return context && context.context ? context.context : (context || {});
+}
+
+function getDialogueTarget(context) {
+  if (context && context.target) return context.target;
+  const dialogState = RPG_ROOT.DialogCore && RPG_ROOT.DialogCore.state;
+  return dialogState && dialogState.currentTarget ? dialogState.currentTarget : null;
+}
+
+function closeDialogueBeforeOpeningInterface(context) {
+  const dialog = context && context.dialog ? context.dialog : (RPG_ROOT.DialogCore || null);
+  if (dialog && typeof dialog.isActive === "function" && !dialog.isActive()) return false;
+  if (dialog && typeof dialog.close === "function") {
+    dialog.close();
+    return true;
+  }
+  return false;
 }
 
 function createShopCore() {

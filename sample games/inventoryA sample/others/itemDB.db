@@ -15,7 +15,9 @@
     "dropPrefab": "prefabs/pickups/apple.prefab",
     "Amount": 1,
     "buyPrice": 6,
-    "sellPrice": 3
+    "sellPrice": 3,
+    "craftMat": [],
+    "craftMatAmount": []
   },
   {
     "id": 2,
@@ -33,7 +35,9 @@
     "dropPrefab": "prefabs/pickups/potion.prefab",
     "Amount": 1,
     "buyPrice": 10,
-    "sellPrice": 5
+    "sellPrice": 5,
+    "craftMat": [],
+    "craftMatAmount": []
   },
   {
     "id": 3,
@@ -51,7 +55,15 @@
     "dropPrefab": "prefabs/pickups/sword.prefab",
     "Amount": 1,
     "buyPrice": 80,
-    "sellPrice": 40
+    "sellPrice": 40,
+    "craftMat": [
+      21,
+      22
+    ],
+    "craftMatAmount": [
+      2,
+      1
+    ]
   },
   {
     "id": 4,
@@ -69,7 +81,15 @@
     "dropPrefab": "prefabs/pickups/shield.prefab",
     "Amount": 1,
     "buyPrice": 60,
-    "sellPrice": 30
+    "sellPrice": 30,
+    "craftMat": [
+      21,
+      22
+    ],
+    "craftMatAmount": [
+      1,
+      2
+    ]
   },
   {
     "id": 5,
@@ -87,7 +107,15 @@
     "dropPrefab": "prefabs/pickups/helmet.prefab",
     "Amount": 1,
     "buyPrice": 45,
-    "sellPrice": 22
+    "sellPrice": 22,
+    "craftMat": [
+      22,
+      24
+    ],
+    "craftMatAmount": [
+      1,
+      1
+    ]
   },
   {
     "id": 6,
@@ -105,7 +133,9 @@
     "dropPrefab": "prefabs/pickups/meat.prefab",
     "Amount": 1,
     "buyPrice": 12,
-    "sellPrice": 5
+    "sellPrice": 5,
+    "craftMat": [],
+    "craftMatAmount": []
   },
   {
     "id": 7,
@@ -123,6 +153,96 @@
     "dropPrefab": "prefabs/pickups/grimoire.prefab",
     "Amount": 1,
     "buyPrice": 120,
-    "sellPrice": 60
+    "sellPrice": 60,
+    "craftMat": [
+      21,
+      23,
+      24
+    ],
+    "craftMatAmount": [
+      3,
+      2,
+      1
+    ]
+  },
+  {
+    "id": 21,
+    "name": "Wood",
+    "icon": "textures/itemIcons/wood.png",
+    "description": "Basic crafting material gathered from trees.",
+    "type": "material",
+    "stackable": true,
+    "consumable": false,
+    "maxStack": 99,
+    "func": {
+      "script": "",
+      "functionName": ""
+    },
+    "dropPrefab": "/prefabs/pickups/Wood.prefab",
+    "Amount": 1,
+    "buyPrice": 4,
+    "sellPrice": 1,
+    "craftMat": [],
+    "craftMatAmount": []
+  },
+  {
+    "id": 22,
+    "name": "Bronze Ingot",
+    "icon": "textures/itemIcons/bronze.png",
+    "description": "A metal ingot used to craft simple equipment.",
+    "type": "material",
+    "stackable": true,
+    "consumable": false,
+    "maxStack": 99,
+    "func": {
+      "script": "",
+      "functionName": ""
+    },
+    "dropPrefab": "/prefabs/pickups/Bronze Ingot.prefab",
+    "Amount": 1,
+    "buyPrice": 8,
+    "sellPrice": 3,
+    "craftMat": [],
+    "craftMatAmount": []
+  },
+  {
+    "id": 23,
+    "name": "Stone",
+    "icon": "textures/itemIcons/stone.png",
+    "description": "A hard stone used in rough crafting recipes.",
+    "type": "material",
+    "stackable": true,
+    "consumable": false,
+    "maxStack": 99,
+    "func": {
+      "script": "",
+      "functionName": ""
+    },
+    "dropPrefab": "/prefabs/pickups/Stone.prefab",
+    "Amount": 1,
+    "buyPrice": 3,
+    "sellPrice": 1,
+    "craftMat": [],
+    "craftMatAmount": []
+  },
+  {
+    "id": 24,
+    "name": "Rope",
+    "icon": "textures/itemIcons/rope.png",
+    "description": "Flexible rope used to bind crafted equipment.",
+    "type": "material",
+    "stackable": true,
+    "consumable": false,
+    "maxStack": 99,
+    "func": {
+      "script": "",
+      "functionName": ""
+    },
+    "dropPrefab": "/prefabs/pickups/Rope.prefab",
+    "Amount": 1,
+    "buyPrice": 5,
+    "sellPrice": 2,
+    "craftMat": [],
+    "craftMatAmount": []
   }
 ]

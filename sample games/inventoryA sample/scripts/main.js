@@ -103,6 +103,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       return true;
     }
 
+    const craft = getCraftCore();
+    if (craft && craft.onGUIClick(guiEvent)) {
+      return true;
+    }
+
     return false;
   }
 
@@ -133,6 +138,15 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (payload.message === "rpg.closeShop") {
       return closeShop();
+    }
+
+    if (payload.message === "rpg.openCraft") {
+      const content = payload.content || {};
+      return openCraft(content.items || content.target || null, content);
+    }
+
+    if (payload.message === "rpg.closeCraft") {
+      return closeCraft();
     }
 
     return false;
@@ -196,6 +210,20 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
     if (shop.isSelfUpdating && shop.isSelfUpdating()) return;
     shop.update();
+  }
+
+  function state_craft() {
+    setGameplayLocks(true);
+    if (doOnce(String(Math.random()))){EDGE.System.sendMessage("lockPlayer")}// bloqueia os movimentos do player
+
+    const craft = getCraftCore();
+    if (!craft || !craft.isActive()) {
+      setState(STATES.GAMEPLAY);
+      return;
+    }
+
+    if (craft.isSelfUpdating && craft.isSelfUpdating()) return;
+    craft.update();
   }
 
   registerStateHandlers();
@@ -310,6 +338,23 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     return true;
   }
 
+  function openCraft(target, options = {}) {
+    const craft = getCraftCore();
+    if (!craft || typeof craft.open !== "function") return false;
+    return craft.open(target || null, options || {});
+  }
+
+  function closeCraft() {
+    const craft = getCraftCore();
+    if (craft && typeof craft.close === "function") {
+      craft.close();
+    } else {
+      setState(STATES.GAMEPLAY);
+    }
+
+    return true;
+  }
+
   function handleGlobalCancelInput() {
     if (!isCancelPressed()) return false;
     if (!isInterfaceState(data.state)) return false;
@@ -335,6 +380,10 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
       markCancelInputHandled();
       return closeShop();
     }
+    if (data.state === STATES.CRAFT) {
+      markCancelInputHandled();
+      return closeCraft();
+    }
 
     return false;
   }
@@ -343,6 +392,7 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     if (data.state === STATES.DIALOG) return getDialogCore();
     if (data.state === STATES.INVENTORY) return getInventoryCore();
     if (data.state === STATES.SHOP) return getShopCore();
+    if (data.state === STATES.CRAFT) return getCraftCore();
     return null;
   }
 
@@ -377,6 +427,11 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     if (shop) {
       shop.ensureUI();
     }
+
+    const craft = getCraftCore();
+    if (craft) {
+      craft.ensureUI();
+    }
   }
 
   function getDialogCore() {
@@ -389,6 +444,10 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
 
   function getShopCore() {
     return RPG_ROOT.Shop || null;
+  }
+
+  function getCraftCore() {
+    return RPG_ROOT.Craft || null;
   }
 
   function playSelectSE() {
@@ -571,6 +630,8 @@ RPG_ROOT.Main = RPG_ROOT.Main || (function createMainStateHub() {
     closeInventory,
     openShop,
     closeShop,
+    openCraft,
+    closeCraft,
 
     playSE,
     playSelectSE,

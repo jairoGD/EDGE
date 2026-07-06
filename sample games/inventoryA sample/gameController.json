@@ -15,6 +15,10 @@
       "enabled": true
     },
     {
+      "path": "scripts/craftCore.js",
+      "enabled": true
+    },
+    {
       "path": "scripts/main.js",
       "enabled": true
     }
@@ -298,7 +302,7 @@
   "windowWidth": 1280,
   "windowHeight": 720,
   "internalRes": 1,
-  "fpsLimit": 60,
+  "fpsLimit": 120,
   "antialias": false,
   "vsync": true
 }

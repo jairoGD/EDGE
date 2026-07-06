@@ -23,14 +23,9 @@
                             "label": "Comprar",
                             "commands": [
                                 {
-                                    "type": "message",
-                                    "message": "warning",
-                                    "content": "werweraeasdfasdasdfdf"
-                                },
-                                {
                                     "type": "function",
-                                    "script": "scripts/rpgDialogueActions.js",
-                                    "functionName": "abrirCompra"
+                                    "script": "scripts/shopCore.js",
+                                    "functionName": "openBuyShop"
                                 }
                             ]
                         },
@@ -39,8 +34,8 @@
                             "commands": [
                                 {
                                     "type": "function",
-                                    "script": "scripts/rpgDialogueActions.js",
-                                    "functionName": "abrirVenda"
+                                    "script": "scripts/shopCore.js",
+                                    "functionName": "openSellShop"
                                 }
                             ]
                         },
@@ -50,7 +45,7 @@
                                 {
                                     "type": "function",
                                     "script": "scripts/rpgDialogueActions.js",
-                                    "functionName": "encerrar"
+                                    "functionName": "closeDialogue"
                                 }
                             ]
                         }

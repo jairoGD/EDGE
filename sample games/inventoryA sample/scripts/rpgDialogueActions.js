@@ -1,69 +1,40 @@
 const RPG_ROOT = globalThis.RPGTemplate || (globalThis.RPGTemplate = {});
 RPG_ROOT.NPCState = RPG_ROOT.NPCState || {};
 
-const taberneiroState = RPG_ROOT.NPCState.taberneiro || (RPG_ROOT.NPCState.taberneiro = {
-  ultimoPedido: "",
-  ouviuBoato: false
+const bartenderState = RPG_ROOT.NPCState.bartender || (RPG_ROOT.NPCState.bartender = {
+  lastOrder: "",
+  heardRumor: false
 });
 
 /*
-  Funcoes usadas pelo comando "Call Function" do Dialogue Editor.
+  Generic dialogue action examples.
 
-  Assinatura recebida pelo DialogCore:
-  - target: objeto/NPC que iniciou o dialogo.
-  - ctx.dialog: API do sistema de dialogo.
-  - ctx.edge: API EDGE.
-  - ctx.state: estado interno do dialogo atual.
+  Functions called by DialogCore receive:
+  - target: the NPC/object that started the dialogue.
+  - ctx.dialog: dialogue API.
+  - ctx.main: RPG state hub.
+  - ctx.edge: EDGE API.
 */
 
-function pedirAgua(target, ctx) {
-  taberneiroState.ultimoPedido = "agua";
-  console.log("[RPG Dialog] Pedido escolhido: agua", target && target.name);
+function requestWater(target, ctx) {
+  bartenderState.lastOrder = "water";
+  console.log("[RPG Dialog] Requested water.", target && target.name);
 }
 
-function pedirPao(target, ctx) {
-  taberneiroState.ultimoPedido = "pao";
-  console.log("[RPG Dialog] Pedido escolhido: pao", target && target.name);
+function requestBread(target, ctx) {
+  bartenderState.lastOrder = "bread";
+  console.log("[RPG Dialog] Requested bread.", target && target.name);
 }
 
-function entregarPedido(target, ctx) {
-  console.log(`[RPG Dialog] Pedido entregue: ${taberneiroState.ultimoPedido || "nenhum"}`);
-
-  /*
-    Exemplo opcional:
-    if (ctx.edge && ctx.target) ctx.edge.runlogic(ctx.target);
-  */
+function deliverOrder(target, ctx) {
+  console.log(`[RPG Dialog] Delivered order: ${bartenderState.lastOrder || "none"}.`);
 }
 
-function marcarBoatoOuvido(target, ctx) {
-  taberneiroState.ouviuBoato = true;
-  console.log("[RPG Dialog] Boato marcado como ouvido.");
+function markRumorHeard(target, ctx) {
+  bartenderState.heardRumor = true;
+  console.log("[RPG Dialog] Rumor marked as heard.");
 }
 
-function encerrar(target, ctx) {
-  if (ctx.dialog) ctx.dialog.close();
-}
-
-function abrirCompra(target, ctx) {
-  if (ctx.dialog) ctx.dialog.close();
-  const shop = RPG_ROOT.Shop || null;
-  if (shop && typeof shop.openBuy === "function") {
-    return shop.openBuy(target, ctx && ctx.context ? ctx.context : {});
-  }
-  if (ctx.main && typeof ctx.main.openShop === "function") {
-    return ctx.main.openShop("buy", target, ctx && ctx.context ? ctx.context : {});
-  }
-  return false;
-}
-
-function abrirVenda(target, ctx) {
-  if (ctx.dialog) ctx.dialog.close();
-  const shop = RPG_ROOT.Shop || null;
-  if (shop && typeof shop.openSell === "function") {
-    return shop.openSell(target, ctx && ctx.context ? ctx.context : {});
-  }
-  if (ctx.main && typeof ctx.main.openShop === "function") {
-    return ctx.main.openShop("sell", target, ctx && ctx.context ? ctx.context : {});
-  }
-  return false;
+function closeDialogue(target, ctx) {
+  if (ctx && ctx.dialog && typeof ctx.dialog.close === "function") ctx.dialog.close();
 }

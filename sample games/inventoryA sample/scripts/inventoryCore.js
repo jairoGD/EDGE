@@ -561,6 +561,8 @@ function createInventoryCore() {
       maxStack: Math.max(1, Number(raw.maxStack) || 99),
       buyPrice: Math.max(0, Number(raw.buyPrice ?? raw.buy ?? raw.price) || 0),
       sellPrice: Math.max(0, Number(raw.sellPrice ?? raw.sell ?? Math.floor(Number(raw.buyPrice ?? raw.buy ?? raw.price) / 2)) || 0),
+      craftMat: normalizeIdList(raw.craftMat ?? raw.craftMaterials ?? raw.CraftMat),
+      craftMatAmount: normalizeAmountList(raw.craftMatAmount ?? raw.craftMaterialAmounts ?? raw.CraftMatAmount),
       amount: readItemAmount(raw, 1),
       dropPrefab: String(raw.dropPrefab ?? raw.prefabPath ?? raw.physicalPrefab ?? ""),
       raw
@@ -608,10 +610,26 @@ function createInventoryCore() {
       maxStack: Math.max(1, Number(staticFields.maxStack) || Number(definition.maxStack) || 99),
       buyPrice: Math.max(0, Number(staticFields.buyPrice ?? staticFields.buy ?? staticFields.price ?? definition.buyPrice) || 0),
       sellPrice: Math.max(0, Number(staticFields.sellPrice ?? staticFields.sell ?? definition.sellPrice ?? Math.floor(Number(staticFields.buyPrice ?? staticFields.buy ?? staticFields.price ?? definition.buyPrice) / 2)) || 0),
+      craftMat: normalizeIdList(staticFields.craftMat ?? staticFields.craftMaterials ?? definition.craftMat),
+      craftMatAmount: normalizeAmountList(staticFields.craftMatAmount ?? staticFields.craftMaterialAmounts ?? definition.craftMatAmount),
       dropPrefab: String(staticFields.dropPrefab ?? staticFields.prefabPath ?? staticFields.physicalPrefab ?? definition.dropPrefab ?? ""),
       amount: readItemAmount(merged, definition.amount || 1),
       Amount: readItemAmount(merged, definition.amount || 1)
     };
+  }
+
+  function normalizeIdList(value) {
+    const source = Array.isArray(value)
+      ? value
+      : String(value || "").split(/[,\s;|]+/).map((entry) => entry.trim()).filter(Boolean);
+    return source.map((entry) => Number(entry)).filter((entry) => Number.isFinite(entry) && entry > 0);
+  }
+
+  function normalizeAmountList(value) {
+    const source = Array.isArray(value)
+      ? value
+      : String(value || "").split(/[,\s;|]+/).map((entry) => entry.trim()).filter(Boolean);
+    return source.map((entry) => Math.max(1, Number(entry) || 1));
   }
 
   function getItemDefinition(itemId) {
@@ -1272,10 +1290,26 @@ function createInventoryCore() {
   }
 
   function readPhysicalItemData(physicalObject) {
+    const objectItemId = Number(readObjectVar(physicalObject, "itemId", 0)) || 0;
     const itemData = readObjectVar(physicalObject, "itemData", "");
     const parsed = parseJSON(itemData);
     if (parsed && typeof parsed === "object") {
-      parsed.id = Number(parsed.id ?? parsed.ID ?? parsed.itemId) || 0;
+      const parsedId = Number(parsed.id ?? parsed.ID ?? parsed.itemId) || 0;
+
+      // itemData guarda o item completo quando ele foi dropado pelo jogador.
+      // Mas para itens colocados/editados manualmente na cena, itemId deve mandar.
+      // Assim trocar itemId no Inspector realmente muda o item pego, mesmo que
+      // exista um itemData antigo vindo do prefab/copiar-colar.
+      if (objectItemId > 0 && objectItemId !== parsedId) {
+        const amount = readPhysicalAmount(physicalObject, null);
+        return {
+          id: objectItemId,
+          amount,
+          Amount: amount
+        };
+      }
+
+      parsed.id = parsedId;
       parsed.amount = readPhysicalAmount(physicalObject, parsed);
       parsed.Amount = parsed.amount;
       return parsed;
@@ -1283,7 +1317,7 @@ function createInventoryCore() {
 
     const amount = readPhysicalAmount(physicalObject, null);
     return {
-      id: Number(readObjectVar(physicalObject, "itemId", 0)) || 0,
+      id: objectItemId,
       amount,
       Amount: amount
     };

@@ -25,7 +25,7 @@
                                 {
                                     "type": "function",
                                     "script": "scripts/rpgDialogueActions.js",
-                                    "functionName": "pedirAgua"
+                                    "functionName": "requestWater"
                                 },
                                 {
                                     "type": "setSheet",
@@ -39,7 +39,7 @@
                                 {
                                     "type": "function",
                                     "script": "scripts/rpgDialogueActions.js",
-                                    "functionName": "pedirPao"
+                                    "functionName": "requestBread"
                                 },
                                 {
                                     "type": "setSheet",
@@ -89,7 +89,7 @@
                 {
                     "type": "function",
                     "script": "scripts/rpgDialogueActions.js",
-                    "functionName": "entregarPedido"
+                    "functionName": "deliverOrder"
                 },
                 {
                     "type": "text",
@@ -110,7 +110,7 @@
                 {
                     "type": "function",
                     "script": "scripts/rpgDialogueActions.js",
-                    "functionName": "marcarBoatoOuvido"
+                    "functionName": "markRumorHeard"
                 },
                 {
                     "type": "text",

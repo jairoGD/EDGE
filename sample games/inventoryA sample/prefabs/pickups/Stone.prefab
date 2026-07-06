@@ -1,0 +1,117 @@
+{
+  "metadata": {
+    "type": "EDGEPrefab",
+    "version": 1,
+    "pivotMode": "bounds-center-xz"
+  },
+  "roots": [
+    {
+      "name": "Stone",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "engine/editor/basicGeometry/Cube.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "/materials/craftMat4.mat"
+      ],
+      "materialSlotNames": [
+        "DefaultMaterial"
+      ],
+      "materialUUIDs": [
+        "0806158a-9144-4f8e-8434-3ee4d968a3df"
+      ],
+      "activeMaterialSlotIndex": 0,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": 0,
+          "y": 0.45,
+          "z": 0
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 0.45,
+          "y": 0.45,
+          "z": 0.45
+        }
+      },
+      "physics": {
+        "type": "TRIGGER",
+        "triggerDetectionEnabled": true,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1.15,
+          "y": 1.15,
+          "z": 1.15
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [
+        {
+          "path": "/scripts/inventoryCore.js",
+          "enabled": true,
+          "state": {}
+        }
+      ],
+      "tags": [
+        "Pickup"
+      ],
+      "vars": [
+        {
+          "name": "itemId",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 23
+        },
+        {
+          "name": "Amount",
+          "type": "Int",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": 1
+        },
+        {
+          "name": "itemData",
+          "type": "String",
+          "saveEnabled": false,
+          "debugEnabled": false,
+          "value": "{\"id\":5,\"name\":\"Helmet\",\"icon\":\"textures/itemIcons/helmet.png\",\"description\":\"Light head protection.\",\"type\":\"HEAD\",\"stackable\":false,\"consumable\":false,\"maxStack\":1,\"func\":{\"script\":\"scripts/itemActions.js\",\"functionName\":\"equipItem\"},\"dropPrefab\":\"prefabs/pickups/helmet.prefab\",\"Amount\":1}"
+        }
+      ],
+      "children": []
+    }
+  ]
+}
