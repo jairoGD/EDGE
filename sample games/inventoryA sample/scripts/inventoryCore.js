@@ -1796,7 +1796,7 @@ function createInventoryCore() {
   function refreshInfo() {
     const item = getSelectedItem();
     EDGE.setWidgetText(UI.infoName, item ? item.name : "");
-    EDGE.setWidgetText(UI.infoDescription, item ? wrapText(item.description || "", 28) : "Selecione um item.");
+    EDGE.setWidgetText(UI.infoDescription, item ? wrapText(item.description || "", 28) : "");
   }
 
   function refreshFooterHints() {

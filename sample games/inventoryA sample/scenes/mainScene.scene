@@ -223,7 +223,7 @@
       "children": [],
       "text3D": {
         "textValue": "3D Text",
-        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
         "fontSize": 1,
         "depth": 0.12,
         "curveSegments": 8,
@@ -664,7 +664,7 @@
           "children": [],
           "text3D": {
             "textValue": "Test NPC\n",
-            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
             "fontSize": 1,
             "depth": 0.001,
             "curveSegments": 8,
@@ -760,7 +760,7 @@
       "children": [],
       "text3D": {
         "textValue": "Test NPC\n",
-        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
         "fontSize": 1,
         "depth": 0.001,
         "curveSegments": 8,
@@ -1709,7 +1709,7 @@
           "children": [],
           "text3D": {
             "textValue": "Shop\n",
-            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
             "fontSize": 1,
             "depth": 0.001,
             "curveSegments": 8,
@@ -1805,7 +1805,7 @@
       "children": [],
       "text3D": {
         "textValue": "Shop\n",
-        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
         "fontSize": 1,
         "depth": 0.001,
         "curveSegments": 8,
@@ -3634,8 +3634,8 @@
           "vars": [],
           "children": [],
           "text3D": {
-            "textValue": "Craft\n",
-            "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+            "textValue": "Craft\n\n",
+            "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
             "fontSize": 1,
             "depth": 0.001,
             "curveSegments": 8,
@@ -3730,8 +3730,8 @@
       "vars": [],
       "children": [],
       "text3D": {
-        "textValue": "Craft\n",
-        "fontPath": "/others/Roboto-VariableFont_wdth,wght.ttf",
+        "textValue": "Craft\n\n",
+        "fontPath": "/others/fonts/Roboto-Italic-VariableFont_wdth,wght.ttf",
         "fontSize": 1,
         "depth": 0.001,
         "curveSegments": 8,

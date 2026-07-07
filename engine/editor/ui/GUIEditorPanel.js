@@ -5013,6 +5013,13 @@ class GUIEditorPanelController {
             widget.backgroundColor === 'transparent' ? 'transparent' : widget.backgroundColor
         );
         wrapper.style.border = widget.borderWidth > 0 ? `${widget.borderWidth}px solid ${widget.borderColor}` : 'none';
+        if (widget.type === 'label' && String(widget.text ?? '').trim() === '') {
+            wrapper.style.outline = '1px solid rgba(255, 255, 255, 0.75)';
+            wrapper.style.outlineOffset = '-1px';
+        } else {
+            wrapper.style.outline = 'none';
+            wrapper.style.outlineOffset = '0';
+        }
         wrapper.style.borderRadius = `${widget.radius}px`;
         if (widget.type === 'label') {
             this.applyTextEffectsPreview(wrapper, widget);
@@ -6107,8 +6114,30 @@ class GUIEditorPanelController {
         }));
         genericBody.appendChild(stateBlock.container);
 
+        if (widget.type === 'label') {
+            const labelTypeSection = this.createInspectorSectionCard('Label', `widget-${widget.type}-type-label`);
+            typeTab.appendChild(labelTypeSection.section);
+            labelTypeSection.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+                this.recordEditorMutation('GUI: Update Widget Text', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                });
+                this.renderStage();
+            }));
+        }
+
+        if (widget.type === 'button') {
+            const buttonTypeSection = this.createInspectorSectionCard('Button', `widget-${widget.type}-type-button`);
+            typeTab.appendChild(buttonTypeSection.section);
+            buttonTypeSection.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+                this.recordEditorMutation('GUI: Update Widget Text', () => {
+                    this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
+                });
+                this.renderStage();
+            }));
+        }
+
         if (supportsFontControls) {
-            const typographySectionTitle = widget.type === 'button' ? 'Button' : (widget.type === 'label' ? 'Label' : 'Typography');
+            const typographySectionTitle = 'Typography';
             const typographySection = this.createInspectorSectionCard(typographySectionTitle, `widget-${widget.type}-typography`);
             const typographyBody = typographySection.body;
             appearanceTab.appendChild(typographySection.section);
@@ -6121,23 +6150,7 @@ class GUIEditorPanelController {
                 });
             }
 
-            if (widget.type === 'button') {
-                typographyBody.appendChild(this.createTextField('Text', widget.text, (value) => {
-                    this.recordEditorMutation('GUI: Update Widget Text', () => {
-                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
-                    });
-                    this.renderStage();
-                }));
-            }
-
             if (widget.type === 'label') {
-                typographyBody.appendChild(this.createTextField('Text', widget.text, (value) => {
-                    this.recordEditorMutation('GUI: Update Widget Text', () => {
-                        this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
-                    });
-                    this.renderStage();
-                }));
-
                 const currentTextAlign = normalizeLabelTextAlignOption(widget.textAlign, 'left');
                 typographyBody.appendChild(this.createSelectField('Text Align', currentTextAlign, LABEL_TEXT_ALIGN_OPTIONS, (value) => {
                     this.recordEditorMutation('GUI: Change Label Text Align', () => {
@@ -6212,7 +6225,7 @@ class GUIEditorPanelController {
         }
 
         if (widget.type === 'button') {
-            this.renderButtonAppearanceInspector(widget, typeTab);
+            this.renderButtonAppearanceInspector(widget, appearanceTab);
             this.renderWidgetLogicInspector(widget, logicTab);
             this.ensureWidgetInspectorTabHasContent(appearanceTab, 'No appearance settings for this widget type.');
             this.ensureWidgetInspectorTabHasContent(typeTab, 'No type-specific settings for this widget type.');

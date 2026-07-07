@@ -13,7 +13,8 @@
         "interface_rpg_inventory",
         "interface_rpg_hud",
         "interface_rpg_craft_action",
-        "interface_rpg_shop"
+        "interface_rpg_shop",
+        "interface_rpg_craft"
       ],
       "collapsedWidgets": [
         "inventory_info_panel",
@@ -6394,10 +6395,10 @@
           "type": "label",
           "parentId": "inventory_info_panel",
           "name": "Inventory Item Description",
-          "x": -361,
-          "y": -202,
-          "width": 338,
-          "height": 150,
+          "x": -381,
+          "y": -200,
+          "width": 366,
+          "height": 184,
           "anchor": [
             1,
             1,
@@ -6409,10 +6410,10 @@
             0
           ],
           "margin": [
-            -361,
-            -202,
-            23,
-            52
+            -381,
+            -200,
+            15,
+            16
           ],
           "text": "Selecione um item.",
           "visible": true,
@@ -9650,7 +9651,7 @@
       "id": "interface_rpg_shop",
       "name": "RPG Shop",
       "layer": 7,
-      "visible": false,
+      "visible": true,
       "interactive": true,
       "widgets": [
         {
@@ -13893,7 +13894,7 @@
       "id": "interface_rpg_craft",
       "name": "RPG Craft",
       "layer": 6,
-      "visible": true,
+      "visible": false,
       "interactive": true,
       "widgets": [
         {
