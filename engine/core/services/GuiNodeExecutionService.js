@@ -394,11 +394,14 @@ export class GuiNodeExecutionService {
         const created = edge && typeof edge.cloneWidget === 'function'
             ? edge.cloneWidget(widgetRef, {
                 parentRef,
+                offsetX: runtime.resolveData(node, 'offsetX'),
+                offsetY: runtime.resolveData(node, 'offsetY'),
                 idPrefix: runtime.resolveData(node, 'idPrefix') || 'runtime-clone'
             })
             : null;
         data.clone = created?.root || null;
         data.widgets = Array.isArray(created?.widgets) ? created.widgets : [];
+        data.success = !!data.clone;
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }

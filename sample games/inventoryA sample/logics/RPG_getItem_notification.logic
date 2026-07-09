@@ -1,0 +1,151 @@
+{
+    "globalState": {
+        "id": "__global_main__",
+        "name": "Main",
+        "color": "#1f7a3f",
+        "nodes": [
+            {
+                "id": "node_rbojbotm9",
+                "type": "EDGE-start",
+                "x": 50,
+                "y": 50,
+                "data": {}
+            },
+            {
+                "id": "node_vivjrb5dt",
+                "type": "EDGE-update",
+                "x": 50,
+                "y": 150,
+                "data": {}
+            }
+        ],
+        "links": [],
+        "comment": ""
+    },
+    "states": [
+        {
+            "id": "state_1783415566674",
+            "name": "Idle",
+            "color": "#1f5f8b",
+            "nodes": [
+                {
+                    "id": "node_m1417oofm",
+                    "type": "EDGE-start",
+                    "x": -283.11313666173146,
+                    "y": 96.01010174885793,
+                    "data": {}
+                },
+                {
+                    "id": "node_vkvofjfhn",
+                    "type": "EDGE-update",
+                    "x": 59.48060689131259,
+                    "y": 61.51433568108264,
+                    "data": {}
+                },
+                {
+                    "id": "node_8ad0bw6hl",
+                    "type": "EDGE-clone-widget",
+                    "x": -13.676539222786658,
+                    "y": 216.29641549768974,
+                    "data": {
+                        "idPrefix": "runtime-clone",
+                        "widgetId": "getItem_notification",
+                        "offsetX": "0",
+                        "offsetY": "0"
+                    }
+                },
+                {
+                    "id": "node_150p57xag",
+                    "type": "EDGE-create-widget",
+                    "x": 953.4386623300309,
+                    "y": 236.64279978814062,
+                    "data": {
+                        "widgetType": "panel",
+                        "idPrefix": "runtime-widget"
+                    }
+                },
+                {
+                    "id": "node_2cb4dtpyy",
+                    "type": "EDGE-get-owner",
+                    "x": -423.1481376561787,
+                    "y": 468.3756120436017,
+                    "data": {}
+                },
+                {
+                    "id": "node_32ckcjn2u",
+                    "type": "EDGE-receive-message",
+                    "x": -259.16150781786297,
+                    "y": 221.24602278860792,
+                    "data": {
+                        "messageName": "warning"
+                    }
+                },
+                {
+                    "id": "node_6e847k9h7",
+                    "type": "EDGE-set-widget-value",
+                    "x": 300.99814359750195,
+                    "y": 250.1982928007982,
+                    "data": {
+                        "valueType": "Position X",
+                        "value": "0"
+                    }
+                },
+                {
+                    "id": "node_qdl66ymdp",
+                    "type": "EDGE-set-widget-value",
+                    "x": 550.1526604405014,
+                    "y": 272.461744534058,
+                    "data": {
+                        "valueType": "Position Y",
+                        "value": "0"
+                    }
+                }
+            ],
+            "links": [
+                {
+                    "id": "link_vmi29yadp",
+                    "sNode": "node_6e847k9h7",
+                    "sPort": "execOut",
+                    "tNode": "node_qdl66ymdp",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_6lmtfol52",
+                    "sNode": "node_32ckcjn2u",
+                    "sPort": "execOut",
+                    "tNode": "node_8ad0bw6hl",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_c2jf6jccw",
+                    "sNode": "node_8ad0bw6hl",
+                    "sPort": "execOut",
+                    "tNode": "node_6e847k9h7",
+                    "tPort": "execIn"
+                },
+                {
+                    "id": "link_v52qsxh2r",
+                    "sNode": "node_8ad0bw6hl",
+                    "sPort": "clone",
+                    "tNode": "node_6e847k9h7",
+                    "tPort": "widget"
+                },
+                {
+                    "id": "link_0g0apab91",
+                    "sNode": "node_8ad0bw6hl",
+                    "sPort": "clone",
+                    "tNode": "node_qdl66ymdp",
+                    "tPort": "widget"
+                }
+            ],
+            "comment": ""
+        }
+    ],
+    "activeStateId": "state_1783415566674",
+    "startupStateId": null,
+    "transform": {
+        "x": -49.16569389419388,
+        "y": -136.04695263245537,
+        "zoom": 1.164738138213977
+    }
+}

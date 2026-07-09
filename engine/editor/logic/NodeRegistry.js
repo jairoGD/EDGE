@@ -2973,10 +2973,13 @@ export class NodeRegistry {
                     { id: 'widgetId', label: 'Source ID', type: 'string', inline: true, guiWidgetIdPicker: true },
                     { id: 'parent', label: 'Parent', type: 'object' },
                     { id: 'parentId', label: 'Parent ID', type: 'string', inline: true, guiWidgetIdPicker: true },
+                    { id: 'offsetX', label: 'Offset X', type: 'number', inline: true, defaultValue: 24 },
+                    { id: 'offsetY', label: 'Offset Y', type: 'number', inline: true, defaultValue: 24 },
                     { id: 'idPrefix', label: 'ID Prefix', type: 'string', inline: true, defaultValue: 'runtime-clone' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
+                    { id: 'success', label: 'Success', type: 'boolean' },
                     { id: 'clone', label: 'Clone', type: 'object' },
                     { id: 'widgets', label: 'Widgets', type: 'array' }
                 ]

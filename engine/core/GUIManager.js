@@ -7535,6 +7535,10 @@ export class GUIManager {
         const idMap = new Map();
         const createdWidgets = [];
         let rootWidget = null;
+        const offsetX = Number(options.offsetX);
+        const offsetY = Number(options.offsetY);
+        const hasOffsetX = Number.isFinite(offsetX) && Math.abs(offsetX) > 0.000001;
+        const hasOffsetY = Number.isFinite(offsetY) && Math.abs(offsetY) > 0.000001;
         sourceWidgets.forEach((sourceWidget, index) => {
             const isRoot = sourceWidget.id === sourceTarget.widget.id;
             const parentId = isRoot
@@ -7549,6 +7553,18 @@ export class GUIManager {
                 parentId
             });
             if (!created) return;
+            if (isRoot && (hasOffsetX || hasOffsetY)) {
+                created.x = (Number(created.x) || 0) + (hasOffsetX ? offsetX : 0);
+                created.y = (Number(created.y) || 0) + (hasOffsetY ? offsetY : 0);
+                if (Array.isArray(created.margin) && created.margin.length >= 4) {
+                    created.margin = [
+                        (Number(created.margin[0]) || 0) + (hasOffsetX ? offsetX : 0),
+                        (Number(created.margin[1]) || 0) + (hasOffsetY ? offsetY : 0),
+                        (Number(created.margin[2]) || 0) - (hasOffsetX ? offsetX : 0),
+                        (Number(created.margin[3]) || 0) - (hasOffsetY ? offsetY : 0)
+                    ];
+                }
+            }
             idMap.set(sourceWidget.id, created.id);
             createdWidgets.push(created);
             if (isRoot) rootWidget = created;
