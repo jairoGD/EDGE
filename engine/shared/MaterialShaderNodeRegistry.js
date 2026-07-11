@@ -73,7 +73,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('ior', 'IOR', 1.5, { min: 1, step: 0.01 }),
         color('emission', 'Emission', '#000000'),
         select('transparencyMode', 'Transparency', 'blended', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
-        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
+        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', labelWidth: 150, visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
         number('alphaThreshold', 'Threshold', 0.5, {
             min: 0,
@@ -103,7 +103,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('unlit', 'Shader', 'Unlit', 'Simple unlit surface with color and alpha, unaffected by scene lighting.', ['Color', 'Alpha'], ['Shader'], [
         color('color', 'Color', '#ffffff'),
         select('transparencyMode', 'Transparency', 'blended', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
-        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
+        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', labelWidth: 150, visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
         number('alphaThreshold', 'Threshold', 0.5, {
             min: 0,

@@ -19,7 +19,7 @@ import {
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=7';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=8';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -4549,6 +4549,11 @@ function createShaderEditorPanelContent(container, panel) {
         }
 
         if (control.kind === 'checkbox') {
+            Object.assign(root.style, {
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-start'
+            });
             const checkboxEl = document.createElement('input');
             checkboxEl.type = 'checkbox';
             checkboxEl.checked = !!node[control.key];
