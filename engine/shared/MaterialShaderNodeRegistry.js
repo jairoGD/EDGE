@@ -9,6 +9,17 @@ const select = (key, label, value, options, extra = {}) => Object.freeze({ key, 
 const checkbox = (key, label, value = false) => Object.freeze({ key, label, kind: 'checkbox', value });
 const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
 const SHADER_BLEND_MODES = Object.freeze(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
+const SHADER_TRANSPARENCY_MODES = Object.freeze([
+    Object.freeze({ value: 'blended', label: 'Blended', description: 'Soft alpha blending. Best for glass, smoke, and smooth fades.' }),
+    Object.freeze({ value: 'dithered', label: 'Dithered', description: 'Alpha hash transparency. Keeps depth writing stable for foliage and layered cards.' }),
+    Object.freeze({ value: 'cutout', label: 'Cutout', description: 'Hard alpha clipping controlled by Threshold.' })
+]);
+const SHADER_LIGHTING_MODE_OPTIONS = Object.freeze([
+    Object.freeze({ value: 'pbr', label: 'Principled', description: 'Physically based shading using Metallic and Roughness.' }),
+    Object.freeze({ value: 'phong', label: 'Phong', description: 'Classic glossy lighting using Specular and Shininess.' }),
+    Object.freeze({ value: 'lambert', label: 'Lambert', description: 'Simple diffuse lighting without specular highlights.' }),
+    Object.freeze({ value: 'toon', label: 'Toon', description: 'Cel-style lighting with a controllable shadow transition.' })
+]);
 const ramp = (key = 'colorRamp', label = 'Color Ramp') => Object.freeze({
     key,
     label,
@@ -51,15 +62,27 @@ function node(type, category, title, description, inputs = [], outputs = [], con
 }
 
 export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
-    node('principledBsdf', 'Shader', 'Principled BSDF', 'Main physically based shader surface for game materials.', ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], ['BSDF'], [
+    node('principledBsdf', 'Shader', 'Principled BSDF', 'Main lit shader surface. Switch Model to use Principled, Phong, Lambert, or Toon behavior.', ['Base Color', 'Metallic', 'Roughness', 'Specular', 'Shininess', 'Shadow Threshold', 'Normal', 'Emission', 'Alpha', 'AO'], ['BSDF'], [
+        select('shadingModel', 'Model', 'pbr', SHADER_LIGHTING_MODE_OPTIONS, { renderOnChange: true, placement: 'afterOutput' }),
         color('baseColor', 'Base Color', '#ffffff'),
-        number('metallic', 'Metallic', 0, { min: 0, max: 1, step: 0.01 }),
-        number('roughness', 'Roughness', 1, { min: 0, max: 1, step: 0.01 }),
+        number('metallic', 'Metallic', 0, { min: 0, max: 1, step: 0.01, visibleWhen: { key: 'shadingModel', value: 'pbr' } }),
+        number('roughness', 'Roughness', 1, { min: 0, max: 1, step: 0.01, visibleWhen: { key: 'shadingModel', value: 'pbr' } }),
+        number('specular', 'Specular', 0.5, { min: 0, max: 1, step: 0.01, visibleWhen: { key: 'shadingModel', value: 'phong' } }),
+        number('shininess', 'Shininess', 30, { min: 1, max: 120, step: 1, visibleWhen: { key: 'shadingModel', value: 'phong' } }),
+        number('shadowThreshold', 'Shadow Threshold', 0.7, { min: 0, max: 1, step: 0.01, uiWidget: 'slider', visibleWhen: { key: 'shadingModel', value: 'toon' } }),
         number('ior', 'IOR', 1.5, { min: 1, step: 0.01 }),
         color('emission', 'Emission', '#000000'),
+        select('transparencyMode', 'Transparency', 'blended', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
+        number('alphaThreshold', 'Threshold', 0.5, {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            uiWidget: 'slider',
+            visibleWhen: { key: 'transparencyMode', value: 'cutout' }
+        }),
         number('ao', 'AO', 1, { min: 0, max: 1, step: 0.01 })
-    ], { width: 260, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
+    ], { width: 290, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('opticsBsdf', 'Shader', 'Optics BSDF', 'Legacy-style reflection and refraction shader with environment, scene capture, and planar reflection support.', ['Base Color', 'Reflection Tint', 'Refraction Tint', 'Normal', 'Reflection', 'Refraction', 'Roughness', 'Alpha', 'AO'], ['BSDF'], [
         color('baseColor', 'Base Color', '#ffffff'),
         color('reflectionTint', 'Reflection Tint', '#ffffff'),
@@ -277,6 +300,7 @@ export function normalizeMaterialShaderNodeType(type) {
     const normalized = String(type || '').trim();
     if (normalized === 'texture') return 'imageTexture';
     if (normalized === 'color') return 'rgb';
+    if (normalized === 'phongBsdf' || normalized === 'lambertBsdf' || normalized === 'toonBsdf') return 'principledBsdf';
     return normalized;
 }
 
@@ -323,10 +347,14 @@ export function createMaterialShaderNodeFromDefinition(type, options = {}) {
 
 export function normalizeMaterialShaderNode(node) {
     if (!node || typeof node !== 'object') return node;
+    const originalType = String(node.type || '').trim();
     const definition = getMaterialShaderNodeDefinition(node.type);
     if (!definition) return node;
     node.type = definition.type;
     node.title = node.title || definition.title;
+    if (originalType === 'phongBsdf') node.shadingModel = 'phong';
+    else if (originalType === 'lambertBsdf') node.shadingModel = 'lambert';
+    else if (originalType === 'toonBsdf') node.shadingModel = 'toon';
     node.inputs = [...definition.inputs];
     node.outputs = [...definition.outputs];
     definition.controls.forEach((control) => {

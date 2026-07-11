@@ -55,7 +55,7 @@
           "z": -0.037869245812458985
         },
         "rotation": {
-          "x": -1.5707963267948972,
+          "x": -1.570796326794897,
           "y": 0,
           "z": 0
         },
@@ -4712,6 +4712,121 @@
       "vars": [],
       "children": [],
       "prefabPath": "/prefabs/pickups/Rope.prefab"
+    },
+    {
+      "name": "stylized_forest_-_scene_may_holiday",
+      "uuid": "0655a80f-520a-41cd-af19-20c5e0de8368",
+      "type": "GameObject",
+      "invisible": false,
+      "runtimeInvisible": false,
+      "editorRenderMode": "Shaded",
+      "editorUnpickable": false,
+      "parentUUID": null,
+      "meshPath": "/models/stylized_forest_-_scene_may_holiday.model",
+      "meshAssetUUID": null,
+      "materialPath": null,
+      "materialSlots": [
+        "materials/stylized_forest_-_scene_may_holiday_soil.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Birch_tree.mat",
+        "materials/stylized_forest_-_scene_may_holiday_foliage_base_color.mat",
+        "materials/stylized_forest_-_scene_may_holiday_material.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Line.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Wood.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Stones.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Vaz_2107.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Barbecue.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Brick.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Smoke_albedo.mat",
+        "materials/stylized_forest_-_scene_may_holiday_Fire_albedo.mat",
+        "materials/stylized_forest_-_scene_may_holiday_grass.mat"
+      ],
+      "materialSlotNames": [
+        "soil",
+        "Birch_tree",
+        "foliage_base_color",
+        "material",
+        "Line",
+        "Wood",
+        "Stones",
+        "Vaz_2107",
+        "Barbecue",
+        "Brick",
+        "Smoke_albedo",
+        "Fire_albedo",
+        "grass"
+      ],
+      "materialUUIDs": [
+        "770330a7-e016-40ba-b49a-d99e4808c800",
+        "f63ed8da-40de-40f9-81d3-0cff73a7cf4f",
+        "75c8bc15-8be6-4bb1-bf1d-ebfb13c320d0",
+        "b9082680-605f-4b88-8368-84a6f102fd78",
+        "ba12adc0-a167-45b7-80a5-96168092571f",
+        "6ef518f4-3c52-4dd4-a451-81d372ca55b4",
+        "eb10a303-ee79-45bf-9cca-0aab86d48230",
+        "07d73e15-1968-4869-9025-4e8b266c0c2f",
+        "7fa33fd4-ae68-4128-bec0-0c14b65b3508",
+        "909657b4-14bc-4916-ab0d-f812821292ae",
+        "a1f97955-e2fe-43f4-94e6-c15295b202be",
+        "0d337616-9a0d-43cf-bbab-48bb8d6c5db2",
+        "f4a1c914-5ada-46db-9aac-bd1b320b99da"
+      ],
+      "activeMaterialSlotIndex": 1,
+      "parentBoneName": null,
+      "transform": {
+        "position": {
+          "x": -19.165483976938184,
+          "y": 0,
+          "z": -3.947279775997032
+        },
+        "rotation": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "physics": {
+        "type": "NONE",
+        "triggerDetectionEnabled": false,
+        "mass": 1,
+        "friction": 1,
+        "restitution": 0,
+        "linearDamping": 0.04,
+        "angularDamping": 0.1,
+        "colliderType": "BOX",
+        "colliderOffset": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "colliderScale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "linearFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "angularFactor": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        },
+        "fallSpeed": 15,
+        "characterStepHeight": 0.35,
+        "characterMaxSlopeAngleDeg": 60,
+        "characterSurfaceFrictionScale": 1
+      },
+      "scripts": [],
+      "tags": [],
+      "vars": [],
+      "children": []
     }
   ],
   "initialCamera": "main Camera"

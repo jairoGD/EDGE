@@ -26,7 +26,7 @@ export const MATERIAL_OUTPUT_DEFAULTS = Object.freeze({
 
 const MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS = 8;
 const MAX_SHADER_GRAPH_GPU_NOISE_OCTAVES = 6;
-const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 8;
+const MATERIAL_SHADER_GRAPH_GPU_BACKEND_RUNTIME_VERSION = 9;
 
 export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
     '_shaderGraphGpuBackend',
@@ -38,6 +38,7 @@ export const MATERIAL_SHADER_GRAPH_RUNTIME_USERDATA_KEYS = Object.freeze([
 ]);
 
 const MATERIAL_SHADER_GRAPH_APPLY_REVISION_USERDATA_KEY = '_shaderGraphApplyRevision';
+const MATERIAL_SHADER_TRANSPARENCY_MODES = Object.freeze(['blended', 'dithered', 'cutout']);
 
 const MATERIAL_OUTPUT_VALUE_SOCKETS = Object.freeze({
     baseColor: 'Base Color',
@@ -229,6 +230,7 @@ function getMaterialBumpNodeId(mapProp) {
 }
 
 export const MATERIAL_BASE_COLOR_NODE_ID = 'base-color-rgb';
+export const MATERIAL_EMISSIVE_COLOR_NODE_ID = 'emissive-color-rgb';
 
 const MATERIAL_VALUE_NODE_SPECS = Object.freeze({
     roughness: Object.freeze({ id: 'material-value-roughness', label: 'Roughness', inputSocket: 'Roughness', principledInputSocket: 'Roughness', x: 260, y: 450, fallback: 1 }),
@@ -248,6 +250,25 @@ function getOpticsBsdfOutputSpec(outputKey) {
     return OPTICS_BSDF_OUTPUT_SPECS[String(outputKey || '').trim()] || null;
 }
 
+function normalizePrincipledShadingModel(value) {
+    const normalized = String(value || '').trim().toLowerCase();
+    if (normalized === 'principled' || normalized === 'standard' || normalized === 'pbr' || normalized === 'lit') return 'pbr';
+    if (normalized === 'phong') return 'phong';
+    if (normalized === 'lambert') return 'lambert';
+    if (normalized === 'toon') return 'toon';
+    return 'pbr';
+}
+
+function getPrincipledSurfaceMode(value) {
+    const model = normalizePrincipledShadingModel(value);
+    return model === 'pbr' ? 'lit' : model;
+}
+
+function getPhongRoughnessFromShininess(value) {
+    const shininess = Math.max(1, Math.min(120, Number(value) || 30));
+    return Math.max(0.05, 1 - (shininess / 120));
+}
+
 function createPrincipledBsdfNode() {
     return {
         id: PRINCIPLED_BSDF_NODE_ID,
@@ -255,16 +276,29 @@ function createPrincipledBsdfNode() {
         title: 'Principled BSDF',
         x: 300,
         y: 160,
-        inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'],
+        inputs: ['Base Color', 'Metallic', 'Roughness', 'Specular', 'Shininess', 'Shadow Threshold', 'Normal', 'Emission', 'Alpha', 'AO'],
         outputs: ['BSDF'],
+        shadingModel: 'pbr',
         baseColor: '#ffffff',
         metallic: 0,
         roughness: 1,
+        specular: 0.5,
+        shininess: 30,
+        shadowThreshold: 0.7,
         ior: 1.5,
         emission: '#000000',
         alpha: 1,
+        transparencyMode: 'blended',
+        alphaThreshold: 0.5,
         ao: 1
     };
+}
+
+function normalizeMaterialShaderTransparencyMode(value) {
+    const normalized = String(value || '').trim().toLowerCase();
+    if (normalized === 'dethered') return 'dithered';
+    if (MATERIAL_SHADER_TRANSPARENCY_MODES.includes(normalized)) return normalized;
+    return 'blended';
 }
 
 function ensurePrincipledBsdfNode(graph) {
@@ -284,12 +318,18 @@ function ensurePrincipledBsdfNode(graph) {
         outputs: [...defaults.outputs],
         x: Number.isFinite(Number(node.x)) ? Number(node.x) : defaults.x,
         y: Number.isFinite(Number(node.y)) ? Number(node.y) : defaults.y,
+        shadingModel: normalizePrincipledShadingModel(node.shadingModel || defaults.shadingModel),
         baseColor: typeof node.baseColor === 'string' ? node.baseColor : defaults.baseColor,
         metallic: Number.isFinite(Number(node.metallic)) ? Number(node.metallic) : defaults.metallic,
         roughness: Number.isFinite(Number(node.roughness)) ? Number(node.roughness) : defaults.roughness,
+        specular: Number.isFinite(Number(node.specular)) ? Number(node.specular) : defaults.specular,
+        shininess: Number.isFinite(Number(node.shininess)) ? Number(node.shininess) : defaults.shininess,
+        shadowThreshold: Number.isFinite(Number(node.shadowThreshold)) ? Number(node.shadowThreshold) : defaults.shadowThreshold,
         ior: Number.isFinite(Number(node.ior)) ? Number(node.ior) : defaults.ior,
         emission: typeof node.emission === 'string' ? node.emission : defaults.emission,
         alpha: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : defaults.alpha,
+        transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode || defaults.transparencyMode),
+        alphaThreshold: clamp01(node.alphaThreshold, defaults.alphaThreshold),
         ao: Number.isFinite(Number(node.ao)) ? Number(node.ao) : defaults.ao
     });
     return node;
@@ -366,6 +406,57 @@ export function syncMaterialBaseColorNode(material, colorValue) {
         fromSocket: 'Color',
         to: PRINCIPLED_BSDF_NODE_ID,
         toSocket: 'Base Color'
+    });
+
+    return graph;
+}
+
+export function syncMaterialEmissiveColorNode(material, colorValue) {
+    if (!material) return null;
+    const color = parseColorValue(colorValue, '#000000');
+    if (!color) return ensureMaterialShaderGraph(material);
+
+    const graph = ensureMaterialShaderGraph(material);
+    ensureMaterialOutputNode(graph);
+    ensurePrincipledBsdfNode(graph);
+    ensurePrincipledSurfaceOutputLink(graph);
+
+    graph.links = Array.isArray(graph.links)
+        ? graph.links.filter((link) => {
+            if (!link) return false;
+            if (link.to === PRINCIPLED_BSDF_NODE_ID && link.toSocket === 'Emission') return false;
+            return !(link.to === MATERIAL_OUTPUT_NODE_ID && link.toSocket === 'Emissive');
+        })
+        : [];
+
+    const existingIndex = graph.nodes.findIndex((node) => node && node.id === MATERIAL_EMISSIVE_COLOR_NODE_ID);
+    const node = {
+        id: MATERIAL_EMISSIVE_COLOR_NODE_ID,
+        type: 'rgb',
+        title: 'RGB',
+        label: 'Emissive',
+        color: color.hex || colorToHex(color),
+        x: 260,
+        y: 670,
+        outputs: ['Color']
+    };
+
+    if (existingIndex >= 0) {
+        graph.nodes[existingIndex] = {
+            ...graph.nodes[existingIndex],
+            ...node,
+            x: Number.isFinite(Number(graph.nodes[existingIndex].x)) ? Number(graph.nodes[existingIndex].x) : node.x,
+            y: Number.isFinite(Number(graph.nodes[existingIndex].y)) ? Number(graph.nodes[existingIndex].y) : node.y
+        };
+    } else {
+        graph.nodes.push(node);
+    }
+
+    graph.links.push({
+        from: MATERIAL_EMISSIVE_COLOR_NODE_ID,
+        fromSocket: 'Color',
+        to: PRINCIPLED_BSDF_NODE_ID,
+        toSocket: 'Emission'
     });
 
     return graph;
@@ -556,6 +647,9 @@ export function createMaterialShaderGraphFromTexturePaths(texturePaths = {}, opt
     if (!normalizedTexturePaths.map && options.baseColor !== undefined) {
         syncMaterialBaseColorNode(material, options.baseColor);
     }
+    if (!normalizedTexturePaths.emissiveMap && options.emissive !== undefined) {
+        syncMaterialEmissiveColorNode(material, options.emissive);
+    }
     if (!normalizedTexturePaths.roughnessMap && options.roughness !== undefined) {
         syncMaterialValueNode(material, 'roughness', options.roughness);
     }
@@ -564,6 +658,12 @@ export function createMaterialShaderGraphFromTexturePaths(texturePaths = {}, opt
     }
     if (!normalizedTexturePaths.alphaMap && options.alpha !== undefined) {
         syncMaterialValueNode(material, 'alpha', options.alpha);
+    }
+    const graph = ensureMaterialShaderGraph(material);
+    const principledNode = ensurePrincipledBsdfNode(graph);
+    if (principledNode) {
+        principledNode.transparencyMode = normalizeMaterialShaderTransparencyMode(options.transparencyMode);
+        principledNode.alphaThreshold = clamp01(options.alphaThreshold, 0.5);
     }
 
     return cloneMaterialShaderGraph(material.userData.shaderGraph);
@@ -1177,15 +1277,29 @@ function mixSurfaceChannelResults(outputKey, mode, valueA, valueB, factor) {
 function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
     const surfaceValueA = surfaceA || {};
     const surfaceValueB = surfaceB || {};
+    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    const modeA = String(surfaceValueA.mode || 'lit');
+    const modeB = String(surfaceValueB.mode || 'lit');
     const mixed = {
-        mode: (
-            String(surfaceValueA.mode || 'lit') === 'unlit'
-            && String(surfaceValueB.mode || 'lit') === 'unlit'
-        ) ? 'unlit' : 'lit',
+        mode: modeA === modeB ? modeA : (modeA === 'unlit' && modeB === 'unlit' ? 'unlit' : 'lit'),
         blendMode: (
             String(surfaceValueA.blendMode || 'normal') === 'additive'
             && String(surfaceValueB.blendMode || 'normal') === 'additive'
-        ) ? 'additive' : 'normal'
+        ) ? 'additive' : 'normal',
+        transparencyMode: (
+            normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) === normalizeMaterialShaderTransparencyMode(surfaceValueB.transparencyMode)
+        ) ? normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) : 'blended',
+        alphaThreshold: (
+            normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) === normalizeMaterialShaderTransparencyMode(surfaceValueB.transparencyMode)
+        )
+            ? Math.max(
+                0,
+                Math.min(
+                    1,
+                    (clamp01(surfaceValueA.alphaThreshold, 0.5) * (1 - t)) + (clamp01(surfaceValueB.alphaThreshold, 0.5) * t)
+                )
+            )
+            : 0.5
     };
     MATERIAL_SURFACE_OUTPUT_KEYS.forEach((outputKey) => {
         const mixedValue = mixSurfaceChannelResults(
@@ -2169,17 +2283,41 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
         }
 
         if (!result && type === 'principledBsdf') {
+            const shadingModel = normalizePrincipledShadingModel(node.shadingModel);
             if (socket === 'BSDF') {
+                let roughnessResult = null;
+                let metalnessResult = null;
+                let phongSpecularResult = makeFloatResult(node.specular, 0.5);
+                let phongShininessResult = makeFloatResult(node.shininess, 30);
+                if (shadingModel === 'pbr') {
+                    roughnessResult = evaluateShaderNodeOutputTracked(context, node.id, 'Roughness');
+                    metalnessResult = evaluateShaderNodeOutputTracked(context, node.id, 'Metallic');
+                } else if (shadingModel === 'phong') {
+                    phongSpecularResult = evaluateShaderNodeOutputTracked(context, node.id, 'Specular');
+                    phongShininessResult = evaluateShaderNodeOutputTracked(context, node.id, 'Shininess');
+                    roughnessResult = makeFloatResult(getPhongRoughnessFromShininess(getFloatResultValue(phongShininessResult, node.shininess)), 1);
+                    metalnessResult = makeFloatResult(0, 0);
+                } else {
+                    roughnessResult = makeFloatResult(1, 1);
+                    metalnessResult = makeFloatResult(0, 0);
+                }
                 result = makeSurfaceResult({
-                    mode: 'lit',
+                    mode: getPrincipledSurfaceMode(shadingModel),
                     blendMode: 'normal',
                     baseColor: evaluateShaderNodeOutputTracked(context, node.id, 'Base Color'),
                     normal: evaluateShaderNodeOutputTracked(context, node.id, 'Normal'),
                     ao: evaluateShaderNodeOutputTracked(context, node.id, 'AO'),
-                    roughness: evaluateShaderNodeOutputTracked(context, node.id, 'Roughness'),
-                    metalness: evaluateShaderNodeOutputTracked(context, node.id, 'Metallic'),
+                    roughness: roughnessResult,
+                    metalness: metalnessResult,
                     emissive: evaluateShaderNodeOutputTracked(context, node.id, 'Emission'),
-                    alpha: evaluateShaderNodeOutputTracked(context, node.id, 'Alpha')
+                    alpha: evaluateShaderNodeOutputTracked(context, node.id, 'Alpha'),
+                    transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode),
+                    alphaThreshold: clamp01(node.alphaThreshold, 0.5),
+                    phongSpecular: phongSpecularResult,
+                    phongShininess: phongShininessResult,
+                    toonLightThreshold: shadingModel === 'toon'
+                        ? clamp01(getFloatResultValue(evaluateShaderNodeOutputTracked(context, node.id, 'Shadow Threshold'), node.shadowThreshold), 0.7)
+                        : 0.7
                 });
             } else if (socket === 'Base Color') {
                 result = coerceShaderGraphResult(
@@ -2194,6 +2332,21 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             } else if (socket === 'Roughness') {
                 result = coerceShaderGraphResultToScalarChannel(
                     getLinkedInputValue(context, node, 'Roughness', makeFloatResult(node.roughness, 1)),
+                    'roughness'
+                );
+            } else if (socket === 'Specular') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Specular', makeFloatResult(node.specular, 0.5)),
+                    'roughness'
+                );
+            } else if (socket === 'Shininess') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Shininess', makeFloatResult(node.shininess, 30)),
+                    'roughness'
+                );
+            } else if (socket === 'Shadow Threshold') {
+                result = coerceShaderGraphResultToScalarChannel(
+                    getLinkedInputValue(context, node, 'Shadow Threshold', makeFloatResult(node.shadowThreshold, 0.7)),
                     'roughness'
                 );
             } else if (socket === 'Normal') {
@@ -2830,11 +2983,30 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
     const surfaceLink = findMaterialOutputLink(evaluationContext.graph, 'Surface');
     if (!surfaceLink) return null;
     const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
-    if (sourceNode && (normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' || normalizeShaderNodeType(sourceNode.type) === 'opticsBsdf')) {
+    if (sourceNode && (
+        normalizeShaderNodeType(sourceNode.type) === 'principledBsdf'
+        || normalizeShaderNodeType(sourceNode.type) === 'opticsBsdf'
+    )) {
+        const sourceType = normalizeShaderNodeType(sourceNode.type);
+        const isPrincipled = sourceType === 'principledBsdf';
+        const shadingModel = isPrincipled ? normalizePrincipledShadingModel(sourceNode.shadingModel) : 'pbr';
+        const surfaceResult = isPrincipled ? evaluateShaderNodeOutput(evaluationContext, sourceNode.id, 'BSDF') : null;
+        const surfaceValue = surfaceResult && surfaceResult.kind === 'surface' ? (surfaceResult.value || {}) : {};
         return {
-            mode: 'lit',
+            mode: isPrincipled ? getPrincipledSurfaceMode(shadingModel) : 'lit',
+            transparencyMode: isPrincipled ? normalizeMaterialShaderTransparencyMode(sourceNode.transparencyMode) : 'blended',
+            alphaThreshold: isPrincipled ? clamp01(sourceNode.alphaThreshold, 0.5) : 0.5,
+            phongSpecular: shadingModel === 'phong' ? getFloatResultValue(surfaceValue.phongSpecular, sourceNode.specular) : 0.5,
+            phongShininess: shadingModel === 'phong' ? getFloatResultValue(surfaceValue.phongShininess, sourceNode.shininess) : 30,
+            toonLightThreshold: shadingModel === 'toon'
+                ? clamp01(
+                    surfaceValue.toonLightThreshold !== undefined ? surfaceValue.toonLightThreshold : sourceNode.shadowThreshold,
+                    0.7
+                )
+                : 0.7,
             link: surfaceLink,
-            sourceNodeId: sourceNode.id
+            sourceNodeId: sourceNode.id,
+            result: surfaceResult
         };
     }
     const surfaceResult = evaluateShaderNodeOutput(evaluationContext, surfaceLink.from, surfaceLink.fromSocket);
@@ -2849,8 +3021,15 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
     }
     if (surfaceResult.kind === 'surface') {
         return {
-            mode: surfaceResult.value && surfaceResult.value.mode === 'unlit' ? 'unlit' : 'lit',
+            mode: ['unlit', 'phong', 'lambert', 'toon'].includes(String(surfaceResult.value && surfaceResult.value.mode || ''))
+                ? String(surfaceResult.value.mode)
+                : 'lit',
             blendMode: surfaceResult.value && surfaceResult.value.blendMode === 'additive' ? 'additive' : 'normal',
+            transparencyMode: normalizeMaterialShaderTransparencyMode(surfaceResult.value && surfaceResult.value.transparencyMode),
+            alphaThreshold: clamp01(surfaceResult.value && surfaceResult.value.alphaThreshold, 0.5),
+            phongSpecular: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongSpecular, 0.5),
+            phongShininess: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongShininess, 30),
+            toonLightThreshold: clamp01(surfaceResult.value && surfaceResult.value.toonLightThreshold, 0.7),
             link: surfaceLink,
             sourceNodeId: surfaceLink.from,
             result: surfaceResult
@@ -2903,6 +3082,20 @@ function evaluateMaterialOutputValue(graph, outputKey, context = null) {
     const sourceNode = evaluationContext.nodesById.get(surfaceLink.from);
     const principledSpec = getPrincipledOutputSpec(outputKey);
     if (sourceNode && normalizeShaderNodeType(sourceNode.type) === 'principledBsdf' && principledSpec) {
+        const shadingModel = normalizePrincipledShadingModel(sourceNode.shadingModel);
+        if (outputKey === 'roughness' && shadingModel === 'phong') {
+            const shininessResult = evaluateShaderNodeOutput(evaluationContext, sourceNode.id, 'Shininess');
+            assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, surfaceLink, 'Shininess');
+            return makeFloatResult(getPhongRoughnessFromShininess(getFloatResultValue(shininessResult, sourceNode.shininess)), 1);
+        }
+        if (outputKey === 'roughness' && (shadingModel === 'lambert' || shadingModel === 'toon')) {
+            assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, surfaceLink);
+            return makeFloatResult(1, 1);
+        }
+        if (outputKey === 'metalness' && shadingModel !== 'pbr') {
+            assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, surfaceLink);
+            return makeFloatResult(0, 0);
+        }
         const result = evaluateShaderNodeOutput(evaluationContext, sourceNode.id, principledSpec.socket);
         assignMaterialOutputDependenciesForLink(evaluationContext, outputKey, surfaceLink, principledSpec.socket);
         return result;
@@ -3000,6 +3193,9 @@ function setMaterialGraphDefaults(material, THREERef) {
     if ('opacity' in material) material.opacity = MATERIAL_OUTPUT_DEFAULTS.alpha.value;
     if ('transparent' in material) material.transparent = false;
     if ('depthWrite' in material) material.depthWrite = true;
+    if ('alphaTest' in material) material.alphaTest = 0;
+    if ('alphaHash' in material) material.alphaHash = false;
+    if ('alphaToCoverage' in material) material.alphaToCoverage = false;
     if (THREERef) {
         if ('blending' in material && THREERef.NormalBlending !== undefined) material.blending = THREERef.NormalBlending;
         if ('blendSrc' in material && THREERef.SrcAlphaFactor !== undefined) material.blendSrc = THREERef.SrcAlphaFactor;
@@ -3443,15 +3639,36 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
         if (!node) return null;
         const type = normalizeShaderNodeType(node.type);
         if (type === 'principledBsdf') {
-            const spec = getPrincipledOutputSpec(outputKey);
-            if (!spec || !spec.uniformKey || !spec.glslType) return null;
-            expression = getShaderGraphGpuInputExpression(
-                context,
-                node,
-                spec.socket,
-                spec.uniformKey,
-                spec.glslType
-            );
+            const shadingModel = normalizePrincipledShadingModel(node.shadingModel);
+            if (outputKey === 'roughness' && shadingModel === 'phong') {
+                expression = {
+                    glslType: 'float',
+                    code: formatGlslFloat(getPhongRoughnessFromShininess(node.shininess), 0.75),
+                    uniforms: []
+                };
+            } else if (outputKey === 'roughness' && (shadingModel === 'lambert' || shadingModel === 'toon')) {
+                expression = {
+                    glslType: 'float',
+                    code: formatGlslFloat(1, 1),
+                    uniforms: []
+                };
+            } else if (outputKey === 'metalness' && shadingModel !== 'pbr') {
+                expression = {
+                    glslType: 'float',
+                    code: formatGlslFloat(0, 0),
+                    uniforms: []
+                };
+            } else {
+                const spec = getPrincipledOutputSpec(outputKey);
+                if (!spec || !spec.uniformKey || !spec.glslType) return null;
+                expression = getShaderGraphGpuInputExpression(
+                    context,
+                    node,
+                    spec.socket,
+                    spec.uniformKey,
+                    spec.glslType
+                );
+            }
         } else if (type === 'opticsBsdf') {
             if (outputKey === 'baseColor') {
                 expression = createShaderGraphOpticsBaseColorExpression(context, node);
@@ -5797,6 +6014,9 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
                 socket === 'Base Color'
                 || socket === 'Metallic'
                 || socket === 'Roughness'
+                || socket === 'Specular'
+                || socket === 'Shininess'
+                || socket === 'Shadow Threshold'
                 || socket === 'Emission'
                 || socket === 'Alpha'
                 || socket === 'AO'
@@ -5832,8 +6052,8 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
         && sourceLink.to === MATERIAL_OUTPUT_NODE_ID
         && sourceLink.toSocket === 'Surface'
     ) {
-        const principledSpec = getPrincipledOutputSpec(outputKey);
-        return !!(principledSpec && isShaderGraphSocketNativelyRepresentable(graph, sourceNode.id, principledSpec.socket));
+        const spec = getPrincipledOutputSpec(outputKey);
+        return !!(spec && isShaderGraphSocketNativelyRepresentable(graph, sourceNode.id, spec.socket));
     }
 
     return isShaderGraphSocketNativelyRepresentable(graph, sourceLink.from, sourceLink.fromSocket);
@@ -5952,6 +6172,16 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     });
     const usesUv = uniforms.some((uniform) => uniform.type === 'sampler2D')
         || allExpressions.some(shaderGraphGpuExpressionUsesUv);
+    const materialPatch = compiledGraph && compiledGraph.materialPatch ? compiledGraph.materialPatch : null;
+    const renderState = materialPatch && materialPatch.renderState ? materialPatch.renderState : {};
+    const surfaceMode = (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit';
+    const surfaceBlendMode = (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.blendMode) || 'normal';
+    const surfaceShadingModel = ['phong', 'lambert', 'toon'].includes(String(renderState.shadingModel || ''))
+        ? String(renderState.shadingModel)
+        : 'pbr';
+    const phongSpecular = clamp01(renderState.phongSpecular, 0.5);
+    const phongShininess = Math.max(1, Math.min(120, Number(renderState.phongShininess) || 30));
+    const toonLightThreshold = clamp01(renderState.toonLightThreshold, 0.7);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
         opticsLighting: opticsLighting
@@ -5970,12 +6200,18 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         helpers,
         helperDeclarations,
         usesUv,
-        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit',
-        surfaceBlendMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.blendMode) || 'normal'
+        surfaceMode,
+        surfaceBlendMode,
+        surfaceShadingModel,
+        phongSpecular,
+        phongShininess,
+        toonLightThreshold
     });
 
+    const hasGpuExpressions = Object.keys(expressions).length > 0;
+
     return {
-        supported: Object.keys(expressions).length > 0,
+        supported: hasGpuExpressions,
         signature,
         expressions,
         uniforms,
@@ -5985,8 +6221,12 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         opticsLighting,
         usesSampler: uniforms.some((uniform) => uniform.type === 'sampler2D'),
         usesUv,
-        surfaceMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.mode) || 'lit',
-        surfaceBlendMode: (compiledGraph && compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.blendMode) || 'normal'
+        surfaceMode,
+        surfaceBlendMode,
+        surfaceShadingModel,
+        phongSpecular,
+        phongShininess,
+        toonLightThreshold
     };
 }
 
@@ -7225,7 +7465,15 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
         generatedTextures: {},
         renderState: {
             surfaceMode: surfaceInfo && surfaceInfo.mode === 'unlit' ? 'unlit' : 'lit',
-            blendMode: surfaceInfo && surfaceInfo.blendMode === 'additive' ? 'additive' : 'normal'
+            shadingModel: ['phong', 'lambert', 'toon'].includes(String(surfaceInfo && surfaceInfo.mode || ''))
+                ? String(surfaceInfo.mode)
+                : 'pbr',
+            blendMode: surfaceInfo && surfaceInfo.blendMode === 'additive' ? 'additive' : 'normal',
+            transparencyMode: normalizeMaterialShaderTransparencyMode(surfaceInfo && surfaceInfo.transparencyMode),
+            alphaThreshold: clamp01(surfaceInfo && surfaceInfo.alphaThreshold, 0.5),
+            phongSpecular: clamp01(surfaceInfo && surfaceInfo.phongSpecular, 0.5),
+            phongShininess: Math.max(1, Math.min(120, Number(surfaceInfo && surfaceInfo.phongShininess) || 30)),
+            toonLightThreshold: clamp01(surfaceInfo && surfaceInfo.toonLightThreshold, 0.7)
         }
     };
     if (values.baseColor && values.baseColor.kind === 'color') patch.colors.color = values.baseColor.value;
@@ -7239,6 +7487,13 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
     if (values.metalness && values.metalness.kind === 'float') patch.scalars.metalness = values.metalness.value;
     if (values.alpha && values.alpha.kind === 'float') patch.scalars.opacity = values.alpha.value;
     if (values.alpha && values.alpha.kind === 'texture') patch.scalars.opacity = 1;
+    if (patch.renderState.shadingModel === 'lambert' || patch.renderState.shadingModel === 'toon') {
+        patch.scalars.roughness = 1;
+        patch.scalars.metalness = 0;
+    } else if (patch.renderState.shadingModel === 'phong') {
+        patch.scalars.roughness = getPhongRoughnessFromShininess(patch.renderState.phongShininess);
+        patch.scalars.metalness = 0;
+    }
     if (values.normal && values.normal.kind === 'normalTexture') {
         const strength = Math.max(0, Number.isFinite(Number(values.normal.strength)) ? Number(values.normal.strength) : 1);
         patch.vectors.normalScale = [strength, strength];
@@ -7327,6 +7582,9 @@ function getNodeUniformSpecs(node) {
             { key: 'baseColor', type: 'color3', value: parseColorValue(node.baseColor, '#ffffff') },
             { key: 'metallic', type: 'float', value: Number.isFinite(Number(node.metallic)) ? Number(node.metallic) : 0 },
             { key: 'roughness', type: 'float', value: Number.isFinite(Number(node.roughness)) ? Number(node.roughness) : 1 },
+            { key: 'specular', type: 'float', value: Number.isFinite(Number(node.specular)) ? Number(node.specular) : 0.5 },
+            { key: 'shininess', type: 'float', value: Number.isFinite(Number(node.shininess)) ? Number(node.shininess) : 30 },
+            { key: 'shadowThreshold', type: 'float', value: Number.isFinite(Number(node.shadowThreshold)) ? Number(node.shadowThreshold) : 0.7 },
             { key: 'ior', type: 'float', value: Number.isFinite(Number(node.ior)) ? Number(node.ior) : 1.5 },
             { key: 'emission', type: 'color3', value: parseColorValue(node.emission, '#000000') },
             { key: 'alpha', type: 'float', value: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : 1 },
@@ -7592,11 +7850,24 @@ export function compileMaterialShaderGraph(source) {
 }
 
 function isMaterialShaderGraphStructuralNodeKey(key) {
-    return ['id', 'type', 'inputs', 'outputs', 'mapProp', 'title'].includes(String(key || ''));
+    return [
+        'id',
+        'type',
+        'inputs',
+        'outputs',
+        'mapProp',
+        'title',
+        'shadingModel',
+        'specular',
+        'shininess',
+        'shadowThreshold',
+        'transparencyMode',
+        'alphaThreshold'
+    ].includes(String(key || ''));
 }
 
 export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId, key, value) {
-    if (!compiledGraph || !nodeId || !key || isMaterialShaderGraphStructuralNodeKey(key)) {
+    if (!compiledGraph || !nodeId || !key) {
         const graph = compiledGraph && compiledGraph.graph ? compiledGraph.graph : null;
         return compileMaterialShaderGraph(graph);
     }
@@ -7605,6 +7876,10 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
     const node = graph.nodes.find((entry) => entry && entry.id === nodeId);
     if (!node) return compiledGraph;
     node[key] = value;
+
+    if (isMaterialShaderGraphStructuralNodeKey(key)) {
+        return compileMaterialShaderGraph(graph);
+    }
 
     const affectedOutputKeys = Object.entries(compiledGraph.outputDependencies || {})
         .filter(([_outputKey, nodeIds]) => Array.isArray(nodeIds) && nodeIds.includes(nodeId))
@@ -7688,6 +7963,12 @@ function shaderGraphGpuProgramHandlesAlpha(graphProgram) {
     );
 }
 
+function shaderGraphAlphaValueNeedsTransparency(alphaValue) {
+    if (!alphaValue) return false;
+    if (alphaValue.kind === 'float') return clamp01(alphaValue.value, 1) < 0.999;
+    return isShaderGraphAlphaTextureLikeValue(alphaValue);
+}
+
 function applyMaterialShaderGraphBlendState(material, renderState, THREERef = null) {
     if (!material) return;
     const blendMode = renderState && renderState.blendMode === 'additive' ? 'additive' : 'normal';
@@ -7715,23 +7996,173 @@ function applyMaterialShaderGraphBlendState(material, renderState, THREERef = nu
     if ('blendEquationAlpha' in material && THREERef.AddEquation !== undefined) material.blendEquationAlpha = THREERef.AddEquation;
 }
 
+const MATERIAL_SHADER_GRAPH_NATIVE_MODEL_TYPES = Object.freeze({
+    pbr: 'MeshStandardMaterial',
+    phong: 'MeshPhongMaterial',
+    lambert: 'MeshLambertMaterial',
+    toon: 'MeshToonMaterial'
+});
+
+const MATERIAL_SHADER_GRAPH_NATIVE_MODEL_FLAGS = Object.freeze([
+    'isMeshStandardMaterial',
+    'isMeshPhysicalMaterial',
+    'isMeshPhongMaterial',
+    'isMeshLambertMaterial',
+    'isMeshToonMaterial',
+    'isMeshBasicMaterial'
+]);
+
+const MATERIAL_SHADER_GRAPH_NATIVE_RESET_KEYS = new Set([
+    'type',
+    'defines',
+    'onBeforeCompile',
+    'customProgramCacheKey',
+    ...MATERIAL_SHADER_GRAPH_NATIVE_MODEL_FLAGS
+]);
+
+function getMaterialShaderGraphNativeModelType(material, renderState) {
+    if (renderState && renderState.surfaceMode === 'unlit') return '';
+    const shadingModel = normalizePrincipledShadingModel(renderState && renderState.shadingModel);
+    if (shadingModel === 'pbr' && material && material.isMeshPhysicalMaterial) return 'MeshPhysicalMaterial';
+    return MATERIAL_SHADER_GRAPH_NATIVE_MODEL_TYPES[shadingModel] || MATERIAL_SHADER_GRAPH_NATIVE_MODEL_TYPES.pbr;
+}
+
+function materialUsesShaderGraphNativeModel(material, targetType) {
+    if (!material || !targetType) return true;
+    if (String(material.type || '') !== targetType) return false;
+    if (targetType === 'MeshStandardMaterial') return !!material.isMeshStandardMaterial && !material.isMeshPhysicalMaterial;
+    if (targetType === 'MeshPhysicalMaterial') return !!material.isMeshPhysicalMaterial;
+    if (targetType === 'MeshPhongMaterial') return !!material.isMeshPhongMaterial;
+    if (targetType === 'MeshLambertMaterial') return !!material.isMeshLambertMaterial;
+    if (targetType === 'MeshToonMaterial') return !!material.isMeshToonMaterial;
+    return true;
+}
+
+function collectShaderGraphNativeMaterialKeys(THREERef) {
+    const keys = new Set();
+    Object.values(MATERIAL_SHADER_GRAPH_NATIVE_MODEL_TYPES).forEach((type) => {
+        const MaterialClass = THREERef && THREERef[type];
+        if (typeof MaterialClass !== 'function') return;
+        const template = new MaterialClass();
+        Object.keys(template).forEach((key) => keys.add(key));
+    });
+    if (THREERef && typeof THREERef.MeshPhysicalMaterial === 'function') {
+        const template = new THREERef.MeshPhysicalMaterial();
+        Object.keys(template).forEach((key) => keys.add(key));
+    }
+    if (THREERef && typeof THREERef.MeshBasicMaterial === 'function') {
+        const template = new THREERef.MeshBasicMaterial();
+        Object.keys(template).forEach((key) => keys.add(key));
+    }
+    return keys;
+}
+
+function applyMaterialShaderGraphNativeModel(material, renderState, THREERef = null) {
+    if (!material || !THREERef) return false;
+    const targetType = getMaterialShaderGraphNativeModelType(material, renderState);
+    if (!targetType || materialUsesShaderGraphNativeModel(material, targetType)) return false;
+
+    const MaterialClass = THREERef[targetType];
+    if (typeof MaterialClass !== 'function') return false;
+
+    clearMaterialShaderGraphGpuBackend(material);
+    if (typeof material.dispose === 'function') material.dispose();
+
+    const template = new MaterialClass();
+    const templateKeys = new Set(Object.keys(template));
+    const nativeMaterialKeys = collectShaderGraphNativeMaterialKeys(THREERef);
+    const preservedValues = new Map();
+
+    templateKeys.forEach((key) => {
+        if (MATERIAL_SHADER_GRAPH_NATIVE_RESET_KEYS.has(key)) return;
+        if (Object.prototype.hasOwnProperty.call(material, key)) preservedValues.set(key, material[key]);
+    });
+
+    nativeMaterialKeys.forEach((key) => {
+        if (templateKeys.has(key)) return;
+        const descriptor = Object.getOwnPropertyDescriptor(material, key);
+        if (descriptor && descriptor.configurable !== false) delete material[key];
+    });
+
+    Object.setPrototypeOf(material, Object.getPrototypeOf(template));
+    templateKeys.forEach((key) => {
+        material[key] = preservedValues.has(key) ? preservedValues.get(key) : template[key];
+    });
+
+    material.needsUpdate = true;
+    material.uniformsNeedUpdate = true;
+    return true;
+}
+
+function applyMaterialShaderGraphSurfaceState(material, renderState) {
+    if (!material) return;
+    material.userData = material.userData || {};
+    const shadingModel = ['phong', 'lambert', 'toon'].includes(String(renderState && renderState.shadingModel || ''))
+        ? String(renderState.shadingModel)
+        : 'pbr';
+    material.userData.shaderGraphShadingModel = shadingModel;
+    if (shadingModel === 'phong') {
+        const specular = clamp01(renderState && renderState.phongSpecular, 0.5);
+        if (material.specular && typeof material.specular.setRGB === 'function') {
+            material.specular.setRGB(specular, specular, specular);
+        }
+        if ('shininess' in material) {
+            material.shininess = Math.max(1, Math.min(120, Number(renderState && renderState.phongShininess) || 30));
+        }
+    }
+    if (shadingModel === 'toon') {
+        material.toonLightThreshold = clamp01(renderState && renderState.toonLightThreshold, 0.7);
+    } else if (Object.prototype.hasOwnProperty.call(material, 'toonLightThreshold')) {
+        delete material.toonLightThreshold;
+    }
+}
+
 function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram = null) {
     if (!material || !('opacity' in material)) return;
-    const forceTransparent = !!(materialPatch && materialPatch.renderState && materialPatch.renderState.blendMode === 'additive');
+    const renderState = materialPatch && materialPatch.renderState ? materialPatch.renderState : {};
+    const forceTransparent = !!(renderState && renderState.blendMode === 'additive');
     const alphaValue = outputValues && outputValues.alpha ? outputValues.alpha : null;
+    const transparencyMode = normalizeMaterialShaderTransparencyMode(renderState.transparencyMode);
+    const alphaThreshold = clamp01(renderState.alphaThreshold, 0.5);
+    const hasAlpha = (
+        forceTransparent
+        || shaderGraphAlphaValueNeedsTransparency(alphaValue)
+        || shaderGraphGpuProgramHandlesAlpha(graphProgram)
+        || material.alphaMap
+    );
+
+    if ('alphaHash' in material) material.alphaHash = false;
+    if ('alphaToCoverage' in material) material.alphaToCoverage = false;
+    if ('alphaTest' in material) material.alphaTest = 0;
+
     if ('opacity' in materialPatch.scalars && alphaValue && alphaValue.kind === 'float') {
         material.opacity = clamp01(materialPatch.scalars.opacity, material.opacity);
+    } else if (hasAlpha) {
+        material.opacity = 1;
+    }
+
+    if (!hasAlpha) {
         material.transparent = forceTransparent || material.opacity < 1;
         return;
     }
-    if (
-        forceTransparent
-        || isShaderGraphAlphaTextureLikeValue(alphaValue)
-        || shaderGraphGpuProgramHandlesAlpha(graphProgram)
-        || material.alphaMap
-    ) {
-        material.opacity = 1;
+
+    if (forceTransparent || transparencyMode === 'blended') {
         material.transparent = true;
+        if ('depthWrite' in material) material.depthWrite = false;
+        return;
+    }
+
+    material.transparent = false;
+    if ('depthWrite' in material) material.depthWrite = true;
+
+    if (transparencyMode === 'dithered') {
+        if ('alphaHash' in material) material.alphaHash = true;
+        if ('alphaTest' in material) material.alphaTest = 0.02;
+        return;
+    }
+
+    if (transparencyMode === 'cutout') {
+        if ('alphaTest' in material) material.alphaTest = alphaThreshold;
     }
 }
 
@@ -7744,6 +8175,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
     const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
     if (outputValuesRequireFullMaterialApply(outputValues)) return false;
+    if (applyMaterialShaderGraphNativeModel(material, materialPatch.renderState, THREERef)) return false;
     const graphProgram = options.gpuProgram !== undefined
         ? options.gpuProgram
         : getMaterialShaderGraphGpuProgramForMaterial(material, options.compiledGraph || null, options);
@@ -7773,6 +8205,7 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
         material.bumpScale = Math.max(0, Number(materialPatch.scalars.bumpScale) || 0);
     }
     applyMaterialShaderGraphBlendState(material, materialPatch.renderState, THREERef);
+    applyMaterialShaderGraphSurfaceState(material, materialPatch.renderState);
     applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, graphProgram);
 
     if (materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit') {
@@ -7828,6 +8261,16 @@ export class MaterialGraphRuntime {
         const nextTextureSignature = nextCompiledGraph.textureSignature;
         const nextValueSignature = nextCompiledGraph.valueSignature;
         const nextUniformLayoutSignature = nextCompiledGraph.uniformLayoutSignature;
+        const previousRenderStateSignature = JSON.stringify(
+            this.compiledGraph && this.compiledGraph.materialPatch
+                ? (this.compiledGraph.materialPatch.renderState || {})
+                : {}
+        );
+        const nextRenderStateSignature = JSON.stringify(
+            nextCompiledGraph && nextCompiledGraph.materialPatch
+                ? (nextCompiledGraph.materialPatch.renderState || {})
+                : {}
+        );
 
         this.graph = nextGraph;
         this.compiledGraph = nextCompiledGraph;
@@ -7845,6 +8288,9 @@ export class MaterialGraphRuntime {
         }
         if (nextValueSignature !== this.valueSignature || nextUniformLayoutSignature !== this.uniformLayoutSignature) {
             this.dirtyFlags.uniformDirty = true;
+        }
+        if (nextRenderStateSignature !== previousRenderStateSignature) {
+            this.dirtyFlags.renderStateDirty = true;
         }
 
         this.graphJson = nextGraphJson;
@@ -8053,10 +8499,10 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     const materialPatch = compiledGraph.materialPatch || buildMaterialPatch(outputValues, texturePaths, compiledGraph.surfaceInfo);
     const surfaceMode = materialPatch.renderState && materialPatch.renderState.surfaceMode === 'unlit' ? 'unlit' : 'lit';
     const opticsCaptureSettings = getMaterialShaderGraphOpticsCaptureSettings(compiledGraph.graph);
+    let requiresMaterialProgramUpdate = applyMaterialShaderGraphNativeModel(material, materialPatch.renderState, THREERef);
     const gpuProgram = getMaterialShaderGraphGpuProgramForMaterial(material, compiledGraph, options);
     const gpuHandledOutputs = getMaterialShaderGraphGpuHandledOutputKeys(gpuProgram);
     const gpuHandledMapProps = getMaterialShaderGraphGpuHandledMapProps(gpuProgram);
-    let requiresMaterialProgramUpdate = false;
     const markMaterialUpdated = () => {
         requiresMaterialProgramUpdate = true;
         material.needsUpdate = true;
@@ -8200,7 +8646,11 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     const previousTransparent = material.transparent;
     const previousBlending = material.blending;
     const previousDepthWrite = material.depthWrite;
+    const previousAlphaHash = material.alphaHash;
+    const previousAlphaTest = material.alphaTest;
+    const previousAlphaToCoverage = material.alphaToCoverage;
     applyMaterialShaderGraphBlendState(material, materialPatch.renderState, THREERef);
+    applyMaterialShaderGraphSurfaceState(material, materialPatch.renderState);
     applyMaterialShaderGraphAlphaState(material, materialPatch, outputValues, gpuProgram);
     if (surfaceMode === 'unlit' && !gpuHandledOutputs.has('baseColor')) {
         const unlitApplied = applyNativeUnlitMaterialSurface(material, outputValues.baseColor || compiledGraph.surfaceInfo && compiledGraph.surfaceInfo.baseColor || null, THREERef);
@@ -8211,6 +8661,9 @@ export function applyMaterialShaderGraphToMaterial(material, options = {}) {
     if (previousTransparent !== material.transparent) requiresMaterialProgramUpdate = true;
     if (previousBlending !== material.blending) requiresMaterialProgramUpdate = true;
     if (previousDepthWrite !== material.depthWrite) requiresMaterialProgramUpdate = true;
+    if (previousAlphaHash !== material.alphaHash) requiresMaterialProgramUpdate = true;
+    if (previousAlphaTest !== material.alphaTest) requiresMaterialProgramUpdate = true;
+    if (previousAlphaToCoverage !== material.alphaToCoverage) requiresMaterialProgramUpdate = true;
 
     material.uniformsNeedUpdate = true;
     if (requiresMaterialProgramUpdate) material.needsUpdate = true;

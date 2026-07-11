@@ -35,6 +35,166 @@ function assertColorApprox(color, expected, epsilon = 0.01) {
     assert.ok(Math.abs(color.b - expected.b) <= epsilon, `expected b ${color.b} to be near ${expected.b}`);
 }
 
+test('MaterialShaderGraph switches one live material between native lighting backends', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+
+    class TestMaterial {
+        constructor() {
+            this.isMaterial = true;
+            this.type = 'Material';
+            this.name = 'Live material';
+            this.uuid = 'stable-material-uuid';
+            this.userData = {};
+            this.color = makeTestColor(1, 1, 1);
+            this.opacity = 1;
+            this.transparent = false;
+            this.depthWrite = true;
+            this.blending = 1;
+            this.map = null;
+            this.alphaMap = null;
+            this.aoMap = null;
+            this.emissiveMap = null;
+            this.emissive = makeTestColor(0, 0, 0);
+            this.onBeforeCompile = () => {};
+            this.customProgramCacheKey = () => this.type;
+            this.version = 0;
+            this.disposeCount = 0;
+        }
+
+        set needsUpdate(value) {
+            if (value) this.version += 1;
+        }
+
+        dispose() {
+            this.disposeCount += 1;
+        }
+    }
+
+    class MeshBasicMaterial extends TestMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshBasicMaterial';
+            this.isMeshBasicMaterial = true;
+        }
+    }
+
+    class MeshStandardMaterial extends TestMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshStandardMaterial';
+            this.isMeshStandardMaterial = true;
+            this.defines = { STANDARD: '' };
+            this.roughness = 1;
+            this.metalness = 0;
+        }
+    }
+
+    class MeshPhysicalMaterial extends MeshStandardMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshPhysicalMaterial';
+            this.isMeshPhysicalMaterial = true;
+        }
+    }
+
+    class MeshPhongMaterial extends TestMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshPhongMaterial';
+            this.isMeshPhongMaterial = true;
+            this.specular = makeTestColor(0.067, 0.067, 0.067);
+            this.shininess = 30;
+        }
+    }
+
+    class MeshLambertMaterial extends TestMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshLambertMaterial';
+            this.isMeshLambertMaterial = true;
+        }
+    }
+
+    class MeshToonMaterial extends TestMaterial {
+        constructor() {
+            super();
+            this.type = 'MeshToonMaterial';
+            this.isMeshToonMaterial = true;
+            this.defines = { TOON: '' };
+            this.toonLightThreshold = 0.7;
+        }
+    }
+
+    const THREERef = {
+        MeshBasicMaterial,
+        MeshStandardMaterial,
+        MeshPhysicalMaterial,
+        MeshPhongMaterial,
+        MeshLambertMaterial,
+        MeshToonMaterial
+    };
+    const graph = mod.createMaterialShaderGraphFromTexturePaths({}, {
+        baseColor: '#cc6633',
+        roughness: 0.25,
+        metalness: 0.4
+    });
+    const surface = graph.nodes.find((node) => node.type === 'principledBsdf');
+    surface.specular = 0.8;
+    surface.shininess = 72;
+    surface.shadowThreshold = 0.42;
+
+    const material = new MeshBasicMaterial();
+    const originalReference = material;
+
+    const applyMode = (mode) => {
+        surface.shadingModel = mode;
+        material.userData.shaderGraph = graph;
+        mod.applyMaterialShaderGraphToMaterial(material, {
+            THREE: THREERef,
+            disposeTextures: false
+        });
+        assert.equal(material, originalReference);
+    };
+
+    applyMode('phong');
+    assert.equal(material.type, 'MeshPhongMaterial');
+    assert.equal(material.isMeshPhongMaterial, true);
+    assert.equal(material.isMeshBasicMaterial, undefined);
+    assert.equal(material.shininess, 72);
+    assertColorApprox(material.specular, { r: 0.8, g: 0.8, b: 0.8 });
+
+    const surfaceLink = graph.links.find((link) => link.toSocket === 'Surface');
+    graph.links = graph.links.filter((link) => link !== surfaceLink);
+    material.userData.shaderGraph = graph;
+    mod.applyMaterialShaderGraphToMaterial(material, { THREE: THREERef, disposeTextures: false });
+    assert.equal(material.type, 'MeshStandardMaterial');
+
+    graph.links.push(surfaceLink);
+    applyMode('phong');
+    assert.equal(material.type, 'MeshPhongMaterial');
+    assert.equal(material.isMeshPhongMaterial, true);
+
+    applyMode('lambert');
+    assert.equal(material.type, 'MeshLambertMaterial');
+    assert.equal(material.isMeshLambertMaterial, true);
+    assert.equal(material.isMeshPhongMaterial, undefined);
+
+    applyMode('toon');
+    assert.equal(material.type, 'MeshToonMaterial');
+    assert.equal(material.isMeshToonMaterial, true);
+    assert.equal(material.toonLightThreshold, 0.42);
+
+    applyMode('pbr');
+    assert.equal(material.type, 'MeshStandardMaterial');
+    assert.equal(material.isMeshStandardMaterial, true);
+    assert.equal(material.isMeshToonMaterial, undefined);
+    assert.equal(material.roughness, 0.25);
+    assert.equal(material.metalness, 0.4);
+    assert.equal(material.name, 'Live material');
+    assert.equal(material.uuid, 'stable-material-uuid');
+    assert.equal(material.disposeCount, 6);
+});
+
 test('MaterialShaderGraph applies connected texture links and clears disconnected maps', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const loadCalls = [];

@@ -5,7 +5,7 @@ import {
     getMaterialShaderGraphTexturePaths,
     syncMaterialBaseColorNode,
     syncMaterialValueNode
-} from '../../shared/MaterialShaderGraph.js?v=28';
+} from '../../shared/MaterialShaderGraph.js?v=33';
 import { Vector2 } from '../../math/Vector2.js';
 
 export function createMaterialInspectorUIController(options = {}) {
@@ -17,14 +17,6 @@ export function createMaterialInspectorUIController(options = {}) {
 
     const window = windowRef;
     const document = documentRef;
-
-    const shouldMinifyJsonAsset = (path) => {
-        const normalized = String(path || '').trim().toLowerCase();
-        if (!normalized) return false;
-        return normalized.endsWith('.model')
-            || normalized.endsWith('.action')
-            || normalized.endsWith('.mat');
-    };
 
     const createInspectorSection = (...args) => {
         if (typeof options.createInspectorSection === 'function') return options.createInspectorSection(...args);
@@ -152,13 +144,7 @@ export function createMaterialInspectorUIController(options = {}) {
             const toHex = (color) => '#' + color.getHexString();
             const matType = material.type || 'MeshStandardMaterial';
             const isPBR = matType === 'MeshStandardMaterial';
-            const isToon = matType === 'MeshToonMaterial';
             const supportsPBR = isPBR || matType === 'MeshPhongMaterial';
-            const toonLightThreshold = (() => {
-                const value = Number(material.toonLightThreshold);
-                if (!Number.isFinite(value)) return 0.7;
-                return Math.min(Math.max(value, 0), 1);
-            })();
             const renderPriority = (() => {
                 const value = Number(material.userData && material.userData.renderPriority);
                 return Number.isFinite(value) ? value : 0;
@@ -329,13 +315,6 @@ export function createMaterialInspectorUIController(options = {}) {
                     </div>
                 `;
             };
-            const shaderOptions = [
-                { value: 'MeshStandardMaterial', label: 'PBR (Standard)' },
-                { value: 'MeshPhongMaterial', label: 'Phong' },
-                { value: 'MeshLambertMaterial', label: 'Lambert' },
-                { value: 'MeshBasicMaterial', label: 'Unlit (Basic)' },
-                { value: 'MeshToonMaterial', label: 'Toon' },
-            ];
             const escapeInspectorHtml = (value) => String(value)
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
@@ -568,12 +547,6 @@ export function createMaterialInspectorUIController(options = {}) {
                     <input type="text" value="${escapeInspectorHtml(material.name)}" disabled
                            style="flex: 1; background: var(--editor-surface-1); color: #666; border: 1px solid var(--editor-border-strong); padding: 4px; font-size: 11px; cursor: not-allowed;">
                 </div>
-                <div class="inspector-material-meta-row">
-                    <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 30px;">Shader</label>
-                    <select id="${idPrefix}shader-type" style="flex:1; background:var(--editor-surface-1); color:var(--editor-text); border:1px solid var(--editor-border-strong); padding:3px 6px; font-size:11px; cursor:pointer;">
-                        ${shaderOptions.map(o => `<option value="${o.value}" ${matType === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
-                    </select>
-                </div>
                 <button type="button" class="gc-btn-small" style="width:100%; padding:6px 10px; margin:0 0 8px 0; font-weight:700;" onclick="window.uiOpenMaterialShaderEditor('${absPathJs}')">Edit Shader Nodes</button>
                 ${window.editorUI.row('Color', window.editorUI.color(idPrefix + 'color', getMaterialColorHex(material)))}
                 ${window.editorUI.row('Emissive', window.editorUI.color(idPrefix + 'emissive', '#' + (material.emissive ? material.emissive.getHexString() : '000000')))}
@@ -628,19 +601,6 @@ export function createMaterialInspectorUIController(options = {}) {
                 </div>
             `;
             html += createInspectorSection('Material Properties', baseContent, idPrefix + 'Base');
-
-            if (isToon) {
-                const toonContent = `
-                    <div class="ins-field">
-                        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                            <label class="ins-label" style="margin:0;">Shadow/Light Transition</label>
-                            <span id="val-${idPrefix}toon-light-threshold" style="font-size:10px; color:var(--editor-accent);">${toonLightThreshold.toFixed(2)}</span>
-                        </div>
-                        <input type="range" id="${idPrefix}toon-light-threshold" value="${toonLightThreshold}" step="0.01" min="0" max="1" style="width:100%; cursor:pointer;">
-                    </div>
-                `;
-                html += createInspectorSection('Toon Properties', toonContent, idPrefix + 'Toon');
-            }
 
             html += `<div style="font-size:9px; color:var(--editor-border-strong); margin-top:10px; text-align:right; padding: 0 4px;">ID: ${material.uuid}</div>`;
             return html;
@@ -1587,95 +1547,6 @@ export function createMaterialInspectorUIController(options = {}) {
                 markMaterialPreviewDirty();
             });
 
-            // Shader Type change
-            const shaderTypeEl = document.getElementById(idPrefix + 'shader-type');
-            if (shaderTypeEl) shaderTypeEl.addEventListener('change', async (e) => {
-                const newType = e.target.value;
-                const engine = window.engineRef;
-                const realAbsPath = engine.absolutizePath(absPath);
-
-                let originalJson;
-                try {
-                    const fileRes = await fetch('/fs/read?path=' + encodeURIComponent(realAbsPath));
-                    originalJson = await fileRes.json();
-                } catch (err) {
-                    showToast('Failed to read material file.', 'error'); return;
-                }
-
-                originalJson.type = newType;
-                const noEnvMap = ['MeshLambertMaterial', 'MeshBasicMaterial', 'MeshToonMaterial', 'MeshPhongMaterial'];
-                const noRoughMetal = ['MeshLambertMaterial', 'MeshBasicMaterial', 'MeshToonMaterial'];
-                const noNormal = ['MeshLambertMaterial', 'MeshBasicMaterial', 'MeshToonMaterial'];
-                const noEmissive = ['MeshBasicMaterial'];
-                const noClearcoat = ['MeshLambertMaterial', 'MeshBasicMaterial', 'MeshToonMaterial', 'MeshPhongMaterial'];
-
-                if (noEnvMap.includes(newType)) { delete originalJson.envMapRotation; delete originalJson.envMap; delete originalJson.envMapIntensity; }
-                if (noRoughMetal.includes(newType)) { delete originalJson.roughness; delete originalJson.metalness; delete originalJson.roughnessMap; delete originalJson.metalnessMap; }
-                if (noNormal.includes(newType)) { delete originalJson.normalMap; delete originalJson.normalScale; delete originalJson.bumpMap; delete originalJson.bumpScale; }
-                if (noEmissive.includes(newType)) { delete originalJson.emissive; delete originalJson.emissiveIntensity; delete originalJson.emissiveMap; }
-                if (noClearcoat.includes(newType)) { delete originalJson.clearcoatNormalScale; delete originalJson.clearcoat; delete originalJson.clearcoatMap; delete originalJson.clearcoatRoughness; delete originalJson.clearcoatRoughnessMap; delete originalJson.clearcoatNormalMap; }
-                if (newType !== 'MeshToonMaterial') { delete originalJson.toonLightThreshold; }
-
-                await fetch('/api/save', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        path: realAbsPath,
-                        content: shouldMinifyJsonAsset(realAbsPath)
-                            ? JSON.stringify(originalJson)
-                            : JSON.stringify(originalJson, null, 2)
-                    })
-                });
-
-                const oldMaterial = material;
-                engine.materialCache.delete(realAbsPath);
-
-                // Bust relative path too if we can guess it
-                const relMatches = Array.from(engine.materialCache.keys()).filter(k => realAbsPath.endsWith(k));
-                relMatches.forEach(k => engine.materialCache.delete(k));
-
-                const newMat = await engine.loadMaterial(realAbsPath);
-
-                if (newMat && engine.scene) {
-                    engine.scene.traverse(node => {
-                        if (!node.isMesh && !node.isSkinnedMesh) return;
-                        if (Array.isArray(node.material)) {
-                            node.material = node.material.map(m => (m === oldMaterial ? newMat : m));
-                        } else if (node.material === oldMaterial) {
-                            node.material = newMat;
-                            if (newMat.customDepthMaterial) node.customDepthMaterial = newMat.customDepthMaterial;
-                        }
-                    });
-                }
-
-                if (newMat && engine.applyMaterialRenderPriority) {
-                    engine.applyMaterialRenderPriority(newMat);
-                }
-                if (newMat && engine.refreshMaterialRenderPriorityInScene) {
-                    engine.refreshMaterialRenderPriorityInScene(newMat);
-                }
-                if (newMat && engine.refreshMaterialShadowFlagsInScene) {
-                    engine.refreshMaterialShadowFlagsInScene(newMat);
-                }
-
-                // Re-apply current lighting state to the newly loaded material
-                engine.updateLighting();
-
-                markMaterialPreviewDirty(true);
-                if (onRefresh) onRefresh();
-            });
-
-            const toonThresholdEl = document.getElementById(idPrefix + 'toon-light-threshold');
-            if (toonThresholdEl) toonThresholdEl.addEventListener('input', (e) => {
-                const raw = parseFloat(e.target.value);
-                const val = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1) : 0.7;
-                material.toonLightThreshold = val;
-                const labelEl = document.getElementById('val-' + idPrefix + 'toon-light-threshold');
-                if (labelEl) labelEl.innerText = val.toFixed(2);
-                material._unsaved = true;
-                markSceneDirty();
-                markMaterialPreviewDirty();
-            });
         };
 
 

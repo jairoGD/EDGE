@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=33';
 
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -121,6 +122,33 @@ export function createProjectImportController(options = {}) {
         'emissiveMap',
         'displacementMap',
         'alphaMap'
+    ];
+
+    const IMPORTED_MATERIAL_LEGACY_USERDATA_KEYS = [
+        'materialEditorMode',
+        'textureLayers',
+        'textureLayerTree',
+        'layerTransparencyMode',
+        'importedTextureLayers',
+        'importedTextureLayersVersion',
+        '_textureLayerTreeInitialized',
+        '_runtimeTextureLayerEntries',
+        '_runtimeTextureLayers',
+        '_runtimeLayerPathToIndex',
+        '_runtimeTextureFolderEntries',
+        '_runtimeTextureFolders',
+        '_runtimeFolderPathToIndex',
+        '_layerTextureCache',
+        '_layerAnimationConfigs',
+        '_layerAnimationRuntime',
+        '_layerMotionConfigs',
+        '_layerMotionRuntime',
+        '_hasAnimatedTextureLayers',
+        '_hasDepthFactorLayerSource',
+        '_baseRenderState',
+        '_basePolygonOffsetState',
+        '_layerCount',
+        '_layerVersion'
     ];
 
     function getExtensionFromMimeType(mimeType) {
@@ -725,18 +753,87 @@ export function createProjectImportController(options = {}) {
         return entries;
     }
 
-    function buildMaterialExportJson(material, options = {}) {
-        const json = material.toJSON();
-        json.userData = json.userData || {};
-        if (typeof options.textureFlipY === 'boolean') {
-            json.userData.textureFlipY = options.textureFlipY;
-        }
+    function stripImportedMaterialLegacyUserData(userData) {
+        if (!userData || typeof userData !== 'object') return userData || {};
+        IMPORTED_MATERIAL_LEGACY_USERDATA_KEYS.forEach((key) => {
+            if (Object.prototype.hasOwnProperty.call(userData, key)) {
+                delete userData[key];
+            }
+        });
+        return userData;
+    }
+
+    function getMaterialExportTexturePaths(material) {
+        const texturePaths = {};
+        if (!material) return texturePaths;
         for (const propName of MATERIAL_TEXTURE_PROPERTIES) {
             const value = material[propName];
             if (typeof value === 'string' && value.trim()) {
-                json[propName] = normalizePath(value);
+                texturePaths[propName] = normalizePath(value);
             }
         }
+        return texturePaths;
+    }
+
+    function getFiniteMaterialNumber(value, fallbackValue) {
+        const numberValue = Number(value);
+        return Number.isFinite(numberValue) ? numberValue : fallbackValue;
+    }
+
+    function isNonBlackMaterialColor(color) {
+        if (!color || typeof color !== 'object') return false;
+        const red = getFiniteMaterialNumber(color.r ?? color.x, 0);
+        const green = getFiniteMaterialNumber(color.g ?? color.y, 0);
+        const blue = getFiniteMaterialNumber(color.b ?? color.z, 0);
+        return Math.max(Math.abs(red), Math.abs(green), Math.abs(blue)) > 0.0001;
+    }
+
+    function getImportedMaterialTransparencyMode(material) {
+        if (!material) return 'blended';
+        if (material.alphaHash === true) return 'dithered';
+        const alphaTest = Number(material.alphaTest);
+        if (Number.isFinite(alphaTest) && alphaTest > 0) return 'cutout';
+        return 'blended';
+    }
+
+    function buildMaterialShaderGraphOptions(material) {
+        return {
+            baseColor: material && material.color ? material.color : undefined,
+            emissive: material && isNonBlackMaterialColor(material.emissive) ? material.emissive : undefined,
+            roughness: getFiniteMaterialNumber(material && material.roughness, 1),
+            metalness: getFiniteMaterialNumber(material && material.metalness, 0),
+            alpha: getFiniteMaterialNumber(material && material.opacity, 1),
+            transparencyMode: getImportedMaterialTransparencyMode(material),
+            alphaThreshold: getFiniteMaterialNumber(material && material.alphaTest, 0.5)
+        };
+    }
+
+    function buildMaterialExportJson(material, options = {}) {
+        const json = material.toJSON();
+        json.userData = json.userData || {};
+        stripImportedMaterialLegacyUserData(json.userData);
+        delete json.textureLayerTree;
+        delete json.textureLayers;
+        delete json.layerTransparencyMode;
+
+        if (typeof options.textureFlipY === 'boolean') {
+            json.userData.textureFlipY = options.textureFlipY;
+        }
+        const texturePaths = getMaterialExportTexturePaths(material);
+        for (const propName of MATERIAL_TEXTURE_PROPERTIES) {
+            if (texturePaths[propName]) {
+                json[propName] = texturePaths[propName];
+            }
+        }
+        if (Object.keys(texturePaths).length > 0) {
+            json.userData.standardTexturePaths = texturePaths;
+        } else if (json.userData.standardTexturePaths) {
+            delete json.userData.standardTexturePaths;
+        }
+        json.userData.shaderGraph = createMaterialShaderGraphFromTexturePaths(
+            texturePaths,
+            buildMaterialShaderGraphOptions(material)
+        );
         return json;
     }
 

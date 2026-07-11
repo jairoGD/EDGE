@@ -12,14 +12,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=28';
+} from '../../shared/MaterialShaderGraph.js?v=33';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=3';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=5';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -3102,6 +3102,13 @@ function createShaderEditorPanelContent(container, panel) {
         return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
     }
 
+    function makeShaderNodeControlRow(control) {
+        return {
+            kind: 'control',
+            control
+        };
+    }
+
     function getShaderNodeInputControlMap(node) {
         const definition = getMaterialShaderNodeDefinition(getShaderNodeType(node));
         const controls = definition && Array.isArray(definition.controls) ? definition.controls : [];
@@ -3125,28 +3132,70 @@ function createShaderEditorPanelContent(container, panel) {
         };
     }
 
+    function isShaderNodeControlVisible(node, control) {
+        if (!control || !control.visibleWhen) return true;
+        const condition = control.visibleWhen;
+        const key = String(condition.key || '').trim();
+        if (!key) return true;
+        const currentValue = node ? node[key] : undefined;
+        if (Object.prototype.hasOwnProperty.call(condition, 'value')) {
+            return String(currentValue) === String(condition.value);
+        }
+        if (Array.isArray(condition.values)) {
+            return condition.values.map((value) => String(value)).includes(String(currentValue));
+        }
+        if (Object.prototype.hasOwnProperty.call(condition, 'notValue')) {
+            return String(currentValue) !== String(condition.notValue);
+        }
+        return true;
+    }
+
     function getShaderNodeBodyRows(node) {
         const inputs = Array.isArray(node && node.inputs) ? node.inputs : [];
         const outputs = Array.isArray(node && node.outputs) ? node.outputs : [];
         const layout = getShaderNodeLayoutOptions(node) || {};
         const { map: inputControlMap, unmatchedControls } = getShaderNodeInputControlMap(node);
-        const inputRows = inputs.map((inputSocket) => ({
-            kind: 'input',
-            input: inputSocket,
-            control: inputControlMap.get(inputSocket) || null
-        }));
+        const inputRows = inputs
+            .map((inputSocket) => ({
+                kind: 'input',
+                input: inputSocket,
+                control: inputControlMap.get(inputSocket) || null
+            }))
+            .filter((row) => !row.control || isShaderNodeControlVisible(node, row.control));
         const outputRows = outputs.map((outputSocket) => ({
             kind: 'output',
             output: outputSocket
         }));
-        const controlRows = unmatchedControls.map((control) => ({
-            kind: 'control',
-            control
-        }));
+        const visibleStandaloneControls = unmatchedControls
+            .filter((control) => isShaderNodeControlVisible(node, control));
+        const afterOutputControlRows = visibleStandaloneControls
+            .filter((control) => String(control && control.placement || '').toLowerCase() === 'afteroutput')
+            .map(makeShaderNodeControlRow);
+        const controlsBeforeInput = new Map();
+        visibleStandaloneControls.forEach((control) => {
+            if (!control || !control.beforeInput) return;
+            const inputToken = normalizeShaderNodeSocketToken(control.beforeInput);
+            if (!inputToken) return;
+            if (!controlsBeforeInput.has(inputToken)) controlsBeforeInput.set(inputToken, []);
+            controlsBeforeInput.get(inputToken).push(makeShaderNodeControlRow(control));
+        });
+        const controlRows = visibleStandaloneControls
+            .filter((control) => {
+                if (String(control && control.placement || '').toLowerCase() === 'afteroutput') return false;
+                return !control || !control.beforeInput;
+            })
+            .map(makeShaderNodeControlRow);
+        const orderedInputRows = [];
+        inputRows.forEach((row) => {
+            const inputToken = normalizeShaderNodeSocketToken(row.input);
+            if (controlsBeforeInput.has(inputToken)) orderedInputRows.push(...controlsBeforeInput.get(inputToken));
+            orderedInputRows.push(row);
+        });
         const rows = [];
         if (layout.primaryOutputTop) rows.push(...outputRows);
-        if (layout.inputsBeforeStandaloneControls) rows.push(...inputRows, ...controlRows);
-        else rows.push(...controlRows, ...inputRows);
+        rows.push(...afterOutputControlRows);
+        if (layout.inputsBeforeStandaloneControls) rows.push(...orderedInputRows, ...controlRows);
+        else rows.push(...controlRows, ...orderedInputRows);
         if (!layout.primaryOutputTop) rows.push(...outputRows);
         if (rows.length === 0) {
             rows.push({ kind: 'spacer' });
@@ -4415,7 +4464,7 @@ function createShaderEditorPanelContent(container, panel) {
             width: '100%',
             opacity: disabled ? '0.55' : '1'
         });
-        const commit = (value, beforeGraph = null) => setShaderNodeControlValue(node, control, value, beforeGraph);
+        const commit = (value, beforeGraph = null, commitOptions = {}) => setShaderNodeControlValue(node, control, value, beforeGraph, commitOptions);
         let beforeEdit = null;
         const shouldUseSlider = !!(
             control
@@ -4481,6 +4530,7 @@ function createShaderEditorPanelContent(container, panel) {
                 if (option && typeof option === 'object') {
                     optionEl.value = option.value;
                     optionEl.textContent = option.label ?? option.value;
+                    if (option.description) optionEl.title = option.description;
                 } else {
                     optionEl.value = option;
                     optionEl.textContent = option;
@@ -4491,7 +4541,7 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
             selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
             selectEl.onchange = () => {
-                commit(selectEl.value, beforeEdit || snapshotGraph());
+                commit(selectEl.value, beforeEdit || snapshotGraph(), { render: control.renderOnChange === true });
                 beforeEdit = null;
             };
             root.appendChild(selectEl);
