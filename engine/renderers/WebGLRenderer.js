@@ -3,6 +3,9 @@ import {
 	BackSide,
 	FrontSide,
 	DoubleSide,
+	NoBlending,
+	LessEqualDepth,
+	EqualDepth,
 	HalfFloatType,
 	UnsignedByteType,
 	NoToneMapping,
@@ -2073,6 +2076,26 @@ class WebGLRenderer {
 			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
 
 				const renderItem = renderList[ i ];
+				const { object, geometry, group } = renderItem;
+				let material = renderItem.material;
+
+				if ( material.allowOverride === true && overrideMaterial !== null ) {
+
+					material = overrideMaterial;
+
+				}
+
+				if ( object.layers.test( camera.layers ) && shouldRenderTransparencyFrontmostPrepass( material ) ) {
+
+					renderTransparencyFrontmostPrepass( object, scene, camera, geometry, material, group );
+
+				}
+
+			}
+
+			for ( let i = 0, l = renderList.length; i < l; i ++ ) {
+
+				const renderItem = renderList[ i ];
 
 				const { object, geometry, group } = renderItem;
 				let material = renderItem.material;
@@ -2093,6 +2116,47 @@ class WebGLRenderer {
 
 		}
 
+		function shouldRenderTransparencyFrontmostPrepass( material ) {
+
+			return material !== null
+				&& material !== undefined
+				&& material.transparent === true
+				&& material.transparencyOverlap === false
+				&& material.depthTest !== false
+				&& material.colorWrite !== false;
+
+		}
+
+		function renderTransparencyFrontmostPrepass( object, scene, camera, geometry, material, group ) {
+
+			object.modelViewMatrix.multiplyMatrices( camera.matrixWorldInverse, object.matrixWorld );
+			object.normalMatrix.getNormalMatrix( object.modelViewMatrix );
+
+			const previousColorWrite = material.colorWrite;
+			const previousDepthWrite = material.depthWrite;
+			const previousDepthFunc = material.depthFunc;
+			const previousBlending = material.blending;
+
+			material.colorWrite = false;
+			material.depthWrite = true;
+			material.depthFunc = LessEqualDepth;
+			material.blending = NoBlending;
+
+			try {
+
+				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+
+			} finally {
+
+				material.colorWrite = previousColorWrite;
+				material.depthWrite = previousDepthWrite;
+				material.depthFunc = previousDepthFunc;
+				material.blending = previousBlending;
+
+			}
+
+		}
+
 		function renderObject( object, scene, camera, geometry, material, group ) {
 
 			object.onBeforeRender( _this, scene, camera, geometry, material, group );
@@ -2102,21 +2166,56 @@ class WebGLRenderer {
 
 			material.onBeforeRender( _this, scene, camera, geometry, object, group );
 
-			if ( material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
+			const renderFrontmostTransparency = shouldRenderTransparencyFrontmostPrepass( material );
+			const previousDepthWrite = material.depthWrite;
+			const previousDepthFunc = material.depthFunc;
+			const previousForceSinglePass = material.forceSinglePass;
+			const previousSide = material.side;
 
-				material.side = BackSide;
-				material.needsUpdate = true;
-				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+			if ( renderFrontmostTransparency ) {
 
-				material.side = FrontSide;
-				material.needsUpdate = true;
-				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+				material.depthWrite = false;
+				material.depthFunc = EqualDepth;
+				material.forceSinglePass = true;
 
-				material.side = DoubleSide;
+			}
 
-			} else {
+			try {
 
-				_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+				if ( material.transparent === true && material.side === DoubleSide && material.forceSinglePass === false ) {
+
+					material.side = BackSide;
+					material.needsUpdate = true;
+					_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+
+					material.side = FrontSide;
+					material.needsUpdate = true;
+					_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+
+					material.side = DoubleSide;
+
+				} else {
+
+					_this.renderBufferDirect( camera, scene, geometry, material, object, group );
+
+				}
+
+			} finally {
+
+				if ( material.side !== previousSide ) {
+
+					material.side = previousSide;
+					material.needsUpdate = true;
+
+				}
+
+				if ( renderFrontmostTransparency ) {
+
+					material.depthWrite = previousDepthWrite;
+					material.depthFunc = previousDepthFunc;
+					material.forceSinglePass = previousForceSinglePass;
+
+				}
 
 			}
 

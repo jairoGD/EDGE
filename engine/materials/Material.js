@@ -228,6 +228,8 @@ class Material extends EventDispatcher {
 		 */
 		this.depthWrite = true;
 
+		this.transparencyOverlap = true;
+
 		/**
 		 * The bit mask to use when writing to the stencil buffer.
 		 *
@@ -924,6 +926,8 @@ class Material extends EventDispatcher {
 		this.depthFunc = source.depthFunc;
 		this.depthTest = source.depthTest;
 		this.depthWrite = source.depthWrite;
+
+		this.transparencyOverlap = source.transparencyOverlap !== false;
 
 		this.stencilWriteMask = source.stencilWriteMask;
 		this.stencilFunc = source.stencilFunc;

@@ -1,5 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=33';
+import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=35';
 
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;

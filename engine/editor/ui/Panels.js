@@ -12,14 +12,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=33';
+} from '../../shared/MaterialShaderGraph.js?v=35';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=5';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=7';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -4554,7 +4554,7 @@ function createShaderEditorPanelContent(container, panel) {
             checkboxEl.checked = !!node[control.key];
             checkboxEl.disabled = disabled;
             checkboxEl.addEventListener('mousedown', (event) => event.stopPropagation());
-            checkboxEl.onchange = () => commit(!!checkboxEl.checked, snapshotGraph());
+            checkboxEl.onchange = () => commit(!!checkboxEl.checked, snapshotGraph(), { render: control.renderOnChange === true });
             root.appendChild(checkboxEl);
             return root;
         }

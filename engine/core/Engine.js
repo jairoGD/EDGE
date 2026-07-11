@@ -58,7 +58,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=33';
+} from '../shared/MaterialShaderGraph.js?v=35';
 
 const GIZMO_LAYER = 1;
 

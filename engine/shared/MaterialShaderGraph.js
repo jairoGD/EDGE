@@ -289,6 +289,7 @@ function createPrincipledBsdfNode() {
         emission: '#000000',
         alpha: 1,
         transparencyMode: 'blended',
+        transparencyOverlap: true,
         alphaThreshold: 0.5,
         ao: 1
     };
@@ -329,6 +330,7 @@ function ensurePrincipledBsdfNode(graph) {
         emission: typeof node.emission === 'string' ? node.emission : defaults.emission,
         alpha: Number.isFinite(Number(node.alpha)) ? Number(node.alpha) : defaults.alpha,
         transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode || defaults.transparencyMode),
+        transparencyOverlap: node.transparencyOverlap !== false,
         alphaThreshold: clamp01(node.alphaThreshold, defaults.alphaThreshold),
         ao: Number.isFinite(Number(node.ao)) ? Number(node.ao) : defaults.ao
     });
@@ -1289,6 +1291,7 @@ function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
         transparencyMode: (
             normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) === normalizeMaterialShaderTransparencyMode(surfaceValueB.transparencyMode)
         ) ? normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) : 'blended',
+        transparencyOverlap: surfaceValueA.transparencyOverlap !== false && surfaceValueB.transparencyOverlap !== false,
         alphaThreshold: (
             normalizeMaterialShaderTransparencyMode(surfaceValueA.transparencyMode) === normalizeMaterialShaderTransparencyMode(surfaceValueB.transparencyMode)
         )
@@ -2312,6 +2315,7 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     emissive: evaluateShaderNodeOutputTracked(context, node.id, 'Emission'),
                     alpha: evaluateShaderNodeOutputTracked(context, node.id, 'Alpha'),
                     transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode),
+                    transparencyOverlap: node.transparencyOverlap !== false,
                     alphaThreshold: clamp01(node.alphaThreshold, 0.5),
                     phongSpecular: phongSpecularResult,
                     phongShininess: phongShininessResult,
@@ -2452,7 +2456,10 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
                     mode: 'unlit',
                     blendMode: 'normal',
                     baseColor: normalizeShaderGraphTextureLikeResult(colorInput) || coerceShaderGraphSurfacePreviewResult(colorInput) || makeColorResult(node.color, '#ffffff'),
-                    alpha: coerceShaderGraphResultToAlphaMask(alphaInput)
+                    alpha: coerceShaderGraphResultToAlphaMask(alphaInput),
+                    transparencyMode: normalizeMaterialShaderTransparencyMode(node.transparencyMode),
+                    transparencyOverlap: node.transparencyOverlap !== false,
+                    alphaThreshold: clamp01(node.alphaThreshold, 0.5)
                 });
             } else if (socket === 'Color') {
                 const colorInput = getLinkedInputValue(context, node, 'Color', makeColorResult(node.color, '#ffffff'));
@@ -2995,6 +3002,7 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
         return {
             mode: isPrincipled ? getPrincipledSurfaceMode(shadingModel) : 'lit',
             transparencyMode: isPrincipled ? normalizeMaterialShaderTransparencyMode(sourceNode.transparencyMode) : 'blended',
+            transparencyOverlap: isPrincipled ? sourceNode.transparencyOverlap !== false : true,
             alphaThreshold: isPrincipled ? clamp01(sourceNode.alphaThreshold, 0.5) : 0.5,
             phongSpecular: shadingModel === 'phong' ? getFloatResultValue(surfaceValue.phongSpecular, sourceNode.specular) : 0.5,
             phongShininess: shadingModel === 'phong' ? getFloatResultValue(surfaceValue.phongShininess, sourceNode.shininess) : 30,
@@ -3026,6 +3034,7 @@ function evaluateMaterialSurfaceInfo(graph, context = null) {
                 : 'lit',
             blendMode: surfaceResult.value && surfaceResult.value.blendMode === 'additive' ? 'additive' : 'normal',
             transparencyMode: normalizeMaterialShaderTransparencyMode(surfaceResult.value && surfaceResult.value.transparencyMode),
+            transparencyOverlap: !surfaceResult.value || surfaceResult.value.transparencyOverlap !== false,
             alphaThreshold: clamp01(surfaceResult.value && surfaceResult.value.alphaThreshold, 0.5),
             phongSpecular: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongSpecular, 0.5),
             phongShininess: getFloatResultValue(surfaceResult.value && surfaceResult.value.phongShininess, 30),
@@ -7470,6 +7479,7 @@ function buildMaterialPatch(outputValues, texturePaths, surfaceInfo = null) {
                 : 'pbr',
             blendMode: surfaceInfo && surfaceInfo.blendMode === 'additive' ? 'additive' : 'normal',
             transparencyMode: normalizeMaterialShaderTransparencyMode(surfaceInfo && surfaceInfo.transparencyMode),
+            transparencyOverlap: !surfaceInfo || surfaceInfo.transparencyOverlap !== false,
             alphaThreshold: clamp01(surfaceInfo && surfaceInfo.alphaThreshold, 0.5),
             phongSpecular: clamp01(surfaceInfo && surfaceInfo.phongSpecular, 0.5),
             phongShininess: Math.max(1, Math.min(120, Number(surfaceInfo && surfaceInfo.phongShininess) || 30)),
@@ -7862,6 +7872,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'shininess',
         'shadowThreshold',
         'transparencyMode',
+        'transparencyOverlap',
         'alphaThreshold'
     ].includes(String(key || ''));
 }
@@ -8124,6 +8135,7 @@ function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValue
     const alphaValue = outputValues && outputValues.alpha ? outputValues.alpha : null;
     const transparencyMode = normalizeMaterialShaderTransparencyMode(renderState.transparencyMode);
     const alphaThreshold = clamp01(renderState.alphaThreshold, 0.5);
+    material.transparencyOverlap = !(transparencyMode === 'blended' && renderState.transparencyOverlap === false);
     const hasAlpha = (
         forceTransparent
         || shaderGraphAlphaValueNeedsTransparency(alphaValue)
@@ -8149,6 +8161,7 @@ function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValue
     if (forceTransparent || transparencyMode === 'blended') {
         material.transparent = true;
         if ('depthWrite' in material) material.depthWrite = false;
+        if (material.transparencyOverlap === false && 'alphaTest' in material) material.alphaTest = 0.000001;
         return;
     }
 

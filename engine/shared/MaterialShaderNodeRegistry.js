@@ -6,7 +6,7 @@ const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kin
 const vector = (key, label, value = [0, 0, 0]) => Object.freeze({ key, label, kind: 'vector3', value });
 const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind: 'vector2', value });
 const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
-const checkbox = (key, label, value = false) => Object.freeze({ key, label, kind: 'checkbox', value });
+const checkbox = (key, label, value = false, options = {}) => Object.freeze({ key, label, kind: 'checkbox', value, ...options });
 const text = (key, label, value = '', options = {}) => Object.freeze({ key, label, kind: 'text', value, ...options });
 const SHADER_BLEND_MODES = Object.freeze(['Mix', 'Add', 'Multiply', 'Screen', 'Overlay', 'Subtract', 'Divide', 'Difference', 'Darken', 'Lighten']);
 const SHADER_TRANSPARENCY_MODES = Object.freeze([
@@ -73,6 +73,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         number('ior', 'IOR', 1.5, { min: 1, step: 0.01 }),
         color('emission', 'Emission', '#000000'),
         select('transparencyMode', 'Transparency', 'blended', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
+        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
         number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01 }),
         number('alphaThreshold', 'Threshold', 0.5, {
             min: 0,
@@ -101,7 +102,16 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ], { width: 320, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('unlit', 'Shader', 'Unlit', 'Simple unlit surface with color and alpha, unaffected by scene lighting.', ['Color', 'Alpha'], ['Shader'], [
         color('color', 'Color', '#ffffff'),
-        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' })
+        select('transparencyMode', 'Transparency', 'blended', SHADER_TRANSPARENCY_MODES, { renderOnChange: true, beforeInput: 'Alpha' }),
+        checkbox('transparencyOverlap', 'Transparency Overlap', true, { renderOnChange: true, beforeInput: 'Alpha', visibleWhen: { key: 'transparencyMode', value: 'blended' } }),
+        number('alpha', 'Alpha', 1, { min: 0, max: 1, step: 0.01, uiWidget: 'slider' }),
+        number('alphaThreshold', 'Threshold', 0.5, {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            uiWidget: 'slider',
+            visibleWhen: { key: 'transparencyMode', value: 'cutout' }
+        })
     ], { width: 250, layout: { primaryOutputTop: true, inputsBeforeStandaloneControls: true } }),
     node('additive', 'Shader', 'Additive', 'Unlit additive surface for glows, fire, impacts, and light FX.', ['Color'], ['Shader'], [
         color('color', 'Color', '#ffffff')
