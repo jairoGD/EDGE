@@ -1943,13 +1943,15 @@ export function createProjectImportController(options = {}) {
         const fbx = await loadFbxFromPath(normalizedPath);
 
         bakeFbxTextureTransformsIntoGeometry(fbx);
-        stripTextures(fbx);
+        const materialEntries = getMaterialExportEntries(fbx, baseName);
+        const textureCount = countUniqueMaterialTextures(materialEntries);
 
         const importOptions = await openModelImportSettingsDialog({
             title: 'FBX Import Settings',
             baseName,
             materialCount: collectUniqueSceneMaterials(fbx).size,
-            allowTextureImport: false,
+            textureCount,
+            allowTextureImport: true,
             animationCount: Array.isArray(fbx.animations) ? fbx.animations.length : 0,
             armatureCount: countArmatureNodes(fbx),
             skinnedMeshCount: countSkinnedMeshes(fbx)
@@ -1959,6 +1961,7 @@ export function createProjectImportController(options = {}) {
         const {
             includeModel = true,
             includeMaterials = true,
+            includeTextures = true,
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
@@ -1970,9 +1973,9 @@ export function createProjectImportController(options = {}) {
         if (includeAnimations) foldersToEnsure.push('actions');
         if (includeMaterials) foldersToEnsure.push('materials');
         if (includeModel) foldersToEnsure.push('models');
+        if (includeTextures) foldersToEnsure.push('textures');
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
-        const materialEntries = getMaterialExportEntries(fbx, baseName);
         let clipsToSave = Array.isArray(fbx.animations) ? fbx.animations.slice() : [];
         if (!includeArmature) {
             const excludedNodeNames = collectArmatureNodeNames(fbx);
@@ -1990,6 +1993,7 @@ export function createProjectImportController(options = {}) {
 
         const totalWorkUnits =
             (includeAnimations ? clipsToSave.length : 0) +
+            (includeTextures ? countMaterialTextureBindings(materialEntries) : 0) +
             (includeMaterials ? materialEntries.length : 0) +
             (includeModel ? 1 : 0);
         let completedWorkUnits = 0;
@@ -2010,6 +2014,30 @@ export function createProjectImportController(options = {}) {
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
+        }
+
+        if (includeTextures) {
+            try {
+                const exportedCount = await exportMaterialTexturesToProject(
+                    materialEntries,
+                    baseName,
+                    projectRoot,
+                    () => {
+                        completedWorkUnits += 1;
+                        advanceProgress('Exporting textures...');
+                    }
+                );
+                if (exportedCount === 0) {
+                    advanceProgress('No embedded textures found');
+                }
+            } catch (error) {
+                console.warn('FBX texture export failed; continuing without extracted textures.', error);
+                advanceProgress('Embedded texture export failed');
+            }
+        }
+
+        if (includeMaterials) {
+            sanitizeMaterialTextureReferencesForExport(materialEntries);
         }
 
         if (includeMaterials) {
