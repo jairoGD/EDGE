@@ -286,7 +286,9 @@ export function createInspectorRebuildController(options = {}) {
                                     if (activeRenderSubTab === 'material') {
                                         materialExtrasHtml = loadingMaterialHtml;
                                     }
-                                    engine.loadMaterial(activeMatPath).then(() => rebuildInspector());
+                                    engine.loadMaterial(activeMatPath).then((material) => {
+                                        if (material) rebuildInspector();
+                                    });
                                 }
                             } else {
                                 if (activeRenderSubTab === 'material') {

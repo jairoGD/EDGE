@@ -771,6 +771,38 @@ export function createProjectImportController(options = {}) {
         return entries;
     }
 
+    function persistModelMaterialSlots(modelData, sourceRoot, materialEntries) {
+        if (!modelData || !sourceRoot || typeof sourceRoot.traverse !== 'function') return modelData;
+
+        const exportPathByMaterial = new Map();
+        (materialEntries || []).forEach((entry) => {
+            if (entry?.material && entry.assetPath) {
+                exportPathByMaterial.set(entry.material, normalizePath(entry.assetPath));
+            }
+        });
+
+        const slotPaths = [];
+        const slotNames = [];
+        const visitedMaterials = new Set();
+        sourceRoot.traverse((node) => {
+            if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material) return;
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            materials.forEach((material) => {
+                if (!material || visitedMaterials.has(material)) return;
+                visitedMaterials.add(material);
+                const assetPath = exportPathByMaterial.get(material);
+                if (!assetPath) return;
+                slotPaths.push(assetPath);
+                slotNames.push(material.name || 'DefaultMaterial');
+            });
+        });
+
+        if (slotPaths.length > 0) {
+            modelData.edgeMaterialSlots = { slotPaths, slotNames };
+        }
+        return modelData;
+    }
+
     function stripImportedMaterialLegacyUserData(userData) {
         if (!userData || typeof userData !== 'object') return userData || {};
         IMPORTED_MATERIAL_LEGACY_USERDATA_KEYS.forEach((key) => {
@@ -1424,13 +1456,6 @@ export function createProjectImportController(options = {}) {
         ));
     }
 
-    function applyImportScaleToRoot(root, scaleValue) {
-        const scale = Number(scaleValue);
-        if (!root || !Number.isFinite(scale) || scale <= 0 || Math.abs(scale - 1) < 0.000001) return;
-        root.scale.multiplyScalar(scale);
-        if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
-    }
-
     function normalizeImportRotationDegrees(value) {
         const source = Array.isArray(value) ? value : [];
         return [0, 1, 2].map((index) => {
@@ -1451,15 +1476,48 @@ export function createProjectImportController(options = {}) {
         );
     }
 
-    function applyImportTransformToRoot(root, scaleValue, rotationDegrees) {
-        if (!root) return;
-        applyImportScaleToRoot(root, scaleValue);
+    function createSerializedGroup(name) {
+        if (!THREERef || typeof THREERef.Group !== 'function') return null;
+        const group = new THREERef.Group();
+        group.name = name;
+        group.updateMatrix();
+        return group.toJSON().object;
+    }
+
+    function createSerializedImportTransform(scaleValue, rotationDegrees) {
+        if (!THREERef || typeof THREERef.Group !== 'function') return null;
+        const transform = new THREERef.Group();
+        transform.name = 'ImportTransform';
+
+        const scale = Number(scaleValue);
+        if (Number.isFinite(scale) && scale > 0) {
+            transform.scale.setScalar(scale);
+        }
+
         const rotationEuler = createImportRotationEuler(rotationDegrees);
-        if (!rotationEuler || !root.quaternion || typeof THREERef.Quaternion !== 'function') return;
-        const correction = new THREERef.Quaternion().setFromEuler(rotationEuler);
-        root.quaternion.multiply(correction);
-        if (typeof root.updateMatrix === 'function') root.updateMatrix();
-        if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
+        if (rotationEuler) transform.rotation.copy(rotationEuler);
+        transform.updateMatrix();
+        return transform.toJSON().object;
+    }
+
+    function applySerializedImportTransform(modelData, scaleValue, rotationDegrees) {
+        if (!modelData || !modelData.object) return modelData;
+        const importTransform = createSerializedImportTransform(scaleValue, rotationDegrees);
+        if (!importTransform) return modelData;
+
+        const sourceObject = modelData.object;
+        if (sourceObject.type === 'Scene') {
+            importTransform.children = Array.isArray(sourceObject.children) ? sourceObject.children : [];
+            sourceObject.children = [importTransform];
+            return modelData;
+        }
+
+        const exportRoot = createSerializedGroup('ImportedModelRoot');
+        if (!exportRoot) return modelData;
+        importTransform.children = [sourceObject];
+        exportRoot.children = [importTransform];
+        modelData.object = exportRoot;
+        return modelData;
     }
 
     function objectTreeContainsMesh(root) {
@@ -1555,32 +1613,20 @@ export function createProjectImportController(options = {}) {
     function serializeGltfModelExportRoot(root, scene, scaleValue, rotationDegrees) {
         if (!root || typeof root.toJSON !== 'function') return null;
         if (root === scene) {
-            applyImportTransformToRoot(root, scaleValue, rotationDegrees);
-            return root.toJSON();
+            return applySerializedImportTransform(root.toJSON(), scaleValue, rotationDegrees);
         }
 
-        if (typeof root.updateWorldMatrix === 'function') root.updateWorldMatrix(true, true);
-        const previousMatrix = root.matrix.clone();
-        const previousMatrixAutoUpdate = root.matrixAutoUpdate;
-        const exportMatrix = root.matrixWorld.clone();
-        const scale = Number(scaleValue);
-        if (Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) >= 0.000001 && THREERef && typeof THREERef.Vector3 === 'function') {
-            exportMatrix.scale(new THREERef.Vector3(scale, scale, scale));
+        if (root.matrixAutoUpdate !== false && typeof root.updateMatrix === 'function') {
+            root.updateMatrix();
         }
-        const rotationEuler = createImportRotationEuler(rotationDegrees);
-        if (rotationEuler && THREERef && typeof THREERef.Matrix4 === 'function') {
-            exportMatrix.multiply(new THREERef.Matrix4().makeRotationFromEuler(rotationEuler));
+        const modelData = root.toJSON();
+        const rootMatrix = modelData?.object?.matrix;
+        if (Array.isArray(rootMatrix) && rootMatrix.length === 16) {
+            rootMatrix[12] = 0;
+            rootMatrix[13] = 0;
+            rootMatrix[14] = 0;
         }
-
-        root.matrix.copy(exportMatrix);
-        root.matrixAutoUpdate = false;
-        try {
-            return root.toJSON();
-        } finally {
-            root.matrix.copy(previousMatrix);
-            root.matrixAutoUpdate = previousMatrixAutoUpdate;
-            if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
-        }
+        return applySerializedImportTransform(modelData, scaleValue, rotationDegrees);
     }
 
     function toFsReadUrl(pathValue) {
@@ -2340,8 +2386,11 @@ export function createProjectImportController(options = {}) {
         }
 
         if (includeModel) {
-            applyImportTransformToRoot(fbx, scale, rotation);
-            const modelData = fbx.toJSON();
+            const modelData = persistModelMaterialSlots(
+                applySerializedImportTransform(fbx.toJSON(), scale, rotation),
+                fbx,
+                includeMaterials ? materialEntries : []
+            );
             await saveAsset(getImportAssetPath('models', `${assetPrefix}.model`, assetSubfolder), modelData);
             completedWorkUnits += 1;
             advanceProgress('Saving model...');
@@ -2492,7 +2541,11 @@ export function createProjectImportController(options = {}) {
 
         if (includeModel) {
             for (const entry of modelExportEntries) {
-                const modelData = serializeGltfModelExportRoot(entry.root, gltf.scene, scale, rotation);
+                const modelData = persistModelMaterialSlots(
+                    serializeGltfModelExportRoot(entry.root, gltf.scene, scale, rotation),
+                    entry.root,
+                    includeMaterials ? materialEntries : []
+                );
                 await saveAsset(entry.assetPath, modelData);
                 completedWorkUnits += 1;
                 advanceProgress(splitObjects ? 'Saving separated models...' : 'Saving model...');

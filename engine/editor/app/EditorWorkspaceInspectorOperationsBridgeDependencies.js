@@ -35,7 +35,7 @@ import { createLogicInspectorBindingController } from '../inspector/LogicInspect
 import { createModelHierarchyRendererController } from '../inspector/ModelHierarchyRendererController.js?v=1';
 import { createFileInspectorController } from '../inspector/FileInspectorController.js?v=1';
 import { createLogicScriptAttachmentController } from '../inspector/LogicScriptAttachmentController.js?v=3';
-import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=10';
+import { createInspectorRebuildController } from '../inspector/InspectorRebuildController.js?v=11';
 import { createInspectorRefreshController } from '../inspector/InspectorRefreshController.js?v=2';
 import { createInspectorValueSyncController } from '../inspector/InspectorValueSyncController.js?v=2';
 import { createMaterialDropZoneController } from '../inspector/MaterialDropZoneController.js?v=1';
@@ -55,7 +55,7 @@ import { createProjectWorkflowBootstrapController } from '../project/ProjectWork
 import { createInspectorToolsBootstrapController } from '../inspector/InspectorToolsBootstrapController.js?v=1';
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=2';
-import { createProjectImportController } from '../project/ProjectImportController.js?v=18';
+import { createProjectImportController } from '../project/ProjectImportController.js?v=21';
 import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=6';
 import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=5';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
