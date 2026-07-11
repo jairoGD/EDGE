@@ -481,7 +481,7 @@ export function createProjectImportController(options = {}) {
         }
     }
 
-    async function exportMaterialTexturesToProject(materialEntries, baseName, projectRoot, onTextureExported = null) {
+    async function exportMaterialTexturesToProject(materialEntries, baseName, projectRoot, onTextureExported = null, assetSubfolder = '') {
         if (!Array.isArray(materialEntries) || !materialEntries.length || !projectRoot) return 0;
 
         const exportedTexturePathByUuid = new Map();
@@ -519,7 +519,11 @@ export function createProjectImportController(options = {}) {
                     const rawTextureName = String(texture.name || (texture.source && texture.source.name) || `Texture_${generatedIndex}`);
                     const safeTextureName = sanitizeAssetName(rawTextureName, `Texture_${generatedIndex}`);
                     const extension = getExtensionFromMimeType(getDataUrlMimeType(dataUrl));
-                    const relativeTexturePath = `textures/${baseName}_${safeTextureName}_${generatedIndex}.${extension}`;
+                    const relativeTexturePath = getImportAssetPath(
+                        'textures',
+                        `${baseName}_${safeTextureName}_${generatedIndex}.${extension}`,
+                        assetSubfolder
+                    );
                     const saved = await saveBase64Asset(projectRoot, relativeTexturePath, dataUrl);
                     if (!saved) continue;
 
@@ -591,6 +595,20 @@ export function createProjectImportController(options = {}) {
             .replace(/_+/g, '_')
             .replace(/^_+|_+$/g, '');
         return safe || fallback;
+    }
+
+    function getImportAssetSubfolder(baseName, organizeAssets) {
+        return organizeAssets ? sanitizeAssetName(baseName, 'ImportedAsset') : '';
+    }
+
+    function getImportCategoryFolder(category, assetSubfolder = '') {
+        const normalizedCategory = normalizePath(category || '').replace(/^\/+|\/+$/g, '');
+        const normalizedSubfolder = normalizePath(assetSubfolder || '').replace(/^\/+|\/+$/g, '');
+        return normalizedSubfolder ? `${normalizedCategory}/${normalizedSubfolder}` : normalizedCategory;
+    }
+
+    function getImportAssetPath(category, filename, assetSubfolder = '') {
+        return `${getImportCategoryFolder(category, assetSubfolder)}/${filename}`;
     }
 
     function createUniqueStem(stem, usedStems) {
@@ -741,13 +759,13 @@ export function createProjectImportController(options = {}) {
         });
     }
 
-    function getMaterialExportEntries(root, baseName) {
+    function getMaterialExportEntries(root, baseName, assetSubfolder = '') {
         const materials = normalizeImportedMaterialNames(root);
         const entries = [];
         materials.forEach((mat) => {
             entries.push({
                 material: mat,
-                assetPath: `materials/${baseName}_${mat.name}.mat`
+                assetPath: getImportAssetPath('materials', `${baseName}_${mat.name}.mat`, assetSubfolder)
             });
         });
         return entries;
@@ -1413,6 +1431,158 @@ export function createProjectImportController(options = {}) {
         if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
     }
 
+    function normalizeImportRotationDegrees(value) {
+        const source = Array.isArray(value) ? value : [];
+        return [0, 1, 2].map((index) => {
+            const numeric = Number(source[index]);
+            return Number.isFinite(numeric) ? numeric : 0;
+        });
+    }
+
+    function createImportRotationEuler(rotationDegrees) {
+        const degrees = normalizeImportRotationDegrees(rotationDegrees);
+        if (!THREERef || typeof THREERef.Euler !== 'function') return null;
+        const toRadians = Math.PI / 180;
+        return new THREERef.Euler(
+            degrees[0] * toRadians,
+            degrees[1] * toRadians,
+            degrees[2] * toRadians,
+            'XYZ'
+        );
+    }
+
+    function applyImportTransformToRoot(root, scaleValue, rotationDegrees) {
+        if (!root) return;
+        applyImportScaleToRoot(root, scaleValue);
+        const rotationEuler = createImportRotationEuler(rotationDegrees);
+        if (!rotationEuler || !root.quaternion || typeof THREERef.Quaternion !== 'function') return;
+        const correction = new THREERef.Quaternion().setFromEuler(rotationEuler);
+        root.quaternion.multiply(correction);
+        if (typeof root.updateMatrix === 'function') root.updateMatrix();
+        if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
+    }
+
+    function objectTreeContainsMesh(root) {
+        let containsMesh = false;
+        if (!root || typeof root.traverse !== 'function') return containsMesh;
+        root.traverse((node) => {
+            if (node && (node.isMesh || node.isSkinnedMesh)) containsMesh = true;
+        });
+        return containsMesh;
+    }
+
+    function objectTreeHasExternalSkeletonDependency(root) {
+        if (!root || typeof root.traverse !== 'function') return false;
+        const descendants = new Set();
+        root.traverse((node) => descendants.add(node));
+
+        let hasExternalDependency = false;
+        root.traverse((node) => {
+            if (hasExternalDependency || !node || !node.isSkinnedMesh || !node.skeleton) return;
+            const bones = Array.isArray(node.skeleton.bones) ? node.skeleton.bones : [];
+            if (bones.some((bone) => bone && !descendants.has(bone))) {
+                hasExternalDependency = true;
+            }
+        });
+        return hasExternalDependency;
+    }
+
+    function gltfNodeDefinesMesh(gltf, object) {
+        if (!object) return false;
+        if (object.isMesh || object.isSkinnedMesh) return true;
+
+        const associations = gltf && gltf.parser && gltf.parser.associations;
+        const association = associations && typeof associations.get === 'function'
+            ? associations.get(object)
+            : null;
+        const nodeIndexValue = association && association.nodes;
+        const nodeIndex = nodeIndexValue === undefined || nodeIndexValue === null
+            ? Number.NaN
+            : Number(nodeIndexValue);
+        const nodes = gltf && gltf.parser && gltf.parser.json && Array.isArray(gltf.parser.json.nodes)
+            ? gltf.parser.json.nodes
+            : [];
+        return Number.isInteger(nodeIndex)
+            && nodeIndex >= 0
+            && !!nodes[nodeIndex]
+            && nodes[nodeIndex].mesh !== undefined;
+    }
+
+    function collectGltfObjectRootsBelow(gltf, object, visited) {
+        if (!object || visited.has(object) || !objectTreeContainsMesh(object)) return [];
+        visited.add(object);
+
+        const containsRig = countSkinnedMeshes(object) > 0 || countArmatureNodes(object) > 0;
+        if (gltfNodeDefinesMesh(gltf, object) || containsRig) return [object];
+
+        const childRoots = Array.isArray(object.children)
+            ? object.children.flatMap((child) => collectGltfObjectRootsBelow(gltf, child, visited))
+            : [];
+        return childRoots.length > 0 ? childRoots : [object];
+    }
+
+    function collectGltfModelObjectRoots(gltf) {
+        const scene = gltf && gltf.scene ? gltf.scene : gltf;
+        if (!scene || !Array.isArray(scene.children)) return [];
+        const visited = new Set();
+        return scene.children.flatMap((child) => collectGltfObjectRootsBelow(gltf, child, visited));
+    }
+
+    function canSafelySplitGltfModelObjects(roots) {
+        return Array.isArray(roots)
+            && roots.length > 1
+            && !roots.some((root) => objectTreeHasExternalSkeletonDependency(root));
+    }
+
+    function createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder = '') {
+        const scene = gltf && gltf.scene ? gltf.scene : gltf;
+        const roots = collectGltfModelObjectRoots(gltf);
+        if (!splitObjects || !canSafelySplitGltfModelObjects(roots)) {
+            return [{ root: scene, assetPath: getImportAssetPath('models', `${assetPrefix}.model`, assetSubfolder) }];
+        }
+
+        const usedNames = new Set();
+        return roots.map((root, index) => {
+            const rootName = sanitizeAssetName(root.name || `Object_${index + 1}`, `Object_${index + 1}`);
+            const uniqueName = createUniqueStem(rootName, usedNames);
+            return {
+                root,
+                assetPath: getImportAssetPath('models', `${assetPrefix}_${uniqueName}.model`, assetSubfolder)
+            };
+        });
+    }
+
+    function serializeGltfModelExportRoot(root, scene, scaleValue, rotationDegrees) {
+        if (!root || typeof root.toJSON !== 'function') return null;
+        if (root === scene) {
+            applyImportTransformToRoot(root, scaleValue, rotationDegrees);
+            return root.toJSON();
+        }
+
+        if (typeof root.updateWorldMatrix === 'function') root.updateWorldMatrix(true, true);
+        const previousMatrix = root.matrix.clone();
+        const previousMatrixAutoUpdate = root.matrixAutoUpdate;
+        const exportMatrix = root.matrixWorld.clone();
+        const scale = Number(scaleValue);
+        if (Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) >= 0.000001 && THREERef && typeof THREERef.Vector3 === 'function') {
+            exportMatrix.scale(new THREERef.Vector3(scale, scale, scale));
+        }
+        const rotationEuler = createImportRotationEuler(rotationDegrees);
+        if (rotationEuler && THREERef && typeof THREERef.Matrix4 === 'function') {
+            exportMatrix.multiply(new THREERef.Matrix4().makeRotationFromEuler(rotationEuler));
+        }
+
+        root.matrix.copy(exportMatrix);
+        root.matrixAutoUpdate = false;
+        try {
+            return root.toJSON();
+        } finally {
+            root.matrix.copy(previousMatrix);
+            root.matrixAutoUpdate = previousMatrixAutoUpdate;
+            if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
+        }
+    }
+
     function toFsReadUrl(pathValue) {
         const normalizedPath = normalizePath(pathValue || '');
         return `/fs/read?path=${encodeURIComponent(normalizedPath)}`;
@@ -1612,6 +1782,8 @@ export function createProjectImportController(options = {}) {
         materialCount,
         textureCount = 0,
         allowTextureImport = false,
+        allowObjectSplit = false,
+        objectSplitCount = 0,
         animationCount,
         armatureCount,
         skinnedMeshCount
@@ -1685,7 +1857,9 @@ export function createProjectImportController(options = {}) {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '14px',
-                padding: '18px'
+                padding: '18px',
+                overflowY: 'auto',
+                minHeight: '0'
             });
             panel.appendChild(body);
 
@@ -1694,9 +1868,47 @@ export function createProjectImportController(options = {}) {
             sectionTitle.style.fontWeight = '700';
             body.appendChild(sectionTitle);
 
+            const prefixRow = documentRef.createElement('label');
+            Object.assign(prefixRow.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                fontSize: '13px',
+                color: 'var(--editor-text, #f0f0f0)'
+            });
+            const prefixLabel = documentRef.createElement('span');
+            prefixLabel.textContent = 'Asset Prefix';
+            const prefixInput = documentRef.createElement('input');
+            prefixInput.type = 'text';
+            prefixInput.value = baseName || '';
+            prefixInput.placeholder = 'Asset prefix';
+            Object.assign(prefixInput.style, {
+                width: '100%',
+                height: '34px',
+                borderRadius: '6px',
+                border: '1px solid var(--editor-border, #3b3b3b)',
+                background: 'var(--editor-surface-1, rgba(255,255,255,0.02))',
+                color: 'var(--editor-text, #f0f0f0)',
+                padding: '0 10px',
+                outline: 'none',
+                boxSizing: 'border-box'
+            });
+            prefixRow.appendChild(prefixLabel);
+            prefixRow.appendChild(prefixInput);
+            body.appendChild(prefixRow);
+
             const importModelCheckbox = documentRef.createElement('input');
             importModelCheckbox.type = 'checkbox';
             importModelCheckbox.checked = true;
+
+            const splitObjectsCheckbox = documentRef.createElement('input');
+            splitObjectsCheckbox.type = 'checkbox';
+            splitObjectsCheckbox.checked = allowObjectSplit && objectSplitCount > 1;
+            splitObjectsCheckbox.disabled = !allowObjectSplit || objectSplitCount <= 1;
+
+            const organizeAssetsCheckbox = documentRef.createElement('input');
+            organizeAssetsCheckbox.type = 'checkbox';
+            organizeAssetsCheckbox.checked = false;
 
             const importMaterialsCheckbox = documentRef.createElement('input');
             importMaterialsCheckbox.type = 'checkbox';
@@ -1721,14 +1933,27 @@ export function createProjectImportController(options = {}) {
             importVertexGroupsCheckbox.checked = skinnedMeshCount > 0;
             importVertexGroupsCheckbox.disabled = skinnedMeshCount === 0;
 
-            [
+            const assetRows = [
                 [importModelCheckbox, 'Generate .model'],
+                [
+                    organizeAssetsCheckbox,
+                    'Create asset subfolders',
+                    'Creates a folder named after the imported file inside models, materials, textures, and actions.'
+                ],
                 [importMaterialsCheckbox, `Materials (${materialCount})`],
                 [importTexturesCheckbox, `Textures (${textureCount})`],
                 [importAnimationsCheckbox, `Animations (${animationCount})`],
                 [importArmatureCheckbox, `Armature (${armatureCount})`],
                 [importVertexGroupsCheckbox, `Vertex Groups (${skinnedMeshCount})`]
-            ].forEach(([checkbox, labelText]) => {
+            ];
+            if (allowObjectSplit) {
+                assetRows.splice(1, 0, [
+                    splitObjectsCheckbox,
+                    `Separate root objects (${objectSplitCount})`,
+                    'Creates one .model per top-level GLTF object that contains meshes. Child meshes and material parts remain grouped.'
+                ]);
+            }
+            assetRows.forEach(([checkbox, labelText, description = '']) => {
                 const label = documentRef.createElement('label');
                 Object.assign(label.style, {
                     display: 'flex',
@@ -1740,6 +1965,7 @@ export function createProjectImportController(options = {}) {
                     opacity: checkbox.disabled ? '0.55' : '1'
                 });
                 label.appendChild(checkbox);
+                if (description) label.title = description;
                 const text = documentRef.createElement('span');
                 text.textContent = labelText;
                 label.appendChild(text);
@@ -1774,7 +2000,58 @@ export function createProjectImportController(options = {}) {
             });
             scaleRow.appendChild(scaleLabel);
             scaleRow.appendChild(scaleInput);
-            body.appendChild(scaleRow);
+
+            const rotationRow = documentRef.createElement('label');
+            Object.assign(rotationRow.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                fontSize: '13px',
+                color: 'var(--editor-text, #f0f0f0)',
+                flex: '1 1 auto'
+            });
+            const rotationLabel = documentRef.createElement('span');
+            rotationLabel.textContent = 'Rotation (degrees)';
+            const rotationInputs = [0, 1, 2].map((index) => {
+                const axisNames = ['X', 'Y', 'Z'];
+                const input = documentRef.createElement('input');
+                input.type = 'number';
+                input.value = '0';
+                input.step = '1';
+                input.placeholder = axisNames[index];
+                input.title = `${axisNames[index]} rotation in degrees`;
+                Object.assign(input.style, {
+                    width: '86px',
+                    height: '34px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--editor-border, #3b3b3b)',
+                    background: 'var(--editor-surface-1, rgba(255,255,255,0.02))',
+                    color: 'var(--editor-text, #f0f0f0)',
+                    padding: '0 10px',
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                });
+                return input;
+            });
+            const rotationInputsRow = documentRef.createElement('div');
+            Object.assign(rotationInputsRow.style, {
+                display: 'flex',
+                gap: '8px'
+            });
+            rotationInputs.forEach((input) => rotationInputsRow.appendChild(input));
+            rotationRow.appendChild(rotationLabel);
+            rotationRow.appendChild(rotationInputsRow);
+
+            const transformRow = documentRef.createElement('div');
+            Object.assign(transformRow.style, {
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: '18px',
+                marginTop: '4px'
+            });
+            transformRow.appendChild(scaleRow);
+            transformRow.appendChild(rotationRow);
+            body.appendChild(transformRow);
 
             const syncVertexGroupsState = () => {
                 if (importArmatureCheckbox.checked) {
@@ -1794,6 +2071,8 @@ export function createProjectImportController(options = {}) {
                     importArmatureCheckbox.checked = true;
                 }
                 importArmatureCheckbox.disabled = !modelEnabled || armatureCount === 0;
+                splitObjectsCheckbox.disabled = !modelEnabled || !allowObjectSplit || objectSplitCount <= 1;
+                if (splitObjectsCheckbox.disabled) splitObjectsCheckbox.checked = false;
                 syncVertexGroupsState();
             };
 
@@ -1863,12 +2142,16 @@ export function createProjectImportController(options = {}) {
                     return;
                 }
                 cleanup({
+                    assetPrefix: prefixInput.value.trim(),
                     includeModel: importModelCheckbox.checked,
+                    splitObjects: splitObjectsCheckbox.checked,
+                    organizeAssets: organizeAssetsCheckbox.checked,
                     includeMaterials: importMaterialsCheckbox.checked,
                     includeTextures: importTexturesCheckbox.checked,
                     includeAnimations: importAnimationsCheckbox.checked,
                     includeArmature: importArmatureCheckbox.checked,
                     includeVertexGroups: importVertexGroupsCheckbox.checked,
+                    rotation: rotationInputs.map((input) => Number(input.value) || 0),
                     scale: parsedScale
                 });
             }
@@ -1943,7 +2226,7 @@ export function createProjectImportController(options = {}) {
         const fbx = await loadFbxFromPath(normalizedPath);
 
         bakeFbxTextureTransformsIntoGeometry(fbx);
-        const materialEntries = getMaterialExportEntries(fbx, baseName);
+        let materialEntries = getMaterialExportEntries(fbx, baseName);
         const textureCount = countUniqueMaterialTextures(materialEntries);
 
         const importOptions = await openModelImportSettingsDialog({
@@ -1959,21 +2242,28 @@ export function createProjectImportController(options = {}) {
         if (!importOptions) return { cancelled: true };
 
         const {
+            assetPrefix: requestedAssetPrefix = baseName,
             includeModel = true,
+            organizeAssets = false,
             includeMaterials = true,
             includeTextures = true,
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
+            rotation = [0, 0, 0],
             scale = 1
         } = importOptions;
 
+        const assetPrefix = sanitizeAssetName(requestedAssetPrefix, sanitizeAssetName(baseName, 'ImportedAsset'));
+        const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
+        materialEntries = getMaterialExportEntries(fbx, assetPrefix, assetSubfolder);
+
         progress?.(30, 'Creating target folders...');
         const foldersToEnsure = [];
-        if (includeAnimations) foldersToEnsure.push('actions');
-        if (includeMaterials) foldersToEnsure.push('materials');
-        if (includeModel) foldersToEnsure.push('models');
-        if (includeTextures) foldersToEnsure.push('textures');
+        if (includeAnimations) foldersToEnsure.push(getImportCategoryFolder('actions', assetSubfolder));
+        if (includeMaterials) foldersToEnsure.push(getImportCategoryFolder('materials', assetSubfolder));
+        if (includeModel) foldersToEnsure.push(getImportCategoryFolder('models', assetSubfolder));
+        if (includeTextures) foldersToEnsure.push(getImportCategoryFolder('textures', assetSubfolder));
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
         let clipsToSave = Array.isArray(fbx.animations) ? fbx.animations.slice() : [];
@@ -2010,7 +2300,7 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(`actions/${baseName}_${safeActionName}.action`, clip.toJSON());
+                await saveAsset(getImportAssetPath('actions', `${assetPrefix}_${safeActionName}.action`, assetSubfolder), clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
@@ -2020,12 +2310,13 @@ export function createProjectImportController(options = {}) {
             try {
                 const exportedCount = await exportMaterialTexturesToProject(
                     materialEntries,
-                    baseName,
+                    assetPrefix,
                     projectRoot,
                     () => {
                         completedWorkUnits += 1;
                         advanceProgress('Exporting textures...');
-                    }
+                    },
+                    assetSubfolder
                 );
                 if (exportedCount === 0) {
                     advanceProgress('No embedded textures found');
@@ -2049,9 +2340,9 @@ export function createProjectImportController(options = {}) {
         }
 
         if (includeModel) {
-            applyImportScaleToRoot(fbx, scale);
+            applyImportTransformToRoot(fbx, scale, rotation);
             const modelData = fbx.toJSON();
-            await saveAsset(`models/${baseName}.model`, modelData);
+            await saveAsset(getImportAssetPath('models', `${assetPrefix}.model`, assetSubfolder), modelData);
             completedWorkUnits += 1;
             advanceProgress('Saving model...');
         }
@@ -2072,8 +2363,10 @@ export function createProjectImportController(options = {}) {
         const baseName = filename.substring(0, filename.lastIndexOf('.'));
 
         const gltf = await loadGltfFromPath(normalizedPath);
-        const materialEntries = getMaterialExportEntries(gltf.scene, baseName);
+        let materialEntries = getMaterialExportEntries(gltf.scene, baseName);
         const textureCount = countUniqueMaterialTextures(materialEntries);
+        const gltfObjectRoots = collectGltfModelObjectRoots(gltf);
+        const allowObjectSplit = canSafelySplitGltfModelObjects(gltfObjectRoots);
 
         const importOptions = await openModelImportSettingsDialog({
             title: 'GLB/GLTF Import Settings',
@@ -2081,6 +2374,8 @@ export function createProjectImportController(options = {}) {
             materialCount: collectUniqueSceneMaterials(gltf.scene).size,
             textureCount,
             allowTextureImport: true,
+            allowObjectSplit,
+            objectSplitCount: gltfObjectRoots.length,
             animationCount: Array.isArray(gltf.animations) ? gltf.animations.length : 0,
             armatureCount: countArmatureNodes(gltf.scene),
             skinnedMeshCount: countSkinnedMeshes(gltf.scene)
@@ -2088,21 +2383,29 @@ export function createProjectImportController(options = {}) {
         if (!importOptions) return { cancelled: true };
 
         const {
+            assetPrefix: requestedAssetPrefix = baseName,
             includeModel = true,
+            splitObjects = false,
+            organizeAssets = false,
             includeMaterials = true,
             includeTextures = true,
             includeAnimations = true,
             includeArmature = true,
             includeVertexGroups = true,
+            rotation = [0, 0, 0],
             scale = 1
         } = importOptions;
 
+        const assetPrefix = sanitizeAssetName(requestedAssetPrefix, sanitizeAssetName(baseName, 'ImportedAsset'));
+        const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
+        materialEntries = getMaterialExportEntries(gltf.scene, assetPrefix, assetSubfolder);
+
         progress?.(30, 'Creating target folders...');
         const foldersToEnsure = [];
-        if (includeAnimations) foldersToEnsure.push('actions');
-        if (includeMaterials) foldersToEnsure.push('materials');
-        if (includeModel) foldersToEnsure.push('models');
-        if (includeTextures) foldersToEnsure.push('textures');
+        if (includeAnimations) foldersToEnsure.push(getImportCategoryFolder('actions', assetSubfolder));
+        if (includeMaterials) foldersToEnsure.push(getImportCategoryFolder('materials', assetSubfolder));
+        if (includeModel) foldersToEnsure.push(getImportCategoryFolder('models', assetSubfolder));
+        if (includeTextures) foldersToEnsure.push(getImportCategoryFolder('textures', assetSubfolder));
         await ensureAssetFolders(projectRoot, foldersToEnsure);
 
         let clipsToSave = Array.isArray(gltf.animations) ? gltf.animations.slice() : [];
@@ -2121,11 +2424,15 @@ export function createProjectImportController(options = {}) {
             stabilizeAnimationClipList(clipsToSave);
         }
 
+        const modelExportEntries = includeModel
+            ? createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder)
+            : [];
+
         const totalWorkUnits =
             (includeAnimations ? clipsToSave.length : 0) +
             (includeTextures ? countMaterialTextureBindings(materialEntries) : 0) +
             (includeMaterials ? materialEntries.length : 0) +
-            (includeModel ? 1 : 0);
+            modelExportEntries.length;
         let completedWorkUnits = 0;
         const advanceProgress = (status) => {
             if (totalWorkUnits <= 0) {
@@ -2140,7 +2447,7 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(`actions/${baseName}_${safeActionName}.action`, clip.toJSON());
+                await saveAsset(getImportAssetPath('actions', `${assetPrefix}_${safeActionName}.action`, assetSubfolder), clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
@@ -2150,12 +2457,13 @@ export function createProjectImportController(options = {}) {
             try {
                 const exportedCount = await exportMaterialTexturesToProject(
                     materialEntries,
-                    baseName,
+                    assetPrefix,
                     projectRoot,
                     () => {
                         completedWorkUnits += 1;
                         advanceProgress('Exporting textures...');
-                    }
+                    },
+                    assetSubfolder
                 );
                 if (exportedCount === 0) {
                     advanceProgress('No embedded textures found');
@@ -2183,11 +2491,12 @@ export function createProjectImportController(options = {}) {
         stripTextures(gltf.scene);
 
         if (includeModel) {
-            applyImportScaleToRoot(gltf.scene, scale);
-            const modelData = gltf.scene.toJSON();
-            await saveAsset(`models/${baseName}.model`, modelData);
-            completedWorkUnits += 1;
-            advanceProgress('Saving model...');
+            for (const entry of modelExportEntries) {
+                const modelData = serializeGltfModelExportRoot(entry.root, gltf.scene, scale, rotation);
+                await saveAsset(entry.assetPath, modelData);
+                completedWorkUnits += 1;
+                advanceProgress(splitObjects ? 'Saving separated models...' : 'Saving model...');
+            }
         }
 
         progress?.(100, 'GLB/GLTF imported');
