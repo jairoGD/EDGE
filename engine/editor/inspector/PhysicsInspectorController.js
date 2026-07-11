@@ -19,6 +19,32 @@ export function createPhysicsInspectorController(options = {}) {
             return '<div style="padding: 20px; color: #666; font-size: 11px; text-align: center; font-style: italic;">Physics not applicable to this object type</div>';
         }
 
+        const isCapsuleCollider = obj.physicsType === 'CHARACTER' || obj.colliderType === 'CAPSULE';
+        const colliderScaleX = obj.colliderScale?.x !== undefined ? obj.colliderScale.x : 1;
+        const colliderScaleY = obj.colliderScale?.y !== undefined ? obj.colliderScale.y : 1;
+        const colliderScaleZ = obj.colliderScale?.z !== undefined ? obj.colliderScale.z : 1;
+        const capsuleThicknessScale = Math.max(colliderScaleX, colliderScaleZ);
+        const colliderScaleContent = isCapsuleCollider
+            ? `
+                <div style="display: flex; gap: 6px; padding-left: 5px; margin-bottom: 8px;">
+                    <label style="flex:1; min-width:0; color: var(--editor-text-soft); font-size: 10px;">
+                        <span style="display:block; margin-bottom:3px;">Thickness</span>
+                        ${ui.input('inspector-collider-capsule-thickness', capsuleThicknessScale.toFixed(2), 'number', 'step="0.1" min="0.01" style="width:100%"')}
+                    </label>
+                    <label style="flex:1; min-width:0; color: var(--editor-text-soft); font-size: 10px;">
+                        <span style="display:block; margin-bottom:3px;">Height</span>
+                        ${ui.input('inspector-collider-capsule-height', colliderScaleY.toFixed(2), 'number', 'step="0.1" min="0.01" style="width:100%"')}
+                    </label>
+                </div>
+            `
+            : `
+                <div style="display: flex; gap: 4px; padding-left: 5px; margin-bottom: 8px;">
+                    ${ui.input('inspector-collider-scale-x', colliderScaleX.toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
+                    ${ui.input('inspector-collider-scale-y', colliderScaleY.toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
+                    ${ui.input('inspector-collider-scale-z', colliderScaleZ.toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
+                </div>
+            `;
+
         const physicsContent = `
             <div style="padding: 0;">
                 ${ui.row('Type', ui.select('inspector-physics-type', [
@@ -46,11 +72,7 @@ export function createPhysicsInspectorController(options = {}) {
                 </div>
 
                 ${ui.header('Collider Scale')}
-                <div style="display: flex; gap: 4px; padding-left: 5px; margin-bottom: 8px;">
-                    ${ui.input('inspector-collider-scale-x', (obj.colliderScale?.x !== undefined ? obj.colliderScale.x : 1).toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
-                    ${ui.input('inspector-collider-scale-y', (obj.colliderScale?.y !== undefined ? obj.colliderScale.y : 1).toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
-                    ${ui.input('inspector-collider-scale-z', (obj.colliderScale?.z !== undefined ? obj.colliderScale.z : 1).toFixed(2), 'number', 'step="0.1" style="width:33%" min="0.01"')}
-                </div>
+                ${colliderScaleContent}
 
                 <div id="physics-static-props" style="display: ${obj.physicsType === 'STATIC' ? 'block' : 'none'}">
                     ${ui.header('Static Props')}

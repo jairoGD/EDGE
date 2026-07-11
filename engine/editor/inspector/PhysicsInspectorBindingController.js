@@ -138,6 +138,36 @@ export function createPhysicsInspectorBindingController(options = {}) {
             });
         };
 
+        const refreshPhysicsBody = () => {
+            if (obj.physicsType === 'NONE' || typeof obj.initPhysicsBody !== 'function') return;
+            const engine = getEngine();
+            if (engine) obj.initPhysicsBody(engine);
+        };
+
+        const bindCapsuleThickness = () => {
+            const input = document.getElementById('inspector-collider-capsule-thickness');
+            if (!input) return;
+            input.addEventListener('change', () => {
+                if (!obj.colliderScale) obj.colliderScale = new THREERef.Vector3(1, 1, 1);
+                const value = parseFloat(input.value);
+                if (!Number.isFinite(value)) return;
+
+                const nextValue = Math.max(0.01, value);
+                if (nextValue === obj.colliderScale.x && nextValue === obj.colliderScale.z) return;
+
+                const commands = [
+                    createPropertyChangeCommand(obj, 'colliderScale.x', obj.colliderScale.x, nextValue),
+                    createPropertyChangeCommand(obj, 'colliderScale.z', obj.colliderScale.z, nextValue)
+                ].filter(Boolean);
+                const command = commands.length > 1
+                    ? new CompositeCommandRef('Change Capsule Thickness', commands)
+                    : commands[0];
+
+                if (!executeCommand(command)) return;
+                refreshPhysicsBody();
+            });
+        };
+
         bindColliderVec('inspector-collider-offset-x', 'colliderOffset', 'x');
         bindColliderVec('inspector-collider-offset-y', 'colliderOffset', 'y');
         bindColliderVec('inspector-collider-offset-z', 'colliderOffset', 'z');
@@ -145,6 +175,8 @@ export function createPhysicsInspectorBindingController(options = {}) {
         bindColliderVec('inspector-collider-scale-x', 'colliderScale', 'x');
         bindColliderVec('inspector-collider-scale-y', 'colliderScale', 'y');
         bindColliderVec('inspector-collider-scale-z', 'colliderScale', 'z');
+        bindColliderVec('inspector-collider-capsule-height', 'colliderScale', 'y');
+        bindCapsuleThickness();
 
         bindPhysicsProp('inspector-mass', 'mass');
         bindPhysicsProp('inspector-friction-static', 'friction');

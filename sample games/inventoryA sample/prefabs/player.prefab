@@ -39,7 +39,7 @@
           "z": -0.03575604662239313
         },
         "scale": {
-          "x": 0.9999999999999993,
+          "x": 0.9999999999999992,
           "y": 1,
           "z": 0.9999999999999996
         }
@@ -52,7 +52,7 @@
           "runtimeInvisible": false,
           "editorRenderMode": "Shaded",
           "editorUnpickable": false,
-          "parentUUID": "792b1394-8556-4d3c-b624-79c4aa4f0d22",
+          "parentUUID": "d26b731c-38ae-4cc7-a319-a0b0401dda4d",
           "meshPath": "engine/editor/basicGeometry/Cube.model",
           "meshAssetUUID": null,
           "materialPath": null,
@@ -174,13 +174,13 @@
         "colliderType": "CAPSULE",
         "colliderOffset": {
           "x": 0,
-          "y": 0.25,
+          "y": 0.26,
           "z": 0
         },
         "colliderScale": {
-          "x": 0.3,
+          "x": 1,
           "y": 2,
-          "z": 3
+          "z": 1
         },
         "linearFactor": {
           "x": 1,
