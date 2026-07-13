@@ -6878,11 +6878,11 @@ const LogicUI = {
             });
             else if (effectivePortType === 'script') container = this.createProjectAssetPathField(node, port, {
                 folder: 'scripts',
-                extensions: ['.js'],
+                extensions: ['.js', '.py'],
                 title: 'Select Script File',
                 missingPickerMessage: 'File picker is not available.',
                 invalidRootMessage: 'Only script files inside the project scripts folder can be selected.',
-                invalidExtensionMessage: 'Select a .js file.',
+                invalidExtensionMessage: 'Select a .js or .py file.',
                 placeholder: port.placeholder || 'scripts/action.js',
                 onPick: () => {
                     if (window.logicSystemInstance && typeof window.logicSystemInstance.reRenderNode === 'function') {
@@ -11262,7 +11262,9 @@ const LogicUI = {
         const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
         let normalized = this._normalizeProjectPath(String(rawPath == null ? '' : rawPath)).trim();
         if (!normalized) return '';
-        if (ext && !normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        const lowerNormalized = normalized.toLowerCase();
+        const acceptsPythonScript = ext === '.js' && lowerNormalized.endsWith('.py');
+        if (ext && !acceptsPythonScript && !lowerNormalized.endsWith(ext)) normalized += ext;
         if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
             normalized = `${folder}/${normalized}`;
         }
@@ -11319,6 +11321,20 @@ const LogicUI = {
         return names.sort((a, b) => a.localeCompare(b));
     },
 
+    _extractPythonFunctionNames(source) {
+        const names = [];
+        const seen = new Set();
+        const pattern = /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm;
+        let match;
+        while ((match = pattern.exec(String(source || ''))) !== null) {
+            const name = match[1];
+            if (seen.has(name)) continue;
+            seen.add(name);
+            names.push(name);
+        }
+        return names.sort((a, b) => a.localeCompare(b));
+    },
+
     async _loadScriptFunctionNames(scriptPath) {
         const readPath = this._resolveProjectFileReadPath(scriptPath, '.js', 'scripts');
         if (!readPath) return [];
@@ -11327,7 +11343,9 @@ const LogicUI = {
             const response = await fetch('/fs/read?path=' + encodeURIComponent(readPath) + '&t=' + Date.now());
             if (!response.ok) return [];
             const source = await response.text();
-            return this._extractScriptFunctionNames(source);
+            return String(scriptPath || '').toLowerCase().endsWith('.py')
+                ? this._extractPythonFunctionNames(source)
+                : this._extractScriptFunctionNames(source);
         } catch (_error) {
             return [];
         }

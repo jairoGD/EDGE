@@ -76,11 +76,21 @@ export function createLogicScriptAttachmentController(options = {}) {
         return res;
     }
 
-    function uiAddScript(uuid, path) {
+    async function uiAddScript(uuid, path) {
         const engine = getEngine();
         const go = engine && engine.gameObjects ? engine.gameObjects.find((gameObject) => gameObject.uuid === uuid) : null;
         if (!go) return;
-        go.addScript(relativizePath(path));
+        let assetId = '';
+        if (String(path || '').toLowerCase().endsWith('.py')) {
+            try {
+                const response = await windowRef.fetch('/api/python/status?path=' + encodeURIComponent(absolutizePath(path)), { cache: 'no-store' });
+                const status = await response.json();
+                assetId = status && status.id ? String(status.id) : '';
+            } catch (_error) {
+                assetId = '';
+            }
+        }
+        go.addScript(relativizePath(path), assetId);
         refreshInspector();
         markSceneDirty();
     }
@@ -104,14 +114,25 @@ export function createLogicScriptAttachmentController(options = {}) {
         markSceneDirty();
     }
 
-    function uiEditScript(path) {
+    async function uiEditScript(path, assetId = '') {
         if (!path) return;
         let normalizedPath = normalizePath(path);
         const ext = normalizedPath.split('.').pop().toLowerCase();
 
+        if (ext === 'py' && assetId) {
+            try {
+                const statusResponse = await windowRef.fetch(
+                    '/api/python/status?path=' + encodeURIComponent(absolutizePath(normalizedPath)) + '&id=' + encodeURIComponent(assetId),
+                    { cache: 'no-store' }
+                );
+                const status = await statusResponse.json();
+                if (status && status.sourcePath) normalizedPath = normalizePath(status.sourcePath);
+            } catch (_error) {}
+        }
+
         if (!normalizedPath.includes('/')) {
             if (ext === 'logic') normalizedPath = `/logics/${normalizedPath}`;
-            else if (ext === 'js') normalizedPath = `/scripts/${normalizedPath}`;
+            else if (ext === 'js' || ext === 'py') normalizedPath = `/scripts/${normalizedPath}`;
         }
 
         const absolutePath = absolutizePath(normalizedPath);
@@ -156,6 +177,61 @@ export function createLogicScriptAttachmentController(options = {}) {
         } catch (error) {
             console.error('Error creating script:', error);
             alertUser(`Error creating script: ${error.message}`);
+        }
+    }
+
+    async function createNewPythonScript(filename, uuid, directory, callback) {
+        if (typeof directory === 'function') {
+            callback = directory;
+            directory = null;
+        }
+
+        const template = `from edge import logic, Input, Time, State, object
+
+
+def start():
+    print("Python script started on", object.name)
+
+
+def playAction(action_name="player_idle", loop=True):
+    return object.playAction(action_name, 1.0, loop)
+
+
+def applyMovement(x, y, z, speed=1.0):
+    object.move(x * speed, y * speed, z * speed, True)
+
+
+def setVelocity(x, y, z, is_global=True):
+    object.setVelocity(x, y, z, is_global)
+
+
+def update():
+    horizontal = Input.axis("Horizontal")
+    vertical = Input.axis("Vertical")
+    applyMovement(horizontal, 0, -vertical, 4.0)
+`;
+
+        try {
+            const fullPath = resolveFullPath(filename, directory);
+            const res = await createProjectFile(fullPath, template);
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alertUser(`Failed to create Python script: ${payload.error || res.statusText}`);
+                return;
+            }
+
+            await uiAddScript(uuid, fullPath);
+            if (callback) callback();
+            const compilation = payload.compilation || {};
+            showToast(
+                compilation.status === 'compiled'
+                    ? `Python script created and compiled: ${filename}`
+                    : (compilation.error || `Python script created with compilation errors: ${filename}`),
+                compilation.status === 'compiled' ? 'success' : 'error'
+            );
+        } catch (error) {
+            console.error('Error creating Python script:', error);
+            alertUser(`Error creating Python script: ${error.message}`);
         }
     }
 
@@ -471,6 +547,36 @@ export function createLogicScriptAttachmentController(options = {}) {
         });
     }
 
+    function uiShowPythonScriptSelector(uuid) {
+        showAttachmentSelector({
+            uuid,
+            modalId: 'python-script-selector-modal',
+            title: 'Select Python Script',
+            modeButtonId: 'btn-create-python-script-mode',
+            modeButtonLabel: '+ New Python Script',
+            modeButtonBg: 'var(--editor-success)',
+            modeButtonColor: 'var(--editor-surface-1)',
+            createPanelId: 'create-python-script-panel',
+            nameLabel: 'Python Script Name:',
+            nameInputId: 'new-python-script-name',
+            namePlaceholder: 'Player',
+            extension: '.py',
+            pickerListId: 'python-picker-list',
+            pathDisplayId: 'python-picker-path-display',
+            upButtonId: 'btn-python-picker-up',
+            cancelButtonId: 'btn-python-cancel-create',
+            confirmButtonId: 'btn-python-confirm-create',
+            listContainerId: 'python-script-list-container',
+            searchInputId: 'python-script-search',
+            searchPlaceholder: 'Search Python scripts...',
+            listId: 'python-script-list',
+            closeButtonId: 'python-script-selector-close',
+            defaultFolder: 'scripts',
+            emptyMessage: 'No Python script files found.',
+            createFn: createNewPythonScript
+        });
+    }
+
     function uiShowLogicPicker(uuid) {
         showAttachmentSelector({
             uuid,
@@ -507,8 +613,10 @@ export function createLogicScriptAttachmentController(options = {}) {
         uiToggleScript,
         uiEditScript,
         createNewScript,
+        createNewPythonScript,
         createNewLogic,
         uiShowScriptSelector,
+        uiShowPythonScriptSelector,
         uiShowLogicPicker,
         installGlobals() {
             windowRef.uiAddScript = uiAddScript;
@@ -516,8 +624,10 @@ export function createLogicScriptAttachmentController(options = {}) {
             windowRef.uiToggleScript = uiToggleScript;
             windowRef.uiEditScript = uiEditScript;
             windowRef.createNewScript = createNewScript;
+            windowRef.createNewPythonScript = createNewPythonScript;
             windowRef.createNewLogic = createNewLogic;
             windowRef.uiShowScriptSelector = uiShowScriptSelector;
+            windowRef.uiShowPythonScriptSelector = uiShowPythonScriptSelector;
             windowRef.uiShowLogicPicker = uiShowLogicPicker;
             return controller;
         }

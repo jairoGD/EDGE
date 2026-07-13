@@ -262,7 +262,7 @@ test('Get current widget reads widget identity from GUI context', async () => {
         type: 'sprite'
     };
     const service = new GuiNodeExecutionService({
-        EDGE: {
+        logic: {
             getWidget(ref) {
                 return ref && ref.id === widgetRef.id ? widgetRef : null;
             }
@@ -289,7 +289,7 @@ test('GUI widget nodes do not fall back to current widget when a connected widge
     const { GuiNodeExecutionService } = await loadGuiNodeExecutionServiceForTest();
     const calls = [];
     const service = new GuiNodeExecutionService({
-        EDGE: {
+        logic: {
             getWidget(ref) {
                 return ref === 'slot_0' ? { id: 'slot_0', type: 'panel' } : null;
             },
@@ -342,7 +342,7 @@ test('Widget variable nodes read, update, and create widget vars', async () => {
                 return ['slot_1', 'inventorySlot', 'Slot 1'].includes(String(key)) ? { widget } : null;
             }
         },
-        EDGE: {
+        logic: {
             getWidget(ref) {
                 const key = typeof ref === 'object' ? (ref.id || ref.logicName || ref.name) : ref;
                 return ['slot_1', 'inventorySlot', 'Slot 1'].includes(String(key)) ? widget : null;

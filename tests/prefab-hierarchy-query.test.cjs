@@ -374,7 +374,7 @@ test('set camera node can activate a camera from unresolved string/tag input', a
             return true;
         }
     };
-    engine.EDGE = { Camera: new CameraAPI(engine) };
+    engine.logic = { Camera: new CameraAPI(engine) };
 
     const diagnostics = [];
     const runtime = {
@@ -462,7 +462,7 @@ test('set camera node keeps control after third person camera was active', async
             return this._activeCameraSwitchInfo.explicit !== true;
         }
     };
-    engine.EDGE = { Camera: new CameraAPI(engine) };
+    engine.logic = { Camera: new CameraAPI(engine) };
 
     const thirdPersonRuntime = {
         three: { Vector3: FakeVector3 },

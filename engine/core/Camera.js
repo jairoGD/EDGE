@@ -1,8 +1,10 @@
 
 import * as THREE from 'three';
+import { SceneObject } from './SceneObject.js?v=1';
 
-export class Camera {
+export class Camera extends SceneObject {
     constructor(name = 'Camera', uuid = null) {
+        super();
         this.name = name;
         this.uuid = uuid || THREE.MathUtils.generateUUID();
         this.type = 'Camera';
@@ -318,10 +320,11 @@ export class Camera {
 
     // --- TRANSFORM ACCESSORS ---
     // --- SCRIPTING ---
-    addScript(path) {
+    addScript(path, assetId = '') {
         if (this.scripts.find(s => s.path === path)) return;
         this.scripts.push({
             path: path,
+            assetId: assetId || '',
             enabled: true,
             instance: null,
             state: {},
@@ -521,6 +524,7 @@ export class Camera {
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
             scripts: this.scripts.map(s => ({
                 path: s.path,
+                assetId: s.assetId || '',
                 enabled: s.enabled,
                 state: s.state
             })),
@@ -591,6 +595,7 @@ export class Camera {
         if (data.scripts) {
             this.scripts = data.scripts.map(s => ({
                 path: s.path,
+                assetId: s.assetId || '',
                 enabled: s.enabled !== undefined ? s.enabled : true,
                 instance: null,
                 state: s.state || {},

@@ -1,13 +1,13 @@
 # Dynamic GUI Widgets
 
-This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting using the `EDGE` API. This is particularly useful for generating dynamic menus, inventory grids, or any procedural UI element without relying strictly on the visual GUI Editor.
+This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting using the `logic` API. This is particularly useful for generating dynamic menus, inventory grids, or any procedural UI element without relying strictly on the visual GUI Editor.
 
 ## Quick Start
 
 ```js
 function start() {
     // Dynamically create a health bar
-    const hpBar = EDGE.createWidget({
+    const hpBar = logic.createWidget({
         type: 'progress-bar',
         logicName: 'dyn_health_bar',
         x: 20,
@@ -17,25 +17,25 @@ function start() {
     });
     
     // Style and initialize the progress bar immediately after creation
-    EDGE.setProgressBarWidgetPercent(hpBar, 1.0);
-    EDGE.setWidgetColor(hpBar, 'fillColor', '#2ecc71');
-    EDGE.setWidgetColor(hpBar, 'backgroundColor', '#2c3e50');
+    logic.setProgressBarWidgetPercent(hpBar, 1.0);
+    logic.setWidgetColor(hpBar, 'fillColor', '#2ecc71');
+    logic.setWidgetColor(hpBar, 'backgroundColor', '#2c3e50');
 }
 
 function onGUIClick(guiEvent) {
     if (guiEvent && guiEvent.logicName === 'btn_heal') {
-        EDGE.setProgressBarWidgetPercent('dyn_health_bar', 1.0);
+        logic.setProgressBarWidgetPercent('dyn_health_bar', 1.0);
     }
 }
 ```
 
 ## 1. Creating Widgets from Scratch
 
-The primary function for instantiating new widgets via script is `EDGE.createWidget(options)`. This function creates a new widget within the current GUI context and returns its reference.
+The primary function for instantiating new widgets via script is `logic.createWidget(options)`. This function creates a new widget within the current GUI context and returns its reference.
 
-### `EDGE.createWidget(options)`
+### `logic.createWidget(options)`
 
-Returns a normalized widget reference object (or `null`), which can be used in other `EDGE.setWidget...` methods.
+Returns a normalized widget reference object (or `null`), which can be used in other `logic.setWidget...` methods.
 
 **Base Options Object Properties (Applicable to ALL widgets):**
 
@@ -56,22 +56,22 @@ Returns a normalized widget reference object (or `null`), which can be used in o
 
 ## 2. Type-Specific Styling & Content (Post-Creation)
 
-IMPORTANT: Specific content properties (like `text`, `value`, or `fillColor`) **CANNOT** be passed inside the `EDGE.createWidget(options)` object. The creation options only handle layout (`x`, `y`, `width`, `height`, etc.). 
+IMPORTANT: Specific content properties (like `text`, `value`, or `fillColor`) **CANNOT** be passed inside the `logic.createWidget(options)` object. The creation options only handle layout (`x`, `y`, `width`, `height`, etc.). 
 
 To style or set the content of a widget, you MUST use the global setter functions immediately after creation:
 
 ### `'panel'` / `'label'` / `'button'`
-- **Text:** Use `EDGE.setWidgetText(ref, "Your Text")` to set the string.
-- **Text Color:** Use `EDGE.setWidgetColor(ref, 'color', '#ffffff')`.
-- **Background:** Use `EDGE.setWidgetColor(ref, 'backgroundColor', '#000000')`.
+- **Text:** Use `logic.setWidgetText(ref, "Your Text")` to set the string.
+- **Text Color:** Use `logic.setWidgetColor(ref, 'color', '#ffffff')`.
+- **Background:** Use `logic.setWidgetColor(ref, 'backgroundColor', '#000000')`.
 
 ### `'progress-bar'`
-- **Fill Amount:** Use `EDGE.setProgressBarWidgetPercent(ref, 0.5)` (expects a normalized value from `0.0` to `1.0`).
-- **Colors:** Use `EDGE.setWidgetColor(ref, 'fillColor', '#ff0000')`.
+- **Fill Amount:** Use `logic.setProgressBarWidgetPercent(ref, 0.5)` (expects a normalized value from `0.0` to `1.0`).
+- **Colors:** Use `logic.setWidgetColor(ref, 'fillColor', '#ff0000')`.
 
 ### `'slider'`
-- **Values:** Use `EDGE.setWidgetValue(ref, 'minValue', 0)` and `EDGE.setWidgetValue(ref, 'maxValue', 100)`.
-- **Current Value:** Use `EDGE.setWidgetValue(ref, 'value', 50)`.
+- **Values:** Use `logic.setWidgetValue(ref, 'minValue', 0)` and `logic.setWidgetValue(ref, 'maxValue', 100)`.
+- **Current Value:** Use `logic.setWidgetValue(ref, 'value', 50)`.
 
 ---
 
@@ -79,18 +79,18 @@ To style or set the content of a widget, you MUST use the global setter function
 
 Fine visual properties must be configured using global APIs immediately after creation:
 
-### `EDGE.setWidgetText(ref, text)`
+### `logic.setWidgetText(ref, text)`
 Sets the internal text of the widget. Required for changing `'label'` or `'button'` strings dynamically.
 
-### `EDGE.setWidgetColor(ref, field, color)`
+### `logic.setWidgetColor(ref, field, color)`
 Sets specific colors using Hexadecimal strings, RGB, or web color names. Common `field` values are:
 - `'backgroundColor'`: Changes the background color (useful for `'panel'`, `'button'`).
 - `'color'` (or `'textColor'`): Changes the text font color (useful for `'label'`, `'button'`).
 - `'borderColor'`: Changes the border color.
 
-*Example:* `EDGE.setWidgetColor(myButton, 'backgroundColor', '#2f70dc');`
+*Example:* `logic.setWidgetColor(myButton, 'backgroundColor', '#2f70dc');`
 
-### `EDGE.setWidgetValue(ref, valueType, value)`
+### `logic.setWidgetValue(ref, valueType, value)`
 Changes transformation and general styling behaviors:
 - **Transform:** `'position x'`, `'position y'`, `'width'`, `'height'`, `'rotation'`, `'scale x'`, `'scale y'`, `'pivot x'`, `'pivot y'`
 - **Style:** `'opacity'` (0 to 1)
@@ -101,7 +101,7 @@ Changes transformation and general styling behaviors:
 
 You can change a widget's parent dynamically during gameplay:
 
-### `EDGE.setWidgetParent(ref, parentRef)`
+### `logic.setWidgetParent(ref, parentRef)`
 Detaches the widget from its current parent and attaches it to `parentRef`. If `parentRef` is `null`, it returns to the root of the Interface.
 
 ---
@@ -110,12 +110,12 @@ Detaches the widget from its current parent and attaches it to `parentRef`. If `
 
 For highly complex widgets (like a window with 15 buttons or an intricate HUD), designing them in the GUI Editor and instantiating them as templates is easier than coding them entirely from scratch.
 
-### `EDGE.createWidgetFromTemplate(templateRef, options)`
+### `logic.createWidgetFromTemplate(templateRef, options)`
 Instantiates the complete widget hierarchy saved in the template. The `options` object allows you to override properties like `x`, `y`, and `parent`.
 
 ```js
 // Instantiates a pre-designed item layout and places it in the inventory
-const myItem = EDGE.createWidgetFromTemplate('InventoryItemTemplate', {
+const myItem = logic.createWidgetFromTemplate('InventoryItemTemplate', {
     x: 0,
     y: 0,
     parent: 'InventoryGrid_LogicName'
@@ -138,57 +138,57 @@ function start() {
     }
 
     // 2. Create the base window (Panel)
-    const mainWindow = EDGE.createWidget({
+    const mainWindow = logic.createWidget({
         type: 'panel', logicName: 'InventoryWindow',
         x: 300, y: 150, width: 400, height: 420
     });
-    EDGE.setWidgetColor(mainWindow, 'backgroundColor', '#1e1e24');
+    logic.setWidgetColor(mainWindow, 'backgroundColor', '#1e1e24');
     
     // 3. Create a Title (Label)
-    const title = EDGE.createWidget({
+    const title = logic.createWidget({
         type: 'label',
         x: 0, y: 10, width: 400, height: 40,
         parent: mainWindow
     });
-    EDGE.setWidgetText(title, "PLAYER INVENTORY");
-    EDGE.setWidgetColor(title, 'color', '#f2b53a');
+    logic.setWidgetText(title, "PLAYER INVENTORY");
+    logic.setWidgetColor(title, 'color', '#f2b53a');
     
     // 4. Create a Grid Layout
-    const grid = EDGE.createWidget({
+    const grid = logic.createWidget({
         type: 'grid-layout', logicName: 'InventoryGrid',
         x: 20, y: 60, width: 360, height: 260,
         parent: mainWindow
     });
-    EDGE.setWidgetValue(grid, 'gridConstraint', 'fixed-columns');
-    EDGE.setWidgetValue(grid, 'gridConstraintCount', 3);
-    EDGE.setWidgetColor(grid, 'backgroundColor', '#111115');
+    logic.setWidgetValue(grid, 'gridConstraint', 'fixed-columns');
+    logic.setWidgetValue(grid, 'gridConstraintCount', 3);
+    logic.setWidgetColor(grid, 'backgroundColor', '#111115');
     
     // 5. Populate the Grid with items from State
     for (let i = 0; i < this.inventory.length; i++) {
         const itemName = this.inventory[i];
-        const itemBtn = EDGE.createWidget({
+        const itemBtn = logic.createWidget({
             type: 'button', logicName: `inv_slot_${i}`,
             width: 100, height: 80,
             parent: grid
         });
-        EDGE.setWidgetText(itemBtn, itemName);
+        logic.setWidgetText(itemBtn, itemName);
         
         // Color items based on content
         if (itemName === "Empty") {
-            EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#222222');
+            logic.setWidgetColor(itemBtn, 'backgroundColor', '#222222');
         } else {
-            EDGE.setWidgetColor(itemBtn, 'backgroundColor', '#3b475d');
+            logic.setWidgetColor(itemBtn, 'backgroundColor', '#3b475d');
         }
     }
     
     // 6. Create a Loot Button to dynamically add items
-    const lootBtn = EDGE.createWidget({
+    const lootBtn = logic.createWidget({
         type: 'button', logicName: 'btn_loot_item',
         x: 100, y: 340, width: 200, height: 40,
         parent: mainWindow
     });
-    EDGE.setWidgetText(lootBtn, "Loot Random Item");
-    EDGE.setWidgetColor(lootBtn, 'backgroundColor', '#2ecc71');
+    logic.setWidgetText(lootBtn, "Loot Random Item");
+    logic.setWidgetColor(lootBtn, 'backgroundColor', '#2ecc71');
 }
 
 // 7. Handle clicks on the generated buttons
@@ -207,8 +207,8 @@ function onGUIClick(guiEvent) {
             
             // Update the UI slot directly using the slot logic name
             const slotLogicName = `inv_slot_${emptyIndex}`;
-            EDGE.setWidgetText(slotLogicName, "Magic Sword");
-            EDGE.setWidgetColor(slotLogicName, 'backgroundColor', '#3b475d');
+            logic.setWidgetText(slotLogicName, "Magic Sword");
+            logic.setWidgetColor(slotLogicName, 'backgroundColor', '#3b475d');
             console.log("Looted a Magic Sword!");
         } else {
             console.log("Inventory is full!");
@@ -225,8 +225,8 @@ function onGUIClick(guiEvent) {
             
             // Clear the slot
             this.inventory[index] = "Empty";
-            EDGE.setWidgetText(guiEvent.logicName, "Empty");
-            EDGE.setWidgetColor(guiEvent.logicName, 'backgroundColor', '#222222');
+            logic.setWidgetText(guiEvent.logicName, "Empty");
+            logic.setWidgetColor(guiEvent.logicName, 'backgroundColor', '#222222');
         }
     }
 }
@@ -244,29 +244,29 @@ function start() {
     if (this.chargeValue == null) this.chargeValue = 0;
 
     // 2. Create the Progress Bar widget
-    const chargeBar = EDGE.createWidget({
+    const chargeBar = logic.createWidget({
         type: 'progress-bar', logicName: 'MagicChargeBar',
         x: 50, y: 50, width: 300, height: 30
     });
-    EDGE.setProgressBarWidgetPercent(chargeBar, this.chargeValue / 100);
-    EDGE.setWidgetColor(chargeBar, 'fillColor', '#8a2be2');
-    EDGE.setWidgetColor(chargeBar, 'backgroundColor', '#2c3e50');
+    logic.setProgressBarWidgetPercent(chargeBar, this.chargeValue / 100);
+    logic.setWidgetColor(chargeBar, 'fillColor', '#8a2be2');
+    logic.setWidgetColor(chargeBar, 'backgroundColor', '#2c3e50');
 
     // 3. Create interactive Charge Button
-    const chargeBtn = EDGE.createWidget({
+    const chargeBtn = logic.createWidget({
         type: 'button', logicName: 'btn_charge',
         x: 50, y: 100, width: 140, height: 40
     });
-    EDGE.setWidgetText(chargeBtn, "Charge (+10)");
-    EDGE.setWidgetColor(chargeBtn, 'backgroundColor', '#2ecc71');
+    logic.setWidgetText(chargeBtn, "Charge (+10)");
+    logic.setWidgetColor(chargeBtn, 'backgroundColor', '#2ecc71');
 
     // 4. Create interactive Discharge Button
-    const dischargeBtn = EDGE.createWidget({
+    const dischargeBtn = logic.createWidget({
         type: 'button', logicName: 'btn_discharge',
         x: 210, y: 100, width: 140, height: 40
     });
-    EDGE.setWidgetText(dischargeBtn, "Discharge (-10)");
-    EDGE.setWidgetColor(dischargeBtn, 'backgroundColor', '#e74c3c');
+    logic.setWidgetText(dischargeBtn, "Discharge (-10)");
+    logic.setWidgetColor(dischargeBtn, 'backgroundColor', '#e74c3c');
 }
 
 // 5. Handle GUI Clicks to mutate state and update the bar visually
@@ -293,7 +293,7 @@ function onGUIClick(guiEvent) {
         this.chargeValue = Math.max(0, Math.min(100, this.chargeValue));
         
         // Push the new value to the GUI Widget dynamically (value requires normalized 0.0 to 1.0)
-        EDGE.setProgressBarWidgetPercent('MagicChargeBar', this.chargeValue / 100);
+        logic.setProgressBarWidgetPercent('MagicChargeBar', this.chargeValue / 100);
     }
 }
 ```

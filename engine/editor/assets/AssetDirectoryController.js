@@ -1511,6 +1511,18 @@ export function createAssetDirectoryController(options = {}) {
                 }
             ];
         }
+        if (normalizedCategory === 'scripts') {
+            return [
+                {
+                    label: 'New JavaScript',
+                    action: `window.uiAddScriptAsset && window.uiAddScriptAsset('${escapedTargetPath}')`
+                },
+                {
+                    label: 'New Python Script',
+                    action: `window.uiAddPythonScriptAsset && window.uiAddPythonScriptAsset('${escapedTargetPath}')`
+                }
+            ];
+        }
         const actionInfo = getCategoryCreateActionInfo(categoryName, targetPath);
         return actionInfo ? [actionInfo] : [];
     }
@@ -1526,7 +1538,8 @@ export function createAssetDirectoryController(options = {}) {
         } else if (normalizedCategory === 'logics') {
             menuItems.push({ label: 'New Logic', action: () => windowRef.uiAddLogic && windowRef.uiAddLogic(targetPath) });
         } else if (normalizedCategory === 'scripts') {
-            menuItems.push({ label: 'New Script', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
+            menuItems.push({ label: 'New JavaScript', action: () => windowRef.uiAddScriptAsset && windowRef.uiAddScriptAsset(targetPath) });
+            menuItems.push({ label: 'New Python Script', action: () => windowRef.uiAddPythonScriptAsset && windowRef.uiAddPythonScriptAsset(targetPath) });
         } else if (normalizedCategory === 'others') {
             menuItems.push({ label: 'New Database', action: () => windowRef.uiAddDatabase && windowRef.uiAddDatabase(targetPath) });
             menuItems.push({ label: 'New Dialogue', action: () => windowRef.uiAddDialogue && windowRef.uiAddDialogue(targetPath) });
@@ -2409,6 +2422,7 @@ export function createAssetDirectoryController(options = {}) {
                         prefab: 'engine/editor/ui/icons/prefab.svg',
                         logic: 'engine/editor/ui/icons/node.svg',
                         js: 'engine/editor/ui/icons/Javascript.svg',
+                        py: 'engine/editor/ui/icons/Python.svg',
                         db: 'engine/editor/ui/icons/storage.svg',
                         dialogue: 'engine/editor/ui/icons/dialogue.svg'
                     };
@@ -2456,7 +2470,7 @@ export function createAssetDirectoryController(options = {}) {
                         }
                     } else if (ext === 'prefab') {
                         if (typeof windowRef.uiEditPrefab === 'function') windowRef.uiEditPrefab(file.path);
-                    } else if (ext === 'js') {
+                    } else if (ext === 'js' || ext === 'py') {
                         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
                             windowRef.layoutMgr.openPanel('scripteditor');
                         }

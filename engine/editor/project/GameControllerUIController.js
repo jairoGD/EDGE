@@ -521,15 +521,16 @@ export function createGameControllerUIController(options = {}) {
         const scriptRoot = getScriptRootPath();
         if (!scriptRoot) return;
 
-        showPicker('Select Global Script (.js)', scriptRoot, async (pickedPath) => {
+        showPicker('Select Global Script (.js or .py)', scriptRoot, async (pickedPath) => {
             if (!pickedPath) return;
             const normalizedPickedPath = normalizePath(pickedPath);
             if (!isPathInsideRoot(normalizedPickedPath, scriptRoot)) {
                 if (windowRef.showToast) windowRef.showToast('Only scripts inside the scripts folder can be selected.', 'warning');
                 return;
             }
-            if (!String(normalizedPickedPath).toLowerCase().endsWith('.js')) {
-                if (windowRef.showToast) windowRef.showToast('Select a .js file', 'warning');
+            const lowerPath = String(normalizedPickedPath).toLowerCase();
+            if (!lowerPath.endsWith('.js') && !lowerPath.endsWith('.py')) {
+                if (windowRef.showToast) windowRef.showToast('Select a .js or .py file', 'warning');
                 return;
             }
 
@@ -537,7 +538,7 @@ export function createGameControllerUIController(options = {}) {
             const targetRow = row || getGameControllerPanel()?.querySelector('.gc-global-script-row:last-child');
             const input = targetRow?.querySelector('.gc-global-script-path');
             if (input) input.value = finalPath;
-        }, ['.js'], { rootPath: scriptRoot });
+        }, ['.js', '.py'], { rootPath: scriptRoot });
     }
 
     function uiGCAddVar(variable = null, legacyValue = '') {

@@ -21,4 +21,4 @@ This section is generated from the editor real node catalog (`NodeRegistry`) and
 ## See Also
 
 - [Editor: Logic Editor Concepts](/editor/logic-editor)
-- [Scripting: EDGE API Basics](/scripting/edge-api)
+- [Scripting: Logic API Basics](/scripting/logic-api)

@@ -272,6 +272,22 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         return response;
     }
 
+    async function compilePythonAssetsForBuild(projectRoot) {
+        const response = await windowRef.fetch('/api/python/compile_project', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectRoot })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || result.status !== 'compiled') {
+            const errors = Array.isArray(result.errors)
+                ? result.errors.map((entry) => `${entry.sourcePath || 'Python script'}: ${entry.error || 'compilation failed'}`)
+                : [];
+            throw new Error(errors.join('\n') || result.error || 'Python compilation failed.');
+        }
+        return result;
+    }
+
     async function listDirectory(path) {
         try {
             const response = await windowRef.fetch('/fs/list?path=' + encodeURIComponent(path));
@@ -344,6 +360,9 @@ export function createProjectWorkflowBootstrapController(options = {}) {
                 const relativePath = relativeDirPath ? `${relativeDirPath}/${item.name}` : item.name;
 
                 if (item.isDir) {
+                    if (String(item.name || '').toLowerCase() === '.vscode') {
+                        continue;
+                    }
                     if (await isGeneratedWebBuildDirectory(sourcePath)) {
                         skippedBuildDirs++;
                         continue;
@@ -351,6 +370,13 @@ export function createProjectWorkflowBootstrapController(options = {}) {
 
                     plannedDirectories.push(relativePath);
                     await collectCopyPlan(sourcePath, relativePath);
+                    continue;
+                }
+
+                const lowerFileName = String(item.name || '').toLowerCase();
+                if (lowerFileName.endsWith('.py')
+                    || lowerFileName.endsWith('.pyi')
+                    || lowerFileName === 'pyrightconfig.json') {
                     continue;
                 }
 
@@ -1955,7 +1981,12 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
         installStaticFsBridge(buildConfig);
 
-        const { Engine } = await import('./engine/core/Engine.js?v=' + buildAssetCacheKey);
+        const { Engine, getRuntimeConsoleBridge } = await import('./engine/core/Engine.js?v=' + buildAssetCacheKey);
+        getRuntimeConsoleBridge({
+            windowRef: window,
+            isEditorMode: false,
+            projectRoot
+        })?.activate();
 
         import('./engine/libs/rapier.js?v=' + buildAssetCacheKey).then(RAPIER => {
             window.RAPIER = RAPIER;
@@ -2268,6 +2299,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
             await apiPostJson('/api/create_folder', { path: finalBuildRoot }, { allowConflict: true });
             updateBuildProgress(12, 'Output folder ready', finalBuildRoot);
+            updateBuildProgress(16, 'Compiling Python scripts...', 'Transcrypt → JavaScript');
+            await compilePythonAssetsForBuild(projectRoot);
             notifyUser('Copying project files...');
             const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'), {
                 onProgress: (progress) => {
@@ -2504,6 +2537,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             }
             const gameBuildRoot = joinPath(finalBuildRoot, 'resources/app/game');
             updateBuildProgress(18, 'Windows player ready', gameBuildRoot);
+
+            updateBuildProgress(20, 'Compiling Python scripts...', 'Transcrypt → JavaScript');
+            await compilePythonAssetsForBuild(projectRoot);
 
             notifyUser('Copying project files...');
             const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(gameBuildRoot, 'project'), {

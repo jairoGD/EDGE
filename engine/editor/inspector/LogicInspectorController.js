@@ -122,7 +122,7 @@ export function createLogicInspectorController(options = {}) {
                                 </span>
                                 <div style="display:flex; align-items:center; gap:4px; margin-left:6px;">
                                     <button class="gc-btn-small" onclick="uiRemoveScript('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 6px; background:var(--editor-danger); border:1px solid var(--editor-danger-strong); color:var(--editor-text);">Unlink</button>
-                                    <button class="gc-btn-small" onclick="uiEditScript('${script.path.replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 8px;">Edit</button>
+                                    <button class="gc-btn-small" onclick="uiEditScript('${script.path.replace(/'/g, "\\'")}', '${String(script.assetId || '').replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 8px;">Edit</button>
                                 </div>
                             </div>
                         `).join('') : '<div style="color: var(--editor-border-strong); font-size: 11px; font-style: italic; padding:4px;">None</div>'}
@@ -131,23 +131,29 @@ export function createLogicInspectorController(options = {}) {
             `;
             html += createInspectorSection('Logics', logicsContent, 'logics');
 
-            const scripts = obj.scripts ? obj.scripts.filter((script) => script.path.toLowerCase().endsWith('.js')) : [];
+            const scripts = obj.scripts ? obj.scripts.filter((script) => {
+                const path = script.path.toLowerCase();
+                return path.endsWith('.js') || path.endsWith('.py');
+            }) : [];
             const scriptsContent = `
                 <div style="padding: 0;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                         <span style="color:var(--editor-accent); font-size:10px; font-weight:bold; text-transform:uppercase;">Attached Scripts</span>
-                        <button class="gc-btn-small" onclick="uiShowScriptSelector('${obj.uuid}')" style="font-size: 10px; padding: 2px 8px; background:var(--editor-border-strong);">+ Add</button>
+                        <div style="display:flex; gap:4px;">
+                            <button class="gc-btn-small" onclick="uiShowScriptSelector('${obj.uuid}')" style="font-size: 10px; padding: 2px 8px; background:var(--editor-border-strong);">+ JS</button>
+                            <button class="gc-btn-small" onclick="uiShowPythonScriptSelector('${obj.uuid}')" style="font-size: 10px; padding: 2px 8px; background:var(--editor-border-strong);">+ Python</button>
+                        </div>
                     </div>
                     <div id="inspector-scripts-list" style="display: flex; flex-direction: column; gap: 4px;">
                         ${scripts.length > 0 ? scripts.map((script) => `
                             <div style="display: flex; align-items: center; background: var(--editor-bg-elevated); padding: 4px 6px; border:1px solid var(--editor-border); border-radius: 3px;">
                                 ${editorUI.checkbox('', script.enabled)}
                                 <span style="font-size: 11px; color: #bbb; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px;" title="${script.path}">
-                                    ${script.path.split('/').pop()}
+                                    ${script.path.split('/').pop()}${script.path.toLowerCase().endsWith('.py') ? ' · Python' : ''}
                                 </span>
                                 <div style="display:flex; align-items:center; gap:4px; margin-left:6px;">
                                     <button class="gc-btn-small" onclick="uiRemoveScript('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 6px; background:var(--editor-danger); border:1px solid var(--editor-danger-strong); color:var(--editor-text);">Unlink</button>
-                                    <button class="gc-btn-small" onclick="uiEditScript('${script.path.replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 8px;">Edit</button>
+                                    <button class="gc-btn-small" onclick="uiEditScript('${script.path.replace(/'/g, "\\'")}', '${String(script.assetId || '').replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 8px;">Edit</button>
                                 </div>
                             </div>
                         `).join('') : '<div style="color: var(--editor-border-strong); font-size: 11px; font-style: italic; padding:4px;">None</div>'}

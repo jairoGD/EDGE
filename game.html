@@ -122,12 +122,10 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine } = await import(`./engine/core/Engine.js?v=175&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=176&cv=${encodeURIComponent(cacheVersion)}`);
 
-        console.log("URL Params:", Array.from(params.entries()));
         const scenePath = params.get('scene');
         const projectRoot = params.get('project');
-        console.log("Project Root from URL:", projectRoot);
 
         if (!scenePath || !projectRoot) {
             document.getElementById('loading').textContent = 'Error: No scene specified!';
@@ -135,6 +133,14 @@
         }
 
         window.projectRoot = projectRoot;
+        getRuntimeConsoleBridge({
+            windowRef: window,
+            isEditorMode: false,
+            projectRoot
+        })?.activate();
+
+        console.log("URL Params:", Array.from(params.entries()));
+        console.log("Project Root from URL:", projectRoot);
 
         window.absolutizePath = function (path) {
             console.log("absolutizePath input:", path, "projectRoot:", window.projectRoot);

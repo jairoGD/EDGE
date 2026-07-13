@@ -119,15 +119,15 @@ export class TransformOpsService {
         const distance = delta.length();
 
         if (distance <= stopDistance) {
-            if (moveAsDynamic && target.body && this.engine && this.engine.EDGE && typeof this.engine.EDGE.setVelocity === 'function') {
-                this.engine.EDGE.setVelocity(target, 0, 0, 0, true);
+            if (moveAsDynamic && target.body && this.engine && this.engine.logic) {
+                this.engine.logic._objects.setVelocity(target, 0, 0, 0, true);
             }
             return true;
         }
 
         const direction = distance > 1e-10 ? delta.normalize() : new THREE.Vector3();
-        if (moveAsDynamic && target.body && this.engine && this.engine.EDGE && typeof this.engine.EDGE.setVelocity === 'function') {
-            this.engine.EDGE.setVelocity(
+        if (moveAsDynamic && target.body && this.engine && this.engine.logic) {
+            this.engine.logic._objects.setVelocity(
                 target,
                 direction.x * speed,
                 direction.y * speed,
@@ -144,4 +144,3 @@ export class TransformOpsService {
         return travel >= Math.max(0, distance - stopDistance);
     }
 }
-

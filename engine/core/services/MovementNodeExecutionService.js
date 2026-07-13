@@ -21,7 +21,7 @@ export class MovementNodeExecutionService {
             if (Math.abs(mvx) > 0.001 || Math.abs(mvz) > 0.001) {
                 target._rotationLockYRequested = true;
             }
-            if (this.engine && this.engine.EDGE) this.engine.EDGE.move(target, vx, vy, vz, !isLocal);
+            if (this.engine && this.engine.logic) this.engine.logic._objects.move(target, vx, vy, vz, !isLocal);
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -50,13 +50,13 @@ export class MovementNodeExecutionService {
 
             if (distance <= stopDistance) {
                 reached = true;
-                if (moveAsDynamic && target.body && this.engine && this.engine.EDGE) {
-                    this.engine.EDGE.setVelocity(target, 0, 0, 0, true);
+                if (moveAsDynamic && target.body && this.engine && this.engine.logic) {
+                    this.engine.logic._objects.setVelocity(target, 0, 0, 0, true);
                 }
             } else {
                 const direction = delta.normalize();
-                if (moveAsDynamic && target.body && this.engine && this.engine.EDGE) {
-                    this.engine.EDGE.setVelocity(
+                if (moveAsDynamic && target.body && this.engine && this.engine.logic) {
+                    this.engine.logic._objects.setVelocity(
                         target,
                         direction.x * speed,
                         direction.y * speed,
@@ -85,8 +85,8 @@ export class MovementNodeExecutionService {
         const rawDistance = hasDistanceInput ? runtime.resolveData(node, 'distance') : 0.1;
         const parsedDistance = parseFloat(rawDistance);
         const distance = Number.isFinite(parsedDistance) ? parsedDistance : 0.1;
-        const isGrounded = (target && this.engine && this.engine.EDGE)
-            ? this.engine.EDGE.isGrounded(target, distance)
+        const isGrounded = (target && this.engine && this.engine.logic)
+            ? this.engine.logic.isGrounded(target, distance)
             : false;
         const data = this._ensureNodeData(node);
         data.output = isGrounded;
@@ -100,7 +100,7 @@ export class MovementNodeExecutionService {
         const targetName = runtime.resolveData(node, 'targetName');
         const isLocal = runtime.resolveData(node, 'isLocal');
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
-        if (target && this.engine && this.engine.EDGE) this.engine.EDGE.setVelocity(target, vx, vy, vz, !isLocal);
+        if (target && this.engine && this.engine.logic) this.engine.logic._objects.setVelocity(target, vx, vy, vz, !isLocal);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
@@ -110,7 +110,7 @@ export class MovementNodeExecutionService {
         const force = runtime.resolveData(node, 'jumpForce');
         const maxJumps = runtime.resolveData(node, 'maxJumps');
         const target = runtime.resolveTargetFromInput(node, 'target', targetName, true);
-        if (target && this.engine && this.engine.EDGE) this.engine.EDGE.jump(target, force, maxJumps);
+        if (target && this.engine && this.engine.logic) this.engine.logic._objects.jump(target, force, maxJumps);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
@@ -122,7 +122,7 @@ export class MovementNodeExecutionService {
         const targetName = runtime.resolveData(node, 'targetName');
         const isLocal = runtime.resolveData(node, 'isLocal');
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
-        if (target && this.engine && this.engine.EDGE) this.engine.EDGE.setAngularVelocity(target, ax, ay, az, !isLocal);
+        if (target && this.engine && this.engine.logic) this.engine.logic._objects.setAngularVelocity(target, ax, ay, az, !isLocal);
         runtime.followExec('execOut');
         return { handled: true, stop: true };
     }
@@ -137,7 +137,7 @@ export class MovementNodeExecutionService {
         const isLocal = runtime.resolveData(node, 'isLocal');
         const targetName = runtime.resolveData(node, 'targetName');
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
-        if (target && this.engine && this.engine.EDGE) {
+        if (target && this.engine && this.engine.logic) {
             let impX = parseFloat(ix) || 0;
             let impY = parseFloat(iy) || 0;
             let impZ = parseFloat(iz) || 0;
@@ -148,7 +148,7 @@ export class MovementNodeExecutionService {
                 impY = v.y;
                 impZ = v.z;
             }
-            this.engine.EDGE.applyImpulse(target, impX, impY, impZ);
+            this.engine.logic._objects.applyImpulse(target, impX, impY, impZ);
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -164,7 +164,7 @@ export class MovementNodeExecutionService {
         const isLocal = runtime.resolveData(node, 'isLocal');
         const targetName = runtime.resolveData(node, 'targetName');
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
-        if (target && this.engine && this.engine.EDGE) {
+        if (target && this.engine && this.engine.logic) {
             let forceX = parseFloat(fx) || 0;
             let forceY = parseFloat(fy) || 0;
             let forceZ = parseFloat(fz) || 0;
@@ -175,7 +175,7 @@ export class MovementNodeExecutionService {
                 forceY = v.y;
                 forceZ = v.z;
             }
-            this.engine.EDGE.applyForce(target, forceX, forceY, forceZ);
+            this.engine.logic._objects.applyForce(target, forceX, forceY, forceZ);
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -190,7 +190,7 @@ export class MovementNodeExecutionService {
         const target = runtime.resolveTargetFromInput(node, 'targetName', targetName, true);
         if (target) {
             target._rotationLockYRequested = true;
-            if (this.engine && this.engine.EDGE) this.engine.EDGE.rotate(target, vx, vy, vz, !isLocal);
+            if (this.engine && this.engine.logic) this.engine.logic._objects.rotate(target, vx, vy, vz, !isLocal);
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };

@@ -42,7 +42,7 @@ export class AudioNodeExecutionService {
                 const stopPrevious = runtime.resolveData(node, 'stopPrevious');
                 const offset = runtime.resolveData(node, 'offset');
                 const origin = runtime.resolveTargetFromInput(node, 'origin', originInput, true);
-                const audioApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Audio : null;
+                const audioApi = this.engine && this.engine.logic ? this.engine.logic.Audio : null;
                 if (audioApi && typeof audioApi.play === 'function') {
                     audioApi.play(soundPath, origin, {
                         spatial: !!spatial,
@@ -63,7 +63,7 @@ export class AudioNodeExecutionService {
                         }
                     });
                 } else {
-                    this._emitUnavailableApi(runtime, node, 'EDGE.Audio.play');
+                    this._emitUnavailableApi(runtime, node, 'logic.Audio.play');
                 }
             } else {
                 this._emitMissingSoundPath(runtime, node);
@@ -81,14 +81,14 @@ export class AudioNodeExecutionService {
         const soundPath = soundPathRaw == null ? '' : String(soundPathRaw).trim();
         const originInput = runtime.resolveData(node, 'origin');
         const origin = runtime.resolveTargetFromInput(node, 'origin', originInput, false);
-        const audioApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Audio : null;
+        const audioApi = this.engine && this.engine.logic ? this.engine.logic.Audio : null;
         if (audioApi && typeof audioApi.stop === 'function') {
             const options = {};
             if (soundPath) options.path = soundPath;
             if (origin && origin.mesh) options.origin = origin;
             audioApi.stop(options);
         } else {
-            this._emitUnavailableApi(runtime, node, 'EDGE.Audio.stop');
+            this._emitUnavailableApi(runtime, node, 'logic.Audio.stop');
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };

@@ -2,27 +2,27 @@
 // Press UP to run one snapshot test and print results.
 
 function update() {
-    if (!this || !edge || !edge.Input) return;
-    if (!edge.Input.pressed('up')) return;
+    if (!this || !logic || !logic.Input) return;
+    if (!logic.Input.pressed('up')) return;
 
-    const byName = edge.getObject(this.name);
-    const allObjects = edge.getObjects();
-    const byTagPlayer = edge.getObjectByTag('player');
-    const allEnemies = edge.getObjectsByTag('enemy');
-    const axis = edge.getAxisVector(this, '+Z Axis');
-    const screen = edge.getScreenPosition(this);
-    const visible = edge.isOnScreen(this, {
+    const byName = logic.getObject(this.name);
+    const allObjects = logic.getObjects();
+    const byTagPlayer = logic.getObjectByTag('player');
+    const allEnemies = logic.getObjectsByTag('enemy');
+    const axis = logic.getAxisVector(this, '+Z Axis');
+    const screen = logic.getScreenPosition(this);
+    const visible = logic.isOnScreen(this, {
         checkType: 'Point/Axis',
         mode: 'X-ray'
     });
-    const ray = edge.raycast(this, {
+    const ray = logic.raycast(this, {
         direction: { x: 0, y: 0, z: 1 },
         distance: 6,
         shape: 'Line',
         xRay: true,
         showDebug: true
     });
-    const moving = edge.motionSensor(this, {
+    const moving = logic.motionSensor(this, {
         axis: 'All axis',
         threshold: 0.01
     });
@@ -40,4 +40,3 @@ function update() {
         moving: moving
     });
 }
-

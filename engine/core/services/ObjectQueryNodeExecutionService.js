@@ -217,7 +217,7 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-get-active-camera') {
             const data = this._ensureNodeData(node);
-            const cameraApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Camera : null;
+            const cameraApi = this.engine && this.engine.logic ? this.engine.logic.Camera : null;
             data.output = (cameraApi && typeof cameraApi.getActive === 'function')
                 ? cameraApi.getActive()
                 : null;
@@ -226,7 +226,7 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-get-delta-time') {
             const data = this._ensureNodeData(node);
-            const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+            const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
             data.output = (systemApi && typeof systemApi.getDeltaTime === 'function')
                 ? (Number(systemApi.getDeltaTime()) || 0)
                 : 0;
@@ -235,7 +235,7 @@ export class ObjectQueryNodeExecutionService {
 
         if (node.type === 'EDGE-get-time-scale') {
             const data = this._ensureNodeData(node);
-            const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+            const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
             data.output = (systemApi && typeof systemApi.getTimeScale === 'function')
                 ? (Number(systemApi.getTimeScale()) || 1.0)
                 : 1.0;

@@ -1,0 +1,917 @@
+import * as THREE from 'three';
+import { ObjectAPI } from './ObjectAPI.js?v=3';
+import { AudioAPI } from './AudioAPI.js?v=1';
+import { CameraAPI } from './CameraAPI.js?v=4';
+import { SystemAPI } from './SystemAPI.js?v=1';
+import { CharacterAPI } from './CharacterAPI.js?v=5';
+import { AnimationAPI } from './AnimationAPI.js?v=1';
+
+export class LogicAPI {
+    constructor(engine) {
+        this.engine = engine;
+        this.Input = engine.input;
+        this._objects = new ObjectAPI(engine);
+        this.Audio = new AudioAPI(engine);
+        this.Camera = new CameraAPI(engine);
+        this.System = new SystemAPI(engine);
+        this._character = new CharacterAPI(engine);
+        this._animation = new AnimationAPI(engine);
+
+        // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
+        this._tmpThreeVec = new THREE.Vector3();
+        this._tmpThreeQuat = new THREE.Quaternion();
+        this._tmpOffsetVec = new THREE.Vector3();
+    }
+
+    getCurrentAction(targetReference) {
+        return this._animation.getCurrentAction(targetReference);
+    }
+
+    getPosition(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || typeof mesh.getWorldPosition !== 'function') return { x: 0, y: 0, z: 0 };
+        mesh.getWorldPosition(this._tmpThreeVec);
+        return {
+            x: Number(this._tmpThreeVec.x) || 0,
+            y: Number(this._tmpThreeVec.y) || 0,
+            z: Number(this._tmpThreeVec.z) || 0
+        };
+    }
+
+    getRotation(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || !mesh.rotation) return { x: 0, y: 0, z: 0 };
+        return {
+            x: Number(mesh.rotation.x) || 0,
+            y: Number(mesh.rotation.y) || 0,
+            z: Number(mesh.rotation.z) || 0
+        };
+    }
+
+    getScale(obj) {
+        if (!obj) return { x: 0, y: 0, z: 0 };
+        const mesh = obj.mesh || obj;
+        if (!mesh || !mesh.scale) return { x: 0, y: 0, z: 0 };
+        return {
+            x: Number(mesh.scale.x) || 0,
+            y: Number(mesh.scale.y) || 0,
+            z: Number(mesh.scale.z) || 0
+        };
+    }
+
+    getMaterialColor(obj, slotIndex) {
+        if (!this.engine || typeof this.engine.getGameObjectMaterialSlotColor !== 'function') {
+            return { x: 0, y: 0, z: 0 };
+        }
+        return this.engine.getGameObjectMaterialSlotColor(obj, slotIndex);
+    }
+
+    playSound(soundPath, origin = null, options = {}) {
+        return this.Audio.play(soundPath, origin, options);
+    }
+
+    spawnPrefab(prefabPath, options = {}) {
+        return this._objects.spawnPrefab(prefabPath, options);
+    }
+
+    getValue(target, valueType = 'World Position') {
+        return this._objects.getValue(target, valueType);
+    }
+
+    getColor(target, slotIndex = 0) {
+        return this._objects.getColor(target, slotIndex);
+    }
+
+    getOwner() {
+        return this._objects.getOwner();
+    }
+
+    getObject(reference) {
+        return this._objects.getObject(reference);
+    }
+
+    getObjects() {
+        return this._objects.getObjects();
+    }
+
+    getObjectByTag(tag) {
+        return this._objects.getObjectByTag(tag);
+    }
+
+    getObjectsByTag(tag) {
+        return this._objects.getObjectsByTag(tag);
+    }
+
+    sendMessage(messageName, targetReference = undefined, content = undefined, options = {}) {
+        return this.System.sendMessage(messageName, targetReference, content, options);
+    }
+
+    receiveMessage(message, messageNameOrHandler = '', handler = null) {
+        return this.System.receiveMessage(message, messageNameOrHandler, handler);
+    }
+
+    runlogic(targetOrScope = 'global', logicName = '', options = {}) {
+        if (!this.engine?.logicRunner) return false;
+
+        const safeOptions = options && typeof options === 'object' ? options : {};
+        const isGlobalTarget = this._isRunLogicGlobalTarget(targetOrScope);
+        const safeLogicName = String(logicName || '').trim();
+
+        if (isGlobalTarget) {
+            if (!safeLogicName) {
+                return this._runCurrentGlobalLogic(safeOptions);
+            }
+
+            return this._runLogicAssetOnTarget(
+                this.engine.globalLogicHost || null,
+                safeLogicName,
+                safeOptions
+            );
+        }
+
+        const target = this._resolveRunLogicTarget(targetOrScope);
+        if (!target) return false;
+
+        if (safeLogicName) {
+            return this._runLogicAssetOnTarget(target, safeLogicName, safeOptions);
+        }
+
+        return this._runFirstLogicFromObject(target, safeOptions);
+    }
+
+    runLogic(targetOrScope = 'global', logicName = '', options = {}) {
+        return this.runlogic(targetOrScope, logicName, options);
+    }
+
+    getAxisVector(targetOrAxis, axisName = '+X Axis') {
+        return this._objects.getAxisVector(targetOrAxis, axisName);
+    }
+
+    raycast(targetOrOptions, options = {}) {
+        return this._objects.raycast(targetOrOptions, options);
+    }
+
+    motionSensor(targetOrOptions, options = {}) {
+        return this._objects.motionSensor(targetOrOptions, options);
+    }
+
+    getScreenPosition(targetReference) {
+        return this._objects.getScreenPosition(targetReference);
+    }
+
+    isOnScreen(targetOrOptions, options = {}) {
+        return this._objects.isOnScreen(targetOrOptions, options);
+    }
+
+    onScreen(targetOrOptions, options = {}) {
+        return this._objects.onScreen(targetOrOptions, options);
+    }
+
+    getBone(target, boneName) {
+        return this._objects.getBone(target, boneName);
+    }
+
+    isValid(target) {
+        return this._objects.isValid(target);
+    }
+
+    checkTag(target, tag) {
+        return this._objects.checkTag(target, tag);
+    }
+
+    getName(target) {
+        return this._objects.getName(target);
+    }
+
+    getVisibility(target) {
+        return this._objects.getVisibility(target);
+    }
+
+    getParent(target) {
+        return this._objects.getParent(target);
+    }
+
+    getChild(target) {
+        return this._objects.getChild(target);
+    }
+
+    getChildAt(target, index = 0) {
+        return this._objects.getChildAt(target, index);
+    }
+
+    getChildCount(target) {
+        return this._objects.getChildCount(target);
+    }
+
+    getChildList(target) {
+        return this._objects.getChildList(target);
+    }
+
+    getDistance(a, b, is2D = false) {
+        return this._objects.getDistance(a, b, is2D);
+    }
+
+    getAngleBy(reference, target, options = {}) {
+        return this._objects.getAngleBy(reference, target, options);
+    }
+
+    isGround(target, distance = 0.1) {
+        return this._character.isGround(target, distance);
+    }
+
+    thirdPersonCamera(camera, player, options = {}) {
+        return this._character.thirdPersonCamera(camera, player, options);
+    }
+
+    saveGame(fileName, slot = 0) {
+        if (!this.engine || typeof this.engine.saveGame !== 'function') return Promise.resolve(null);
+        return this.engine.saveGame(fileName, slot);
+    }
+
+    loadGame(fileName, slot = 0) {
+        if (!this.engine || typeof this.engine.loadGame !== 'function') return Promise.resolve(null);
+        return this.engine.loadGame(fileName, slot);
+    }
+
+    isGrounded(obj, distance = 0.1) {
+        return this._objects.isGrounded(obj, distance);
+    }
+
+    getWidget(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+    }
+
+    getWidgetParent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetParent(ref) : null;
+    }
+
+    getWidgetChildCount(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildCount(ref) : 0;
+    }
+
+    getWidgetChildByIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByIndex(ref, index) : null;
+    }
+
+    getWidgetChildByName(ref, name) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildByName(ref, name) : null;
+    }
+
+    getWidgetChildList(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetChildList(ref) : [];
+    }
+
+    getWidgetRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    getWidgetScreenRect(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScreenRect(ref) : { x: 0, y: 0, width: 0, height: 0 };
+    }
+
+    getWidgetChildRect(ref, childRefOrIndex = 0, relativeToRef = null, options = {}) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetChildRect(ref, childRefOrIndex, relativeToRef, options || {})
+            : null;
+    }
+
+    getWidgetChildRects(ref, relativeToRef = null, options = {}) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetChildRects(ref, relativeToRef, options || {})
+            : [];
+    }
+
+    getPanelChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getPanelChildRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getGridLayoutChildRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutChildRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getTabsPageRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getTabsPageRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    getDropdownOptionRect(ref, childRefOrIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getDropdownOptionRect(ref, childRefOrIndex, relativeToRef) : null;
+    }
+
+    guiScreenToLocalPoint(x = 0, y = 0) {
+        return this.engine.guiManager ? this.engine.guiManager.guiScreenToLocalPoint(x, y) : { x: Number(x) || 0, y: Number(y) || 0 };
+    }
+
+    guiLocalToScreenPoint(x = 0, y = 0) {
+        return this.engine.guiManager ? this.engine.guiManager.guiLocalToScreenPoint(x, y) : { x: Number(x) || 0, y: Number(y) || 0 };
+    }
+
+    scrollWidgetToChild(ref, childRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetToChild(ref, childRef, options || {}) : false;
+    }
+
+    scrollWidgetBy(ref, dx = 0, dy = 0, options) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollWidgetBy(ref, dx, dy, options || {}) : false;
+    }
+
+    getWidgetScroll(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetScroll(ref) : { x: 0, y: 0, maxX: 0, maxY: 0, percentX: 0, percentY: 0 };
+    }
+
+    setWidgetScroll(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetScroll(ref, options || {}) : false;
+    }
+
+    getVisibleChildRange(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getVisibleChildRange(ref) : { start: -1, end: -1, count: 0, visible: [] };
+    }
+
+    createWidget(options) {
+        return this.engine.guiManager ? this.engine.guiManager.createWidgetRuntime(options || {}) : null;
+    }
+
+    createWidgetFromTemplate(templateRef, options) {
+        return this.engine.guiManager ? this.engine.guiManager.instantiateWidgetTemplateRuntime(templateRef, options || {}) : null;
+    }
+
+    cloneWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.cloneWidgetRuntime(ref, options || {}) : null;
+    }
+
+    destroyWidget(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.destroyWidgetRuntime(ref) : false;
+    }
+
+    clearWidgetChildren(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetChildrenRuntime(ref, options || {}) : 0;
+    }
+
+    setWidgetParent(ref, parentRef) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetParentRuntime(ref, parentRef || null) : false;
+    }
+
+    getWidgetSiblingIndex(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetSiblingIndex(ref) : -1;
+    }
+
+    setWidgetSiblingIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetSiblingIndexRuntime(ref, index) : false;
+    }
+
+    setGridLayoutSettings(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setGridLayoutSettingsRuntime(ref, options || {}) : false;
+    }
+
+    setVirtualGridItemCount(ref, itemCount) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridItemCount(ref, itemCount) : false;
+    }
+
+    setVirtualGridStartIndex(ref, startIndex) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridStartIndex(ref, startIndex) : false;
+    }
+
+    setVirtualGridInteractive(ref, interactive) {
+        return this.engine.guiManager ? this.engine.guiManager.setVirtualGridInteractive(ref, interactive) : false;
+    }
+
+    scrollVirtualGrid(ref, delta = 1) {
+        return this.engine.guiManager ? this.engine.guiManager.scrollVirtualGrid(ref, delta) : false;
+    }
+
+    getVirtualGridVisibleRange(ref) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getVirtualGridVisibleRange(ref)
+            : { startIndex: 0, endIndex: 0, slotCount: 0, itemCount: 0, maxStartIndex: 0 };
+    }
+
+    getVirtualGridSlotRect(ref, slotIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridSlotRect(ref, slotIndex, relativeToRef) : null;
+    }
+
+    getVirtualGridItemRect(ref, virtualIndex = 0, relativeToRef = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getVirtualGridItemRect(ref, virtualIndex, relativeToRef) : null;
+    }
+
+    refreshWidgetLayout(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.refreshWidgetLayoutRuntime(ref) : false;
+    }
+
+    setWidgetData(ref, key, value) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetRuntimeData(ref, key, value) : false;
+    }
+
+    getWidgetData(ref, key, fallback = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetRuntimeData(ref, key, fallback) : fallback;
+    }
+
+    clearWidgetData(ref, key = '') {
+        return this.engine.guiManager ? this.engine.guiManager.clearWidgetRuntimeData(ref, key) : false;
+    }
+
+    bindWidgetField(ref, sourceKey, targetField) {
+        return this.engine.guiManager ? this.engine.guiManager.bindWidgetField(ref, sourceKey, targetField) : false;
+    }
+
+    applyDataToWidget(ref, data) {
+        return this.engine.guiManager ? this.engine.guiManager.applyDataToWidget(ref, data || {}) : false;
+    }
+
+    setWidgetStyleState(ref, state) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetStyleState(ref, state) : false;
+    }
+
+    setWidgetColor(ref, field, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetColor(ref, field, color) : false;
+    }
+
+    setWidgetOpacity(ref, opacity) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetValue(ref, 'Opacity', opacity) : false;
+    }
+
+    setSpriteWidgetTint(ref, color) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTint(ref, color) : false;
+    }
+
+    setWidgetClass(ref, className) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetClass(ref, className) : false;
+    }
+
+    animateWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.animateWidgetRuntime(ref, options || {}) : false;
+    }
+
+    setFocusedWidget(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusedWidget(ref, options || {}) : false;
+    }
+
+    getFocusedWidget() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusedWidget() : null;
+    }
+
+    clearGuiFocus() {
+        return this.engine.guiManager ? this.engine.guiManager.clearGuiFocus() : false;
+    }
+
+    setDefaultFocus(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.setDefaultFocus(ref) : false;
+    }
+
+    setFocusNavigation(ref, options) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusNavigation(ref, options || {}) : false;
+    }
+
+    setFocusScope(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.setFocusScope(ref) : false;
+    }
+
+    getFocusScope() {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusScope() : null;
+    }
+
+    isWidgetFocused(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetFocused(ref) : false;
+    }
+
+    getFocusNeighbor(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.getFocusNeighbor(direction, options || {}) : null;
+    }
+
+    moveGuiFocus(direction, options) {
+        return this.engine.guiManager ? this.engine.guiManager.moveGuiFocus(direction, options || {}) : null;
+    }
+
+    activateFocusedWidget(state = 'submit') {
+        return this.engine.guiManager ? this.engine.guiManager.activateFocusedWidget(state) : false;
+    }
+
+    setInputContext(name = 'default') {
+        return this.engine.guiManager ? this.engine.guiManager.setInputContext(name) : false;
+    }
+
+    getInputContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getInputContext() : 'default';
+    }
+
+    pushUiContext(name) {
+        return this.engine.guiManager ? this.engine.guiManager.pushUiContext(name) : false;
+    }
+
+    popUiContext(expectedName = '') {
+        return this.engine.guiManager ? this.engine.guiManager.popUiContext(expectedName) : '';
+    }
+
+    getActiveUiContext() {
+        return this.engine.guiManager ? this.engine.guiManager.getActiveUiContext() : '';
+    }
+
+    lockWidgetGroup(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.lockWidgetGroup(ref) : false;
+    }
+
+    setWidgetText(ref, text) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetText(ref, text) : false;
+    }
+
+    getWidgetText(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetText(ref) : '';
+    }
+
+    getWidgetValue(ref, valueType) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetValue(ref, valueType) : 0;
+    }
+
+    setWidgetValue(ref, valueType, value) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetValue(ref, valueType, value) : false;
+    }
+
+    setWidgetVisible(ref, visible) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetVisible(ref, visible) : false;
+    }
+
+    setWidgetEnabled(ref, enabled) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetEnabled(ref, enabled) : false;
+    }
+
+    setWidgetInteractive(ref, interactive) {
+        return this.engine.guiManager ? this.engine.guiManager.setWidgetInteractive(ref, interactive) : false;
+    }
+
+    getSwitchWidgetValue(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getSwitchWidgetValue(ref) : false;
+    }
+
+    setSwitchWidgetValue(ref, checked) {
+        return this.engine.guiManager ? this.engine.guiManager.setSwitchWidgetValue(ref, checked) : false;
+    }
+
+    getSliderWidgetPercent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getSliderWidgetPercent(ref) : 0;
+    }
+
+    setSliderWidgetPercent(ref, percent) {
+        return this.engine.guiManager ? this.engine.guiManager.setSliderWidgetPercent(ref, percent) : false;
+    }
+
+    getGridLayoutWidgetChildCount(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildCount(ref) : 0;
+    }
+
+    getGridLayoutWidgetChildByIndex(ref, index) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildByIndex(ref, index) : null;
+    }
+
+    getGridLayoutWidgetChildByName(ref, name) {
+        return this.engine.guiManager ? this.engine.guiManager.getGridLayoutWidgetChildByName(ref, name) : null;
+    }
+
+    setSpriteWidgetAnimation(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetActiveAnimation(ref, animationName) : false;
+    }
+
+    setSpriteWidgetTexture(ref, texturePath) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetTexture(ref, texturePath) : false;
+    }
+
+    setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFrameRange(ref, animationName, startFrame, endFrame) : false;
+    }
+
+    setSpriteWidgetAnimationFps(ref, animationName, fps) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationFps(ref, animationName, fps) : false;
+    }
+
+    setSpriteWidgetLoop(ref, animationName, loop) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationLoop(ref, animationName, loop) : false;
+    }
+
+    setSpriteWidgetFlip(ref, flipX, flipY) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetFlip(ref, flipX, flipY) : false;
+    }
+
+    getSpriteWidgetCurrentFrame(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.getSpriteWidgetCurrentFrame(ref, animationName) : 0;
+    }
+
+    setSpriteWidgetFrame(ref, frame, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetFrame(ref, frame, options) : false;
+    }
+
+    stopSpriteWidgetAnimation(ref, animationName) {
+        return this.engine.guiManager ? this.engine.guiManager.stopSpriteWidgetAnimation(ref, animationName) : false;
+    }
+
+    setSpriteWidgetPlayback(ref, isPlaying, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.setSpriteWidgetAnimationPlayback(ref, isPlaying, options) : false;
+    }
+
+    getProgressBarWidgetPercent(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getProgressBarWidgetPercent(ref) : 0;
+    }
+
+    setProgressBarWidgetPercent(ref, percent) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetPercent(ref, percent) : false;
+    }
+
+    getProgressBarWidgetFillEnd(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getProgressBarWidgetFillEnd(ref) : { x: 0, y: 0 };
+    }
+
+    setProgressBarWidgetMin(ref, minValue) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetMin(ref, minValue) : false;
+    }
+
+    setProgressBarWidgetMax(ref, maxValue) {
+        return this.engine.guiManager ? this.engine.guiManager.setProgressBarWidgetMax(ref, maxValue) : false;
+    }
+
+    setInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setInterface === 'function') {
+            return manager.setInterface(ref);
+        }
+        return false;
+    }
+
+    addInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.addInterface === 'function') {
+            return manager.addInterface(ref);
+        }
+        return false;
+    }
+
+    removeInterface(ref) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.removeInterface === 'function') {
+            return manager.removeInterface(ref);
+        }
+        return false;
+    }
+
+    setCursorVisible(visible) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursorVisible === 'function') {
+            return manager.setCursorVisible(!!visible);
+        }
+
+        const isVisible = !!visible;
+        const cursorStyle = isVisible ? '' : 'none';
+        const canvas = this.engine?.input?.canvas || this.engine?.renderer?.domElement || null;
+
+        if (canvas?.style) {
+            canvas.style.cursor = cursorStyle;
+        }
+
+        if (typeof document !== 'undefined' && document.body?.style) {
+            document.body.style.cursor = cursorStyle;
+        }
+
+        return true;
+    }
+
+    setCursor(texturePath) {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursor === 'function') {
+            return manager.setCursor(texturePath);
+        }
+        return false;
+    }
+
+    setMousePosition(x, y) {
+        const nx = Number(x);
+        const ny = Number(y);
+        const safeX = Number.isFinite(nx) ? nx : 0;
+        const safeY = Number.isFinite(ny) ? ny : 0;
+
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.setCursorPosition === 'function') {
+            return manager.setCursorPosition(safeX, safeY);
+        }
+
+        const input = this.engine?.input;
+        if (!input || !input.mouse) return false;
+
+        input.mouse.x = safeX;
+        input.mouse.y = safeY;
+        return true;
+    }
+
+    getMousePosition() {
+        const manager = this.engine?.guiManager;
+        if (manager && typeof manager.getCursorPosition === 'function') {
+            return manager.getCursorPosition();
+        }
+
+        const input = this.engine?.input;
+        if (!input || !input.mouse) return { x: 0, y: 0 };
+
+        return {
+            x: Number(input.mouse.x) || 0,
+            y: Number(input.mouse.y) || 0
+        };
+    }
+
+    _isRunLogicGlobalTarget(targetOrScope) {
+        if (targetOrScope === null || targetOrScope === undefined) return true;
+        if (typeof targetOrScope !== 'string') return false;
+
+        const scope = targetOrScope.trim().toLowerCase();
+        return scope === '' || scope === 'global';
+    }
+
+    _resolveRunLogicTarget(targetOrScope) {
+        if (!targetOrScope) return null;
+        if (typeof targetOrScope === 'string') return this.getObject(targetOrScope);
+        return targetOrScope;
+    }
+
+    _runCurrentGlobalLogic(options = {}) {
+        const runner = this.engine?.logicRunner;
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const globalHost = this.engine?.globalLogicHost || null;
+        const logicData = runtimeScript?.instance?._json || null;
+
+        if (!runner || !runtimeScript || !globalHost || !logicData) return false;
+
+        runner.execute(globalHost, logicData, 'start', {
+            ...(options.context && typeof options.context === 'object' ? options.context : {}),
+            script: runtimeScript,
+            invokedByApi: 'logic.runlogic'
+        });
+        return true;
+    }
+
+    _runLogicAssetOnTarget(target, logicName, options = {}) {
+        const runner = this.engine?.logicRunner;
+        if (!runner || !target || !logicName || typeof runner._runLogicAssetFromNode !== 'function') return false;
+
+        return !!runner._runLogicAssetFromNode({
+            nodeId: options.nodeId || 'api-runlogic',
+            logicPath: logicName,
+            target,
+            context: {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                invokedByApi: 'logic.runlogic'
+            }
+        });
+    }
+
+    _runFirstLogicFromObject(target, options = {}) {
+        const scripts = Array.isArray(target?.scripts) ? target.scripts : [];
+        const script = scripts.find((entry) => (
+            entry
+            && entry.enabled !== false
+            && String(entry.path || '').trim().toLowerCase().endsWith('.logic')
+        ));
+
+        if (!script) return false;
+
+        const logicData = script.instance?._json || null;
+        if (logicData) {
+            this.engine.logicRunner.execute(target, logicData, 'start', {
+                ...(options.context && typeof options.context === 'object' ? options.context : {}),
+                script,
+                invokedByApi: 'logic.runlogic'
+            });
+            return true;
+        }
+
+        return this._runLogicAssetOnTarget(target, script.path, options);
+    }
+
+    _normalizeLogicPath(value) {
+        return String(value == null ? '' : value).trim().replace(/\\/g, '/');
+    }
+
+    _buildLogicPathCandidates(value) {
+        const candidates = new Set();
+        const normalized = this._normalizeLogicPath(value).toLowerCase().replace(/\/+$/, '');
+        if (!normalized) return candidates;
+        candidates.add(normalized);
+        candidates.add(normalized.replace(/^\/+/, ''));
+        const parts = normalized.split('/').filter(Boolean);
+        if (parts.length > 0) {
+            const fileName = parts[parts.length - 1];
+            candidates.add(fileName);
+            if (fileName.endsWith('.logic')) candidates.add(fileName.slice(0, -6));
+        }
+        return candidates;
+    }
+
+    _logicPathMatches(leftPath, rightPath) {
+        const left = this._buildLogicPathCandidates(leftPath);
+        const right = this._buildLogicPathCandidates(rightPath);
+        if (!left.size || !right.size) return false;
+        for (const entry of left) {
+            if (right.has(entry)) return true;
+        }
+        return false;
+    }
+
+    _resolveLogicStateByNameOrId(states, targetState) {
+        const safeStates = Array.isArray(states) ? states : [];
+        const rawState = String(targetState == null ? '' : targetState).trim();
+        if (!rawState) return null;
+        const lowerState = rawState.toLowerCase();
+        return safeStates.find((state) => {
+            if (!state) return false;
+            const safeName = String(state.name == null ? '' : state.name).trim();
+            const safeId = String(state.id == null ? '' : state.id).trim();
+            return (safeName && safeName.toLowerCase() === lowerState)
+                || (safeId && safeId.toLowerCase() === lowerState);
+        }) || null;
+    }
+
+    _resolveLogicStateDisplayById(states, activeStateId) {
+        const safeStates = Array.isArray(states) ? states : [];
+        const safeId = String(activeStateId == null ? '' : activeStateId).trim();
+        if (!safeId) return '';
+        const state = safeStates.find((entry) => entry && String(entry.id || '').trim() === safeId) || null;
+        return state ? (String(state.name || '').trim() || safeId) : safeId;
+    }
+
+    _findLogicScript(targetObject, logicHint = '') {
+        if (!targetObject || !Array.isArray(targetObject.scripts)) return null;
+        const scripts = targetObject.scripts.filter((entry) => {
+            const path = String(entry && entry.path ? entry.path : '').trim().toLowerCase();
+            return !!path && path.endsWith('.logic');
+        });
+        if (scripts.length === 0) return null;
+
+        const safeHint = String(logicHint == null ? '' : logicHint).trim();
+        if (!safeHint) return scripts[0];
+
+        return scripts.find((entry) => this._logicPathMatches(entry.path, safeHint)) || scripts[0];
+    }
+
+    setLogicState(targetReference, stateName, logicPath = '') {
+        if (!this.engine?.logicRunner || !stateName) return false;
+        if (this._isRunLogicGlobalTarget(targetReference)) {
+            return this.setGlobalLogicState(stateName);
+        }
+
+        const target = this._resolveRunLogicTarget(targetReference);
+        const script = this._findLogicScript(target, logicPath);
+        const logicData = script && script.instance ? script.instance._json : null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const state = this._resolveLogicStateByNameOrId(states, stateName);
+        if (!target || !script || !logicData || !state) return false;
+
+        if (typeof this.engine.logicRunner._setRuntimeScriptActiveState === 'function') {
+            this.engine.logicRunner._setRuntimeScriptActiveState(script, state.id, {
+                objectName: target && target.name ? String(target.name) : '',
+                object: target
+            });
+        } else {
+            if (!script.state || typeof script.state !== 'object') script.state = {};
+            script.state.activeStateId = state.id;
+        }
+
+        this.engine.logicRunner.execute(target, logicData, 'start', { script });
+        return true;
+    }
+
+    getLogicState(targetReference, logicPath = '') {
+        const target = this._resolveRunLogicTarget(targetReference);
+        const script = this._findLogicScript(target, logicPath);
+        const logicData = script && script.instance ? script.instance._json : null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const activeStateId = script && script.state ? script.state.activeStateId : '';
+        return this._resolveLogicStateDisplayById(states, activeStateId);
+    }
+
+    setGlobalLogicState(stateName) {
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const logicData = runtimeScript?.instance?._json || null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const state = this._resolveLogicStateByNameOrId(states, stateName);
+        if (!this.engine?.logicRunner || !runtimeScript || !logicData || !state) return false;
+
+        if (typeof this.engine.logicRunner._setGlobalLogicActiveState === 'function') {
+            this.engine.logicRunner._setGlobalLogicActiveState(state.id);
+        } else {
+            if (!runtimeScript.state || typeof runtimeScript.state !== 'object') runtimeScript.state = {};
+            runtimeScript.state.activeStateId = state.id;
+        }
+
+        this.engine.logicRunner.execute(this.engine.globalLogicHost, logicData, 'start', { script: runtimeScript });
+        return true;
+    }
+
+    getGlobalLogicState() {
+        const runtimeScript = this.engine?.globalLogicRuntime || null;
+        const logicData = runtimeScript?.instance?._json || null;
+        const states = Array.isArray(logicData && logicData.states) ? logicData.states : [];
+        const activeStateId = runtimeScript && runtimeScript.state ? runtimeScript.state.activeStateId : '';
+        return this._resolveLogicStateDisplayById(states, activeStateId);
+    }
+}
+
+
+
+
+
+
+
+

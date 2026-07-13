@@ -525,14 +525,63 @@ export function createFileInspectorController(options = {}) {
 
     function renderScriptFileInspector(contentDiv, selectedFilePath, filename) {
         const normalizedPath = String(selectedFilePath || '').replace(/\\/g, '/');
+        const isPython = filename.toLowerCase().endsWith('.py');
+        const statusId = `python-script-status-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+        const compileButtonId = `${statusId}-compile`;
         contentDiv.innerHTML = `
             <div style="padding: 10px; color: var(--editor-text-soft); text-align: center; font-size: 12px;">
-                <div style="font-weight: bold; margin-bottom: 5px; color: #dcb67a;">Script File</div>
+                <div style="font-weight: bold; margin-bottom: 5px; color: #dcb67a;">${isPython ? 'Python Script Asset' : 'Script File'}</div>
                 <div style="font-size: 11px; margin-bottom: 10px; color: var(--editor-text-soft); border-bottom: 1px solid var(--editor-border); padding-bottom: 5px;">${filename}</div>
+                ${isPython ? `<div id="${statusId}" style="font-size:11px; text-align:left; background:var(--editor-bg-elevated); border:1px solid var(--editor-border); padding:8px; margin-bottom:10px; white-space:pre-wrap; word-break:break-word;">Loading compilation status...</div>` : ''}
                 <p>Editing is now handled in the <b>Script Editor</b> window.</p>
                 <button class="gc-btn-small" onclick="window.layoutMgr.openPanel('scripteditor'); window.uiScriptEditorLoad('${normalizedPath}')">Open Editor</button>
+                ${isPython ? `<button id="${compileButtonId}" class="gc-btn-small" style="margin-left:6px;">Recompile</button>` : ''}
             </div>
         `;
+
+        if (!isPython) return;
+
+        const statusElement = documentRef.getElementById(statusId);
+        const compileButton = documentRef.getElementById(compileButtonId);
+        const renderStatus = (status = {}) => {
+            if (!statusElement) return;
+            const state = String(status.status || 'not-compiled');
+            const lines = [
+                `Status: ${state}`,
+                status.id ? `Asset ID: ${status.id}` : '',
+                status.compiler ? `Compiler: ${status.compiler}` : '',
+                status.compiledAt ? `Compiled: ${status.compiledAt}` : '',
+                status.error ? `\n${status.error}` : ''
+            ].filter(Boolean);
+            statusElement.textContent = lines.join('\n');
+            statusElement.style.color = state === 'compiled'
+                ? 'var(--editor-success)'
+                : (state === 'error' ? 'var(--editor-danger)' : 'var(--editor-text-soft)');
+        };
+        const loadStatus = async () => {
+            try {
+                const response = await windowRef.fetch('/api/python/status?path=' + encodeURIComponent(selectedFilePath), { cache: 'no-store' });
+                renderStatus(await response.json());
+            } catch (error) {
+                renderStatus({ status: 'error', error: error.message });
+            }
+        };
+        if (compileButton) {
+            compileButton.onclick = async () => {
+                renderStatus({ status: 'compiling' });
+                try {
+                    const response = await windowRef.fetch('/api/python/compile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ path: selectedFilePath })
+                    });
+                    renderStatus(await response.json());
+                } catch (error) {
+                    renderStatus({ status: 'error', error: error.message });
+                }
+            };
+        }
+        loadStatus();
     }
 
     function renderModelFileInspector(contentDiv, selectedFilePath, filename) {
@@ -902,7 +951,7 @@ export function createFileInspectorController(options = {}) {
         if (!filename) return false;
         if (filename.endsWith('.mat')) return false;
 
-        if (filename.endsWith('.js')) {
+        if (filename.endsWith('.js') || filename.endsWith('.py')) {
             renderScriptFileInspector(contentDiv, selectedFilePath, filename);
             return true;
         }

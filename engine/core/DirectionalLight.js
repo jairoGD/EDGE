@@ -1,8 +1,10 @@
 
 import * as THREE from 'three';
+import { SceneObject } from './SceneObject.js?v=1';
 
-export class DirectionalLight {
+export class DirectionalLight extends SceneObject {
     constructor(name = 'Directional Light', uuid = null) {
+        super();
         this.name = name;
         this.uuid = uuid || THREE.MathUtils.generateUUID();
         this.type = 'DirectionalLight';
@@ -66,10 +68,11 @@ export class DirectionalLight {
     }
 
     // --- SCRIPTING ---
-    addScript(path) {
+    addScript(path, assetId = '') {
         if (this.scripts.find(s => s.path === path)) return;
         this.scripts.push({
             path: path,
+            assetId: assetId || '',
             enabled: true,
             instance: null,
             state: {},
@@ -187,7 +190,7 @@ export class DirectionalLight {
             shadowStaticCache: this.shadowStaticCache,
             shadowCasterCulling: this.shadowCasterCulling,
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
-            scripts: this.scripts.map(s => ({ path: s.path, enabled: s.enabled, state: s.state })),
+            scripts: this.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled, state: s.state })),
             vars: this.vars.map(v => ({
                 name: v.name,
                 type: v.type,
@@ -261,7 +264,7 @@ export class DirectionalLight {
         this.sunComponent.castShadow = this.useCSM ? false : this._castShadowEnabled;
         if (data.tags) this.tags = Array.isArray(data.tags) ? [...data.tags] : [];
         if (data.scripts) {
-            this.scripts = data.scripts.map(s => ({ path: s.path, enabled: s.enabled !== undefined ? s.enabled : true, instance: null, state: s.state || {}, _started: false }));
+            this.scripts = data.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled !== undefined ? s.enabled : true, instance: null, state: s.state || {}, _started: false }));
         }
         if (data.vars) {
             this.vars = data.vars.map(v => ({

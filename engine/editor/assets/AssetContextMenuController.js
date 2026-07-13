@@ -43,6 +43,24 @@ export function createAssetContextMenuController(options = {}) {
         }
     }
 
+    async function compilePythonScript(path) {
+        try {
+            const response = await windowRef.fetch('/api/python/compile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path })
+            });
+            const result = await response.json();
+            const ok = response.ok && result.status === 'compiled';
+            if (typeof windowRef.showToast === 'function') {
+                windowRef.showToast(ok ? 'Python script compiled.' : (result.error || 'Python compilation failed.'), ok ? 'success' : 'error');
+            }
+            if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
+        } catch (error) {
+            if (typeof windowRef.showToast === 'function') windowRef.showToast(error.message, 'error');
+        }
+    }
+
     function openDatabaseEditor(path) {
         if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
             windowRef.layoutMgr.openPanel('databaseeditor', {
@@ -102,9 +120,12 @@ export function createAssetContextMenuController(options = {}) {
         if (!isMultiSelection && safeName.endsWith('.prefab')) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit Prefab', action: () => windowRef.uiEditPrefab && windowRef.uiEditPrefab(normalizedPath) });
-        } else if (!isMultiSelection && safeName.endsWith('.js')) {
+        } else if (!isMultiSelection && (safeName.endsWith('.js') || safeName.endsWith('.py'))) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit', action: () => openScriptEditor(normalizedPath) });
+            if (safeName.endsWith('.py')) {
+                menuItems.push({ label: 'Recompile Python', action: () => compilePythonScript(normalizedPath) });
+            }
         } else if (!isMultiSelection && safeName.endsWith('.db')) {
             menuItems.push({ separator: true });
             menuItems.push({ label: 'Edit Data Base', action: () => openDatabaseEditor(normalizedPath) });

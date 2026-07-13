@@ -169,12 +169,12 @@ export class ObjectStateNodeExecutionService {
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const visible = !!runtime.resolveData(node, 'visible');
             const includeChildren = !!runtime.resolveData(node, 'includeChildren');
-            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
             if (target) {
                 if (objectApi && typeof objectApi.setVisibility === 'function') {
                     objectApi.setVisibility(target, !visible, { includeChildren });
                 } else {
-                    this._emitUnavailableApi(runtime, node, 'EDGE.Object.setVisibility');
+                    this._emitUnavailableApi(runtime, node, 'object.setVisibility');
                 }
             }
             runtime.followExec('execOut');
@@ -186,12 +186,12 @@ export class ObjectStateNodeExecutionService {
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const active = !!runtime.resolveData(node, 'active');
             const includeChildren = !!runtime.resolveData(node, 'includeChildren');
-            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
 
             if (target && objectApi && typeof objectApi.setEnabled === 'function') {
                 objectApi.setEnabled(target, active, { includeChildren });
             } else if (target) {
-                this._emitUnavailableApi(runtime, node, 'EDGE.Object.setEnabled');
+                this._emitUnavailableApi(runtime, node, 'object.setActive');
             } else {
                 runtime.emitLogicDiagnostic('warn', 'logic.setActive.invalidTarget', {}, {
                     nodeLabel: runtime.describeNode(node)
@@ -206,12 +206,12 @@ export class ObjectStateNodeExecutionService {
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const includeChildren = !!runtime.resolveData(node, 'includeChildren');
-            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
 
             if (target && objectApi && typeof objectApi.destroy === 'function') {
                 objectApi.destroy(target, { includeChildren });
             } else if (target) {
-                this._emitUnavailableApi(runtime, node, 'EDGE.Object.destroy');
+                this._emitUnavailableApi(runtime, node, 'object.destroy');
             } else {
                 runtime.emitLogicDiagnostic('warn', 'logic.destroy.invalidTarget', {}, {
                     nodeLabel: runtime.describeNode(node)
@@ -249,8 +249,8 @@ export class ObjectStateNodeExecutionService {
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
             const data = this._ensureNodeData(node);
-            data.color = this.engine && this.engine.EDGE
-                ? this.engine.EDGE.getMaterialColor(target, slotIndex)
+            data.color = this.engine && this.engine.logic
+                ? this.engine.logic.getMaterialColor(target, slotIndex)
                 : { x: 0, y: 0, z: 0 };
             return { handled: true, stop: true };
         }
@@ -298,8 +298,8 @@ export class ObjectStateNodeExecutionService {
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const slotIndex = Math.max(0, Math.floor(Number(runtime.resolveData(node, 'slotIndex')) || 0));
             const materialPath = runtime.resolveData(node, 'materialPath');
-            if (target && this.engine && this.engine.EDGE) {
-                const operation = this.engine.EDGE.setMaterialSlot(target, slotIndex, materialPath);
+            if (target && this.engine && this.engine.logic) {
+                const operation = this.engine.logic._objects.setMaterialSlot(target, slotIndex, materialPath);
                 if (operation && typeof operation.catch === 'function') {
                     operation.catch((error) => console.error('[EDGE] SET MATERIAL node failed:', error));
                 }
@@ -319,8 +319,8 @@ export class ObjectStateNodeExecutionService {
                 y: Number(runtime.resolveData(node, 'color', 'y')) || 0,
                 z: Number(runtime.resolveData(node, 'color', 'z')) || 0
             };
-            if (target && this.engine && this.engine.EDGE) {
-                this.engine.EDGE.setMaterialColor(target, slotIndex, color, influence);
+            if (target && this.engine && this.engine.logic) {
+                this.engine.logic._objects.setMaterialColor(target, slotIndex, color, influence);
             }
             runtime.followExec('execOut');
             return { handled: true, stop: true };
@@ -384,7 +384,7 @@ export class ObjectStateNodeExecutionService {
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const parent = runtime.resolveTargetFromInput(node, 'parent', parentInput, false);
             const keepWorld = !!runtime.resolveData(node, 'keepWorld');
-            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
 
             if (!target) {
                 runtime.followExec('execOut');
@@ -407,7 +407,7 @@ export class ObjectStateNodeExecutionService {
                     });
                 }
             } else {
-                this._emitUnavailableApi(runtime, node, 'EDGE.Object.setParent');
+                this._emitUnavailableApi(runtime, node, 'object.setParent');
             }
 
             runtime.followExec('execOut');
@@ -418,7 +418,7 @@ export class ObjectStateNodeExecutionService {
             const targetInput = runtime.resolveData(node, 'target');
             const target = runtime.resolveTargetFromInput(node, 'target', targetInput, true);
             const keepWorld = !!runtime.resolveData(node, 'keepWorld');
-            const objectApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Object : null;
+            const objectApi = this.engine && this.engine.logic ? this.engine.logic._objects : null;
 
             if (!target) {
                 runtime.followExec('execOut');
@@ -428,7 +428,7 @@ export class ObjectStateNodeExecutionService {
             if (objectApi && typeof objectApi.clearParent === 'function') {
                 objectApi.clearParent(target, { keepWorldTransform: keepWorld });
             } else {
-                this._emitUnavailableApi(runtime, node, 'EDGE.Object.clearParent');
+                this._emitUnavailableApi(runtime, node, 'object.clearParent');
             }
 
             runtime.followExec('execOut');

@@ -1,23 +1,23 @@
 # Animation API Reference
 
-This page covers runtime 3D action control through `EDGE` for GameObjects with animation clips/actions.
+This page covers runtime 3D action control through `logic` for GameObjects with animation clips/actions.
 
 ## Quick Start
 
 ```js
 function start() {
-  const enemy = EDGE.getObject('Enemy');
+  const enemy = logic.getObject('Enemy');
   if (!enemy) return;
 
-  EDGE.playAction(enemy, 'enemy_idle', 1.0, true);
+  enemy.playAction('enemy_idle', 1.0, true);
 }
 
 function update() {
-  const enemy = EDGE.getObject('Enemy');
+  const enemy = logic.getObject('Enemy');
   if (!enemy) return;
 
-  if (EDGE.getDistance(gameObject, enemy) < 3) {
-    EDGE.playAction(enemy, 'enemy_attack', 1.2, false, 0.08, 0.12, 1.0, 'Replace', 'Responsive');
+  if (logic.getDistance(gameObject, enemy) < 3) {
+    enemy.playAction('enemy_attack', 1.2, false, 0.08, 0.12, 1.0, 'Replace', 'Responsive');
   }
 }
 ```
@@ -25,7 +25,7 @@ function update() {
 ## Before You Use It
 
 - Actions are loaded by name from your project `actions` folder.
-- `EDGE.playAction(...)` expects a direct GameObject instance (not just a string name).
+- `object.playAction(...)` is called directly on a GameObject instance.
 - Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` accept object references (name, UUID, or object instance).
 
 ## How Blending Works in Practice
@@ -53,7 +53,7 @@ Common pattern:
 
 ## Interrupt Mode (Script API Only)
 
-`EDGE.playAction(..., mode, interruptMode)` supports:
+`object.playAction(..., mode, interruptMode)` supports:
 
 - `Smooth`
 - `Responsive`
@@ -67,7 +67,7 @@ Meaning:
 
 ## 1. Play Actions
 
-### `EDGE.playAction(obj, actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth')`
+### `object.playAction(actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth')`
 
 Starts (or re-requests) an action on a target object.
 
@@ -92,16 +92,16 @@ Return:
 Example (layered attack over run):
 
 ```js
-const player = EDGE.getObject('Player');
+const player = logic.getObject('Player');
 if (!player) return;
 
-EDGE.playAction(player, 'player_run', 1.0, true, 0.12, 0.12, 1.0, 'Replace', 'Smooth');
-EDGE.playAction(player, 'player_attack', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
+player.playAction('player_run', 1.0, true, 0.12, 0.12, 1.0, 'Replace', 'Smooth');
+player.playAction('player_attack', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
 ```
 
 ## 2. Query Current Action
 
-### `EDGE.getCurrentAction(targetReference)`
+### `logic.getCurrentAction(targetReference)`
 
 Returns current active action name as string.
 
@@ -109,7 +109,7 @@ Returns empty string when no action is active.
 
 ## 3. Stop Actions
 
-### `EDGE.stopAction(targetReference, actionName = '', fadeTime = 0)`
+### `object.stopAction(actionName = '', fadeTime = 0)`
 
 Stops one action or all actions on target.
 
@@ -126,7 +126,7 @@ Return:
 
 ## 4. Change Speed
 
-### `EDGE.setActionSpeed(targetReference, actionName = '', speed = 1.0)`
+### `object.setActionSpeed(actionName = '', speed = 1.0)`
 
 Changes playback speed for one action or current active action.
 
@@ -139,7 +139,7 @@ Return: `true` on success, otherwise `false`.
 
 ## 5. Change Loop Mode
 
-### `EDGE.setActionLoop(targetReference, actionName = '', loop = true)`
+### `object.setActionLoop(actionName = '', loop = true)`
 
 Sets loop mode for one action or current active action.
 
@@ -152,7 +152,7 @@ Return: `true` on success, otherwise `false`.
 
 ## 6. Pause / Resume Playback
 
-### `EDGE.setActionPlayback(targetReference, actionName = '', isPlaying = true)`
+### `object.setActionPlayback(actionName = '', isPlaying = true)`
 
 Pauses or resumes one action (or active action when name is empty).
 
@@ -163,15 +163,15 @@ Accepted values:
 
 Return: `true` on success, otherwise `false`.
 
-## 7. Using `EDGE.Animation.*` Namespace
+## 7. Using `logic.Animation.*` Namespace
 
-These methods are also available under `EDGE.Animation`:
+These methods are also available under `logic.Animation`:
 
-- `EDGE.Animation.getCurrentAction(...)`
-- `EDGE.Animation.stopAction(...)`
-- `EDGE.Animation.setActionSpeed(...)`
-- `EDGE.Animation.setActionLoop(...)`
-- `EDGE.Animation.setActionPlayback(...)`
+- `logic.Animation.getCurrentAction(...)`
+- `logic.Animation.stopAction(...)`
+- `logic.Animation.setActionSpeed(...)`
+- `logic.Animation.setActionLoop(...)`
+- `logic.Animation.setActionPlayback(...)`
 
 Both styles are valid. Use one style consistently in your scripts.
 
@@ -180,47 +180,47 @@ Both styles are valid. Use one style consistently in your scripts.
 ### Idle -> Run switching
 
 ```js
-const player = EDGE.getObject('Player');
+const player = logic.getObject('Player');
 if (!player) return;
 
-const moving = EDGE.motionSensor(player, { threshold: 0.1 });
+const moving = logic.motionSensor(player, { threshold: 0.1 });
 if (moving) {
-  EDGE.playAction(player, 'player_run', 1.0, true, 0.1, 0.12, 1.0, 'Replace', 'Responsive');
+  player.playAction('player_run', 1.0, true, 0.1, 0.12, 1.0, 'Replace', 'Responsive');
 } else {
-  EDGE.playAction(player, 'player_idle', 1.0, true, 0.15, 0.15);
+  player.playAction('player_idle', 1.0, true, 0.15, 0.15);
 }
 ```
 
 ### Hit reaction (one-shot)
 
 ```js
-const enemy = EDGE.getObject('Enemy');
+const enemy = logic.getObject('Enemy');
 if (!enemy) return;
 
-EDGE.playAction(enemy, 'enemy_hit', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
+enemy.playAction('enemy_hit', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
 ```
 
 ### Additive recoil layer
 
 ```js
-const player = EDGE.getObject('Player');
+const player = logic.getObject('Player');
 if (!player) return;
 
-EDGE.playAction(player, 'player_recoil', 1.0, false, 0.03, 0.08, 0.6, 'Additive', 'Instant');
+player.playAction('player_recoil', 1.0, false, 0.03, 0.08, 0.6, 'Additive', 'Instant');
 ```
 
 ### Temporary slow motion on one action
 
 ```js
-const boss = EDGE.getObject('Boss');
+const boss = logic.getObject('Boss');
 if (!boss) return;
 
-EDGE.setActionSpeed(boss, 'boss_attack', 0.5);
+boss.setActionSpeed('boss_attack', 0.5);
 ```
 
 ## 9. Common Mistakes
 
-- Passing string name directly to `EDGE.playAction` instead of object instance.
+- Calling `playAction` before resolving the object with `logic.getObject(...)`.
 - Calling control methods before the object/action is valid.
 - Mixing too many replace actions every frame without clear transition conditions.
 - Using `loop = false` for an action that should remain active (it will finish and clamp).

@@ -79,7 +79,9 @@ export class AssetPreloader {
             const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
             let normalized = String(rawPath == null ? '' : rawPath).trim().replace(/\\/g, '/');
             if (!normalized) return '';
-            if (!normalized.toLowerCase().endsWith(ext)) normalized += ext;
+            const lowerNormalized = normalized.toLowerCase();
+            const acceptsPythonScript = ext === '.js' && lowerNormalized.endsWith('.py');
+            if (!acceptsPythonScript && !lowerNormalized.endsWith(ext)) normalized += ext;
             if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
                 normalized = `${folder}/${normalized}`;
             }

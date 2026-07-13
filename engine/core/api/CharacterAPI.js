@@ -54,8 +54,8 @@ export class CharacterAPI {
 
     isGround(targetReference, distance = 0.1) {
         const target = this._resolveTarget(targetReference);
-        const api = this.engine && this.engine.EDGE;
-        if (!target || !api || typeof api.isGrounded !== 'function') return false;
+        const api = this.engine && this.engine.logic ? this.engine.logic._objects : null;
+        if (!target || !api) return false;
 
         const parsedDistance = Number(distance);
         const safeDistance = Number.isFinite(parsedDistance) ? parsedDistance : 0.1;
@@ -64,8 +64,8 @@ export class CharacterAPI {
 
     jump(targetReference, jumpForce = 5, maxJumps = 1) {
         const target = this._resolveTarget(targetReference);
-        const api = this.engine && this.engine.EDGE;
-        if (!target || !api || typeof api.jump !== 'function') return false;
+        const api = this.engine && this.engine.logic ? this.engine.logic._objects : null;
+        if (!target || !api) return false;
 
         const force = Number(jumpForce);
         const jumps = Number(maxJumps);

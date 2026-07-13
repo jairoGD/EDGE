@@ -636,8 +636,8 @@ export function createOutlinerController(options = {}) {
                     }
 
                     // CASE 3: SCRIPT FROM ASSET BROWSER (Create empty GO with this script)
-                    if (lowerData.endsWith('.js')) {
-                        const name = draggedData.split('/').pop().replace('.js', '');
+                    if (lowerData.endsWith('.js') || lowerData.endsWith('.py')) {
+                        const name = draggedData.split('/').pop().replace(/\.(js|py)$/i, '');
                         const cmd = new CreateObjectCommand(engine, name, 'GameObject');
                         windowRef.historyRef.execute(cmd);
                         const actor = engine.gameObjects.find(g => g.uuid === cmd.createdObjectUUID);
@@ -824,7 +824,7 @@ export function createOutlinerController(options = {}) {
                             return;
                         }
 
-                        if (lowerData.endsWith('.js')) {
+                        if (lowerData.endsWith('.js') || lowerData.endsWith('.py')) {
                             windowRef.uiAddScript(go.uuid, draggedData);
                             return;
                         }

@@ -22,7 +22,9 @@ const PACKAGED_RUNTIME_ITEMS = [
     'editor-main.js',
     'editor-orchestrator.js',
     'server.py',
+    'requirements-editor.txt',
     path.join('engine'),
+    path.join('Documentation', 'types'),
     path.join('Documentation', 'site', 'docs', '.vitepress', 'dist')
 ];
 

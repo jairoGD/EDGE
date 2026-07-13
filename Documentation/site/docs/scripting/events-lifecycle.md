@@ -83,19 +83,19 @@ function start() {
 
 function update() {
   if (Input.pressed('Jump')) {
-    EDGE.jump(gameObject, 6.5, 1);
+    gameObject.jump(6.5, 1);
   }
 }
 
 function onGUIClick(guiEvent) {
   if (!guiEvent || guiEvent.logicName !== 'btn_pause') return;
-  EDGE.addInterface('PauseMenu');
+  logic.addInterface('PauseMenu');
 }
 ```
 
 ## See Also
 
-- [Scripting: EDGE API Basics](/scripting/edge-api)
+- [Scripting: Logic API Basics](/scripting/logic-api)
 - [GUI API Reference](/scripting/api-gui)
 - [Flow and State Nodes](/nodes/flow)
 

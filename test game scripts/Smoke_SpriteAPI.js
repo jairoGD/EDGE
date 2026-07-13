@@ -44,7 +44,7 @@ function _findFirstSpriteAnimationTarget(owner) {
 }
 
 function start() {
-    if (!this || !edge) return;
+    if (!this || !logic) return;
 
     const found = _findFirstSpriteAnimationTarget(this);
     if (!found) {
@@ -62,53 +62,53 @@ function start() {
 }
 
 function update() {
-    if (!this || !edge || !edge.Input) return;
+    if (!this || !logic || !logic.Input) return;
     if (!materialName || !animationName) return;
-    const sprite = edge.Sprite || null;
-    const nodeApi = edge.engine && edge.engine.EDGE ? edge.engine.EDGE : null;
+    const sprite = logic.Sprite || null;
+    const nodeApi = logic.engine && logic.engine.logic ? logic.engine.logic : null;
 
-    if (edge.Input.pressed('up')) {
+    if (logic.Input.pressed('up')) {
         if (sprite && typeof sprite.play === 'function') {
             sprite.play(materialName, animationName, { owner: this });
-        } else if (typeof edge.set2DAnimation === 'function') {
-            edge.set2DAnimation(materialName, animationName, { owner: this });
+        } else if (typeof logic.set2DAnimation === 'function') {
+            logic.set2DAnimation(materialName, animationName, { owner: this });
         } else if (nodeApi && typeof nodeApi.set2DAnimation === 'function') {
             nodeApi.set2DAnimation(materialName, animationName, { owner: this });
         }
         console.log('[Smoke][Sprite] set2DAnimation', { material: materialName, animation: animationName });
     }
 
-    if (edge.Input.pressed('right')) {
+    if (logic.Input.pressed('right')) {
         fpsFast = !fpsFast;
         const fps = fpsFast ? 24 : 8;
         if (sprite && typeof sprite.setFps === 'function') {
             sprite.setFps(materialName, animationName, fps, { owner: this });
-        } else if (typeof edge.set2DFps === 'function') {
-            edge.set2DFps(materialName, animationName, fps, { owner: this });
+        } else if (typeof logic.set2DFps === 'function') {
+            logic.set2DFps(materialName, animationName, fps, { owner: this });
         } else if (nodeApi && typeof nodeApi.set2DFps === 'function') {
             nodeApi.set2DFps(materialName, animationName, fps, { owner: this });
         }
         console.log('[Smoke][Sprite] set2DFps', { fps: fps });
     }
 
-    if (edge.Input.pressed('left')) {
+    if (logic.Input.pressed('left')) {
         loopEnabled = !loopEnabled;
         if (sprite && typeof sprite.setLoop === 'function') {
             sprite.setLoop(materialName, animationName, loopEnabled, { owner: this });
-        } else if (typeof edge.set2DLoop === 'function') {
-            edge.set2DLoop(materialName, animationName, loopEnabled, { owner: this });
+        } else if (typeof logic.set2DLoop === 'function') {
+            logic.set2DLoop(materialName, animationName, loopEnabled, { owner: this });
         } else if (nodeApi && typeof nodeApi.set2DLoop === 'function') {
             nodeApi.set2DLoop(materialName, animationName, loopEnabled, { owner: this });
         }
         console.log('[Smoke][Sprite] set2DLoop', { loop: loopEnabled });
     }
 
-    if (edge.Input.pressed('down')) {
+    if (logic.Input.pressed('down')) {
         paused = !paused;
         if (sprite && typeof sprite.setPlayback === 'function') {
             sprite.setPlayback(materialName, animationName, !paused, { owner: this });
-        } else if (typeof edge.set2DAnimationPlayback === 'function') {
-            edge.set2DAnimationPlayback(materialName, animationName, paused ? 'Pause' : 'Resume', { owner: this });
+        } else if (typeof logic.set2DAnimationPlayback === 'function') {
+            logic.set2DAnimationPlayback(materialName, animationName, paused ? 'Pause' : 'Resume', { owner: this });
         } else if (nodeApi && typeof nodeApi.set2DAnimationPlayback === 'function') {
             nodeApi.set2DAnimationPlayback(materialName, animationName, paused ? 'Pause' : 'Resume', { owner: this });
         }

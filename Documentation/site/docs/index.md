@@ -33,7 +33,7 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Physics and Collision Nodes](/nodes/physics)
 - [Sensing and Conditions Nodes](/nodes/sensing-conditions)
 - [Audio, VFX, and Spawn Nodes](/nodes/audio-vfx)
-- [EDGE API Basics](/scripting/edge-api)
+- [Logic API Basics](/scripting/logic-api)
 - [Practical Recipes](/scripting/practical-recipes)
 - [Lifecycle and Events](/scripting/events-lifecycle)
 

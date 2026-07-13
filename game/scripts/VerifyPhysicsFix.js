@@ -3,12 +3,12 @@ function start() {
     console.log("Starting Physics Verification...");
 
     // 1. Setup Test Hierarchy
-const parent = EDGE.createObject("Parent", "box");
+const parent = logic.createObject("Parent", "box");
     parent.physicsType = 'DYNAMIC';
     parent.colliderType = 'CONVEX'; // Test case 2: aggregation
     parent.setPosition(0, 5, 0);
 
-const child = EDGE.createObject("Child", "box");
+const child = logic.createObject("Child", "box");
     child.physicsType = 'NONE'; // Should NOT be in parent's collider
     child.setPosition(2, 5, 0); // Offset to the side
     child.setParent(parent);
@@ -31,7 +31,7 @@ function update() {
         // but we can check if the physics offset is correctly calculated.
         // If the child was aggregated, the physics offset would be skewed towards the child.
 
-const parentGO = EDGE.find("Parent");
+const parentGO = logic.find("Parent");
         if (parentGO) {
             console.log("Parent Physics Offset:", parentGO.physicsOffset);
 

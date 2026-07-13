@@ -12,23 +12,24 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=119';
-import { Camera } from './Camera.js?v=106';
-import { DirectionalLight } from './DirectionalLight.js?v=105';
+import { GameObject } from './GameObject.js?v=120';
+import { Camera } from './Camera.js?v=107';
+import { DirectionalLight } from './DirectionalLight.js?v=106';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=104';
-import { SpotLight } from './SpotLight.js?v=105';
+import { PointLight } from './PointLight.js?v=105';
+import { SpotLight } from './SpotLight.js?v=106';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { EDGEAPI } from './api/EDGEAPI.js?v=18'; // EDGE API
+import { LogicAPI } from './api/LogicAPI.js?v=2';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=223';
+import { LogicRunner } from './LogicRunner.js?v=224';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=98';
+import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
@@ -61,6 +62,8 @@ import {
 } from '../shared/MaterialShaderGraph.js?v=35';
 
 const GIZMO_LAYER = 1;
+
+export { getRuntimeConsoleBridge };
 
 const DEFAULT_POST_PROCESS_CONFIG = createDefaultPostProcessConfig();
 const MATERIAL_SERIALIZED_RUNTIME_USERDATA_KEYS = [
@@ -245,6 +248,15 @@ export class Engine {
         this.isPlaying = false;
         this.gravity = -9.8; // User can change this in Scene settings
         this.projectRoot = window.projectRoot || null;
+        this.runtimeConsoleBridge = getRuntimeConsoleBridge({
+            windowRef: typeof window !== 'undefined' ? window : null,
+            engine: this,
+            isEditorMode: this.isEditorMode,
+            projectRoot: this.projectRoot
+        });
+        if (!this.isEditorMode && this.runtimeConsoleBridge) {
+            this.runtimeConsoleBridge.activate();
+        }
         this.currentScenePath = String(
             window.currentScenePath
             || (typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search).get('scene') : '')
@@ -282,17 +294,17 @@ export class Engine {
         // Modules
         this.time = new Time();
         this.input = new InputSystem(this.canvas); // Bind to canvas
-        this.EDGE = new EDGEAPI(this); // Full API (scripts + nodes)
-        this.edge = this.EDGE; // Alias for script ergonomics
-        this.nodeAPI = this.EDGE;
+        this.logic = new LogicAPI(this);
         this.guiManager = this.isEditorMode ? null : new GUIManager(this);
         if (this.guiManager && this.guiManager.applyInterfaceMipmapSetting) {
             this.guiManager.applyInterfaceMipmapSetting(this.useInterfaceMipmaps);
         }
 
         this.moduleCache = new Map(); // Script module cache
-        this.projectScriptCache = new Map(); // Cache for project .logic/.js assets
+        this.projectScriptCache = new Map(); // Cache for project .logic/.js/.py assets
         this.pendingProjectScriptLoads = new Map(); // Track in-progress project script loads
+        this.pythonAssetManifestCache = null;
+        this.pythonAssetManifestPath = '';
         this.runtimeGlobalScope = this._createRuntimeGlobalScope();
         this.logicGroupLibraryCache = null;
         this.logicGroupLibraryPath = null;
@@ -380,8 +392,7 @@ export class Engine {
 
 
         // API Registration
-        window.EDGE = this.EDGE;
-        window.edge = this.EDGE;
+        window.logic = this.logic;
         window.syncInputConfigs = () => this.syncInputConfigs();
 
         // Three.js Setup (Cache Buster: Camera Fix)
@@ -1143,6 +1154,7 @@ export class Engine {
 
 
     async start() {
+        if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.activate();
         if (!this.isPlaying) {
             this._cancelSpawnPrefabWarmupTask();
             this._resetRuntimeGlobalScopeForPlay();
@@ -1282,6 +1294,7 @@ export class Engine {
 
     startEditor() {
         this.isPlaying = false;
+        if (this.runtimeConsoleBridge) this.runtimeConsoleBridge.deactivate();
         this._syncEditorPointerLockState();
         this.loop.start();
     }
@@ -1514,6 +1527,9 @@ export class Engine {
         this.stopAllSounds();
         this._syncEditorPointerLockState();
         this.loop.stop();
+        if (this.isEditorMode && this.runtimeConsoleBridge) {
+            this.runtimeConsoleBridge.deactivate();
+        }
     }
 
     _createRuntimeGlobalScope() {
@@ -2361,7 +2377,7 @@ export class Engine {
                                     script._loading = false;
                                 });
                         } else {
-                            this.loadProjectScriptAsset(script.path)
+                            this.loadProjectScriptAsset(script.path, { assetId: script.assetId })
                                 .then((loadedAsset) => {
                                     if (!loadedAsset) return;
                                     this._applyLoadedProjectScript(go, script, loadedAsset);
@@ -2406,7 +2422,7 @@ export class Engine {
                                     script._loading = false;
                                 });
                         } else {
-                            this.loadProjectScriptAsset(script.path)
+                            this.loadProjectScriptAsset(script.path, { assetId: script.assetId })
                                 .then((loadedAsset) => {
                                     if (!loadedAsset) return;
                                     this._applyLoadedProjectScript(host, script, loadedAsset, {
@@ -8534,6 +8550,7 @@ export class Engine {
 
     addGameObject(go) {
         if (this.gameObjects.find(g => g.uuid === go.uuid)) return;
+        if (typeof go.bindEngine === 'function') go.bindEngine(this);
         go.__removedFromEngine = false;
         this.ensureUniqueGameObjectName(go);
         this.gameObjects.push(go);
@@ -9947,6 +9964,7 @@ export class Engine {
                     go = new GameObject(data.name, data.uuid);
                 }
                 go.fromJSON(data);
+                if (typeof go.bindEngine === 'function') go.bindEngine(this);
                 this.gameObjects.push(go);
                 restoredByUUID.set(go.uuid, go);
 
@@ -10012,6 +10030,7 @@ export class Engine {
                     scale: { x: 1, y: 1, z: 1 }
                 }
             });
+            if (typeof migratedLight.bindEngine === 'function') migratedLight.bindEngine(this);
             this.gameObjects.push(migratedLight);
             this.scene.add(migratedLight.mesh);
             this._markGameObjectLookupDirty();
@@ -15665,6 +15684,34 @@ export class Engine {
         };
     }
 
+    runCompiledPythonSource(gameObject, script, source, params = {}) {
+        try {
+            const factory = new Function(
+                'logic',
+                'gameObject',
+                'Input',
+                'Time',
+                'State',
+                'call',
+                'globalThis',
+                String(source || '')
+            );
+            const module = factory(
+                this.logic,
+                gameObject,
+                this.input,
+                this.time,
+                script.state || {},
+                params.call || (() => {}),
+                this._getRuntimeGlobalScope()
+            );
+            return module && typeof module === 'object' ? module : null;
+        } catch (error) {
+            console.error(`[EDGE Error] Compiled Python script error in ${script.path}:`, error);
+            return null;
+        }
+    }
+
     _createGlobalLogicHost() {
         return {
             name: '[Global Logic]',
@@ -16742,7 +16789,10 @@ export class Engine {
             return runtimeScript.instance ? runtimeScript : null;
         }
 
-        const loadedAsset = await this.loadProjectScriptAsset(normalizedPath, { forceReload });
+        const loadedAsset = await this.loadProjectScriptAsset(normalizedPath, {
+            forceReload,
+            assetId: runtimeScript.assetId
+        });
         if (!loadedAsset) {
             console.warn('[EDGE] Failed to load global logic asset:', configuredPath);
             return null;
@@ -16816,7 +16866,10 @@ export class Engine {
                 return;
             }
 
-            const loadedAsset = await this.loadProjectScriptAsset(normalizedPath, { forceReload });
+            const loadedAsset = await this.loadProjectScriptAsset(normalizedPath, {
+                forceReload,
+                assetId: runtimeScript.assetId
+            });
             if (!loadedAsset) {
                 console.warn('[EDGE] Failed to load global script asset:', runtimeScript.path);
                 return;
@@ -16905,6 +16958,13 @@ export class Engine {
             return script.instance;
         }
 
+        if (loadedAsset.kind === 'python') {
+            script.instance = this.runCompiledPythonSource(gameObject, script, loadedAsset.data, options);
+            if (loadedAsset.assetId) script.assetId = loadedAsset.assetId;
+            if (loadedAsset.sourcePath) script.path = loadedAsset.sourcePath;
+            return script.instance;
+        }
+
         script._callBridge = script._callBridge || this._createProjectScriptCall(gameObject, script);
         const module = this.runScriptSource(gameObject, script, loadedAsset.data, { call: script._callBridge });
         if (module) {
@@ -16922,7 +16982,7 @@ export class Engine {
 
     async preloadRuntimeScriptsBeforeLoop() {
         const runtimeRefs = [];
-        const projectScriptPaths = new Set();
+        const projectScriptPaths = new Map();
         const engineScriptLoads = [];
         const prefabVariablePaths = new Set();
         const widgetRuntimeEntries = this._syncWidgetLogicRuntimes();
@@ -16961,7 +17021,7 @@ export class Engine {
                     return;
                 }
 
-                projectScriptPaths.add(normalizedPath);
+                projectScriptPaths.set(normalizedPath, script.assetId || '');
             });
         });
 
@@ -16991,12 +17051,15 @@ export class Engine {
                     return;
                 }
 
-                projectScriptPaths.add(normalizedPath);
+                projectScriptPaths.set(normalizedPath, script.assetId || '');
             });
         }
 
         if (projectScriptPaths.size > 0) {
-            await Promise.all(Array.from(projectScriptPaths, (scriptPath) => this.loadProjectScriptAsset(scriptPath)));
+            await Promise.all(Array.from(
+                projectScriptPaths.entries(),
+                ([scriptPath, assetId]) => this.loadProjectScriptAsset(scriptPath, { assetId })
+            ));
         }
 
         if (engineScriptLoads.length > 0) {
@@ -17133,17 +17196,17 @@ export class Engine {
 
     _createScriptScopeHelpers(gameObject, script) {
         return {
-            sendMessage: (...args) => this.EDGE.System.sendMessage(...args),
-            receiveMessage: (...args) => this.EDGE.System.receiveMessage(...args),
+            sendMessage: (...args) => this.logic.System.sendMessage(...args),
+            receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
             DoOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
             doOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
             resetDoOnce: (key = 'default') => this._scriptResetDoOnce(script, key),
             wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options),
             resetWait: (key = 'default') => this._scriptResetWait(script, key),
-            setLogicState: (stateName, target = gameObject, logicPath = '') => this.EDGE.setLogicState(target, stateName, logicPath),
-            getLogicState: (target = gameObject, logicPath = '') => this.EDGE.getLogicState(target, logicPath),
-            setGlobalLogicState: (stateName) => this.EDGE.setGlobalLogicState(stateName),
-            getGlobalLogicState: () => this.EDGE.getGlobalLogicState()
+            setLogicState: (stateName, target = gameObject, logicPath = '') => this.logic.setLogicState(target, stateName, logicPath),
+            getLogicState: (target = gameObject, logicPath = '') => this.logic.getLogicState(target, logicPath),
+            setGlobalLogicState: (stateName) => this.logic.setGlobalLogicState(stateName),
+            getGlobalLogicState: () => this.logic.getGlobalLogicState()
         };
     }
 
@@ -17214,6 +17277,51 @@ export class Engine {
         return loadPromise;
     }
 
+    async _loadPythonAssetManifest(forceReload = false) {
+        const manifestPath = this.absolutizePath('.edge/python-assets.json');
+        if (!manifestPath) return { version: 1, assets: {} };
+
+        if (!forceReload
+            && this.pythonAssetManifestCache
+            && this.pythonAssetManifestPath === manifestPath) {
+            return this.pythonAssetManifestCache;
+        }
+
+        try {
+            const response = await fetch('/fs/read?path=' + encodeURIComponent(manifestPath));
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const manifest = await response.json();
+            this.pythonAssetManifestCache = manifest && typeof manifest === 'object'
+                ? manifest
+                : { version: 1, assets: {} };
+        } catch (error) {
+            console.error('[EDGE] Failed to load Python asset manifest:', error);
+            this.pythonAssetManifestCache = { version: 1, assets: {} };
+        }
+
+        this.pythonAssetManifestPath = manifestPath;
+        return this.pythonAssetManifestCache;
+    }
+
+    async _resolvePythonAssetDescriptor(scriptPath, assetId = '', forceReload = false) {
+        const manifest = await this._loadPythonAssetManifest(forceReload);
+        const assets = manifest && manifest.assets && typeof manifest.assets === 'object'
+            ? manifest.assets
+            : {};
+
+        if (assetId && assets[assetId]) return assets[assetId];
+
+        const normalizedPath = String(scriptPath || '').replace(/\\/g, '/');
+        const relativePath = String(this.relativizePath(normalizedPath) || normalizedPath)
+            .replace(/\\/g, '/')
+            .replace(/^\/+/, '');
+        const lowerRelativePath = relativePath.toLowerCase();
+        return Object.values(assets).find((entry) => (
+            entry
+            && String(entry.sourcePath || '').replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase() === lowerRelativePath
+        )) || null;
+    }
+
     async loadProjectScriptAsset(scriptPath, options = {}) {
         if (!scriptPath) return null;
         const forceReload = options && options.forceReload === true;
@@ -17223,6 +17331,7 @@ export class Engine {
         if (!absolutePath) return null;
 
         const isLogicAsset = this._isLogicScriptPath(normalizedPath);
+        const isPythonAsset = normalizedPath.toLowerCase().endsWith('.py');
         if (forceReload && this.projectScriptCache.has(absolutePath)) {
             this.projectScriptCache.delete(absolutePath);
         }
@@ -17236,8 +17345,25 @@ export class Engine {
 
         const loadPromise = (async () => {
             try {
-                const res = await fetch('/fs/read?path=' + encodeURIComponent(absolutePath));
-                if (!res.ok) throw new Error('Script not found at ' + absolutePath);
+                let readPath = absolutePath;
+                let pythonDescriptor = null;
+                if (isPythonAsset) {
+                    pythonDescriptor = await this._resolvePythonAssetDescriptor(
+                        normalizedPath,
+                        String(options && options.assetId || ''),
+                        forceReload
+                    );
+                    if (!pythonDescriptor) {
+                        throw new Error(`Python asset is not registered or compiled: ${normalizedPath}`);
+                    }
+                    if (pythonDescriptor.status !== 'compiled') {
+                        throw new Error(pythonDescriptor.error || `Python asset is not compiled: ${normalizedPath}`);
+                    }
+                    readPath = this.absolutizePath(pythonDescriptor.outputPath);
+                }
+
+                const res = await fetch('/fs/read?path=' + encodeURIComponent(readPath));
+                if (!res.ok) throw new Error('Script not found at ' + readPath);
 
                 if (isLogicAsset) {
                     const logicJson = JSON.parse(await res.text());
@@ -17250,9 +17376,17 @@ export class Engine {
                 }
 
                 const source = await res.text();
-                const asset = { kind: 'script', data: source };
+                const asset = isPythonAsset
+                    ? {
+                        kind: 'python',
+                        data: source,
+                        assetId: pythonDescriptor.id,
+                        sourcePath: pythonDescriptor.sourcePath,
+                        outputPath: pythonDescriptor.outputPath
+                    }
+                    : { kind: 'script', data: source };
                 this.projectScriptCache.set(absolutePath, asset);
-                await this.preloadModules(source);
+                if (!isPythonAsset) await this.preloadModules(source);
                 return asset;
             } catch (e) {
                 console.error('[EDGE] Failed to load project script asset ' + normalizedPath + ':', e);
@@ -17558,7 +17692,7 @@ export class Engine {
                 }
 
                 script._loading = true;
-                this.loadProjectScriptAsset(normalizedPath)
+                this.loadProjectScriptAsset(normalizedPath, { assetId: script.assetId })
                     .then((asset) => {
                         if (!asset || !go || go.__removedFromEngine) return;
                         this._applyLoadedProjectScript(go, script, asset);
@@ -17639,8 +17773,7 @@ export class Engine {
         // Initialize persistent scope if not exists
         if (!script._scope) {
             script._scope = {
-                EDGE: this.EDGE,
-                edge: this.EDGE,
+                logic: this.logic,
                 gameObject: gameObject,
                 Input: this.input,
                 Time: this.time,
@@ -17663,12 +17796,12 @@ export class Engine {
 
             // We use 'with(this)' so any UNQUALIFIED access (like 'gold') 
             // looks for 'this.gold' first.
-            const runner = new Function('EDGE', 'gameObject', 'call', 'with(this) { ' + transformed + ' }');
+            const runner = new Function('logic', 'gameObject', 'call', 'with(this) { ' + transformed + ' }');
 
             // PROXY: Make 'this' refer to gameObject but preserve script scope
             const scopeProxy = new Proxy(script._scope, {
                 get: (target, prop) => {
-                    // 1. Direct hit in scope (persistent vars, call, EDGE, etc.)
+                    // 1. Direct hit in scope (persistent vars, call, logic, etc.)
                     if (prop in target) return target[prop];
 
                     // 2. Delegate to gameObject
@@ -17697,7 +17830,7 @@ export class Engine {
             });
 
             // Execute with scopeProxy as 'this'
-            runner.call(scopeProxy, this.EDGE, gameObject, params.call);
+            runner.call(scopeProxy, this.logic, gameObject, params.call);
 
             // Capture start/update and other lifecycle hooks from the object scope
             return {

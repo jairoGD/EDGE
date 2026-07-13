@@ -1,8 +1,10 @@
 
 import * as THREE from 'three';
+import { SceneObject } from './SceneObject.js?v=1';
 
-export class GameObject {
+export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
+        super();
         this.name = name;
         this.uuid = uuid || THREE.MathUtils.generateUUID();
         this.type = 'GameObject';
@@ -128,10 +130,11 @@ export class GameObject {
     set scale(v) { if (v && v.isVector3) this.mesh.scale.copy(v); else if (v) this.mesh.scale.set(v.x || 1, v.y || 1, v.z || 1); }
 
     // --- SCRIPTING ---
-    addScript(path) {
+    addScript(path, assetId = '') {
         if (this.scripts.find(s => s.path === path)) return;
         this.scripts.push({
             path: path,
+            assetId: assetId || '',
             enabled: true,
             instance: null,
             state: {},
@@ -155,15 +158,24 @@ export class GameObject {
     }
 
     setPosition(x, y, z) {
+        if ((x === null || (x && typeof x === 'object')) && this._getObjectAPI()) {
+            return this._getObjectAPI().setPosition(this, x, y || {});
+        }
         this.mesh.position.set(x, y, z);
+        return true;
     }
 
     setRotation(x, y, z) {
+        if ((x === null || (x && typeof x === 'object')) && this._getObjectAPI()) {
+            return this._getObjectAPI().setRotation(this, x, y || {});
+        }
         this.mesh.rotation.set(x, y, z);
+        return true;
     }
 
     setScale(x, y, z) {
         this.mesh.scale.set(x, y, z);
+        return true;
     }
 
     // --- TAGS ---
@@ -186,8 +198,8 @@ export class GameObject {
     }
 
     _resolveAnimationFrameSerial() {
-        const edge = (typeof window !== 'undefined' && window.EDGE) ? window.EDGE : null;
-        const engine = edge && edge.engine ? edge.engine : null;
+        const logic = (typeof window !== 'undefined' && window.logic) ? window.logic : null;
+        const engine = logic && logic.engine ? logic.engine : null;
         const serial = Number(engine && engine._animationIntentFrame);
         if (Number.isFinite(serial) && serial > 0) return Math.floor(serial);
         this._manualActionFrameSerial = (Number(this._manualActionFrameSerial) || 0) + 1;
@@ -416,7 +428,7 @@ export class GameObject {
         return '';
     }
 
-    async playAction(name, loop = true, blendSpeed = 1.0, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace', interruptMode = 'Smooth') {
+    async playAction(name, speed = 1.0, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace', interruptMode = 'Smooth') {
         const resolvedName = String(name || '').trim();
         if (!resolvedName) return null;
 
@@ -433,7 +445,7 @@ export class GameObject {
         const frameSerial = this._ensureActionFrameContext();
         this._actionRequestCount += 1;
 
-        const speedValue = Number(blendSpeed);
+        const speedValue = Number(speed);
         const finalSpeed = Number.isFinite(speedValue) ? speedValue : 1.0;
         const finalBlendIn = Math.max(0, Number(blendIn) || 0);
         const finalBlendOut = Math.max(0, Number(blendOut) || 0);
@@ -470,7 +482,7 @@ export class GameObject {
             if (this._loadingActions.has(resolvedName)) return null;
             this._loadingActions.add(resolvedName);
 
-            const engine = window.EDGE ? window.EDGE.engine : null;
+            const engine = window.logic ? window.logic.engine : null;
             const engineRoot = engine && engine.projectRoot ? String(engine.projectRoot) : '';
             const windowRoot = (typeof window !== 'undefined' && window.projectRoot) ? String(window.projectRoot) : '';
             const projectRoot = (windowRoot || engineRoot).replace(/\\/g, '/').replace(/\/+$/, '');
@@ -1166,8 +1178,8 @@ export class GameObject {
             physicsPos.add(offset);
         }
 
-        const engine = (typeof window !== 'undefined' && window.EDGE && window.EDGE.engine)
-            ? window.EDGE.engine
+        const engine = (typeof window !== 'undefined' && window.logic && window.logic.engine)
+            ? window.logic.engine
             : null;
         const isPlaying = !!(engine && engine.isPlaying);
 
@@ -1273,7 +1285,7 @@ export class GameObject {
                 characterMaxSlopeAngleDeg: this.characterMaxSlopeAngleDeg,
                 characterSurfaceFrictionScale: this.characterSurfaceFrictionScale
             },
-            scripts: this.scripts.map(s => ({ path: s.path, enabled: s.enabled, state: s.state })),
+            scripts: this.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled, state: s.state })),
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
             vars: this.vars.map(v => ({
                 name: v.name,
@@ -1385,6 +1397,7 @@ export class GameObject {
         if (data.scripts) {
             this.scripts = data.scripts.map(s => ({
                 path: s.path,
+                assetId: s.assetId || '',
                 enabled: s.enabled !== undefined ? s.enabled : true,
                 instance: null,
                 state: s.state || {},

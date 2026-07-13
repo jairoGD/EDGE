@@ -6,8 +6,7 @@ This page explains what exists automatically inside script scope and how to use 
 
 When a script runs, these names are available:
 
-- `EDGE`
-- `edge` (alias of `EDGE`)
+- `logic`
 - `gameObject` (current script owner)
 - `Input`
 - `Time`
@@ -16,7 +15,7 @@ When a script runs, these names are available:
 
 ## What each one is for
 
-- `EDGE` / `edge`: engine gameplay API (objects, animation, audio, GUI, etc.).
+- `logic`: engine gameplay API (objects, animation, audio, GUI, etc.).
 - `gameObject`: current object running the script.
 - `Input`: mapped action/axis and raw input helpers.
 - `Time`: global time object (`deltaTime`, `elapsedTime`, `scale`).
@@ -131,7 +130,7 @@ function update() {
   const speed = 4.0;
   const horizontal = Input.axis('Horizontal');
   const vertical = Input.axis('Vertical');
-  EDGE.move(gameObject, horizontal * speed, 0, vertical * speed, false);
+  gameObject.move(horizontal * speed, 0, vertical * speed, false);
 }
 ```
 
@@ -140,7 +139,7 @@ function update() {
 ```js
 function update() {
   if (Input.pressed('Jump')) {
-    EDGE.Character.jump(gameObject, 6.5, 1);
+    logic.Character.jump(gameObject, 6.5, 1);
   }
 }
 ```
@@ -151,7 +150,7 @@ function update() {
 function update() {
   if (Input.pressed('Pause')) {
     const paused = Time.scale === 0;
-    EDGE.System.setTimeScale(paused ? 1 : 0);
+    logic.System.setTimeScale(paused ? 1 : 0);
   }
 }
 ```
@@ -182,4 +181,4 @@ Common event hooks:
 
 - [System API Reference](/scripting/api-system)
 - [Character API Reference](/scripting/api-character)
-- [EDGE API Basics](/scripting/edge-api)
+- [Logic API Basics](/scripting/logic-api)

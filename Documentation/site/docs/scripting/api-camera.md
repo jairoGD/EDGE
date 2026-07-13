@@ -1,19 +1,19 @@
 # Camera API Reference
 
-This page documents camera control available to runtime scripts in `EDGE`.
+This page documents camera control available to runtime scripts in `logic`.
 
 ## Quick Start
 
 ```js
 function start() {
   // Switch active camera to a camera GameObject by name
-  EDGE.Camera.setActive('Main Camera');
+  logic.Camera.setActive('Main Camera');
 }
 ```
 
 ## 1. Core Camera API
 
-## `EDGE.Camera.setActive(targetReference)`
+## `logic.Camera.setActive(targetReference)`
 
 Sets a camera GameObject as the active runtime camera.
 
@@ -35,13 +35,13 @@ Return:
 Example:
 
 ```js
-const ok = EDGE.Camera.setActive('Cinematic Camera');
+const ok = logic.Camera.setActive('Cinematic Camera');
 if (!ok) {
   console.warn('Could not activate camera');
 }
 ```
 
-## `EDGE.Camera.getActive()`
+## `logic.Camera.getActive()`
 
 Returns the currently active camera GameObject.
 
@@ -53,21 +53,21 @@ Return:
 Example:
 
 ```js
-const activeCam = EDGE.Camera.getActive();
+const activeCam = logic.Camera.getActive();
 if (activeCam) {
-  console.log('Active camera:', EDGE.getName(activeCam));
+  console.log('Active camera:', logic.getName(activeCam));
 }
 ```
 
 ## 2. Third-Person Camera Helper (Gameplay)
 
-In practice, third-person camera behavior is exposed by `Character API` and called from `EDGE` as:
+In practice, third-person camera behavior is exposed by `Character API` and called from `logic` as:
 
-- `EDGE.thirdPersonCamera(cameraReference, playerReference, options)`
+- `logic.thirdPersonCamera(cameraReference, playerReference, options)`
 
 This is the main gameplay camera rig helper currently available in scripts.
 
-## `EDGE.thirdPersonCamera(cameraReference, playerReference, options = {})`
+## `logic.thirdPersonCamera(cameraReference, playerReference, options = {})`
 
 Positions and orients a camera around a player using mouse/input axes and orbit distance rules.
 
@@ -95,7 +95,7 @@ Example:
 
 ```js
 function update() {
-  EDGE.thirdPersonCamera('Main Camera', 'Player', {
+  logic.thirdPersonCamera('Main Camera', 'Player', {
     sensX: 1.1,
     sensY: 0.9,
     yOffset: 1.6,
@@ -111,7 +111,7 @@ function update() {
 ## 3. Practical Tips
 
 - Keep only one script controlling camera position per frame to avoid jitter/conflicts.
-- Use `EDGE.Camera.setActive(...)` once on state enter/start, not every frame.
+- Use `logic.Camera.setActive(...)` once on state enter/start, not every frame.
 - For third-person collisions, ensure level collision objects share a consistent tag used by `colTag`.
 - Start with moderate `sensX/sensY` and tune with real gameplay movement speed.
 

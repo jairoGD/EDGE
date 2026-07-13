@@ -265,8 +265,8 @@ export class ControllerCameraNodeExecutionService {
             }
 
             camGo.mesh.position.copy(targetPos);
-            if (camGo.body && this.engine.EDGE) {
-                this.engine.EDGE.move(camGo, targetPos.x, targetPos.y, targetPos.z, true);
+            if (camGo.body && this.engine.logic) {
+                this.engine.logic._objects.move(camGo, targetPos.x, targetPos.y, targetPos.z, true);
             }
 
             const lookTarget = pPos.clone();

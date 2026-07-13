@@ -42,7 +42,7 @@ Documentation/
         physics.md
         prefabs.md
       scripting/
-        edge-api.md
+        logic-api.md
         events-lifecycle.md
       nodes/
         index.md

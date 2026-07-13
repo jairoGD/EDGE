@@ -53,6 +53,49 @@ test('Engine debug stats include GUI widget variables marked for debug', async (
     ]);
 });
 
+test('Engine exposes the official logic API to Python and JavaScript scripts', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const player = {
+        name: 'Player',
+        runtimeInvisible: false,
+        setVisibility(visible) {
+            this.runtimeInvisible = !visible;
+        }
+    };
+    let javascriptCallCount = 0;
+    const engine = Object.create(Engine.prototype);
+    engine.logic = {
+        getObject: (name) => (name === 'Player' ? player : null),
+        markJavaScriptCall() {
+            javascriptCallCount += 1;
+        }
+    };
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60 };
+    engine._getRuntimeGlobalScope = () => ({});
+
+    const pythonScript = { path: 'scripts/Player.py', state: {} };
+    const pythonModule = engine.runCompiledPythonSource(
+        player,
+        pythonScript,
+        '"use strict"; return { start() { gameObject.setVisibility(false); } };'
+    );
+    pythonModule.start();
+    assert.equal(player.runtimeInvisible, true);
+
+    engine._createScriptScopeHelpers = () => ({});
+    const javascriptScript = { path: 'scripts/Player.js', state: {} };
+    const javascriptModule = engine.runScriptSource(
+        player,
+        javascriptScript,
+        'function start() { logic.markJavaScriptCall(); }'
+    );
+    javascriptModule.start();
+    assert.equal(javascriptCallCount, 1);
+    assert.equal(Object.hasOwn(engine, 'EDGE'), false);
+    assert.equal(Object.hasOwn(engine, 'edge'), false);
+});
+
 test('Engine debug stats keep long collection values and wrap them', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);

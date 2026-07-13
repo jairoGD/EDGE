@@ -72,15 +72,6 @@
                     "data": {}
                 },
                 {
-                    "id": "node_32ckcjn2u",
-                    "type": "EDGE-receive-message",
-                    "x": -259.16150781786297,
-                    "y": 221.24602278860792,
-                    "data": {
-                        "messageName": "warning"
-                    }
-                },
-                {
                     "id": "node_6e847k9h7",
                     "type": "EDGE-set-widget-value",
                     "x": 300.99814359750195,
@@ -107,13 +98,6 @@
                     "sNode": "node_6e847k9h7",
                     "sPort": "execOut",
                     "tNode": "node_qdl66ymdp",
-                    "tPort": "execIn"
-                },
-                {
-                    "id": "link_6lmtfol52",
-                    "sNode": "node_32ckcjn2u",
-                    "sPort": "execOut",
-                    "tNode": "node_8ad0bw6hl",
                     "tPort": "execIn"
                 },
                 {
@@ -144,8 +128,8 @@
     "activeStateId": "state_1783415566674",
     "startupStateId": null,
     "transform": {
-        "x": -49.16569389419388,
-        "y": -136.04695263245537,
-        "zoom": 1.164738138213977
+        "x": 263.19102086175116,
+        "y": -26.69276677432373,
+        "zoom": 0.8585620812017328
     }
 }

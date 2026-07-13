@@ -39,7 +39,9 @@
       "editor-main.js",
       "editor-orchestrator.js",
       "server.py",
+      "requirements-editor.txt",
       "engine/**/*",
+      "Documentation/types/**/*",
       "Documentation/site/docs/.vitepress/dist/**/*"
     ],
     "win": {

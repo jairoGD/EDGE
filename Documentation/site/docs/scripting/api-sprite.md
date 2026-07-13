@@ -1,14 +1,14 @@
 # Sprite / 2D Animation API Reference
 
-This page covers 2D sprite-sheet animation control exposed by `EDGE` for material texture layers.
+This page covers 2D sprite-sheet animation control exposed by `logic` for material texture layers.
 
 ## Quick Start
 
 ```js
 function start() {
-  EDGE.set2DAnimation('M_PlayerSprite', 'idle');
-  EDGE.set2DFps('M_PlayerSprite', 'idle', 12);
-  EDGE.set2DLoop('M_PlayerSprite', 'idle', true);
+  logic.set2DAnimation('M_PlayerSprite', 'idle');
+  logic.set2DFps('M_PlayerSprite', 'idle', 12);
+  logic.set2DLoop('M_PlayerSprite', 'idle', true);
 }
 ```
 
@@ -16,8 +16,8 @@ function start() {
 
 All methods below exist in both styles:
 
-- Shortcut style: `EDGE.set2DAnimation(...)`
-- Namespace style: `EDGE.Sprite.set2DAnimation(...)`
+- Shortcut style: `logic.set2DAnimation(...)`
+- Namespace style: `logic.Sprite.set2DAnimation(...)`
 
 ## Targeting Rules (Important)
 
@@ -49,7 +49,7 @@ Practical rule:
 
 ## 1. Select Active Animation
 
-### `EDGE.set2DAnimation(materialName, animationName, options = {})`
+### `logic.set2DAnimation(materialName, animationName, options = {})`
 
 Selects and starts an animation on matching sprite layer(s).
 
@@ -60,7 +60,7 @@ Return:
 
 ## 2. Frame Range
 
-### `EDGE.set2DFrameRange(materialName, animationName, startFrame, endFrame, options = {})`
+### `logic.set2DFrameRange(materialName, animationName, startFrame, endFrame, options = {})`
 
 Sets start/end frame boundaries for an animation.
 
@@ -81,7 +81,7 @@ Notes:
 
 ## 3. FPS
 
-### `EDGE.set2DFps(materialName, animationName, fps, options = {})`
+### `logic.set2DFps(materialName, animationName, fps, options = {})`
 
 Sets animation FPS.
 
@@ -101,7 +101,7 @@ Notes:
 
 ## 4. Loop
 
-### `EDGE.set2DLoop(materialName, animationName, loop = true, options = {})`
+### `logic.set2DLoop(materialName, animationName, loop = true, options = {})`
 
 Enables/disables looping for an animation.
 
@@ -116,7 +116,7 @@ Return:
 
 ## 5. Flip
 
-### `EDGE.set2DFlip(materialName, flipX = false, flipY = false, options = {})`
+### `logic.set2DFlip(materialName, flipX = false, flipY = false, options = {})`
 
 Flips sprite rendering on X/Y.
 
@@ -132,7 +132,7 @@ Return:
 
 ## 6. Set Current Frame
 
-### `EDGE.set2DFrame(materialName, animationName, frame, options = {})`
+### `logic.set2DFrame(materialName, animationName, frame, options = {})`
 
 Forces current frame (and pauses playback state for direct frame control).
 
@@ -147,7 +147,7 @@ Return:
 
 ## 7. Playback State
 
-### `EDGE.stop2DAnimation(materialName, animationName, options = {})`
+### `logic.stop2DAnimation(materialName, animationName, options = {})`
 
 Stops animation playback and resets to start frame.
 
@@ -155,7 +155,7 @@ Return:
 
 - `true`/`false`
 
-### `EDGE.set2DAnimationPlayback(materialName, animationName, modeOrPlaying = 'Pause', options = {})`
+### `logic.set2DAnimationPlayback(materialName, animationName, modeOrPlaying = 'Pause', options = {})`
 
 Pauses/resumes playback.
 
@@ -168,7 +168,7 @@ Return:
 
 - `true`/`false`
 
-### `EDGE.get2DCurrentFrame(materialName, animationName, options = {})`
+### `logic.get2DCurrentFrame(materialName, animationName, options = {})`
 
 Reads current frame.
 
@@ -182,36 +182,36 @@ Return:
 ### Change player to run animation
 
 ```js
-EDGE.set2DAnimation('M_PlayerSprite', 'run', { owner: 'Player' });
-EDGE.set2DFps('M_PlayerSprite', 'run', 16, { owner: 'Player' });
+logic.set2DAnimation('M_PlayerSprite', 'run', { owner: 'Player' });
+logic.set2DFps('M_PlayerSprite', 'run', 16, { owner: 'Player' });
 ```
 
 ### Unsynchronized layer (independent per object)
 
 ```js
 // Material layer has Synchronized = OFF in inspector
-EDGE.set2DAnimation('M_EnemySprite', 'alert', { owner: 'Enemy_03' });
-EDGE.set2DAnimationPlayback('M_EnemySprite', 'alert', 'play', { owner: 'Enemy_03' });
+logic.set2DAnimation('M_EnemySprite', 'alert', { owner: 'Enemy_03' });
+logic.set2DAnimationPlayback('M_EnemySprite', 'alert', 'play', { owner: 'Enemy_03' });
 ```
 
 ### Freeze sprite on hit frame
 
 ```js
-EDGE.set2DFrame('M_EnemySprite', 'hit', 3, { owner: 'Enemy' });
-EDGE.set2DAnimationPlayback('M_EnemySprite', 'hit', false, { owner: 'Enemy' });
+logic.set2DFrame('M_EnemySprite', 'hit', 3, { owner: 'Enemy' });
+logic.set2DAnimationPlayback('M_EnemySprite', 'hit', false, { owner: 'Enemy' });
 ```
 
 ### Global material flip (mirror)
 
 ```js
-EDGE.set2DFlip('M_PlayerSprite', true, false);
+logic.set2DFlip('M_PlayerSprite', true, false);
 ```
 
 ### One-shot intro then stop
 
 ```js
-EDGE.set2DAnimation('M_LogoSprite', 'intro');
-EDGE.set2DLoop('M_LogoSprite', 'intro', false);
+logic.set2DAnimation('M_LogoSprite', 'intro');
+logic.set2DLoop('M_LogoSprite', 'intro', false);
 ```
 
 ## 9. Practical Tips

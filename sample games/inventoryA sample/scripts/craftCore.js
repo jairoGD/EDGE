@@ -165,7 +165,7 @@ function createCraftCore() {
     state.actionOpen = false;
     hideInterface();
     setMainState("GAMEPLAY");
-    EDGE.System.sendMessage(CONFIG.closeCraftSE); // Audio: craft window closed.
+    logic.System.sendMessage(CONFIG.closeCraftSE); // Audio: craft window closed.
     return true;
   }
 
@@ -274,7 +274,7 @@ function createCraftCore() {
     showInterface();
     refresh();
     setMainState("CRAFT");
-    EDGE.System.sendMessage(CONFIG.openCraftSE); // Audio: craft window opened.
+    logic.System.sendMessage(CONFIG.openCraftSE); // Audio: craft window opened.
     return true;
   }
 
@@ -287,8 +287,8 @@ function createCraftCore() {
 
     state.actionOpen = true;
     state.actionIndex = 0;
-    if (EDGE.addInterface) EDGE.addInterface(CONFIG.actionInterface);
-    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, true);
+    if (logic.addInterface) logic.addInterface(CONFIG.actionInterface);
+    if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, true);
     refresh();
     return true;
   }
@@ -296,8 +296,8 @@ function createCraftCore() {
   function closeActionMenu() {
     state.actionOpen = false;
     state.actionIndex = 0;
-    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, false);
-    if (EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
+    if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, false);
+    if (logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
     refresh();
   }
 
@@ -379,27 +379,27 @@ function createCraftCore() {
       return false;
     }
 
-    EDGE.System.sendMessage(CONFIG.craftItemSE, undefined, { item: cloneItem(item), amount: CONFIG.craftedAmount }); // Audio: item crafted successfully.
+    logic.System.sendMessage(CONFIG.craftItemSE, undefined, { item: cloneItem(item), amount: CONFIG.craftedAmount }); // Audio: item crafted successfully.
     return true;
   }
 
   function showInterface() {
-    if (EDGE.addInterface) EDGE.addInterface(CONFIG.interface);
-    if (EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
-    EDGE.setWidgetVisible(UI.root, true);
+    if (logic.addInterface) logic.addInterface(CONFIG.interface);
+    if (logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
+    logic.setWidgetVisible(UI.root, true);
     setCraftListInteractive(true);
-    EDGE.clearGuiFocus && EDGE.clearGuiFocus();
+    logic.clearGuiFocus && logic.clearGuiFocus();
   }
 
   function hideInterface() {
     setCraftListInteractive(true);
-    if (EDGE.setWidgetVisible) {
-      EDGE.setWidgetVisible(UI.actionRoot, false);
-      EDGE.setWidgetVisible(UI.root, false);
+    if (logic.setWidgetVisible) {
+      logic.setWidgetVisible(UI.actionRoot, false);
+      logic.setWidgetVisible(UI.root, false);
     }
-    if (EDGE.removeInterface) {
-      EDGE.removeInterface(CONFIG.actionInterface);
-      EDGE.removeInterface(CONFIG.interface);
+    if (logic.removeInterface) {
+      logic.removeInterface(CONFIG.actionInterface);
+      logic.removeInterface(CONFIG.interface);
     }
   }
 
@@ -408,7 +408,7 @@ function createCraftCore() {
     clampSelection(false);
     state.scrollIndex = clampScrollIndex(state.scrollIndex);
 
-    EDGE.setWidgetText(UI.title, "Craft");
+    logic.setWidgetText(UI.title, "Craft");
     setCraftListInteractive(!state.actionOpen);
     refreshVirtualGrid();
     refreshSlots();
@@ -419,17 +419,17 @@ function createCraftCore() {
   }
 
   function setCraftListInteractive(interactive) {
-    if (EDGE.setVirtualGridInteractive) {
-      EDGE.setVirtualGridInteractive(UI.listGrid, !!interactive);
+    if (logic.setVirtualGridInteractive) {
+      logic.setVirtualGridInteractive(UI.listGrid, !!interactive);
       return;
     }
-    if (EDGE.setWidgetInteractive) EDGE.setWidgetInteractive(UI.listGrid, !!interactive);
+    if (logic.setWidgetInteractive) logic.setWidgetInteractive(UI.listGrid, !!interactive);
   }
 
   function refreshVirtualGrid() {
-    if (!EDGE.setVirtualGridItemCount || !EDGE.setVirtualGridStartIndex) return;
-    EDGE.setVirtualGridItemCount(UI.listGrid, state.items.length);
-    EDGE.setVirtualGridStartIndex(UI.listGrid, state.scrollIndex);
+    if (!logic.setVirtualGridItemCount || !logic.setVirtualGridStartIndex) return;
+    logic.setVirtualGridItemCount(UI.listGrid, state.items.length);
+    logic.setVirtualGridStartIndex(UI.listGrid, state.scrollIndex);
   }
 
   function refreshSlots() {
@@ -439,14 +439,14 @@ function createCraftCore() {
       const selected = itemIndex === state.selectedIndex;
       const row = UI.slotPrefix + index;
 
-      EDGE.setWidgetVisible(row, true);
-      EDGE.setWidgetText(row, "");
-      EDGE.setWidgetColor(row, "backgroundColor", selected ? "rgba(115, 145, 205, 0.58)" : "rgba(60, 88, 145, 0.20)");
-      EDGE.setWidgetColor(row, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.28)");
-      EDGE.setWidgetVisible(UI.iconPrefix + index, !!item);
-      EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.iconPrefix + index, { texture: item ? item.icon : "" });
-      EDGE.setWidgetText(UI.namePrefix + index, item ? item.name : "");
-      EDGE.setWidgetText(UI.ownedPrefix + index, item ? formatOwnedAmount(item) : "");
+      logic.setWidgetVisible(row, true);
+      logic.setWidgetText(row, "");
+      logic.setWidgetColor(row, "backgroundColor", selected ? "rgba(115, 145, 205, 0.58)" : "rgba(60, 88, 145, 0.20)");
+      logic.setWidgetColor(row, "borderColor", selected ? "#f5dc8a" : "rgba(154, 177, 228, 0.28)");
+      logic.setWidgetVisible(UI.iconPrefix + index, !!item);
+      logic.applyDataToWidget && logic.applyDataToWidget(UI.iconPrefix + index, { texture: item ? item.icon : "" });
+      logic.setWidgetText(UI.namePrefix + index, item ? item.name : "");
+      logic.setWidgetText(UI.ownedPrefix + index, item ? formatOwnedAmount(item) : "");
     }
   }
 
@@ -457,11 +457,11 @@ function createCraftCore() {
       && state.selectedIndex >= 0 && state.selectedIndex < state.items.length
     );
 
-    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.slotCursor, visible);
-    if (!visible || !EDGE.applyDataToWidget) return;
+    if (logic.setWidgetVisible) logic.setWidgetVisible(UI.slotCursor, visible);
+    if (!visible || !logic.applyDataToWidget) return;
 
     const rect = getSelectedSlotRect(visibleIndex);
-    const parentRect = EDGE.getWidgetRect ? EDGE.getWidgetRect(UI.listPanel) : null;
+    const parentRect = logic.getWidgetRect ? logic.getWidgetRect(UI.listPanel) : null;
     if (!rect || !parentRect) return;
 
     const width = Math.max(1, Number(rect.width) || 1);
@@ -471,7 +471,7 @@ function createCraftCore() {
     const x = Number(rect.x) + width / 2 - parentWidth / 2;
     const y = Number(rect.y) + height / 2 - parentHeight / 2;
 
-    EDGE.applyDataToWidget(UI.slotCursor, {
+    logic.applyDataToWidget(UI.slotCursor, {
       x,
       y,
       width,
@@ -482,7 +482,7 @@ function createCraftCore() {
 
   function refreshDescription() {
     const item = getSelectedItem();
-    EDGE.setWidgetText(UI.description, item ? wrapText(item.description || "", 34) : "Select an item.");
+    logic.setWidgetText(UI.description, item ? wrapText(item.description || "", 34) : "Select an item.");
   }
 
   function refreshMaterials() {
@@ -493,29 +493,29 @@ function createCraftCore() {
       const have = material ? countInventoryItem(material.id) : 0;
       const hasEnough = material ? have >= material.amount : false;
 
-      EDGE.setWidgetVisible(UI.materialIconPrefix + index, !!material);
-      EDGE.setWidgetVisible(UI.materialNamePrefix + index, !!material);
-      EDGE.setWidgetVisible(UI.materialAmountPrefix + index, !!material);
-      EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.materialIconPrefix + index, { texture: definition ? definition.icon : "" });
-      EDGE.setWidgetText(UI.materialNamePrefix + index, definition ? definition.name : (material ? `Item ${material.id}` : ""));
-      EDGE.setWidgetText(UI.materialAmountPrefix + index, material ? `${have}/${material.amount}` : "");
-      EDGE.setWidgetColor(UI.materialAmountPrefix + index, "color", hasEnough ? "#f4f6fb" : "#ffb0a8");
+      logic.setWidgetVisible(UI.materialIconPrefix + index, !!material);
+      logic.setWidgetVisible(UI.materialNamePrefix + index, !!material);
+      logic.setWidgetVisible(UI.materialAmountPrefix + index, !!material);
+      logic.applyDataToWidget && logic.applyDataToWidget(UI.materialIconPrefix + index, { texture: definition ? definition.icon : "" });
+      logic.setWidgetText(UI.materialNamePrefix + index, definition ? definition.name : (material ? `Item ${material.id}` : ""));
+      logic.setWidgetText(UI.materialAmountPrefix + index, material ? `${have}/${material.amount}` : "");
+      logic.setWidgetColor(UI.materialAmountPrefix + index, "color", hasEnough ? "#f4f6fb" : "#ffb0a8");
     }
   }
 
   function refreshActionMenu() {
     const item = getSelectedItem();
     const visible = !!(state.actionOpen && item);
-    if (visible && EDGE.addInterface) EDGE.addInterface(CONFIG.actionInterface);
-    if (!visible && EDGE.removeInterface) EDGE.removeInterface(CONFIG.actionInterface);
-    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionRoot, visible);
+    if (visible && logic.addInterface) logic.addInterface(CONFIG.actionInterface);
+    if (!visible && logic.removeInterface) logic.removeInterface(CONFIG.actionInterface);
+    if (logic.setWidgetVisible) logic.setWidgetVisible(UI.actionRoot, visible);
     if (!visible) return;
 
-    EDGE.setWidgetText(UI.actionName, item.name || "");
-    EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.actionIcon, { texture: item.icon || "" });
-    EDGE.setWidgetVisible(UI.actionIcon, !!item.icon);
-    EDGE.setWidgetText(UI.actionConfirm, "Create");
-    EDGE.setWidgetText(UI.actionCancel, "Cancel");
+    logic.setWidgetText(UI.actionName, item.name || "");
+    logic.applyDataToWidget && logic.applyDataToWidget(UI.actionIcon, { texture: item.icon || "" });
+    logic.setWidgetVisible(UI.actionIcon, !!item.icon);
+    logic.setWidgetText(UI.actionConfirm, "Create");
+    logic.setWidgetText(UI.actionCancel, "Cancel");
     refreshVerticalOptionCursor(ACTION_MENU, state.actionIndex, true);
   }
 
@@ -524,17 +524,17 @@ function createCraftCore() {
     const safeIndex = wrapIndex(Math.floor(Number(selectedIndex) || 0), buttons.length);
     const cursorVisible = !!(visible && menu.cursor && buttons.length > 0);
 
-    EDGE.setWidgetVisible && EDGE.setWidgetVisible(menu.cursor, cursorVisible);
+    logic.setWidgetVisible && logic.setWidgetVisible(menu.cursor, cursorVisible);
     buttons.forEach((buttonName, index) => {
       const selected = cursorVisible && index === safeIndex;
-      EDGE.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
-      EDGE.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
-      EDGE.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
+      logic.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
+      logic.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
+      logic.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
     });
 
-    if (!cursorVisible || !EDGE.applyDataToWidget) return;
+    if (!cursorVisible || !logic.applyDataToWidget) return;
     const y = menu.y + safeIndex * (menu.height + menu.spacing);
-    EDGE.applyDataToWidget(menu.cursor, {
+    logic.applyDataToWidget(menu.cursor, {
       x: menu.x,
       y,
       width: menu.width,
@@ -724,8 +724,8 @@ function createCraftCore() {
   }
 
   function syncVirtualGridScroll() {
-    if (!EDGE.getVirtualGridVisibleRange) return;
-    const range = EDGE.getVirtualGridVisibleRange(UI.listGrid);
+    if (!logic.getVirtualGridVisibleRange) return;
+    const range = logic.getVirtualGridVisibleRange(UI.listGrid);
     const startIndex = Number(range && range.startIndex);
     if (!Number.isFinite(startIndex)) return;
 
@@ -748,16 +748,16 @@ function createCraftCore() {
   }
 
   function getSelectedSlotRect(visibleIndex) {
-    if (EDGE.getVirtualGridItemRect) {
-      const rect = EDGE.getVirtualGridItemRect(UI.listGrid, state.selectedIndex, UI.listPanel);
+    if (logic.getVirtualGridItemRect) {
+      const rect = logic.getVirtualGridItemRect(UI.listGrid, state.selectedIndex, UI.listPanel);
       if (isValidRect(rect)) return rect;
     }
-    if (EDGE.getVirtualGridSlotRect) {
-      const rect = EDGE.getVirtualGridSlotRect(UI.listGrid, visibleIndex, UI.listPanel);
+    if (logic.getVirtualGridSlotRect) {
+      const rect = logic.getVirtualGridSlotRect(UI.listGrid, visibleIndex, UI.listPanel);
       if (isValidRect(rect)) return rect;
     }
-    if (EDGE.getWidgetRect) {
-      const rect = EDGE.getWidgetRect(UI.slotPrefix + visibleIndex);
+    if (logic.getWidgetRect) {
+      const rect = logic.getWidgetRect(UI.slotPrefix + visibleIndex);
       if (isValidRect(rect)) return rect;
     }
     return null;
@@ -821,7 +821,7 @@ function createCraftCore() {
   }
 
   function getMouseClientPoint() {
-    const mouse = EDGE && EDGE.getMousePosition ? EDGE.getMousePosition() : (Input && Input.mouse ? Input.mouse : null);
+    const mouse = logic && logic.getMousePosition ? logic.getMousePosition() : (Input && Input.mouse ? Input.mouse : null);
     if (!mouse) return null;
     if (Number.isFinite(Number(mouse.clientX)) && Number.isFinite(Number(mouse.clientY))) return { x: Number(mouse.clientX), y: Number(mouse.clientY) };
 
@@ -829,7 +829,7 @@ function createCraftCore() {
     const y = Number(mouse.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
 
-    const canvas = EDGE && EDGE.engine && EDGE.engine.canvas ? EDGE.engine.canvas : (document && document.querySelector ? document.querySelector("canvas") : null);
+    const canvas = logic && logic.engine && logic.engine.canvas ? logic.engine.canvas : (document && document.querySelector ? document.querySelector("canvas") : null);
     const rect = canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
     return rect ? { x: rect.left + x, y: rect.top + y } : { x, y };
   }
@@ -908,13 +908,13 @@ function createCraftCore() {
     if (!safeMessage) return false;
     const payload = content && typeof content === "object" ? { message: safeMessage, ...content } : safeMessage;
 
-    if (typeof EDGE !== "undefined" && EDGE) {
-      if (EDGE.System && typeof EDGE.System.sendMessage === "function") {
-        EDGE.System.sendMessage("warning", undefined, payload);
+    if (typeof logic !== "undefined" && logic) {
+      if (logic.System && typeof logic.System.sendMessage === "function") {
+        logic.System.sendMessage("warning", undefined, payload);
         return true;
       }
-      if (typeof EDGE.sendMessage === "function") {
-        EDGE.sendMessage("warning", undefined, payload);
+      if (typeof logic.sendMessage === "function") {
+        logic.sendMessage("warning", undefined, payload);
         return true;
       }
     }

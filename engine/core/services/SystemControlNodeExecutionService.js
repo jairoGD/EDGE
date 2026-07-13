@@ -19,7 +19,7 @@ export class SystemControlNodeExecutionService {
     _handleSetCamera(node, runtime) {
         const targetInput = runtime.resolveData(node, 'target');
         const target = runtime.resolveTargetFromInput(node, 'target', targetInput, false);
-        const cameraApi = this.engine && this.engine.EDGE ? this.engine.EDGE.Camera : null;
+        const cameraApi = this.engine && this.engine.logic ? this.engine.logic.Camera : null;
         if (cameraApi && typeof cameraApi.setActive === 'function') {
             const changed = cameraApi.setActive(target || targetInput, {
                 source: 'logic-set-camera',
@@ -32,7 +32,7 @@ export class SystemControlNodeExecutionService {
                 });
             }
         } else if (target) {
-            this._emitUnavailableApi(runtime, node, 'EDGE.Camera.setActive');
+            this._emitUnavailableApi(runtime, node, 'logic.Camera.setActive');
         }
         runtime.followExec('execOut');
         return { handled: true, stop: true };
@@ -43,9 +43,9 @@ export class SystemControlNodeExecutionService {
         if (data._setFullscreenBusy) return { handled: true, stop: true };
 
         const mode = runtime.resolveData(node, 'mode');
-        const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+        const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
         if (!systemApi || typeof systemApi.setDisplayMode !== 'function') {
-            this._emitUnavailableApi(runtime, node, 'EDGE.System.setDisplayMode');
+            this._emitUnavailableApi(runtime, node, 'logic.System.setDisplayMode');
             runtime.followExec('execOut');
             return { handled: true, stop: true };
         }
@@ -88,11 +88,11 @@ export class SystemControlNodeExecutionService {
 
     _handleSetTimeScale(node, runtime) {
         const rawScale = Number(runtime.resolveData(node, 'scale'));
-        const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+        const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
         if (systemApi && typeof systemApi.setTimeScale === 'function' && systemApi.setTimeScale(rawScale)) {
             // Applied
         } else if (!systemApi || typeof systemApi.setTimeScale !== 'function') {
-            this._emitUnavailableApi(runtime, node, 'EDGE.System.setTimeScale');
+            this._emitUnavailableApi(runtime, node, 'logic.System.setTimeScale');
         } else {
             runtime.emitLogicDiagnostic('warn', 'logic.setTimeScale.invalidValue', {}, {
                 nodeLabel: runtime.describeNode(node)

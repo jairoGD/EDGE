@@ -13,7 +13,7 @@ const bartenderState = RPG_ROOT.NPCState.bartender || (RPG_ROOT.NPCState.bartend
   - target: the NPC/object that started the dialogue.
   - ctx.dialog: dialogue API.
   - ctx.main: RPG state hub.
-  - ctx.edge: EDGE API.
+  - ctx.edge: logic API.
 */
 
 function requestWater(target, ctx) {

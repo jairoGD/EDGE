@@ -4,7 +4,7 @@ export class InputNodeExecutionService {
     }
 
     _getEdgeApi() {
-        return this.engine && this.engine.EDGE ? this.engine.EDGE : null;
+        return this.engine && this.engine.logic ? this.engine.logic : null;
     }
 
     _ensureNodeData(node) {

@@ -1,0 +1,19 @@
+{
+  "include": [
+    "engine/**/*.py",
+    "tests/**/*.py",
+    "sample games/**/*.py"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "**/.edge",
+    "node_modules"
+  ],
+  "extraPaths": [
+    "Documentation/types",
+    "types"
+  ],
+  "stubPath": "Documentation/types",
+  "pythonVersion": "3.12",
+  "reportMissingModuleSource": "none"
+}

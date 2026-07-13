@@ -4663,12 +4663,12 @@ export class NodeRegistry {
                 title: 'RUN SCRIPT',
                 category: 'Logic',
                 color: '#2c7be5',
-                description: 'Runs a function from a project .js script once on this object or an optional target object. The script is cached per node and target.',
+                description: 'Runs a function from a project JavaScript or compiled Python script once on this object or an optional target object.',
                 inputs: [
                     { id: 'execIn', label: '', type: 'exec' },
                     { id: 'target', label: 'Target', type: 'object', description: 'Optional object used as the script host. Empty uses this object.' },
-                    { id: 'scriptPath', label: 'Script', type: 'script', inline: true, placeholder: 'scripts/action.js', description: 'Project .js file to execute.' },
-                    { id: 'methodName', label: 'Function', type: 'string', inline: true, defaultValue: 'start', placeholder: 'start', scriptFunctionPicker: true, description: 'Function to call from the selected script. The picker lists functions found in the .js file.' }
+                    { id: 'scriptPath', label: 'Script', type: 'script', inline: true, placeholder: 'scripts/action.js', description: 'Project .js or .py file to execute.' },
+                    { id: 'methodName', label: 'Function', type: 'string', inline: true, defaultValue: 'start', placeholder: 'start', scriptFunctionPicker: true, description: 'Function to call from the selected script.' }
                 ],
                 outputs: [
                     { id: 'success', label: 'Success', type: 'boolean' },

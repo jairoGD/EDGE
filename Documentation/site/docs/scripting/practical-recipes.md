@@ -11,7 +11,7 @@ Attach this script to the player object.
 const CAMERA_NAME = 'Main Camera';
 
 function update() {
-  EDGE.characterController(gameObject, {
+  gameObject.characterController({
     horizontal: 'Horizontal',
     vertical: 'Vertical',
     moveSpeed: 6.0,
@@ -20,7 +20,7 @@ function update() {
     relativeBy: '@camera'
   });
 
-  EDGE.thirdPersonCamera(CAMERA_NAME, gameObject, {
+  logic.thirdPersonCamera(CAMERA_NAME, gameObject, {
     axisX: 'Mouse X',
     axisY: 'Mouse Y',
     sensX: 1.0,
@@ -34,7 +34,7 @@ function update() {
   });
 
   if (Input.pressed('Jump')) {
-    EDGE.Character.jump(gameObject, 6.5, 1);
+    logic.Character.jump(gameObject, 6.5, 1);
   }
 }
 ```
@@ -51,20 +51,20 @@ const ATTACK_DISTANCE = 1.8;
 const STOP_DISTANCE = 1.2;
 
 function update() {
-  const player = EDGE.getObject(TARGET_NAME);
-  if (!player || !EDGE.isValid(player)) return;
+  const player = logic.getObject(TARGET_NAME);
+  if (!player || !logic.isValid(player)) return;
 
-  EDGE.lookAt(gameObject, { atObject: player, turnSpeed: 360, front: '-Z Axis' });
+  gameObject.lookAt({ atObject: player, turnSpeed: 360, front: '-Z Axis' });
 
-  const distance = EDGE.getDistance(gameObject, player, false);
+  const distance = logic.getDistance(gameObject, player, false);
   if (distance > ATTACK_DISTANCE) {
-    EDGE.moveTo(gameObject, EDGE.getValue(player, 'World Position'), {
+    gameObject.moveTo(logic.getValue(player, 'World Position'), {
       speed: MOVE_SPEED,
       stopDistance: STOP_DISTANCE
     });
-    EDGE.playAction(gameObject, 'enemy_run', 1.0, true, 0.1, 0.15);
+    gameObject.playAction('enemy_run', 1.0, true, 0.1, 0.15);
   } else {
-    EDGE.playAction(gameObject, 'enemy_attack', 1.0, false, 0.08, 0.12);
+    gameObject.playAction('enemy_attack', 1.0, false, 0.08, 0.12);
   }
 }
 ```
@@ -84,8 +84,8 @@ function update() {
   State.hp = Math.max(0, State.hp - (5 * Time.deltaTime));
 
   const percent = State.maxHp > 0 ? (State.hp / State.maxHp) : 0;
-  EDGE.setProgressBarWidgetPercent('hud_health_bar', percent);
-  EDGE.setWidgetText('hud_health_text', `${Math.ceil(State.hp)} / ${State.maxHp}`);
+  logic.setProgressBarWidgetPercent('hud_health_bar', percent);
+  logic.setWidgetText('hud_health_text', `${Math.ceil(State.hp)} / ${State.maxHp}`);
 }
 ```
 
@@ -103,13 +103,13 @@ function update() {
   if (!Input.keysPressed || !Input.keysPressed.has('escape')) return;
 
   State.isPaused = !State.isPaused;
-  EDGE.System.setTimeScale(State.isPaused ? 0 : 1);
-  EDGE.setCursorVisible(State.isPaused);
+  logic.System.setTimeScale(State.isPaused ? 0 : 1);
+  logic.setCursorVisible(State.isPaused);
 
   if (State.isPaused) {
-    EDGE.addInterface('PauseMenu');
+    logic.addInterface('PauseMenu');
   } else {
-    EDGE.removeInterface('PauseMenu');
+    logic.removeInterface('PauseMenu');
   }
 }
 ```
@@ -127,7 +127,7 @@ async function update() {
   // F5 = save, F9 = load (raw keyboard fallback)
   if (Input.keysPressed && Input.keysPressed.has('f5')) {
     try {
-      const result = await EDGE.saveGame(SAVE_FILE, SAVE_SLOT);
+      const result = await logic.saveGame(SAVE_FILE, SAVE_SLOT);
       console.log('Saved:', result);
     } catch (err) {
       console.error('Save failed:', err);
@@ -136,7 +136,7 @@ async function update() {
 
   if (Input.keysPressed && Input.keysPressed.has('f9')) {
     try {
-      const result = await EDGE.loadGame(SAVE_FILE, SAVE_SLOT);
+      const result = await logic.loadGame(SAVE_FILE, SAVE_SLOT);
       console.log('Loaded:', result);
     } catch (err) {
       console.error('Load failed:', err);
@@ -164,7 +164,7 @@ function update() {
   const firePressed = Input.pressed('Fire') || (Input.keysPressed && Input.keysPressed.has('j'));
   if (!firePressed || State.cooldown > 0) return;
 
-  const bullet = EDGE.spawnPrefab(PROJECTILE_PREFAB, {
+  const bullet = logic.spawnPrefab(PROJECTILE_PREFAB, {
     atObject: gameObject,
     position: { x: 0, y: 0, z: 1.1 },
     local: true,
@@ -172,8 +172,8 @@ function update() {
   });
 
   if (bullet) {
-    EDGE.setVelocity(bullet, 0, 0, BULLET_SPEED, false);
-    EDGE.playSound('weapons/shot.wav', gameObject, {
+    bullet.setVelocity(0, 0, BULLET_SPEED, false);
+    logic.playSound('weapons/shot.wav', gameObject, {
       spatial: true,
       volume: 0.9,
       stopPrevious: false
@@ -192,7 +192,7 @@ Attach this script directly to a GUI `button` widget in the widget `Logic` tab.
 // ButtonWidget.js
 function onGUIClick(guiEvent) {
   if (!guiEvent || !guiEvent.widget) return;
-  EDGE.setWidgetText(guiEvent.widget, 'Clicked!');
+  logic.setWidgetText(guiEvent.widget, 'Clicked!');
 }
 ```
 
@@ -206,7 +206,7 @@ Attach this script to any runtime object that should react to messages.
 // MessageReceiver.js
 function onMessage(payload) {
   if (!payload || payload.message !== 'alarm') return;
-  EDGE.playSound('ui/alarm.wav', gameObject, { spatial: false, volume: 0.8 });
+  logic.playSound('ui/alarm.wav', gameObject, { spatial: false, volume: 0.8 });
 }
 ```
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
-import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=4';
+import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=5';
@@ -1278,7 +1278,9 @@ export class LogicRunner {
         const folder = String(defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
         let normalized = String(rawPath == null ? '' : rawPath).trim().replace(/\\/g, '/');
         if (!normalized) return '';
-        if (!normalized.toLowerCase().endsWith(ext)) normalized += ext;
+        const lowerNormalized = normalized.toLowerCase();
+        const acceptsPythonScript = ext === '.js' && lowerNormalized.endsWith('.py');
+        if (!acceptsPythonScript && !lowerNormalized.endsWith(ext)) normalized += ext;
         if (!/^[a-zA-Z]:\//.test(normalized) && !normalized.startsWith('/') && folder && !normalized.includes('/')) {
             normalized = `${folder}/${normalized}`;
         }
@@ -1408,7 +1410,7 @@ export class LogicRunner {
             this._requestRuntimeCallableAsset(normalizedPath);
             return false;
         }
-        if (asset.kind !== 'script' || typeof asset.data !== 'string') return false;
+        if (!['script', 'python'].includes(asset.kind) || typeof asset.data !== 'string') return false;
 
         const cacheKey = this._buildRuntimeCallableKey('script', nodeId, normalizedPath, target);
         if (this._runtimeCallableStack.includes(cacheKey) || this._runtimeCallableStack.length >= 32) {
@@ -1431,9 +1433,11 @@ export class LogicRunner {
             if (typeof this.engine._createProjectScriptCall === 'function') {
                 script._callBridge = this.engine._createProjectScriptCall(target, script);
             }
-            const module = typeof this.engine.runScriptSource === 'function'
-                ? this.engine.runScriptSource(target, script, asset.data, { call: script._callBridge || (() => {}) })
-                : null;
+            const module = asset.kind === 'python' && typeof this.engine.runCompiledPythonSource === 'function'
+                ? this.engine.runCompiledPythonSource(target, script, asset.data, { call: script._callBridge || (() => {}) })
+                : (typeof this.engine.runScriptSource === 'function'
+                    ? this.engine.runScriptSource(target, script, asset.data, { call: script._callBridge || (() => {}) })
+                    : null);
             if (!module) return false;
             script.instance = module;
             entry = this._setRuntimeCallableCacheEntry(target, cacheKey, { asset, script });
@@ -2311,7 +2315,7 @@ export class LogicRunner {
         const entryNodes = index.entryNodesByEvent.get(eventType) || [];
 
         let code = `// JIT Compiled EDGE Logic: ${eventType} (State: ${stateId})\n`;
-        code += `const EDGE = engine.EDGE;\n`;
+        code += `const logic = engine.logic;\n`;
         code += `const input = engine.input;\n`;
         code += `const self = gameObject;\n`;
         code += `const __resolveTarget = (targetValue, allowSelfFallback = true, capability = "") => {\n`;
@@ -2644,7 +2648,7 @@ export class LogicRunner {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         if (Math.abs((${vx})) > 0.001 || Math.abs((${vz})) > 0.001) target._rotationLockYRequested = true;
-        EDGE.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+        logic._objects.move(target, ${vx}, ${vy}, ${vz}, !${isLocal});
     }
 }
 `;
@@ -2660,7 +2664,7 @@ export class LogicRunner {
                 str += `
 {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
-    if (target) EDGE.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+    if (target) logic._objects.setVelocity(target, ${vx}, ${vy}, ${vz}, !${isLocal});
 }
 `;
             }
@@ -2674,7 +2678,7 @@ export class LogicRunner {
                 str += `
 {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
-    if (target) engine.EDGE.jump(target, ${forceCode}, ${maxJumpsCode});
+    if (target) logic._objects.jump(target, ${forceCode}, ${maxJumpsCode});
 }
 `;
             }
@@ -2689,7 +2693,7 @@ export class LogicRunner {
                 str += `
 {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "body");
-    if (target) EDGE.setAngularVelocity(target, ${ax}, ${ay}, ${az}, !${isLocal});
+    if (target) logic._objects.setAngularVelocity(target, ${ax}, ${ay}, ${az}, !${isLocal});
 }
 `;
             }
@@ -2714,7 +2718,7 @@ export class LogicRunner {
             const v = new THREE.Vector3(impX, impY, impZ).applyQuaternion(q);
             impX = v.x; impY = v.y; impZ = v.z;
         }
-        EDGE.applyImpulse(target, impX, impY, impZ);
+        logic._objects.applyImpulse(target, impX, impY, impZ);
     }
 }
 `;
@@ -2739,7 +2743,7 @@ export class LogicRunner {
             const v = new THREE.Vector3(forceX, forceY, forceZ).applyQuaternion(q);
             forceX = v.x; forceY = v.y; forceZ = v.z;
         }
-        EDGE.applyForce(target, forceX, forceY, forceZ);
+        logic._objects.applyForce(target, forceX, forceY, forceZ);
     }
 }
 `;
@@ -2757,7 +2761,7 @@ export class LogicRunner {
     const target = __resolveTargetWithCapability(${targetCode}, ${allowSelfFallback}, "transform");
     if (target) {
         target._rotationLockYRequested = true;
-        EDGE.rotate(target, ${vx}, ${vy}, ${vz}, !${isLocal});
+        logic._objects.rotate(target, ${vx}, ${vy}, ${vz}, !${isLocal});
     }
 }
 `;
@@ -2840,7 +2844,7 @@ export class LogicRunner {
                 return normalized === 'true' || normalized === '1' || normalized === 'instant';
             })();
         const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
-        EDGE.playAction(target, playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
+        target.playAction(playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);
@@ -2882,7 +2886,7 @@ export class LogicRunner {
     const soundPathText = soundPathValue == null ? '' : String(soundPathValue).trim();
     if (soundPathText) {
         const originTarget = __resolveTarget(${origin}, ${allowSelfFallback});
-        EDGE.Audio.play(soundPathText, originTarget, {
+        logic.Audio.play(soundPathText, originTarget, {
             spatial: !!${spatial},
             volume: parseFloat(${volume}),
             loop: !!${loop},
@@ -4152,7 +4156,7 @@ export class LogicRunner {
             return Number.isFinite(parsedDistance) ? parsedDistance : 0.1;
         })()
         : 0.1;
-    node_${node.id.replace(/-/g, '_')}_data["output"] = engine.EDGE ? engine.EDGE.isGrounded(targetRef, groundDistance) : false;
+    node_${node.id.replace(/-/g, '_')}_data["output"] = engine.logic ? engine.logic.isGrounded(targetRef, groundDistance) : false;
 }
 `;
             }
@@ -4368,8 +4372,8 @@ if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
 
     camGo.mesh.position.copy(targetPos);
     
-    if (camGo.body && engine.EDGE) {
-        engine.EDGE.move(camGo, camGo.mesh.position.x, camGo.mesh.position.y, camGo.mesh.position.z, true); // true = raw set
+    if (camGo.body && engine.logic) {
+        engine.logic._objects.move(camGo, camGo.mesh.position.x, camGo.mesh.position.y, camGo.mesh.position.z, true); // true = raw set
     }
     
         const lookTarget = pPos.clone();
@@ -6992,7 +6996,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const vy = Number(valueVec && valueVec.y) || 0;
         const vz = Number(valueVec && valueVec.z) || 0;
         const type = String(valueType || 'World Position');
-        const EDGE = this.engine ? this.engine.EDGE : null;
+        const logic = this.engine ? this.engine.logic : null;
         const alpha = THREE.MathUtils.clamp(Number.isFinite(Number(influence)) ? Number(influence) : 1, 0, 1);
         const blendVector = (current, desired) => current.clone().lerp(desired, alpha);
 
@@ -7036,7 +7040,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     new THREE.Vector3(Number(current.x) || 0, Number(current.y) || 0, Number(current.z) || 0),
                     new THREE.Vector3(vx, vy, vz)
                 );
-                EDGE.setVelocity(target, blended.x, blended.y, blended.z, true);
+                logic._objects.setVelocity(target, blended.x, blended.y, blended.z, true);
             }
             return;
         }
@@ -7047,7 +7051,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                     new THREE.Vector3(Number(current.x) || 0, Number(current.y) || 0, Number(current.z) || 0),
                     new THREE.Vector3(vx, vy, vz)
                 );
-                EDGE.setVelocity(target, blended.x, blended.y, blended.z, false);
+                logic._objects.setVelocity(target, blended.x, blended.y, blended.z, false);
             }
             return;
         }
@@ -7909,7 +7913,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _getCurrentScenePathForLogic() {
-        const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+        const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
         if (systemApi && typeof systemApi.getCurrentScenePath === 'function') {
             const systemPath = this._normalizeAssetPath(systemApi.getCurrentScenePath());
             if (systemPath && systemPath.toLowerCase().endsWith('.scene')) return systemPath;
@@ -7949,9 +7953,9 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     async _loadSceneFromLogic(scenePath) {
-        const systemApi = this.engine && this.engine.EDGE ? this.engine.EDGE.System : null;
+        const systemApi = this.engine && this.engine.logic ? this.engine.logic.System : null;
         if (!systemApi || typeof systemApi.setScene !== 'function') {
-            throw new Error('EDGE.System.setScene is unavailable.');
+            throw new Error('logic.System.setScene is unavailable.');
         }
         return systemApi.setScene(scenePath, { activateInitialCamera: true });
     }

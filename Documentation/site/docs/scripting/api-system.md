@@ -1,13 +1,13 @@
 # System API Reference
 
-This page documents runtime system-level scripting functions available through `EDGE.System`.
+This page documents runtime system-level scripting functions available through `logic.System`.
 
 ## Quick Start
 
 ```js
 function start() {
   // Slow motion example
-  EDGE.System.setTimeScale(0.5);
+  logic.System.setTimeScale(0.5);
 }
 ```
 
@@ -15,18 +15,18 @@ function start() {
 
 Main namespace:
 
-- `EDGE.System.sendMessage(...)`
-- `EDGE.System.getCurrentScenePath()`
-- `EDGE.System.setScene(...)`
-- `EDGE.System.reloadScene(...)`
-- `EDGE.System.setTimeScale(...)`
-- `EDGE.System.getTimeScale()`
-- `EDGE.System.getDeltaTime()`
-- `EDGE.System.setDisplayMode(...)`
+- `logic.System.sendMessage(...)`
+- `logic.System.getCurrentScenePath()`
+- `logic.System.setScene(...)`
+- `logic.System.reloadScene(...)`
+- `logic.System.setTimeScale(...)`
+- `logic.System.getTimeScale()`
+- `logic.System.getDeltaTime()`
+- `logic.System.setDisplayMode(...)`
 
 ## 1. Runtime Messaging
 
-### `EDGE.System.sendMessage(targetReference, messageName, content, options = {})`
+### `logic.System.sendMessage(targetReference, messageName, content, options = {})`
 
 Sends a logic message to scripts (`onMessage`) on target object or broadcast recipients.
 
@@ -47,22 +47,22 @@ Return:
 Example:
 
 ```js
-EDGE.System.sendMessage('Door_A', 'open', { source: 'switch_01' });
+logic.System.sendMessage('Door_A', 'open', { source: 'switch_01' });
 ```
 
 Broadcast example:
 
 ```js
-EDGE.System.sendMessage(null, 'alarm', { level: 2 }, { broadcast: true });
+logic.System.sendMessage(null, 'alarm', { level: 2 }, { broadcast: true });
 ```
 
 ## 2. Scene Control
 
-### `EDGE.System.getCurrentScenePath()`
+### `logic.System.getCurrentScenePath()`
 
 Returns current scene path string (normalized with `/` slashes) or empty string when unavailable.
 
-### `EDGE.System.setScene(scenePath, options = {})`
+### `logic.System.setScene(scenePath, options = {})`
 
 Loads a scene by path.
 
@@ -79,11 +79,11 @@ Example:
 
 ```js
 async function goToGameOver() {
-  await EDGE.System.setScene('scenes/game_over.scene', { activateInitialCamera: true });
+  await logic.System.setScene('scenes/game_over.scene', { activateInitialCamera: true });
 }
 ```
 
-### `EDGE.System.reloadScene(options = {})`
+### `logic.System.reloadScene(options = {})`
 
 Reloads current scene path.
 
@@ -94,7 +94,7 @@ Return:
 
 ## 3. Time Scale and Delta Time
 
-### `EDGE.System.setTimeScale(scale)`
+### `logic.System.setTimeScale(scale)`
 
 Sets global runtime time scale.
 
@@ -108,25 +108,25 @@ Return:
 - `true` on success.
 - `false` when invalid or unavailable.
 
-### `EDGE.System.getTimeScale()`
+### `logic.System.getTimeScale()`
 
 Returns current time scale (`number`).
 
-### `EDGE.System.getDeltaTime()`
+### `logic.System.getDeltaTime()`
 
 Returns current frame delta time in seconds (`number`).
 
 Example:
 
 ```js
-const dt = EDGE.System.getDeltaTime();
+const dt = logic.System.getDeltaTime();
 const speed = 3.0;
-EDGE.move(gameObject, speed, 0, 0, false);
+gameObject.move(speed, 0, 0, false);
 ```
 
 ## 4. Display Mode
 
-### `EDGE.System.setDisplayMode(mode)`
+### `logic.System.setDisplayMode(mode)`
 
 Requests runtime display mode change.
 
@@ -160,7 +160,7 @@ Common failure reasons:
 Example:
 
 ```js
-const result = await EDGE.System.setDisplayMode('fullscreen');
+const result = await logic.System.setDisplayMode('fullscreen');
 if (!result.success) {
   console.warn('Display mode change failed:', result.reason);
 }
@@ -168,14 +168,14 @@ if (!result.success) {
 
 ## 5. Related Top-Level APIs (Save/Load)
 
-These are available on `EDGE` (not inside `EDGE.System`):
+These are available on `logic` (not inside `logic.System`):
 
-- `EDGE.saveGame(fileName, slot = 0)`
-- `EDGE.loadGame(fileName, slot = 0)`
+- `logic.saveGame(fileName, slot = 0)`
+- `logic.loadGame(fileName, slot = 0)`
 
 Both return Promises.
 
-### `EDGE.saveGame(...)` result shape
+### `logic.saveGame(...)` result shape
 
 ```js
 {
@@ -186,7 +186,7 @@ Both return Promises.
 }
 ```
 
-### `EDGE.loadGame(...)` result shape
+### `logic.loadGame(...)` result shape
 
 ```js
 {

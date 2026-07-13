@@ -413,6 +413,9 @@ export function createDebugDisplayController(options = {}) {
             return true;
         } catch (error) {
             console.error('Simulation toggle failed:', error);
+            if (engine.runtimeConsoleBridge && typeof engine.runtimeConsoleBridge.deactivate === 'function') {
+                engine.runtimeConsoleBridge.deactivate();
+            }
             if (typeof windowRef.showToast === 'function') {
                 windowRef.showToast('Failed to toggle simulation. See console for details.', 'error');
             }

@@ -8,8 +8,8 @@ const HINT_LABEL = 'main_menu_hint';
 
 function start() {
     State.mainMenuOpen = false;
-    EDGE.removeInterface(MAIN_MENU_INTERFACE);
-    EDGE.setCursorVisible(false);
+    logic.removeInterface(MAIN_MENU_INTERFACE);
+    logic.setCursorVisible(false);
 }
 
 function update() {
@@ -55,19 +55,19 @@ function toggleMainMenu() {
 
 function openMainMenu() {
     State.mainMenuOpen = true;
-    EDGE.addInterface(MAIN_MENU_INTERFACE);
-    EDGE.setCursorVisible(true);
-    EDGE.System.setTimeScale(0);
-    if (EDGE.setFocusedWidget) EDGE.setFocusedWidget(NEW_GAME_BUTTON);
+    logic.addInterface(MAIN_MENU_INTERFACE);
+    logic.setCursorVisible(true);
+    logic.System.setTimeScale(0);
+    if (logic.setFocusedWidget) logic.setFocusedWidget(NEW_GAME_BUTTON);
 }
 
 function closeMainMenu() {
     State.mainMenuOpen = false;
-    EDGE.removeInterface(MAIN_MENU_INTERFACE);
-    EDGE.setCursorVisible(false);
-    EDGE.System.setTimeScale(1);
+    logic.removeInterface(MAIN_MENU_INTERFACE);
+    logic.setCursorVisible(false);
+    logic.System.setTimeScale(1);
 }
 
 function setHint(text) {
-    EDGE.setWidgetText(HINT_LABEL, text);
+    logic.setWidgetText(HINT_LABEL, text);
 }

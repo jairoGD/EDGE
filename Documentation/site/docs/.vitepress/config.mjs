@@ -57,7 +57,8 @@ export default defineConfig({
       {
         text: 'Scripting',
         items: [
-          { text: 'EDGE API Basics', link: '/scripting/edge-api' },
+          { text: 'Logic API Basics', link: '/scripting/logic-api' },
+          { text: 'Python Gameplay Scripts', link: '/scripting/python-scripts' },
           { text: 'GameObject API Reference', link: '/scripting/api-gameobject' },
           { text: 'Animation API Reference', link: '/scripting/api-animation' },
           { text: 'Audio API Reference', link: '/scripting/api-audio' },

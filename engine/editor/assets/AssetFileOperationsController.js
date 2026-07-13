@@ -207,6 +207,27 @@ export function createAssetFileOperationsController(options = {}) {
                 body: JSON.stringify({ oldPath, newPath })
             });
             if (res.ok) {
+                const payload = await res.json().catch(() => ({}));
+                const pythonAsset = payload && payload.pythonAsset ? payload.pythonAsset : null;
+                if (pythonAsset) {
+                    const engine = windowRef.engineRef;
+                    const oldRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(oldPath) : oldPath;
+                    const newRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(newPath) : newPath;
+                    if (engine && Array.isArray(engine.gameObjects)) {
+                        engine.gameObjects.forEach((gameObject) => {
+                            if (!gameObject || !Array.isArray(gameObject.scripts)) return;
+                            gameObject.scripts.forEach((script) => {
+                                if (!script) return;
+                                if (script.assetId === pythonAsset.id || script.path === oldRelative) {
+                                    script.path = newRelative;
+                                    script.assetId = pythonAsset.id;
+                                }
+                            });
+                        });
+                    }
+                    if (engine) engine.pythonAssetManifestCache = null;
+                    if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+                }
                 loadDirectory(parentDir);
                 if (getSelectedFilePath() === oldPath) selectFile(newPath);
             } else {

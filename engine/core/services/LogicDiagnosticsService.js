@@ -1,4 +1,5 @@
 import { createLogicDiagnosticMessage } from '../LogicDiagnostics.js?v=6';
+import { withRuntimeConsoleCaptureSuppressed } from './RuntimeConsoleBridge.js?v=1';
 
 export class LogicDiagnosticsService {
     constructor(engine, adapters = {}) {
@@ -137,7 +138,9 @@ export class LogicDiagnosticsService {
 
     emitEditorConsoleEntry(level, rawArgs, meta = {}) {
         const method = level === 'error' ? 'error' : 'warn';
-        console[method](...(Array.isArray(rawArgs) ? rawArgs : [rawArgs]));
+        withRuntimeConsoleCaptureSuppressed(() => {
+            console[method](...(Array.isArray(rawArgs) ? rawArgs : [rawArgs]));
+        });
 
         const args = Array.isArray(rawArgs) ? rawArgs : [rawArgs];
         const message = args.map((value) => this.stringifyDiagnosticValue(value)).filter(Boolean).join(' ');

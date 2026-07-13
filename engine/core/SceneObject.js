@@ -1,0 +1,103 @@
+export class SceneObject {
+    constructor() {
+        this._engine = null;
+    }
+
+    bindEngine(engine) {
+        this._engine = engine || null;
+        return this;
+    }
+
+    _getObjectAPI() {
+        return this._engine && this._engine.logic ? this._engine.logic._objects : null;
+    }
+
+    move(x, y, z, isGlobal = true) {
+        return this._getObjectAPI()?.move(this, x, y, z, isGlobal);
+    }
+
+    rotate(x, y, z, isGlobal = true) {
+        return this._getObjectAPI()?.rotate(this, x, y, z, isGlobal);
+    }
+
+    moveTo(destination, options = {}) {
+        return this._getObjectAPI()?.moveTo(this, destination, options);
+    }
+
+    setVisibility(visible = true, options = {}) {
+        return this._getObjectAPI()?.setVisibility(this, !visible, options) ?? false;
+    }
+
+    setActive(active = true, options = {}) {
+        return this._getObjectAPI()?.setActive(this, active, options) ?? false;
+    }
+
+    destroy(options = {}) {
+        return this._getObjectAPI()?.destroy(this, options) ?? false;
+    }
+
+    setDynamics(options = {}) {
+        return this._getObjectAPI()?.setDynamics(this, options) ?? false;
+    }
+
+    setValue(valueType, value, influence = 1) {
+        return this._getObjectAPI()?.setValue(this, valueType, value, influence) ?? false;
+    }
+
+    clearParent(options = {}) {
+        return this._getObjectAPI()?.clearParent(this, options) ?? false;
+    }
+
+    lookAt(options = {}) {
+        return this._getObjectAPI()?.lookAt(this, options) ?? false;
+    }
+
+    faceTarget(options = {}) {
+        return this._getObjectAPI()?.faceTarget(this, options) ?? false;
+    }
+
+    setMaterial(slotIndex, materialRef) {
+        return this._getObjectAPI()?.setMaterial(this, slotIndex, materialRef) ?? false;
+    }
+
+    setMaterialSlot(slotIndex, materialRef) {
+        return this._getObjectAPI()?.setMaterialSlot(this, slotIndex, materialRef) ?? false;
+    }
+
+    setColor(slotIndex, color, influence = 1) {
+        return this._getObjectAPI()?.setColor(this, slotIndex, color, influence) ?? false;
+    }
+
+    setMaterialColor(slotIndex, color, influence = 1) {
+        return this._getObjectAPI()?.setMaterialColor(this, slotIndex, color, influence) ?? false;
+    }
+
+    replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {}) {
+        return this._getObjectAPI()?.replaceMesh(this, srcModelRef, srcMeshName, targetMeshName, options)
+            ?? Promise.resolve({ success: false, reason: 'Object is not attached to an engine' });
+    }
+
+    characterController(options = {}) {
+        return this._getObjectAPI()?.characterController(this, options) ?? false;
+    }
+
+    applyImpulse(x, y, z) {
+        return this._getObjectAPI()?.applyImpulse(this, x, y, z);
+    }
+
+    applyForce(x, y, z) {
+        return this._getObjectAPI()?.applyForce(this, x, y, z);
+    }
+
+    jump(force = 5, maxJumps = 1) {
+        return this._getObjectAPI()?.jump(this, force, maxJumps);
+    }
+
+    setVelocity(x, y, z, isGlobal = true) {
+        return this._getObjectAPI()?.setVelocity(this, x, y, z, isGlobal);
+    }
+
+    setAngularVelocity(x, y, z, isGlobal = true) {
+        return this._getObjectAPI()?.setAngularVelocity(this, x, y, z, isGlobal);
+    }
+}

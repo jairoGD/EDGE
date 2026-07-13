@@ -116,7 +116,7 @@ test('LogicRunner run script node executes cached project scripts once per call'
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const engine = {
         time: { deltaTime: 0 },
-        EDGE: {},
+        logic: {},
         input: {},
         getCachedProjectScriptAsset(pathValue) {
             return pathValue === 'scripts/ping.js'

@@ -57,7 +57,7 @@ function onGUIClick(guiEvent) {
 }
 
 /*
-  O loader de scripts da EDGE executa o arquivo dentro de um escopo próprio.
+  O loader de scripts da logic executa o arquivo dentro de um escopo próprio.
   Funções declaradas com "function nome()" existem no arquivo, mas o node
   Run Script procura métodos exportados nesse escopo. Por isso registramos
   explicitamente as funções públicas em "this".
@@ -575,7 +575,7 @@ function createDialogCore() {
         main: RPG_ROOT.Main || null,
         target: state.currentTarget || null,
         context: state.currentContext || null,
-        edge: typeof EDGE !== "undefined" ? EDGE : null
+        edge: typeof logic !== "undefined" ? logic : null
       });
     }
   }
@@ -595,7 +595,7 @@ function createDialogCore() {
       main: RPG_ROOT.Main || null,
       target,
       context: state.currentContext || null,
-      edge: typeof EDGE !== "undefined" ? EDGE : null,
+      edge: typeof logic !== "undefined" ? logic : null,
       command: command || null
     };
 
@@ -635,7 +635,7 @@ function createDialogCore() {
 
   function getFunctionScriptEntry(scriptPath, target) {
     const safePath = normalizeAssetPath(scriptPath);
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     if (!safePath || !edgeApi || !edgeApi.engine) return null;
 
     const targetId = String((target && (target.uuid || target.name)) || "global");
@@ -1062,7 +1062,7 @@ function createDialogCore() {
   function resolveProjectPath(path) {
     const normalized = normalizeAssetPath(path);
     if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//")) return normalized;
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     if (edgeApi && edgeApi.engine && typeof edgeApi.engine.absolutizePath === "function") {
       return edgeApi.engine.absolutizePath(normalized);
     }
@@ -1120,13 +1120,13 @@ function createDialogCore() {
 
     const payload = parseDialogueMessageContent(content);
     try {
-      if (typeof EDGE !== "undefined" && EDGE.System && typeof EDGE.System.sendMessage === "function") {
-        EDGE.System.sendMessage(safeMessage, undefined, payload);
+      if (typeof logic !== "undefined" && logic.System && typeof logic.System.sendMessage === "function") {
+        logic.System.sendMessage(safeMessage, undefined, payload);
         return true;
       }
 
-      if (typeof EDGE !== "undefined" && typeof EDGE.sendMessage === "function") {
-        EDGE.sendMessage(safeMessage, undefined, payload);
+      if (typeof logic !== "undefined" && typeof logic.sendMessage === "function") {
+        logic.sendMessage(safeMessage, undefined, payload);
         return true;
       }
     } catch (error) {
@@ -1193,12 +1193,12 @@ function createDialogCore() {
       ? String((Array.isArray(line[2]) && line[2][0]) || "")
       : String(line[2] || "");
 
-    EDGE.setWidgetText(UI.name, speaker);
-    EDGE.setWidgetVisible(UI.namePanel, speaker.length > 0);
+    logic.setWidgetText(UI.name, speaker);
+    logic.setWidgetVisible(UI.namePanel, speaker.length > 0);
     const imagePath = getLineImagePath(line);
     refreshSpeakerImage(imagePath);
-    EDGE.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
-    EDGE.setWidgetText(UI.hint, getHintText());
+    logic.setWidgetText(UI.text, typewriter(text, CONFIG.typewriterMsPerChar, TEXT_WRAP_COLS));
+    logic.setWidgetText(UI.hint, getHintText());
     refreshDialogTextPosition(imagePath.length === 0);
 
     if (kind === "question" && typewriterDone()) refreshOptions(getQuestionOptions(line));
@@ -1211,14 +1211,14 @@ function createDialogCore() {
     const hasImage = imagePath.length > 0;
 
     if (!hasImage) {
-      EDGE.setWidgetVisible(UI.speakerImage, false);
+      logic.setWidgetVisible(UI.speakerImage, false);
       return;
     }
 
-    if (EDGE.setSpriteWidgetTexture) {
-      EDGE.setSpriteWidgetTexture(UI.speakerImage, imagePath);
+    if (logic.setSpriteWidgetTexture) {
+      logic.setSpriteWidgetTexture(UI.speakerImage, imagePath);
     }
-    EDGE.setWidgetVisible(UI.speakerImage, true);
+    logic.setWidgetVisible(UI.speakerImage, true);
   }
 
   function getLineImagePath(line) {
@@ -1256,25 +1256,25 @@ function createDialogCore() {
   }
 
   function getWidgetPositionX(ref) {
-    if (EDGE.getWidgetValue) {
-      const value = Number(EDGE.getWidgetValue(ref, "position x"));
+    if (logic.getWidgetValue) {
+      const value = Number(logic.getWidgetValue(ref, "position x"));
       if (Number.isFinite(value)) return value;
     }
 
-    if (EDGE.getWidget) {
-      const widget = EDGE.getWidget(ref);
+    if (logic.getWidget) {
+      const widget = logic.getWidget(ref);
       const value = Number(widget && widget.x);
       if (Number.isFinite(value)) return value;
     }
 
-    const rect = EDGE.getWidgetRect ? EDGE.getWidgetRect(ref) : null;
+    const rect = logic.getWidgetRect ? logic.getWidgetRect(ref) : null;
     const rectX = Number(rect && rect.x);
     return Number.isFinite(rectX) ? rectX : Number.NaN;
   }
 
   function widgetExists(ref) {
     if (!ref) return false;
-    if (EDGE.getWidget) return !!EDGE.getWidget(ref);
+    if (logic.getWidget) return !!logic.getWidget(ref);
     return true;
   }
 
@@ -1284,33 +1284,33 @@ function createDialogCore() {
       + optionCount * OPTION_ROW_HEIGHT
       + Math.max(0, optionCount - 1) * OPTION_GRID_SPACING_Y;
 
-    EDGE.setWidgetVisible(UI.optionsPanel, true);
-    EDGE.setWidgetVisible(UI.optionsOverlay, true);
+    logic.setWidgetVisible(UI.optionsPanel, true);
+    logic.setWidgetVisible(UI.optionsOverlay, true);
     setWidgetValue(UI.optionsPanel, "height", gridHeight);
     setWidgetValue(UI.optionsOverlay, "height", gridHeight);
 
     for (let i = 0; i < MAX_OPTIONS; i += 1) {
       const optionName = UI.optionPrefix + i;
       const visible = i < optionCount;
-      EDGE.setWidgetVisible(optionName, visible);
-      EDGE.setWidgetEnabled(optionName, visible);
+      logic.setWidgetVisible(optionName, visible);
+      logic.setWidgetEnabled(optionName, visible);
       if (!visible) continue;
 
-      EDGE.setWidgetText(optionName, wrapText(options[i], OPTION_WRAP_COLS));
-      EDGE.setWidgetColor(optionName, "backgroundColor", "rgba(255,255,255,0)");
-      EDGE.setWidgetColor(optionName, "borderColor", "rgba(255,255,255,0)");
+      logic.setWidgetText(optionName, wrapText(options[i], OPTION_WRAP_COLS));
+      logic.setWidgetColor(optionName, "backgroundColor", "rgba(255,255,255,0)");
+      logic.setWidgetColor(optionName, "borderColor", "rgba(255,255,255,0)");
     }
 
     refreshOptionCursor(optionCount);
   }
 
   function clearOptions() {
-    EDGE.setWidgetVisible(UI.optionsPanel, false);
-    EDGE.setWidgetVisible(UI.optionsOverlay, false);
-    EDGE.setWidgetVisible(UI.optionCursor, false);
+    logic.setWidgetVisible(UI.optionsPanel, false);
+    logic.setWidgetVisible(UI.optionsOverlay, false);
+    logic.setWidgetVisible(UI.optionCursor, false);
 
     for (let i = 0; i < MAX_OPTIONS; i += 1) {
-      EDGE.setWidgetVisible(UI.optionPrefix + i, false);
+      logic.setWidgetVisible(UI.optionPrefix + i, false);
     }
   }
 
@@ -1319,24 +1319,24 @@ function createDialogCore() {
     const safeIndex = wrapIndex(state.selectedOption, safeCount);
     const visible = !!(state.active && safeCount > 0 && typewriterDone());
 
-    EDGE.setWidgetVisible(UI.optionCursor, visible);
-    if (!visible || !EDGE.applyDataToWidget) return;
+    logic.setWidgetVisible(UI.optionCursor, visible);
+    if (!visible || !logic.applyDataToWidget) return;
 
     const rect = getOptionRect(safeIndex);
     if (!isValidRect(rect)) {
-      EDGE.setWidgetVisible(UI.optionCursor, false);
+      logic.setWidgetVisible(UI.optionCursor, false);
       return;
     }
 
     const cursorWidth = Math.max(1, Number(rect.width) || 1);
     const cursorHeight = Math.max(1, Number(rect.height) || 1);
-    const parentRect = EDGE.getWidgetRect ? EDGE.getWidgetRect(UI.optionsOverlay) : null;
+    const parentRect = logic.getWidgetRect ? logic.getWidgetRect(UI.optionsOverlay) : null;
     const parentWidth = Math.max(1, Number(parentRect && parentRect.width) || 1);
     const parentHeight = Math.max(1, Number(parentRect && parentRect.height) || 1);
     const x = Number(rect.x) + cursorWidth / 2 - parentWidth / 2;
     const y = Number(rect.y) + cursorHeight / 2 - parentHeight / 2;
 
-    EDGE.applyDataToWidget(UI.optionCursor, {
+    logic.applyDataToWidget(UI.optionCursor, {
       x,
       y,
       width: cursorWidth,
@@ -1351,18 +1351,18 @@ function createDialogCore() {
   }
 
   function getOptionRect(index) {
-    if (EDGE.getGridLayoutChildRect) {
-      const rect = EDGE.getGridLayoutChildRect(UI.optionsPanel, index, UI.optionsPanel);
+    if (logic.getGridLayoutChildRect) {
+      const rect = logic.getGridLayoutChildRect(UI.optionsPanel, index, UI.optionsPanel);
       if (isValidRect(rect)) return rect;
     }
 
-    if (EDGE.getWidgetChildRect) {
-      const rect = EDGE.getWidgetChildRect(UI.optionsPanel, UI.optionPrefix + index, UI.optionsPanel);
+    if (logic.getWidgetChildRect) {
+      const rect = logic.getWidgetChildRect(UI.optionsPanel, UI.optionPrefix + index, UI.optionsPanel);
       if (isValidRect(rect)) return rect;
     }
 
-    if (EDGE.getWidgetRect) {
-      const rect = EDGE.getWidgetRect(UI.optionPrefix + index);
+    if (logic.getWidgetRect) {
+      const rect = logic.getWidgetRect(UI.optionPrefix + index);
       if (isValidRect(rect)) return rect;
     }
 
@@ -1381,19 +1381,19 @@ function createDialogCore() {
 
   function showInterface() {
     restoreDialogTextPosition();
-    if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
-    EDGE.setWidgetVisible(UI.window, true);
-    EDGE.setWidgetVisible(UI.namePanel, false);
-    if (widgetExists(UI.speakerImage)) EDGE.setWidgetVisible(UI.speakerImage, false);
+    if (logic.addInterface) logic.addInterface(INTERFACE);
+    logic.setWidgetVisible(UI.window, true);
+    logic.setWidgetVisible(UI.namePanel, false);
+    if (widgetExists(UI.speakerImage)) logic.setWidgetVisible(UI.speakerImage, false);
   }
 
   function hideInterface() {
     clearOptions();
     restoreDialogTextPosition();
-    if (widgetExists(UI.speakerImage)) EDGE.setWidgetVisible(UI.speakerImage, false);
-    EDGE.setWidgetVisible(UI.namePanel, false);
-    EDGE.setWidgetVisible(UI.window, false);
-    if (EDGE.removeInterface) EDGE.removeInterface(INTERFACE);
+    if (widgetExists(UI.speakerImage)) logic.setWidgetVisible(UI.speakerImage, false);
+    logic.setWidgetVisible(UI.namePanel, false);
+    logic.setWidgetVisible(UI.window, false);
+    if (logic.removeInterface) logic.removeInterface(INTERFACE);
   }
 
   function restoreDialogTextPosition() {
@@ -1408,8 +1408,8 @@ function createDialogCore() {
   }
 
   function setWidgetValue(ref, valueType, value) {
-    if (EDGE.setWidgetValue) {
-      EDGE.setWidgetValue(ref, valueType, value);
+    if (logic.setWidgetValue) {
+      logic.setWidgetValue(ref, valueType, value);
     }
   }
 
@@ -1624,7 +1624,7 @@ function createDialogCore() {
       if (isValidPoint(point)) return point;
     }
 
-    const mouse = EDGE && EDGE.getMousePosition ? EDGE.getMousePosition() : null;
+    const mouse = logic && logic.getMousePosition ? logic.getMousePosition() : null;
     const runtimeRect = manager && typeof manager.getRuntimeContainerRect === "function"
       ? manager.getRuntimeContainerRect()
       : null;
@@ -1637,8 +1637,8 @@ function createDialogCore() {
   }
 
   function getGUIManager() {
-    return (EDGE && EDGE.engine && EDGE.engine.guiManager)
-      || (globalThis.EDGE && globalThis.EDGE.engine && globalThis.EDGE.engine.guiManager)
+    return (logic && logic.engine && logic.engine.guiManager)
+      || (globalThis.logic && globalThis.logic.engine && globalThis.logic.engine.guiManager)
       || null;
   }
 

@@ -5604,6 +5604,20 @@ export function createPanelContent(type, panel) {
         fileInfo.innerText = 'No file selected';
         toolBar.appendChild(fileInfo);
 
+        const compileStatus = document.createElement('span');
+        compileStatus.id = 'script-editor-compile-status';
+        compileStatus.className = 'editor-panel-toolbar-info';
+        compileStatus.style.marginLeft = 'auto';
+        compileStatus.innerText = '';
+        toolBar.appendChild(compileStatus);
+
+        const compileBtn = document.createElement('button');
+        compileBtn.id = 'script-editor-compile-btn';
+        compileBtn.className = 'gc-btn-small';
+        compileBtn.innerText = 'Recompile Python';
+        compileBtn.style.display = 'none';
+        toolBar.appendChild(compileBtn);
+
         const saveBtn = document.createElement('button');
         saveBtn.id = 'script-editor-save-btn';
         saveBtn.className = 'gc-btn-small';
@@ -5619,8 +5633,57 @@ export function createPanelContent(type, panel) {
 
         window.uiScriptEditorLoad = function (path) {
             if (!path) return;
+            const isPython = String(path).toLowerCase().endsWith('.py');
             const info = container.querySelector('#script-editor-file-info');
             if (info) info.innerText = path.split('/').pop();
+
+            const statusEl = container.querySelector('#script-editor-compile-status');
+            const manualCompileBtn = container.querySelector('#script-editor-compile-btn');
+            const setCompilationStatus = (status = {}) => {
+                if (!statusEl) return;
+                const state = String(status.status || 'not-compiled');
+                statusEl.innerText = isPython ? `Python: ${state}` : '';
+                statusEl.title = String(status.error || '');
+                statusEl.style.color = state === 'compiled'
+                    ? 'var(--editor-success)'
+                    : (state === 'error' ? 'var(--editor-danger)' : 'var(--editor-text-muted)');
+            };
+            const refreshCompilationStatus = async () => {
+                if (!isPython) {
+                    setCompilationStatus({ status: '' });
+                    return null;
+                }
+                try {
+                    const response = await fetch('/api/python/status?path=' + encodeURIComponent(path), { cache: 'no-store' });
+                    const status = await response.json();
+                    setCompilationStatus(status);
+                    return status;
+                } catch (error) {
+                    setCompilationStatus({ status: 'error', error: error.message });
+                    return null;
+                }
+            };
+
+            if (manualCompileBtn) {
+                manualCompileBtn.style.display = isPython ? '' : 'none';
+                manualCompileBtn.onclick = isPython ? async () => {
+                    setCompilationStatus({ status: 'compiling' });
+                    const response = await fetch('/api/python/compile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ path })
+                    });
+                    const result = await response.json();
+                    setCompilationStatus(result);
+                    if (window.showToast) {
+                        window.showToast(
+                            result.status === 'compiled' ? 'Python script compiled.' : (result.error || 'Python compilation failed.'),
+                            result.status === 'compiled' ? 'success' : 'error'
+                        );
+                    }
+                } : null;
+            }
+            refreshCompilationStatus();
 
             if (panel && panel.state) {
                 panel.state.openFilePath = path;
@@ -5631,7 +5694,7 @@ export function createPanelContent(type, panel) {
                 if (!editorDiv || typeof ace === 'undefined') return;
                 const editor = ace.edit(editorDiv);
                 editor.setTheme("ace/theme/monokai");
-                editor.session.setMode("ace/mode/javascript");
+                editor.session.setMode(isPython ? "ace/mode/text" : "ace/mode/javascript");
                 editor.setValue(content, -1);
                 editor.on('change', () => {
                     if (panel && panel.state) panel.state.unsavedContent = editor.getValue();
@@ -5640,14 +5703,29 @@ export function createPanelContent(type, panel) {
                 if (saveBtn) {
                     saveBtn.onclick = async () => {
                         try {
-                            await fetch('/api/save', {
+                            const response = await fetch('/api/save', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ path: path, content: editor.getValue() })
                             });
-                            if (window.showToast) window.showToast("Script saved!", "success");
+                            const result = await response.json().catch(() => ({}));
+                            if (!response.ok) throw new Error(result.error || `Save failed (${response.status})`);
+                            if (isPython && result.compilation) setCompilationStatus(result.compilation);
+                            const compiled = !isPython || (result.compilation && result.compilation.status === 'compiled');
+                            if (window.showToast) {
+                                window.showToast(
+                                    compiled ? 'Script saved!' : (result.compilation?.error || 'Saved with Python compilation errors.'),
+                                    compiled ? 'success' : 'error'
+                                );
+                            }
+                            const engine = window.engineRef;
+                            if (engine && engine.projectScriptCache && typeof engine.projectScriptCache.clear === 'function') {
+                                engine.projectScriptCache.clear();
+                            }
+                            if (isPython && engine) engine.pythonAssetManifestCache = null;
                         } catch (e) {
                             console.error("Save error:", e);
+                            if (window.showToast) window.showToast(e.message || String(e), 'error');
                         }
                     };
                 }

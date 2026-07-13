@@ -1,0 +1,11 @@
+{
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/Documentation/types",
+    "${workspaceFolder}/types"
+  ],
+  "python.analysis.stubPath": "${workspaceFolder}/Documentation/types",
+  "python.analysis.typeCheckingMode": "basic",
+  "python.analysis.diagnosticSeverityOverrides": {
+    "reportMissingModuleSource": "none"
+  }
+}

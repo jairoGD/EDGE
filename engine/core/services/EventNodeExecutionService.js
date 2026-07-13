@@ -4,7 +4,7 @@ export class EventNodeExecutionService {
     }
 
     _getEdgeSystemApi() {
-        const edge = this.engine && this.engine.EDGE ? this.engine.EDGE : null;
+        const edge = this.engine && this.engine.logic ? this.engine.logic : null;
         return edge && edge.System ? edge.System : null;
     }
 
@@ -227,7 +227,7 @@ export class EventNodeExecutionService {
             );
         } else {
             runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
-                api: 'EDGE.System.sendMessage'
+                api: 'logic.System.sendMessage'
             }, {
                 nodeLabel: runtime.describeNode(node)
             });
@@ -254,7 +254,7 @@ export class EventNodeExecutionService {
             data.success = false;
             data.count = 0;
             runtime.emitLogicDiagnostic('warn', 'logic.api.unavailable', {
-                api: 'EDGE.System.sendWidgetMessage'
+                api: 'logic.System.sendWidgetMessage'
             }, {
                 nodeLabel: runtime.describeNode(node)
             });

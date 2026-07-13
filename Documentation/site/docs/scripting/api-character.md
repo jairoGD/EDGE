@@ -1,18 +1,18 @@
 # Character API Reference
 
-This page documents runtime character helpers in `EDGE`, focused on common third-person gameplay.
+This page documents runtime character helpers in `logic`, focused on common third-person gameplay.
 
 ## Quick Start
 
 ```js
 function update() {
-  EDGE.characterController('Player', {
+  logic.getObject('Player').characterController({
     moveSpeed: 6.0,
     turnSpeed: 12.0,
     relativeBy: '@camera'
   });
 
-  EDGE.thirdPersonCamera('Main Camera', 'Player', {
+  logic.thirdPersonCamera('Main Camera', 'Player', {
     baseDist: 4.5,
     minDist: 2.0,
     maxDist: 7.0,
@@ -25,18 +25,18 @@ function update() {
 
 Character helpers are available in two styles:
 
-- Namespace style: `EDGE.Character.*`
-- Shortcut style (for selected methods): `EDGE.characterController(...)`, `EDGE.thirdPersonCamera(...)`, `EDGE.isGround(...)`
+- Namespace style: `logic.Character.*`
+- Object style: `player.characterController(...)`; global queries such as `logic.isGround(...)` remain on `logic`.
 
 ## 1. Ground Check
 
-### `EDGE.Character.isGround(targetReference, distance = 0.1)`
+### `logic.Character.isGround(targetReference, distance = 0.1)`
 
 Checks if target is grounded using the engine ground test.
 
 Shortcut equivalent:
 
-- `EDGE.isGround(targetReference, distance)`
+- `logic.isGround(targetReference, distance)`
 
 Return:
 
@@ -45,7 +45,7 @@ Return:
 
 ## 2. Jump
 
-### `EDGE.Character.jump(targetReference, jumpForce = 5, maxJumps = 1)`
+### `logic.Character.jump(targetReference, jumpForce = 5, maxJumps = 1)`
 
 Queues/applies jump on a character-capable target.
 
@@ -62,19 +62,19 @@ Return:
 
 Note:
 
-- There is also `EDGE.jump(obj, force, maxJumps)`, but that one expects a direct object instance.
-- For script readability, `EDGE.Character.jump(...)` is usually easier.
+- Use `object.jump(force, maxJumps)` on the object instance.
+- For script readability, `logic.Character.jump(...)` is usually easier.
 
 ## 3. Character Controller
 
-### `EDGE.Character.controller(targetReference, options = {})`
+### `logic.Character.controller(targetReference, options = {})`
 
 Primary movement helper for character-like control.
 
 Alias:
 
-- `EDGE.Character.characterController(...)`
-- Shortcut: `EDGE.characterController(...)`
+- `logic.Character.characterController(...)`
+- Object method: `object.characterController(...)`
 
 Requirements:
 
@@ -98,7 +98,7 @@ Return:
 
 ```js
 function update() {
-  EDGE.characterController('Player', {
+  logic.getObject('Player').characterController({
     moveSpeed: 5.5,
     turnSpeed: 10.0,
     forwardAxis: '+Z'
@@ -110,7 +110,7 @@ function update() {
 
 ```js
 function update() {
-  EDGE.characterController('Player', {
+  logic.getObject('Player').characterController({
     moveSpeed: 6.0,
     turnSpeed: 14.0,
     relativeBy: '@camera'
@@ -120,14 +120,14 @@ function update() {
 
 ## 4. Third-Person Camera Follow
 
-### `EDGE.Character.thirdPersonCamera(cameraReference, playerReference, options = {})`
+### `logic.Character.thirdPersonCamera(cameraReference, playerReference, options = {})`
 
 Updates orbit/follow third-person camera around player.
 
 Aliases:
 
-- `EDGE.Character.thirdPerson(...)`
-- Shortcut: `EDGE.thirdPersonCamera(...)`
+- `logic.Character.thirdPerson(...)`
+- Shortcut: `logic.thirdPersonCamera(...)`
 
 Options:
 
@@ -153,7 +153,7 @@ Example:
 
 ```js
 function update() {
-  EDGE.thirdPersonCamera('Main Camera', 'Player', {
+  logic.thirdPersonCamera('Main Camera', 'Player', {
     sensX: 1.2,
     sensY: 0.9,
     invY: true,

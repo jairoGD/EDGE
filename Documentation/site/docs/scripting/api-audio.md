@@ -1,13 +1,13 @@
 # Audio API Reference
 
-This page documents runtime audio playback and control in `EDGE`.
+This page documents runtime audio playback and control in `logic`.
 
 ## Quick Start
 
 ```js
 function start() {
   // Simple non-spatial UI sound
-  EDGE.playSound('ui/click.wav', null, { spatial: false, volume: 0.8 });
+  logic.playSound('ui/click.wav', null, { spatial: false, volume: 0.8 });
 }
 ```
 
@@ -15,18 +15,18 @@ function start() {
 
 You can use audio through:
 
-- `EDGE.playSound(...)` (shortcut)
-- `EDGE.Audio.play(...)`
-- `EDGE.Audio.stop(...)`
-- `EDGE.Audio.stopAll()`
+- `logic.playSound(...)` (shortcut)
+- `logic.Audio.play(...)`
+- `logic.Audio.stop(...)`
+- `logic.Audio.stopAll()`
 
 ## 1. Play Sound
 
-### `EDGE.playSound(soundPath, origin = null, options = {})`
+### `logic.playSound(soundPath, origin = null, options = {})`
 
-Alias to `EDGE.Audio.play(...)`.
+Alias to `logic.Audio.play(...)`.
 
-### `EDGE.Audio.play(soundPath, origin = null, options = {})`
+### `logic.Audio.play(soundPath, origin = null, options = {})`
 
 Plays a sound and returns a sound handle when successful.
 
@@ -43,7 +43,7 @@ Return:
 
 ## 2. Stop Sounds
 
-### `EDGE.Audio.stop(options = {})`
+### `logic.Audio.stop(options = {})`
 
 Stops currently playing sounds with optional filters.
 
@@ -55,7 +55,7 @@ Supported filters:
 You can combine filters:
 
 ```js
-EDGE.Audio.stop({ origin: 'Player', path: 'sfx/step.wav' });
+logic.Audio.stop({ origin: 'Player', path: 'sfx/step.wav' });
 ```
 
 Return:
@@ -63,7 +63,7 @@ Return:
 - `true` when stop call was executed.
 - `false` only when engine audio stop function is unavailable.
 
-### `EDGE.Audio.stopAll()`
+### `logic.Audio.stopAll()`
 
 Stops all managed runtime sounds.
 
@@ -99,7 +99,7 @@ Notes:
 ### UI click (2D sound)
 
 ```js
-EDGE.playSound('ui/click.wav', null, {
+logic.playSound('ui/click.wav', null, {
   spatial: false,
   volume: 0.7
 });
@@ -108,7 +108,7 @@ EDGE.playSound('ui/click.wav', null, {
 ### Weapon shot from player (3D positional)
 
 ```js
-EDGE.playSound('weapons/shot.wav', 'Player', {
+logic.playSound('weapons/shot.wav', 'Player', {
   spatial: true,
   volume: 1.0,
   maxDistance: 45,
@@ -120,7 +120,7 @@ EDGE.playSound('weapons/shot.wav', 'Player', {
 ### Looping engine sound, replacing previous loop
 
 ```js
-EDGE.Audio.play('vehicles/engine_loop.wav', 'Car', {
+logic.Audio.play('vehicles/engine_loop.wav', 'Car', {
   spatial: true,
   loop: true,
   stopPrevious: true,
@@ -131,7 +131,7 @@ EDGE.Audio.play('vehicles/engine_loop.wav', 'Car', {
 ### Stop all footstep sounds from one actor
 
 ```js
-EDGE.Audio.stop({
+logic.Audio.stop({
   origin: 'Player',
   path: 'sfx/footstep.wav'
 });
@@ -140,7 +140,7 @@ EDGE.Audio.stop({
 ### Stop everything
 
 ```js
-EDGE.Audio.stopAll();
+logic.Audio.stopAll();
 ```
 
 ## 5. Practical Tips

@@ -768,8 +768,8 @@ function createInventoryCore() {
   function closeActionMenu() {
     state.actionMenuOpen = false;
     state.actionMenuIndex = 0;
-    if (EDGE && EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.actionPopup, false);
-    if (EDGE && EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
+    if (logic && logic.setWidgetVisible) logic.setWidgetVisible(UI.actionPopup, false);
+    if (logic && logic.removeInterface) logic.removeInterface(ACTION_INTERFACE);
     refreshActionMenu();
     return true;
   }
@@ -863,7 +863,7 @@ function createInventoryCore() {
       item,
       data,
       state,
-      edge: typeof EDGE !== "undefined" ? EDGE : null,
+      edge: typeof logic !== "undefined" ? logic : null,
       consumeSelectedItem: () => consumeInventoryItem(item, 1),
       dropSelectedItem,
       equipItem: () => equipInventoryItem(item),
@@ -992,7 +992,7 @@ function createInventoryCore() {
   function getItemActionScriptEntry(scriptPath) {
     // Cacheia scripts de acoes de item para evitar recarregar a cada uso.
     const safePath = normalizeAssetPath(scriptPath);
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     if (!safePath || !edgeApi || !edgeApi.engine) return null;
 
     const cached = state.itemActionScriptCache[safePath];
@@ -1173,7 +1173,7 @@ function createInventoryCore() {
 
   function preloadDroppedItemPrefab(prefabPath = DROPPED_ITEM_PREFAB) {
     // Prepara o prefab antes do spawn para evitar drop falhar por carregamento atrasado.
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     const engine = edgeApi && edgeApi.engine ? edgeApi.engine : null;
     if (!engine || typeof engine.ensurePrefabRuntimeReady !== "function") return;
     const safePath = normalizePrefabPath(prefabPath);
@@ -1192,7 +1192,7 @@ function createInventoryCore() {
   }
 
   function isDroppedItemPrefabReady(prefabPath = DROPPED_ITEM_PREFAB) {
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     const engine = edgeApi && edgeApi.engine ? edgeApi.engine : null;
     const safePath = normalizePrefabPath(prefabPath);
     if (!safePath) return false;
@@ -1204,11 +1204,11 @@ function createInventoryCore() {
   }
 
   function spawnDroppedPhysicalItem(item, position = getDropPosition(), prefabPath = getDroppedPrefabPath(item)) {
-    if (!item || typeof EDGE === "undefined" || typeof EDGE.spawnPrefab !== "function") return false;
+    if (!item || typeof logic === "undefined" || typeof logic.spawnPrefab !== "function") return false;
     const safePath = normalizePrefabPath(prefabPath);
     if (!isDroppedItemPrefabReady(safePath)) return false;
 
-    const spawned = EDGE.spawnPrefab(safePath, { position });
+    const spawned = logic.spawnPrefab(safePath, { position });
     if (!spawned) return false;
 
     writePhysicalItemVars(spawned, item);
@@ -1282,8 +1282,8 @@ function createInventoryCore() {
     console.log(`[RPG Inventory] Pegou: ${item.name || `Item ${item.id}`} x${item.amount || item.Amount || 1}`);
     playTemplateSE("getItemSE", { item: cloneItem(item) });
     setTimeout(() => {
-      if (typeof EDGE !== "undefined" && EDGE.destroyObject) {
-        EDGE.destroyObject(physicalObject, { includeChildren: true });
+      if (physicalObject && typeof physicalObject.destroy === "function") {
+        physicalObject.destroy({ includeChildren: true });
       }
     }, 0);
     return true;
@@ -1429,7 +1429,7 @@ function createInventoryCore() {
   }
 
   function getDropPosition() {
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     const player = edgeApi && typeof edgeApi.getObjectByTag === "function" ? edgeApi.getObjectByTag("Player") : null;
     const base = edgeApi && typeof edgeApi.getValue === "function" && player
       ? edgeApi.getValue(player, "World Position")
@@ -1511,7 +1511,7 @@ function createInventoryCore() {
   }
 
   function startHotkeyAssignAnimation(slot, item, lockedSlots = [slot]) {
-    if (!item || !EDGE.applyDataToWidget) return false;
+    if (!item || !logic.applyDataToWidget) return false;
 
     const from = getInventorySlotScreenRect(state.selectedIndex);
     const to = getHUDHotkeyScreenRect(slot);
@@ -1529,7 +1529,7 @@ function createInventoryCore() {
       duration: 400
     };
 
-    EDGE.applyDataToWidget(UI.hudHotkeyFlyIcon, {
+    logic.applyDataToWidget(UI.hudHotkeyFlyIcon, {
       texture: item.icon || "",
       x: state.hotkeyAssignAnim.start.x - 19,
       y: state.hotkeyAssignAnim.start.y - 19,
@@ -1542,7 +1542,7 @@ function createInventoryCore() {
         -(state.hotkeyAssignAnim.start.y + 19)
       ]
     });
-    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
+    logic.setWidgetVisible && logic.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
     return true;
   }
 
@@ -1555,8 +1555,8 @@ function createInventoryCore() {
     const x = lerp(anim.start.x, anim.end.x, eased);
     const y = lerp(anim.start.y, anim.end.y, eased);
 
-    if (EDGE.applyDataToWidget) {
-      EDGE.applyDataToWidget(UI.hudHotkeyFlyIcon, {
+    if (logic.applyDataToWidget) {
+      logic.applyDataToWidget(UI.hudHotkeyFlyIcon, {
         texture: anim.icon || "",
         x: x - 19,
         y: y - 19,
@@ -1565,10 +1565,10 @@ function createInventoryCore() {
         margin: [x - 19, y - 19, -(x + 19), -(y + 19)]
       });
     }
-    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
+    logic.setWidgetVisible && logic.setWidgetVisible(UI.hudHotkeyFlyIcon, true);
 
     if (t >= 1) {
-      EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.hudHotkeyFlyIcon, false);
+      logic.setWidgetVisible && logic.setWidgetVisible(UI.hudHotkeyFlyIcon, false);
       const completedSlot = anim.slot;
       const completedItem = data.items.find((item) => Number(item.id) === Number(data.hotkeys[completedSlot])) || null;
       state.hotkeyAssignAnim = null;
@@ -1666,32 +1666,32 @@ function createInventoryCore() {
   // ---------------------------------------------------------------------------
 
   function showHUD() {
-    if (EDGE.addInterface) EDGE.addInterface(HUD_INTERFACE);
-    if (EDGE.setWidgetVisible) EDGE.setWidgetVisible(UI.hudRoot, true);
+    if (logic.addInterface) logic.addInterface(HUD_INTERFACE);
+    if (logic.setWidgetVisible) logic.setWidgetVisible(UI.hudRoot, true);
     refreshHUDHotkeys();
   }
 
   function showInterface() {
-    if (EDGE.addInterface) EDGE.addInterface(INTERFACE);
-    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
-    EDGE.setWidgetVisible(UI.root, true);
+    if (logic.addInterface) logic.addInterface(INTERFACE);
+    if (logic.removeInterface) logic.removeInterface(ACTION_INTERFACE);
+    logic.setWidgetVisible(UI.root, true);
     refreshFooterHints();
-    EDGE.clearGuiFocus && EDGE.clearGuiFocus();
+    logic.clearGuiFocus && logic.clearGuiFocus();
   }
 
   function hideInterface() {
-    EDGE.setWidgetVisible(UI.actionPopup, false);
-    EDGE.setWidgetVisible(UI.cursor, false);
-    EDGE.setWidgetVisible(UI.root, false);
-    if (EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
-    if (EDGE.removeInterface) EDGE.removeInterface(INTERFACE);
+    logic.setWidgetVisible(UI.actionPopup, false);
+    logic.setWidgetVisible(UI.cursor, false);
+    logic.setWidgetVisible(UI.root, false);
+    if (logic.removeInterface) logic.removeInterface(ACTION_INTERFACE);
+    if (logic.removeInterface) logic.removeInterface(INTERFACE);
   }
 
   function refresh() {
     if (!state.active) return;
 
-    EDGE.setWidgetText(UI.title, "Inventory");
-    EDGE.setWidgetText(UI.gold, `◒ ${data.gold}`);
+    logic.setWidgetText(UI.title, "Inventory");
+    logic.setWidgetText(UI.gold, `◒ ${data.gold}`);
     refreshSlots();
     refreshInfo();
     refreshActionMenu();
@@ -1704,18 +1704,18 @@ function createInventoryCore() {
       const iconName = UI.iconPrefix + i;
       const amountName = UI.amountPrefix + i;
 
-      EDGE.setWidgetVisible(slotName, true);
-      EDGE.setWidgetEnabled(slotName, true);
-      EDGE.setWidgetText(slotName, "");
-      EDGE.setWidgetColor(slotName, "backgroundColor", "rgba(50, 75, 126, 0.72)");
-      EDGE.setWidgetColor(slotName, "borderColor", "rgba(154, 177, 228, 0.48)");
+      logic.setWidgetVisible(slotName, true);
+      logic.setWidgetEnabled(slotName, true);
+      logic.setWidgetText(slotName, "");
+      logic.setWidgetColor(slotName, "backgroundColor", "rgba(50, 75, 126, 0.72)");
+      logic.setWidgetColor(slotName, "borderColor", "rgba(154, 177, 228, 0.48)");
 
-      EDGE.setWidgetVisible(iconName, !!item);
-      EDGE.applyDataToWidget && EDGE.applyDataToWidget(iconName, { texture: item ? item.icon : "" });
+      logic.setWidgetVisible(iconName, !!item);
+      logic.applyDataToWidget && logic.applyDataToWidget(iconName, { texture: item ? item.icon : "" });
 
       const showAmount = !!(item && item.stackable && Number(item.amount) > 1);
-      EDGE.setWidgetVisible(amountName, showAmount);
-      EDGE.setWidgetText(amountName, showAmount ? String(item.amount) : "");
+      logic.setWidgetVisible(amountName, showAmount);
+      logic.setWidgetText(amountName, showAmount ? String(item.amount) : "");
     }
 
     refreshSlotCursor();
@@ -1728,8 +1728,8 @@ function createInventoryCore() {
     const y = SLOT_GRID_Y + row * (SLOT_SIZE + SLOT_SPACING);
     const size = SLOT_SIZE;
 
-    EDGE.setWidgetVisible && EDGE.setWidgetVisible(UI.cursor, state.active && !state.actionMenuOpen);
-    EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.cursor, {
+    logic.setWidgetVisible && logic.setWidgetVisible(UI.cursor, state.active && !state.actionMenuOpen);
+    logic.applyDataToWidget && logic.applyDataToWidget(UI.cursor, {
       x,
       y,
       width: size,
@@ -1741,15 +1741,15 @@ function createInventoryCore() {
   function refreshActionMenu() {
     const item = getSelectedItem();
     const visible = !!(state.actionMenuOpen && item);
-    if (visible && EDGE.addInterface) EDGE.addInterface(ACTION_INTERFACE);
-    if (!visible && EDGE.removeInterface) EDGE.removeInterface(ACTION_INTERFACE);
-    EDGE.setWidgetVisible(UI.actionPopup, visible);
+    if (visible && logic.addInterface) logic.addInterface(ACTION_INTERFACE);
+    if (!visible && logic.removeInterface) logic.removeInterface(ACTION_INTERFACE);
+    logic.setWidgetVisible(UI.actionPopup, visible);
     refreshVerticalOptionCursor(ACTION_MENU, state.actionMenuIndex, visible);
     if (!visible) return;
 
-    EDGE.setWidgetText(UI.actionPopupName, item.name || "");
-    EDGE.applyDataToWidget && EDGE.applyDataToWidget(UI.actionPreviewIcon, { texture: item.icon || "" });
-    EDGE.setWidgetVisible(UI.actionPreviewIcon, !!item.icon);
+    logic.setWidgetText(UI.actionPopupName, item.name || "");
+    logic.applyDataToWidget && logic.applyDataToWidget(UI.actionPreviewIcon, { texture: item.icon || "" });
+    logic.setWidgetVisible(UI.actionPreviewIcon, !!item.icon);
 
     refreshVerticalOptionCursor(ACTION_MENU, state.actionMenuIndex, true);
   }
@@ -1764,23 +1764,23 @@ function createInventoryCore() {
     const cursorName = menu.cursor || "";
     const cursorVisible = !!(visible && cursorName && buttons.length > 0);
 
-    if (EDGE.setWidgetVisible && cursorName) EDGE.setWidgetVisible(cursorName, cursorVisible);
+    if (logic.setWidgetVisible && cursorName) logic.setWidgetVisible(cursorName, cursorVisible);
 
     buttons.forEach((buttonName, index) => {
       const selected = cursorVisible && index === safeIndex;
-      EDGE.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
-      EDGE.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
-      EDGE.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
+      logic.setWidgetColor(buttonName, "backgroundColor", selected ? menu.selectedBackground : menu.normalBackground);
+      logic.setWidgetColor(buttonName, "borderColor", selected ? menu.selectedBorder : menu.normalBorder);
+      logic.setWidgetColor(buttonName, "color", selected ? "#ffffff" : "#f4f6fb");
     });
 
-    if (!cursorVisible || !EDGE.applyDataToWidget) return true;
+    if (!cursorVisible || !logic.applyDataToWidget) return true;
 
     const x = Number(menu.x) || 0;
     const y = (Number(menu.y) || 0) + safeIndex * ((Number(menu.height) || 0) + (Number(menu.spacing) || 0));
     const width = Number(menu.width) || 0;
     const height = Number(menu.height) || 0;
 
-    EDGE.applyDataToWidget(cursorName, {
+    logic.applyDataToWidget(cursorName, {
       x,
       y,
       width,
@@ -1788,31 +1788,31 @@ function createInventoryCore() {
       margin: [x, y, -(x + width), -(y + height)]
     });
 
-    EDGE.setWidgetColor(cursorName, "backgroundColor", "rgba(245, 220, 138, 0.13)");
-    EDGE.setWidgetColor(cursorName, "borderColor", menu.selectedBorder || "#f5dc8a");
+    logic.setWidgetColor(cursorName, "backgroundColor", "rgba(245, 220, 138, 0.13)");
+    logic.setWidgetColor(cursorName, "borderColor", menu.selectedBorder || "#f5dc8a");
     return true;
   }
 
   function refreshInfo() {
     const item = getSelectedItem();
-    EDGE.setWidgetText(UI.infoName, item ? item.name : "");
-    EDGE.setWidgetText(UI.infoDescription, item ? wrapText(item.description || "", 28) : "");
+    logic.setWidgetText(UI.infoName, item ? item.name : "");
+    logic.setWidgetText(UI.infoDescription, item ? wrapText(item.description || "", 28) : "");
   }
 
   function refreshFooterHints() {
-    if (EDGE.setWidgetText) EDGE.setWidgetText(UI.actionButton, "E  Action");
-    if (EDGE.setWidgetColor) {
-      EDGE.setWidgetColor(UI.actionButton, "backgroundColor", "rgba(77,147,255,0.38)");
-      EDGE.setWidgetColor(UI.actionButton, "borderColor", "rgba(154, 177, 228, 0.62)");
-      EDGE.setWidgetColor(UI.actionButton, "color", "#f4f6fb");
+    if (logic.setWidgetText) logic.setWidgetText(UI.actionButton, "E  Action");
+    if (logic.setWidgetColor) {
+      logic.setWidgetColor(UI.actionButton, "backgroundColor", "rgba(77,147,255,0.38)");
+      logic.setWidgetColor(UI.actionButton, "borderColor", "rgba(154, 177, 228, 0.62)");
+      logic.setWidgetColor(UI.actionButton, "color", "#f4f6fb");
     }
 
     for (let i = 0; i < 3; i += 1) {
       const keyName = UI.hotkeyPrefix + i;
-      if (EDGE.setWidgetText) EDGE.setWidgetText(keyName, String(i + 1));
-      if (EDGE.setWidgetVisible) {
-        EDGE.setWidgetVisible(UI.hotkeyIconPrefix + i, false);
-        EDGE.setWidgetVisible(UI.hotkeyAmountPrefix + i, false);
+      if (logic.setWidgetText) logic.setWidgetText(keyName, String(i + 1));
+      if (logic.setWidgetVisible) {
+        logic.setWidgetVisible(UI.hotkeyIconPrefix + i, false);
+        logic.setWidgetVisible(UI.hotkeyAmountPrefix + i, false);
       }
     }
   }
@@ -1835,11 +1835,11 @@ function createInventoryCore() {
       const amountName = amountPrefix + i;
       const buttonName = updateButtonText ? UI.hudHotkeyPrefix + i : "";
 
-      if (buttonName && EDGE.setWidgetText) EDGE.setWidgetText(buttonName, item && total > 0 ? "" : String(i + 1));
-      EDGE.setWidgetVisible(iconName, !!item && total > 0);
-      EDGE.applyDataToWidget && EDGE.applyDataToWidget(iconName, { texture: item && total > 0 ? item.icon : "" });
-      EDGE.setWidgetVisible(amountName, !!item && total > 1);
-      EDGE.setWidgetText(amountName, item && total > 1 ? String(total) : "");
+      if (buttonName && logic.setWidgetText) logic.setWidgetText(buttonName, item && total > 0 ? "" : String(i + 1));
+      logic.setWidgetVisible(iconName, !!item && total > 0);
+      logic.applyDataToWidget && logic.applyDataToWidget(iconName, { texture: item && total > 0 ? item.icon : "" });
+      logic.setWidgetVisible(amountName, !!item && total > 1);
+      logic.setWidgetText(amountName, item && total > 1 ? String(total) : "");
     }
   }
 
@@ -1878,13 +1878,13 @@ function createInventoryCore() {
       ? { message: safeMessage, ...content }
       : safeMessage;
 
-    if (typeof EDGE !== "undefined" && EDGE) {
-      if (EDGE.System && typeof EDGE.System.sendMessage === "function") {
-        EDGE.System.sendMessage("warning", undefined, payload);
+    if (typeof logic !== "undefined" && logic) {
+      if (logic.System && typeof logic.System.sendMessage === "function") {
+        logic.System.sendMessage("warning", undefined, payload);
         return true;
       }
-      if (typeof EDGE.sendMessage === "function") {
-        EDGE.sendMessage("warning", undefined, payload);
+      if (typeof logic.sendMessage === "function") {
+        logic.sendMessage("warning", undefined, payload);
         return true;
       }
     }
@@ -2047,14 +2047,14 @@ function createInventoryCore() {
   }
 
   function getMouseState() {
-    if (EDGE && EDGE.getMousePosition) return EDGE.getMousePosition();
+    if (logic && logic.getMousePosition) return logic.getMousePosition();
     if (Input && Input.mouse) return Input.mouse;
     return null;
   }
 
   function getCanvasElement() {
-    if (EDGE && EDGE.canvas) return EDGE.canvas;
-    if (EDGE && EDGE.engine && EDGE.engine.canvas) return EDGE.engine.canvas;
+    if (logic && logic.canvas) return logic.canvas;
+    if (logic && logic.engine && logic.engine.canvas) return logic.engine.canvas;
     if (typeof document !== "undefined" && document.querySelector) return document.querySelector("canvas");
     return null;
   }
@@ -2079,7 +2079,7 @@ function createInventoryCore() {
   function resolveProjectPath(path) {
     const normalized = String(path || "").replace(/\\/g, "/").replace(/^\.?\//, "").trim();
     if (/^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//")) return normalized;
-    const edgeApi = typeof EDGE !== "undefined" ? EDGE : null;
+    const edgeApi = typeof logic !== "undefined" ? logic : null;
     if (edgeApi && edgeApi.engine && typeof edgeApi.engine.absolutizePath === "function") {
       return edgeApi.engine.absolutizePath(normalized);
     }
@@ -2152,8 +2152,8 @@ function createInventoryCore() {
   }
 
   function getWidgetScreenRect(widgetName) {
-    if (typeof EDGE === "undefined" || !EDGE || typeof EDGE.getWidgetScreenRect !== "function") return null;
-    const rect = EDGE.getWidgetScreenRect(widgetName);
+    if (typeof logic === "undefined" || !logic || typeof logic.getWidgetScreenRect !== "function") return null;
+    const rect = logic.getWidgetScreenRect(widgetName);
     const width = Number(rect && rect.width) || 0;
     const height = Number(rect && rect.height) || 0;
     if (width <= 0 || height <= 0) return null;
@@ -2166,8 +2166,8 @@ function createInventoryCore() {
   }
 
   function guiScreenPointToLocal(point) {
-    if (typeof EDGE !== "undefined" && EDGE && typeof EDGE.guiScreenToLocalPoint === "function") {
-      return EDGE.guiScreenToLocalPoint(Number(point && point.x) || 0, Number(point && point.y) || 0);
+    if (typeof logic !== "undefined" && logic && typeof logic.guiScreenToLocalPoint === "function") {
+      return logic.guiScreenToLocalPoint(Number(point && point.x) || 0, Number(point && point.y) || 0);
     }
     return {
       x: Number(point && point.x) || 0,

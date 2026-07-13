@@ -14,6 +14,14 @@ import tempfile
 import struct
 from pathlib import Path
 
+from engine.editor.python_compiler import (
+    compile_project_python_assets,
+    compile_python_asset,
+    delete_python_asset,
+    get_asset_status,
+    rename_python_asset,
+)
+
 PORT = 8080
 ENGINE_ROOT = Path(__file__).resolve().parent
 WINDOWS_BUILD_TEMPLATE_DIR = ENGINE_ROOT / 'engine' / 'windows-build-template'
@@ -774,6 +782,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(b'{"status": "ok", "version": "v1.3_texture_binary_upload"}')
         elif self.path.startswith('/api/windows_build_template_status'):
             self.handle_windows_build_template_status()
+        elif self.path.startswith('/api/python/status'):
+            self.handle_python_status()
         else:
             # Default behavior (serve editor files)
             super().do_GET()
@@ -805,6 +815,10 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_prepare_windows_build()
         elif parsed_path == '/api/edit_windows_executable_resources':
             self.handle_edit_windows_executable_resources()
+        elif parsed_path == '/api/python/compile':
+            self.handle_python_compile()
+        elif parsed_path == '/api/python/compile_project':
+            self.handle_python_compile_project()
         elif parsed_path == '/api/health':
             self.send_response(200)
             self.end_headers()
@@ -816,6 +830,52 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
         query = urllib.parse.urlparse(self.path).query
         params = urllib.parse.parse_qs(query)
         return params.get(param, [None])[0]
+
+    def send_json(self, payload, status_code=200):
+        self.send_response(status_code)
+        self.send_header('Content-type', 'application/json')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode('utf-8'))
+
+    def read_json_body(self):
+        content_length = int(self.headers.get('Content-Length', '0') or 0)
+        post_data = self.rfile.read(content_length) if content_length > 0 else b'{}'
+        return json.loads(post_data.decode('utf-8'))
+
+    def handle_python_status(self):
+        try:
+            source_path = self.get_query_param('path')
+            asset_id = self.get_query_param('id') or ''
+            if not source_path and not asset_id:
+                self.send_error(400, 'path or id is required')
+                return
+            self.send_json(get_asset_status(source_path, asset_id))
+        except Exception as error:
+            self.send_json({'status': 'error', 'error': str(error)}, 500)
+
+    def handle_python_compile(self):
+        try:
+            data = self.read_json_body()
+            source_path = data.get('path')
+            if not source_path:
+                self.send_json({'status': 'error', 'error': 'path is required'}, 400)
+                return
+            self.send_json(compile_python_asset(source_path, force=True))
+        except Exception as error:
+            self.send_json({'status': 'error', 'error': str(error)}, 500)
+
+    def handle_python_compile_project(self):
+        try:
+            data = self.read_json_body()
+            project_root = data.get('projectRoot') or data.get('path')
+            if not project_root:
+                self.send_json({'status': 'error', 'error': 'projectRoot is required'}, 400)
+                return
+            result = compile_project_python_assets(project_root)
+            self.send_json(result, 200 if result.get('status') == 'compiled' else 422)
+        except Exception as error:
+            self.send_json({'status': 'error', 'error': str(error)}, 500)
 
     def handle_fs_list(self):
         path = self.get_query_param('path')
@@ -1176,11 +1236,10 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             with open(full_path, 'w', encoding='utf-8') as f:
                 f.write(content)
 
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(json.dumps({'status': 'success', 'path': full_path}).encode())
+            payload = {'status': 'success', 'path': full_path}
+            if Path(full_path).suffix.lower() == '.py':
+                payload['compilation'] = compile_python_asset(full_path, force=True)
+            self.send_json(payload)
             print(f"Saved: {full_path}")
 
         except Exception as e:
@@ -1314,11 +1373,18 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 shutil.copy2(str(src_full_path), str(dst_full_path))
 
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(json.dumps({'status': 'success', 'sourcePath': src_full_path, 'destinationPath': dst_full_path}).encode())
+            compilation = None
+            if os.path.isdir(dst_full_path):
+                python_files = sorted(Path(dst_full_path).rglob('*.py'))
+                if python_files:
+                    compilation = [compile_python_asset(path, force=True) for path in python_files]
+            elif Path(dst_full_path).suffix.lower() == '.py':
+                compilation = compile_python_asset(dst_full_path, force=True)
+
+            payload = {'status': 'success', 'sourcePath': src_full_path, 'destinationPath': dst_full_path}
+            if compilation is not None:
+                payload['compilation'] = compilation
+            self.send_json(payload)
             print(f"Copied: {src_full_path} -> {dst_full_path}")
 
         except Exception as e:
@@ -1351,11 +1417,14 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
 
             os.rename(old_full_path, new_full_path)
 
-            self.send_response(200)
-            self.send_header('Content-type', 'application/json')
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.end_headers()
-            self.wfile.write(json.dumps({'status': 'success', 'oldPath': old_full_path, 'newPath': new_full_path}).encode())
+            python_asset = None
+            if Path(old_full_path).suffix.lower() == '.py' and Path(new_full_path).suffix.lower() == '.py':
+                python_asset = rename_python_asset(old_full_path, new_full_path)
+
+            payload = {'status': 'success', 'oldPath': old_full_path, 'newPath': new_full_path}
+            if python_asset:
+                payload['pythonAsset'] = python_asset
+            self.send_json(payload)
             print(f"Renamed: {old_full_path} -> {new_full_path}")
 
         except Exception as e:
@@ -1419,6 +1488,9 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'Cannot delete default project folders. These folders are required by the engine.')
                 return
+
+            if Path(full_path).suffix.lower() == '.py':
+                delete_python_asset(full_path)
 
             if os.path.isdir(full_path):
                 shutil.rmtree(full_path)

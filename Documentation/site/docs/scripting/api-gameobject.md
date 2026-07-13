@@ -1,17 +1,17 @@
 # GameObject API Reference
 
-This page documents the GameObject-related JavaScript API exposed by `EDGE`, focused on practical gameplay scripting.
+This page documents the GameObject-related JavaScript API exposed by `logic`, focused on practical gameplay scripting.
 
 ## Quick Start
 
 ```js
-// In script scope you can use EDGE / edge / gameObject
-const self = EDGE.getOwner();
-const player = EDGE.getObject('Player');
+// In script scope you can use logic and gameObject
+const self = logic.getOwner();
+const player = logic.getObject('Player');
 
 if (player && self) {
-  EDGE.lookAt(self, { atObject: player, turnSpeed: 360 });
-  EDGE.moveTo(self, EDGE.getValue(player, 'World Position'), { speed: 4 });
+  self.lookAt({ atObject: player, turnSpeed: 360 });
+  self.moveTo(logic.getValue(player, 'World Position'), { speed: 4 });
 }
 ```
 
@@ -30,8 +30,7 @@ Most methods accept one of these:
 
 In runtime scripts (`start()`, `update()`), the engine injects:
 
-- `EDGE`
-- `edge` (alias)
+- `logic`
 - `gameObject` (current script owner)
 
 ### Return behavior
@@ -41,31 +40,31 @@ When a target is invalid, methods usually fail safely (return `false`, `null`, o
 
 ## 1. Find and Identify Objects
 
-### `EDGE.getOwner()`
+### `logic.getOwner()`
 
 Returns the GameObject currently executing this script.
 
-### `EDGE.getObject(reference)`
+### `logic.getObject(reference)`
 
 Resolves one object by name, UUID, or direct reference.
 
-### `EDGE.getObjects()`
+### `logic.getObjects()`
 
 Returns a shallow array copy of all runtime GameObjects.
 
-### `EDGE.getObjectByTag(tag)`
+### `logic.getObjectByTag(tag)`
 
 Returns the first runtime-visible object with the tag.
 
-### `EDGE.getObjectsByTag(tag)`
+### `logic.getObjectsByTag(tag)`
 
 Returns all runtime-visible objects with the tag.
 
-### `EDGE.getName(target)`
+### `logic.getName(target)`
 
 Returns object name as string (or empty string when unavailable).
 
-### `EDGE.checkTag(target, tag)`
+### `logic.checkTag(target, tag)`
 
 Returns:
 
@@ -73,13 +72,13 @@ Returns:
 { output: boolean, object: GameObject | null }
 ```
 
-### `EDGE.isValid(target)`
+### `logic.isValid(target)`
 
 Returns `true` when object is still valid in scene/runtime.
 
 ## 2. Transform and Movement (Reference-Based)
 
-### `EDGE.setValue(target, valueType, value, influence = 1)`
+### `object.setValue(valueType, value, influence = 1)`
 
 General transform setter.
 
@@ -95,11 +94,11 @@ Supported `valueType`:
 
 `value` is `{ x, y, z }`.
 
-### `EDGE.getValue(target, valueType = 'World Position')`
+### `logic.getValue(target, valueType = 'World Position')`
 
 Reads transform values. Returns `{ x, y, z }`.
 
-### `EDGE.setPosition(target, value, options = {})`
+### `object.setPosition(value, options = {})`
 
 Sets local position through object API.
 
@@ -109,11 +108,11 @@ Sets local position through object API.
 - `singleValue`: used when axis mode is single-axis
 - `influence`: blend factor
 
-### `EDGE.setRotation(target, value, options = {})`
+### `object.setRotation(value, options = {})`
 
 Sets local rotation (Euler radians), same option model as `setPosition`.
 
-### `EDGE.moveTo(target, destination, options = {})`
+### `object.moveTo(destination, options = {})`
 
 Moves target toward world destination.
 
@@ -125,7 +124,7 @@ Moves target toward world destination.
 
 Returns `true` when destination condition is reached; otherwise `false`.
 
-### `EDGE.lookAt(target, options = {})`
+### `object.lookAt(options = {})`
 
 3D aiming/orientation to point at world position or object.
 
@@ -138,7 +137,7 @@ Returns `true` when destination condition is reached; otherwise `false`.
 - `rotAxis`: `All Axis`, `X Axis`, `Y Axis`, `Z Axis`
 - `front`: axis considered "forward" (`-Z Axis`, `+X Axis`, etc.)
 
-### `EDGE.faceTarget(target, options = {})`
+### `object.faceTarget(options = {})`
 
 Planar facing helper (commonly character yaw facing).
 
@@ -149,20 +148,20 @@ Planar facing helper (commonly character yaw facing).
 - `turnSpeed` (degrees/s)
 - `front` (planar forward axis)
 
-### `EDGE.getAxisVector(targetOrAxis, axisName = '+X Axis')`
+### `logic.getAxisVector(targetOrAxis, axisName = '+X Axis')`
 
 Returns world-space axis vector `{ x, y, z }`.
 
 Usage forms:
 
-- `EDGE.getAxisVector('Player', '+Z Axis')`
-- `EDGE.getAxisVector('+Z Axis')`
+- `logic.getAxisVector('Player', '+Z Axis')`
+- `logic.getAxisVector('+Z Axis')`
 
-### `EDGE.getDistance(a, b, is2D = false)`
+### `logic.getDistance(a, b, is2D = false)`
 
 Distance between two objects. If `is2D` is true, Y is ignored.
 
-### `EDGE.getAngleBy(reference, target, options = {})`
+### `logic.getAngleBy(reference, target, options = {})`
 
 Returns facing angle in degrees.
 
@@ -173,7 +172,7 @@ Returns facing angle in degrees.
 
 ## 3. Hierarchy and Lifecycle
 
-### `EDGE.setParent(target, parent, options = {})`
+### `object.setParent(parent, options = {})`
 
 Parents target under parent object (or `null` root).
 
@@ -181,35 +180,35 @@ Parents target under parent object (or `null` root).
 
 - `keepWorldTransform` (default `true`)
 
-### `EDGE.clearParent(target, options = {})`
+### `object.clearParent(options = {})`
 
 Shortcut to remove parent.
 
-### `EDGE.getParent(target)`
+### `logic.getParent(target)`
 
 Returns parent object or `null`.
 
-### `EDGE.getChild(target)`
+### `logic.getChild(target)`
 
 Returns first child or `null`.
 
-### `EDGE.getChildAt(target, index = 0)`
+### `logic.getChildAt(target, index = 0)`
 
 Returns child at index or `null`.
 
-### `EDGE.getChildCount(target)`
+### `logic.getChildCount(target)`
 
 Returns child count.
 
-### `EDGE.getChildList(target)`
+### `logic.getChildList(target)`
 
 Returns children array.
 
-### `EDGE.setActive(target, active = true, options = {})`
+### `object.setActive(active = true, options = {})`
 
 Enables/disables object runtime activity using engine active/enabled flow.
 
-### `EDGE.setVisibility(target, notVisible = false, options = {})`
+### `object.setVisibility(visible = true, options = {})`
 
 Shows/hides target.
 
@@ -217,11 +216,11 @@ Shows/hides target.
 
 - `includeChildren`: apply visibility recursively
 
-### `EDGE.getVisibility(target)`
+### `logic.getVisibility(target)`
 
 Returns current render visibility boolean.
 
-### `EDGE.destroyObject(target, options = {})`
+### `object.destroy(options = {})`
 
 Removes object from scene/runtime.
 
@@ -229,7 +228,7 @@ Removes object from scene/runtime.
 
 - `includeChildren`: recursive remove
 
-### `EDGE.setDynamics(target, options = {})`
+### `object.setDynamics(options = {})`
 
 Changes runtime dynamic flags.
 
@@ -240,33 +239,33 @@ Changes runtime dynamic flags.
 
 ## 4. Materials and Mesh
 
-### `EDGE.setMaterial(target, slotIndex, materialRef)`
+### `object.setMaterial(slotIndex, materialRef)`
 
 Sets material slot by runtime material reference/path.
 
-### `EDGE.setColor(target, slotIndex, color, influence = 1)`
+### `object.setColor(slotIndex, color, influence = 1)`
 
 Sets material color for slot.
 
 `color` is `{ x, y, z }` (RGB normalized style used by engine runtime APIs).
 
-### `EDGE.getColor(target, slotIndex = 0)`
+### `logic.getColor(target, slotIndex = 0)`
 
 Reads slot color as `{ x, y, z }`.
 
-### `EDGE.setMaterialSlot(obj, slotIndex, materialRef)`
+### `object.setMaterialSlot(slotIndex, materialRef)`
 
 Direct-object variant of material assignment.
 
-### `EDGE.setMaterialColor(obj, slotIndex, color, influence = 1)`
+### `object.setMaterialColor(slotIndex, color, influence = 1)`
 
 Direct-object variant of color change.
 
-### `EDGE.getMaterialColor(obj, slotIndex)`
+### `logic.getMaterialColor(obj, slotIndex)`
 
 Direct-object variant of color read.
 
-### `EDGE.replaceMesh(target, srcModelRef, srcMeshName, targetMeshName, options = {})`
+### `object.replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {})`
 
 Replaces target mesh part using source model mesh.
 
@@ -282,15 +281,15 @@ Returns an object like:
 
 ## 5. Spatial Queries and Sensing
 
-### `EDGE.raycast(targetOrOptions, options = {})`
+### `logic.raycast(targetOrOptions, options = {})`
 
 Performs physics raycast from target object.
 
 Accepted call styles:
 
 ```js
-EDGE.raycast(target, options);
-EDGE.raycast({ target, ...options });
+logic.raycast(target, options);
+logic.raycast({ target, ...options });
 ```
 
 Main options:
@@ -315,7 +314,7 @@ Return structure:
 }
 ```
 
-### `EDGE.motionSensor(targetOrOptions, options = {})`
+### `logic.motionSensor(targetOrOptions, options = {})`
 
 Checks if body velocity matches threshold/direction filter.
 
@@ -328,7 +327,7 @@ Main options:
 
 Returns `true`/`false`.
 
-### `EDGE.getScreenPosition(target)`
+### `logic.getScreenPosition(target)`
 
 Returns:
 
@@ -342,7 +341,7 @@ Returns:
 
 Useful for UI indicators and visibility checks.
 
-### `EDGE.isOnScreen(targetOrOptions, options = {})`
+### `logic.isOnScreen(targetOrOptions, options = {})`
 
 Checks if object is on camera screen.
 
@@ -352,11 +351,11 @@ Options:
 - `checkType`: `Point/Axis` (default) or `Mesh`
 - `mode`: `Visible Only` (occlusion-aware) or `X-Ray` (frustum-only)
 
-### `EDGE.onScreen(targetOrOptions, options = {})`
+### `logic.onScreen(targetOrOptions, options = {})`
 
 Alias of `isOnScreen`.
 
-### `EDGE.getBone(target, boneName)`
+### `logic.getBone(target, boneName)`
 
 Finds a named bone under target hierarchy.
 
@@ -364,57 +363,57 @@ Finds a named bone under target hierarchy.
 
 These helpers expect a direct GameObject instance (`obj`), not string reference.
 
-### `EDGE.move(obj, x, y, z, isGlobal = true)`
+### `object.move(x, y, z, isGlobal = true)`
 
 Moves by speed-like values multiplied by `deltaTime`.
 
-### `EDGE.rotate(obj, x, y, z, isGlobal = true)`
+### `object.rotate(x, y, z, isGlobal = true)`
 
 Rotates by radians-per-second style values multiplied by `deltaTime`.
 
-### `EDGE.setScale(obj, x, y, z, influence = 1)`
+### `object.setScale(x, y, z)`
 
 Sets or blends object scale (`influence` `0..1`).
 
-### `EDGE.getPosition(obj)`, `EDGE.getRotation(obj)`, `EDGE.getScale(obj)`
+### `logic.getPosition(obj)`, `logic.getRotation(obj)`, `logic.getScale(obj)`
 
 Reads world position / local rotation / local scale.
 
-### `EDGE.applyImpulse(obj, x, y, z)`
+### `object.applyImpulse(x, y, z)`
 
 Applies impulse to dynamic body.
 
-### `EDGE.applyForce(obj, x, y, z)`
+### `object.applyForce(x, y, z)`
 
 Applies force to dynamic body.
 
-### `EDGE.setVelocity(obj, x, y, z, isGlobal = true)`
+### `object.setVelocity(x, y, z, isGlobal = true)`
 
 Sets linear velocity (supports character and rigid body cases).
 
-### `EDGE.setAngularVelocity(obj, x, y, z, isGlobal = true)`
+### `object.setAngularVelocity(x, y, z, isGlobal = true)`
 
 Sets angular velocity for non-character physics bodies.
 
-### `EDGE.jump(obj, force = 5, maxJumps = 1)`
+### `object.jump(force = 5, maxJumps = 1)`
 
 Queues/applies jump for character or dynamic object behavior.
 
-### `EDGE.isGrounded(obj, distance = 0.1)`
+### `logic.isGrounded(obj, distance = 0.1)`
 
 Ground check via downward ray from physics body.
 
 ## 7. Spawn and Removal Workflow (Common Pattern)
 
 ```js
-const bullet = EDGE.spawnPrefab('assets/prefabs/bullet.json', {
+const bullet = logic.spawnPrefab('assets/prefabs/bullet.json', {
   atObject: gameObject,
   position: { x: 0, y: 0, z: 1.2 },
   local: true
 });
 
 if (bullet) {
-  EDGE.setVelocity(bullet, 0, 0, 24, false);
+  bullet.setVelocity(0, 0, 24, false);
 }
 ```
 
@@ -428,7 +427,7 @@ Notes for `spawnPrefab` options:
 
 ## 8. Practical Tips
 
-- Prefer `EDGE.getObject(...)` + reference-based methods for most gameplay scripts.
+- Prefer `logic.getObject(...)` + reference-based methods for most gameplay scripts.
 - Use direct-object helpers when you already have the object instance and need low-level control.
 - Check return values (`false`, `null`) before chaining operations.
 - For per-frame movement, prefer one clear movement path (transform move or dynamic velocity), avoiding mixed control in the same frame.
@@ -436,5 +435,5 @@ Notes for `spawnPrefab` options:
 ## See Also
 
 - [Practical Recipes](/scripting/practical-recipes)
-- [EDGE API Basics](/scripting/edge-api)
+- [Logic API Basics](/scripting/logic-api)
 - [Lifecycle and Events](/scripting/events-lifecycle)

@@ -190,6 +190,79 @@ export function update(ctx) {
         }
     }
 
+    async function uiAddPythonScriptAsset(targetDir) {
+        const projectRoot = getProjectRoot();
+        if (!projectRoot) {
+            alertUser('Please open or create a project first.');
+            return;
+        }
+
+        const editorModal = getEditorModal();
+        const name = editorModal && typeof editorModal.prompt === 'function'
+            ? await editorModal.prompt('Python Script Name:', 'Player')
+            : null;
+        if (!name) return;
+
+        const filename = name.toLowerCase().endsWith('.py') ? name : name + '.py';
+        const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/scripts');
+        const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
+        const template = `from edge import logic, Input, Time, State, object
+
+
+def start():
+    print("Python script started on", object.name)
+
+
+def playAction(action_name="player_idle", loop=True):
+    return object.playAction(action_name, 1.0, loop)
+
+
+def applyMovement(x, y, z, speed=1.0):
+    object.move(x * speed, y * speed, z * speed, True)
+
+
+def setVelocity(x, y, z, is_global=True):
+    object.setVelocity(x, y, z, is_global)
+
+
+def update():
+    horizontal = Input.axis("Horizontal")
+    vertical = Input.axis("Vertical")
+    applyMovement(horizontal, 0, -vertical, 4.0)
+`;
+
+        try {
+            const res = await windowRef.fetch('/api/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: fullPath, content: template })
+            });
+            const payload = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                alertUser('Failed to create Python script: ' + (payload.error || res.statusText));
+                return;
+            }
+
+            const compilation = payload.compilation || {};
+            showToast(
+                compilation.status === 'compiled'
+                    ? 'Python script created and compiled: ' + filename
+                    : 'Python script created with compilation errors: ' + filename,
+                compilation.status === 'compiled' ? 'success' : 'error'
+            );
+            loadDirectory(parentPath);
+            if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                windowRef.layoutMgr.openPanel('scripteditor');
+            }
+            if (typeof windowRef.uiScriptEditorLoad === 'function') {
+                windowRef.uiScriptEditorLoad(fullPath);
+            }
+        } catch (error) {
+            console.error('Error creating Python script:', error);
+            alertUser('Error creating Python script: ' + error.message);
+        }
+    }
+
     async function uiAddDatabase(targetDir) {
         const projectRoot = getProjectRoot();
         if (!projectRoot) {
@@ -296,12 +369,14 @@ export function update(ctx) {
         uiAddLogic,
         uiAddMaterial,
         uiAddScriptAsset,
+        uiAddPythonScriptAsset,
         uiAddDatabase,
         uiAddDialogue,
         installGlobals() {
             windowRef.uiAddLogic = uiAddLogic;
             windowRef.uiAddMaterial = uiAddMaterial;
             windowRef.uiAddScriptAsset = uiAddScriptAsset;
+            windowRef.uiAddPythonScriptAsset = uiAddPythonScriptAsset;
             windowRef.uiAddDatabase = uiAddDatabase;
             windowRef.uiAddDialogue = uiAddDialogue;
             return controller;

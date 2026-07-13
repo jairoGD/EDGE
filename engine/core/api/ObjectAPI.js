@@ -251,6 +251,52 @@ export class ObjectAPI {
         return this.sceneQuery.getAxisVector(targetOrAxis, axisName);
     }
 
+    move(targetReference, x, y, z, isGlobal = true) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const dtRaw = this.engine && this.engine.time ? Number(this.engine.time.deltaTime) : 0;
+        const dt = Number.isFinite(dtRaw) ? dtRaw : 0;
+        const movement = this._toVector3({ x, y, z }).multiplyScalar(dt);
+        const object3d = this._getObject3D(target);
+        if (!object3d) return false;
+
+        if (isGlobal) {
+            object3d.position.add(movement);
+        } else {
+            object3d.translateX(movement.x);
+            object3d.translateY(movement.y);
+            object3d.translateZ(movement.z);
+        }
+
+        this._syncPhysics(target);
+        return true;
+    }
+
+    rotate(targetReference, x, y, z, isGlobal = true) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target) return false;
+
+        const dtRaw = this.engine && this.engine.time ? Number(this.engine.time.deltaTime) : 0;
+        const dt = Number.isFinite(dtRaw) ? dtRaw : 0;
+        const rotation = this._toVector3({ x, y, z }).multiplyScalar(dt);
+        const object3d = this._getObject3D(target);
+        if (!object3d) return false;
+
+        if (isGlobal) {
+            object3d.rotation.x += rotation.x;
+            object3d.rotation.y += rotation.y;
+            object3d.rotation.z += rotation.z;
+        } else {
+            object3d.rotateX(rotation.x);
+            object3d.rotateY(rotation.y);
+            object3d.rotateZ(rotation.z);
+        }
+
+        this._syncPhysics(target);
+        return true;
+    }
+
     setPosition(targetReference, value, options = {}) {
         return this.transformOps.setPosition(targetReference, value, options);
     }
@@ -261,6 +307,20 @@ export class ObjectAPI {
 
     moveTo(targetReference, destination, options = {}) {
         return this.transformOps.moveTo(targetReference, destination, options);
+    }
+
+    setScale(targetReference, x, y, z, influence = 1) {
+        const target = this._resolveGameObject(targetReference);
+        const object3d = this._getObject3D(target);
+        if (!target || !object3d) return false;
+
+        const alpha = THREE.MathUtils.clamp(Number.isFinite(Number(influence)) ? Number(influence) : 1, 0, 1);
+        const scale = this._toVector3({ x, y, z });
+        if (alpha >= 0.999) object3d.scale.copy(scale);
+        else object3d.scale.lerp(scale, alpha);
+
+        this._syncPhysics(target, { rebuildCollider: true });
+        return true;
     }
 
     motionSensor(targetOrOptions, maybeOptions = {}) {
@@ -449,11 +509,19 @@ export class ObjectAPI {
         return engine.setGameObjectMaterialSlotRuntime(target, slotIndex, materialRef);
     }
 
+    setMaterialSlot(targetReference, slotIndex, materialRef) {
+        return this.setMaterial(targetReference, slotIndex, materialRef);
+    }
+
     setColor(targetReference, slotIndex, color, influence = 1) {
         const engine = this.engine;
         const target = this._resolveGameObject(targetReference);
         if (!target || !engine || typeof engine.setGameObjectMaterialSlotColor !== 'function') return false;
         return engine.setGameObjectMaterialSlotColor(target, slotIndex, color, { influence });
+    }
+
+    setMaterialColor(targetReference, slotIndex, color, influence = 1) {
+        return this.setColor(targetReference, slotIndex, color, influence);
     }
 
     getColor(targetReference, slotIndex) {
@@ -807,5 +875,132 @@ export class ObjectAPI {
 
     clearParent(targetReference, options = {}) {
         return this.setParent(targetReference, null, options);
+    }
+
+    characterController(targetReference, options = {}) {
+        const characterAPI = this.engine && this.engine.logic ? this.engine.logic._character : null;
+        return characterAPI && typeof characterAPI.characterController === 'function'
+            ? characterAPI.characterController(targetReference, options)
+            : false;
+    }
+
+    applyImpulse(targetReference, x, y, z) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body || target.physicsType !== 'DYNAMIC') return false;
+
+        target.body.wakeUp();
+        target.body.applyImpulse({ x: Number(x) || 0, y: Number(y) || 0, z: Number(z) || 0 }, true);
+        return true;
+    }
+
+    applyForce(targetReference, x, y, z) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body || target.physicsType !== 'DYNAMIC') return false;
+
+        target.body.wakeUp();
+        target.body.addForce({ x: Number(x) || 0, y: Number(y) || 0, z: Number(z) || 0 }, true);
+        return true;
+    }
+
+    jump(targetReference, force = 5, maxJumps = 1) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body) return false;
+
+        if (target.physicsType === 'CHARACTER') {
+            target._kccJumpSpeed = Number(force) || 5;
+            target._kccMaxJumps = Math.max(1, Number(maxJumps) || 1);
+            target._kccJumpQueued = true;
+            target.body.wakeUp();
+            return true;
+        }
+
+        if (this.isGrounded(target)) {
+            target._jumpCount = 0;
+            target._vVel = 0;
+        }
+
+        const jumpLimit = Math.max(1, Number(maxJumps) || 1);
+        if ((target._jumpCount || 0) >= jumpLimit) return false;
+
+        target._jumpCount = (target._jumpCount || 0) + 1;
+        target.body.wakeUp();
+        target._vVel = Number(force) || 5;
+        target._kineticActive = true;
+        target.body.setGravityScale(0, true);
+        return true;
+    }
+
+    setVelocity(targetReference, x, y, z, isGlobal = true) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body || target.physicsType === 'NONE') return false;
+
+        target.body.wakeUp();
+        const velocity = this._toVector3({ x, y, z });
+        if (!isGlobal) {
+            const quaternion = target.mesh ? target.mesh.quaternion : target.quaternion;
+            if (quaternion) velocity.applyQuaternion(quaternion);
+        }
+
+        if (target.physicsType === 'CHARACTER') {
+            if (!target._kccDesiredVelocity) target._kccDesiredVelocity = new THREE.Vector3();
+            target._kccDesiredVelocity.set(velocity.x, 0, velocity.z);
+            if (Math.abs(velocity.y) > 0.0001) {
+                target._kccVerticalVelocity = velocity.y;
+                target._kccGrounded = false;
+            }
+            return true;
+        }
+
+        target.body.setLinvel(velocity, true);
+        return true;
+    }
+
+    setAngularVelocity(targetReference, x, y, z, isGlobal = true) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body || target.physicsType === 'NONE' || target.physicsType === 'CHARACTER') return false;
+
+        target.body.wakeUp();
+        const velocity = this._toVector3({ x, y, z });
+        if (!isGlobal) {
+            const quaternion = target.mesh ? target.mesh.quaternion : target.quaternion;
+            if (quaternion) velocity.applyQuaternion(quaternion);
+        }
+        target.body.setAngvel(velocity, true);
+        return true;
+    }
+
+    isGrounded(targetReference, distance = 0.1) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !target.body || !this.engine.physicsWorld) return false;
+        if (target.physicsType === 'CHARACTER' && target._kccGrounded !== undefined) {
+            return !!target._kccGrounded;
+        }
+
+        const position = target.body.translation();
+        const halfHeight = target.physicsSize ? target.physicsSize.y * 0.5 : 0;
+        const ray = new RAPIER.Ray(
+            new THREE.Vector3(position.x, position.y, position.z),
+            new THREE.Vector3(0, -1, 0)
+        );
+        return this.engine.physicsWorld.castRay(
+            ray,
+            halfHeight + distance,
+            true,
+            null,
+            null,
+            null,
+            target.body
+        ) !== null;
+    }
+
+    _syncPhysics(target, options = null) {
+        if (!target) return;
+        if (options && options.rebuildCollider && target.physicsType !== 'NONE' && typeof target.initPhysicsBody === 'function') {
+            target.initPhysicsBody(this.engine);
+            return;
+        }
+        if (target.body && target.physicsType !== 'NONE' && typeof target.syncPhysicsToMesh === 'function') {
+            target.syncPhysicsToMesh();
+        }
     }
 }

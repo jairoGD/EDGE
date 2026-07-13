@@ -57,7 +57,7 @@ Use `Instant` for hard gameplay priority (parry, hit-stop recovery). Use `Smooth
 ## By Node vs By Script
 
 - In nodes (`PLAY ACTION`), interrupt is exposed as `Instant Interrupt` checkbox (on/off behavior).
-- In script (`EDGE.playAction`), interrupt accepts `Smooth`, `Responsive`, or `Instant`.
+- In script (`object.playAction`), interrupt accepts `Smooth`, `Responsive`, or `Instant`.
 
 ## Recommended Setup Patterns
 

@@ -46,6 +46,19 @@ export function createProjectPlayController(options = {}) {
         return true;
     }
 
+    async function compilePythonScriptsBeforePlay(projectRoot) {
+        const response = await windowRef.fetch('/api/python/compile_project', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectRoot })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.status === 'compiled') return true;
+        const firstError = Array.isArray(result.errors) && result.errors.length > 0 ? result.errors[0] : null;
+        showToast(firstError?.error || result.error || 'Python compilation failed.', 'error');
+        return false;
+    }
+
     async function playGameExternal() {
         if (blockPlayWhileEditingPrefab()) return;
 
@@ -70,6 +83,7 @@ export function createProjectPlayController(options = {}) {
         }
 
         try {
+            if (!await compilePythonScriptsBeforePlay(projectRoot)) return;
             // Read gameController.json to get initial scene
             const gcPath = projectRoot + '/gameController.json';
             const res = await windowRef.fetch('/fs/read?path=' + encodeURIComponent(gcPath));
@@ -118,6 +132,7 @@ export function createProjectPlayController(options = {}) {
         if (engine && engine.isPlaying) return true;
 
         try {
+            if (!await compilePythonScriptsBeforePlay(projectRoot)) return false;
             if (typeof windowRef.startEditorSimulation === 'function') {
                 await windowRef.startEditorSimulation();
                 return true;
