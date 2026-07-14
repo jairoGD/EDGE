@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=35';
+import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -1077,51 +1078,6 @@ export function createProjectImportController(options = {}) {
             }
         });
         if (typeof root.updateMatrixWorld === 'function') root.updateMatrixWorld(true);
-    }
-
-    function captureNodeLocalTransformState(root) {
-        const snapshot = [];
-        if (!root || typeof root.traverse !== 'function') return snapshot;
-        root.traverse((node) => {
-            if (!node) return;
-            snapshot.push({
-                node,
-                position: {
-                    x: Number(node.position?.x) || 0,
-                    y: Number(node.position?.y) || 0,
-                    z: Number(node.position?.z) || 0
-                },
-                quaternion: {
-                    x: Number(node.quaternion?.x) || 0,
-                    y: Number(node.quaternion?.y) || 0,
-                    z: Number(node.quaternion?.z) || 0,
-                    w: Number(node.quaternion?.w) || 1
-                },
-                scale: {
-                    x: Number(node.scale?.x) || 1,
-                    y: Number(node.scale?.y) || 1,
-                    z: Number(node.scale?.z) || 1
-                }
-            });
-        });
-        return snapshot;
-    }
-
-    function restoreNodeLocalTransformState(snapshot) {
-        if (!Array.isArray(snapshot) || snapshot.length === 0) return;
-        snapshot.forEach((entry) => {
-            const node = entry?.node;
-            if (!node) return;
-            if (node.position && entry.position) {
-                node.position.set(entry.position.x, entry.position.y, entry.position.z);
-            }
-            if (node.quaternion && entry.quaternion) {
-                node.quaternion.set(entry.quaternion.x, entry.quaternion.y, entry.quaternion.z, entry.quaternion.w);
-            }
-            if (node.scale && entry.scale) {
-                node.scale.set(entry.scale.x, entry.scale.y, entry.scale.z);
-            }
-        });
     }
 
     function isNumericTrackNearlyConstant(values, stride, epsilon = 1e-6) {
