@@ -262,6 +262,7 @@ test('Engine target capabilities treat bones as transform targets, not mesh targ
         name: 'spine',
         isBone: true,
         isObject3D: true,
+        mesh: {},
         updateMatrixWorld() {},
         getWorldPosition() {}
     };

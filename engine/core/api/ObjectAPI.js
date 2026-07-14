@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { SceneQueryService } from '../services/SceneQueryService.js?v=2';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
+import { BoneObject } from '../BoneObject.js?v=1';
 
 export class ObjectAPI {
     constructor(engine) {
         this.engine = engine;
+        this._boneObjects = new WeakMap();
         this.sceneQuery = new SceneQueryService(engine, {
             resolveGameObject: (reference) => this._resolveGameObject(reference),
             getObject3D: (target) => this._getObject3D(target),
@@ -62,9 +64,44 @@ export class ObjectAPI {
 
     _getObject3D(target) {
         if (!target) return null;
+        if (target.isEdgeBone && target.bone && target.bone.isObject3D) return target.bone;
         if (target.isObject3D) return target;
         if (target.mesh && target.mesh.isObject3D) return target.mesh;
         return null;
+    }
+
+    _findBoneOwner(bone, fallbackOwner = null) {
+        if (fallbackOwner && fallbackOwner.mesh) return fallbackOwner;
+        let cursor = bone || null;
+        while (cursor) {
+            if (cursor.userData && cursor.userData.gameObject) return cursor.userData.gameObject;
+            cursor = cursor.parent || null;
+        }
+
+        const gameObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
+            ? this.engine.getAllGameObjects()
+            : (this.engine && Array.isArray(this.engine.gameObjects) ? this.engine.gameObjects : []);
+        return gameObjects.find((gameObject) => {
+            let node = bone || null;
+            while (node) {
+                if (node === gameObject.mesh) return true;
+                node = node.parent || null;
+            }
+            return false;
+        }) || null;
+    }
+
+    _wrapBone(owner, bone) {
+        if (!bone || !bone.isBone) return null;
+        const resolvedOwner = this._findBoneOwner(bone, owner);
+        let wrapped = this._boneObjects.get(bone);
+        if (!wrapped) {
+            wrapped = new BoneObject(this, resolvedOwner, bone);
+            this._boneObjects.set(bone, wrapped);
+        } else {
+            wrapped._bind(resolvedOwner, bone);
+        }
+        return wrapped;
     }
 
     _isRuntimeVisibleGameObject(target) {
@@ -538,24 +575,125 @@ export class ObjectAPI {
         return runner && runner.gameObject ? runner.gameObject : null;
     }
 
-    getBone(targetReference, boneName) {
-        const name = String(boneName || '').trim();
-        if (!name) return null;
-
+    getBones(targetReference, recursiveOrOptions = true) {
         const fallbackOwner = this.getOwner();
         const target = this._resolveGameObject(targetReference) || fallbackOwner;
         const root = this._getObject3D(target);
-        if (!root || typeof root.traverse !== 'function') return null;
+        if (!root) return [];
 
-        let found = null;
+        const options = recursiveOrOptions && typeof recursiveOrOptions === 'object'
+            ? recursiveOrOptions
+            : { recursive: recursiveOrOptions !== false };
+        const recursive = options.recursive !== false;
+        const includeUnnamed = options.includeUnnamed !== false;
+        const owner = target && target.isEdgeBone
+            ? target.getOwner()
+            : this._findBoneOwner(root, target && target.mesh ? target : null);
+        const rawBones = [];
+        const addBone = (node) => {
+            if (!node || !node.isBone) return;
+            if (!includeUnnamed && !String(node.name || '').trim()) return;
+            rawBones.push(node);
+        };
+
+        if (root.isBone) addBone(root);
+        if (typeof root.traverse === 'function') {
+            root.traverse((node) => {
+                if (node !== root) addBone(node);
+            });
+        } else if (Array.isArray(root.children)) {
+            root.children.forEach(addBone);
+        }
+
+        const boneSet = recursive ? null : new Set(rawBones);
+        const selectedBones = recursive
+            ? rawBones
+            : rawBones.filter((bone) => !bone.parent || !bone.parent.isBone || !boneSet.has(bone.parent));
+        return selectedBones.map((bone) => this._wrapBone(owner, bone)).filter(Boolean);
+    }
+
+    getBone(targetReference, boneName) {
+        const name = String(boneName || '').trim();
+        if (!name) return null;
+        const normalized = name.toLowerCase();
+        const bones = this.getBones(targetReference, true);
+        return bones.find((bone) => bone.uuid === name || bone.name === name)
+            || bones.find((bone) => bone.name.toLowerCase() === normalized)
+            || null;
+    }
+
+    getBoneByIndex(targetReference, index = 0) {
+        const bones = this.getBones(targetReference, true);
+        return bones[Math.max(0, Math.trunc(Number(index) || 0))] || null;
+    }
+
+    getRootBones(targetReference) {
+        return this.getBones(targetReference, false);
+    }
+
+    getBoneCount(targetReference) {
+        return this.getBones(targetReference, true).length;
+    }
+
+    hasBone(targetReference, boneName) {
+        return !!this.getBone(targetReference, boneName);
+    }
+
+    resetBonePose(targetReference) {
+        const target = this._resolveGameObject(targetReference) || this.getOwner();
+        const root = this._getObject3D(target);
+        if (!root || typeof root.traverse !== 'function') return false;
+        const skeletons = new Set();
         root.traverse((node) => {
-            if (found || !node || !node.isBone) return;
-            if (String(node.name || '').trim() === name) {
-                found = node.userData && node.userData.gameObject ? node.userData.gameObject : node;
+            if (node && node.isSkinnedMesh && node.skeleton && typeof node.skeleton.pose === 'function') {
+                skeletons.add(node.skeleton);
             }
         });
+        skeletons.forEach((skeleton) => skeleton.pose());
+        root.updateMatrixWorld(true);
+        return skeletons.size > 0;
+    }
 
-        return found;
+    _getObjectsAttachedToBone(boneReference) {
+        const bone = boneReference && boneReference.isEdgeBone ? boneReference : null;
+        if (!bone || !bone.raw) return [];
+        const owner = bone.getOwner();
+        const gameObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
+            ? this.engine.getAllGameObjects()
+            : (this.engine && Array.isArray(this.engine.gameObjects) ? this.engine.gameObjects : []);
+        return gameObjects.filter((gameObject) => (
+            gameObject
+            && gameObject !== owner
+            && gameObject.mesh
+            && (
+                gameObject.mesh.parent === bone.raw
+                || (gameObject.parent === owner && gameObject.parentBoneName === bone.name)
+            )
+        ));
+    }
+
+    _attachObjectToBone(boneReference, targetReference, options = {}) {
+        const bone = boneReference && boneReference.isEdgeBone ? boneReference : null;
+        const target = this._resolveGameObject(targetReference);
+        const owner = bone ? bone.getOwner() : null;
+        if (!bone || !bone.raw || !target || !owner || target === owner) return false;
+        if (!this.engine || typeof this.engine.reparentGameObject !== 'function') return false;
+        target.parentBoneName = bone.name;
+        const keepWorldTransform = options.keepWorldTransform !== false;
+        return !!this.engine.reparentGameObject(target, owner, { keepWorldTransform });
+    }
+
+    _detachObjectFromBone(boneReference, targetReference, options = {}) {
+        const bone = boneReference && boneReference.isEdgeBone ? boneReference : null;
+        const target = this._resolveGameObject(targetReference);
+        const owner = bone ? bone.getOwner() : null;
+        if (!bone || !target || !owner) return false;
+        if (!this.engine || typeof this.engine.reparentGameObject !== 'function') return false;
+        const attached = target.mesh && target.mesh.parent === bone.raw;
+        if (!attached && !(target.parent === owner && target.parentBoneName === bone.name)) return false;
+        target.parentBoneName = null;
+        const keepWorldTransform = options.keepWorldTransform !== false;
+        return !!this.engine.reparentGameObject(target, owner, { keepWorldTransform });
     }
 
     isValid(targetReference) {

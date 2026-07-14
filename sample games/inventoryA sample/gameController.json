@@ -21,6 +21,10 @@
     {
       "path": "scripts/main.js",
       "enabled": true
+    },
+    {
+      "path": "scripts/testePython.py",
+      "enabled": true
     }
   ],
   "useInterfaceMipmaps": false,

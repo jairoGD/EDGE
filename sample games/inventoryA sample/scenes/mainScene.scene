@@ -99,7 +99,14 @@
         "characterMaxSlopeAngleDeg": 60,
         "characterSurfaceFrictionScale": 1
       },
-      "scripts": [],
+      "scripts": [
+        {
+          "path": "/scripts/testePython.py",
+          "assetId": "6426d072-230e-4d96-a806-39685982d83c",
+          "enabled": true,
+          "state": {}
+        }
+      ],
       "tags": [
         "Obstacle"
       ],
@@ -320,6 +327,7 @@
       "scripts": [
         {
           "path": "/logics/3D Text/blueCube.logic",
+          "assetId": "",
           "enabled": true,
           "state": {}
         }
@@ -405,6 +413,7 @@
       "scripts": [
         {
           "path": "/logics/3D Text/redCube.logic",
+          "assetId": "",
           "enabled": true,
           "state": {}
         }
@@ -566,6 +575,7 @@
       "scripts": [
         {
           "path": "/logics/NPC.logic",
+          "assetId": "",
           "enabled": true,
           "state": {}
         }
@@ -1597,6 +1607,7 @@
       "scripts": [
         {
           "path": "/logics/NPC.logic",
+          "assetId": "",
           "enabled": true,
           "state": {}
         }
@@ -3530,6 +3541,7 @@
       "scripts": [
         {
           "path": "/logics/NPC.logic",
+          "assetId": "",
           "enabled": true,
           "state": {}
         }

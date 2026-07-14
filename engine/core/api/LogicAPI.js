@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=3';
+import { ObjectAPI } from './ObjectAPI.js?v=4';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
@@ -167,10 +167,6 @@ export class LogicAPI {
 
     onScreen(targetOrOptions, options = {}) {
         return this._objects.onScreen(targetOrOptions, options);
-    }
-
-    getBone(target, boneName) {
-        return this._objects.getBone(target, boneName);
     }
 
     isValid(target) {

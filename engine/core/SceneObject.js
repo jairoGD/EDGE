@@ -56,6 +56,34 @@ export class SceneObject {
         return this._getObjectAPI()?.faceTarget(this, options) ?? false;
     }
 
+    getBone(name) {
+        return this._getObjectAPI()?.getBone(this, name) ?? null;
+    }
+
+    getBoneByIndex(index = 0) {
+        return this._getObjectAPI()?.getBoneByIndex(this, index) ?? null;
+    }
+
+    getBones(recursive = true) {
+        return this._getObjectAPI()?.getBones(this, recursive) ?? [];
+    }
+
+    getRootBones() {
+        return this._getObjectAPI()?.getRootBones(this) ?? [];
+    }
+
+    getBoneCount() {
+        return this._getObjectAPI()?.getBoneCount(this) ?? 0;
+    }
+
+    hasBone(name) {
+        return this._getObjectAPI()?.hasBone(this, name) ?? false;
+    }
+
+    resetBonePose() {
+        return this._getObjectAPI()?.resetBonePose(this) ?? false;
+    }
+
     setMaterial(slotIndex, materialRef) {
         return this._getObjectAPI()?.setMaterial(this, slotIndex, materialRef) ?? false;
     }

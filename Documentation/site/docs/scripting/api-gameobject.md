@@ -355,9 +355,85 @@ Options:
 
 Alias of `isOnScreen`.
 
-### `logic.getBone(target, boneName)`
+## Armatures and Bones
 
-Finds a named bone under target hierarchy.
+Bone access belongs to the object that owns the armature. `logic.getBone(...)` is not part of the public API.
+
+```js
+const character = logic.getObject('Player');
+const head = character?.getBone('Head');
+
+if (head) {
+  head.setLocalRotation(0.2, 0, 0); // radians
+  console.log(head.getWorldPosition());
+}
+```
+
+```py
+def start():
+    player = logic.getObject("Player")
+    head = player.getBone("Head")
+    if head:
+        head.setLocalRotation(0.2, 0, 0)
+        print(head.getWorldPosition())
+```
+
+### Armature lookup on `object`
+
+- `object.getBone(name)`: finds by exact name, UUID, then case-insensitive name.
+- `object.getBoneByIndex(index)`: returns a bone by armature traversal order.
+- `object.getBones(recursive = true)`: returns all bones; with `false`, returns only root bones.
+- `object.getRootBones()`: returns bones without a bone parent inside this armature.
+- `object.getBoneCount()`: returns the total bone count.
+- `object.hasBone(name)`: checks whether a bone exists.
+- `object.resetBonePose()`: restores the bind pose for every skeleton under the object.
+
+The returned `EdgeBone` reference is stable while its underlying Three.js bone exists.
+
+### Bone transforms
+
+Euler rotations use radians.
+
+- Local: `getLocalPosition`, `setLocalPosition`, `getLocalRotation`, `setLocalRotation`, `getLocalScale`, `setLocalScale`.
+- World: `getWorldPosition`, `setWorldPosition`, `getWorldRotation`, `setWorldRotation`, `getWorldScale`, `setWorldScale`.
+- Quaternion: `getLocalQuaternion`, `setLocalQuaternion`, `getWorldQuaternion`, `setWorldQuaternion`.
+- Convenience: `getPosition(world)`, `setPosition(..., world)`, `getRotation(world)`, `setRotation(..., world)`, `getScale(world)`, `setScale(..., world)`.
+- Matrices: `getMatrix(world)`, `getBindMatrix`, `getInverseBindMatrix`.
+
+### Bone shape
+
+- `getLength(childName = '')` and `setLength(length, options)`.
+- `getRootPosition(space = 'world')` and `setRootPosition(position, space)`.
+- `getHeadPosition(space = 'world', childName = '')` and `setHeadPosition(position, space, options)`.
+- `getDirection(space = 'world', childName = '')`.
+
+Supported point spaces are:
+
+- `world`: scene coordinates.
+- `armature` or `local`: coordinates relative to the owner object's root.
+- `parent`: coordinates relative to the bone parent.
+- `bone`: coordinates relative to the bone itself.
+
+For bones with children, the first direct child is the default head endpoint. Pass a child name when a branching bone needs an explicit endpoint. A leaf bone uses its stored length and local `+Y` axis.
+
+`setLength` moves direct child bones by default. Pass `{ moveChildren: false }` to change only the stored leaf/fallback length.
+
+### Bone hierarchy
+
+- `getParentBone`, `getRootBone`.
+- `getChildBone`, `getChildBones`, `getChildBoneCount`.
+- `getAncestorBones`, `getDescendantBones`, `getSiblingBones`.
+- `getIndex`, `getSkeletonIndex`, `getSkinnedMeshes`.
+- `getInfo`: returns a transform and hierarchy snapshot.
+
+### Objects attached to bones
+
+- `getAttachedObjects(recursive = false)`.
+- `getAttachedObjectCount(recursive = false)`.
+- `attachObject(gameObject, { keepWorldTransform: true })`.
+- `detachObject(gameObject, { keepWorldTransform: true })`.
+
+Attachments reuse the engine's existing GameObject hierarchy and bone parenting path; they do not create a separate scene system.
 
 ## 6. Direct-Object Movement/Physics Helpers
 

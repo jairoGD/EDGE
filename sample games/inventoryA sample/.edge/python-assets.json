@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "assets": {
+    "6426d072-230e-4d96-a806-39685982d83c": {
+      "id": "6426d072-230e-4d96-a806-39685982d83c",
+      "sourcePath": "scripts/testePython.py",
+      "outputPath": ".edge/python/6426d072-230e-4d96-a806-39685982d83c.js",
+      "status": "compiled",
+      "error": "",
+      "compiledAt": "2026-07-14T06:17:27Z",
+      "compiler": "Transcrypt via uv/Python 3.12",
+      "sourceHash": "968e535329cc77fc28c7c3b429391dab8f2d7d2d7eebc1e9d4062c707c3dd2e8"
+    }
+  }
+}

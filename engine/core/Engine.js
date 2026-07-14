@@ -21,7 +21,7 @@ import { SpotLight } from './SpotLight.js?v=106';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=2';
+import { LogicAPI } from './api/LogicAPI.js?v=3';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -1806,7 +1806,7 @@ export class Engine {
             return !!(hasTransform || gameObject.body || gameObject.cameraComponent || Array.isArray(gameObject.children));
         }
         if (normalizedCapability === 'camera') return this._isCameraGameObject(gameObject);
-        if (normalizedCapability === 'mesh') return !!gameObject.mesh;
+        if (normalizedCapability === 'mesh') return gameObject.isBone !== true && !!gameObject.mesh;
         if (normalizedCapability === 'transform' || normalizedCapability === 'object3d') return hasTransform;
         if (normalizedCapability === 'body' || normalizedCapability === 'physics') return !!gameObject.body;
         if (normalizedCapability === 'character-strict') {

@@ -206,9 +206,6 @@ interface LogicAPI {
     handler: (content: any, message: EdgeLogicMessage) => void
   ): boolean;
 
-  /** Returns a bone object/reference from a rigged target when available. */
-  getBone(target: EdgeTargetRef, boneName: string): any;
-
   /** Returns whether an object reference is still valid. */
   isValid(target: EdgeTargetRef): boolean;
 
@@ -511,7 +508,13 @@ interface EdgeObjectAPI {
   setColor(target: EdgeTargetRef, slotIndex: number, color: EdgeColor, influence?: number): any;
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
   getOwner(): EdgeGameObject | null;
-  getBone(target: EdgeTargetRef, boneName: string): any;
+  getBone(target: EdgeTargetRef, boneName: string): EdgeBone | null;
+  getBoneByIndex(target: EdgeTargetRef, index?: number): EdgeBone | null;
+  getBones(target: EdgeTargetRef, recursive?: boolean): EdgeBone[];
+  getRootBones(target: EdgeTargetRef): EdgeBone[];
+  getBoneCount(target: EdgeTargetRef): number;
+  hasBone(target: EdgeTargetRef, boneName: string): boolean;
+  resetBonePose(target: EdgeTargetRef): boolean;
   isValid(target: EdgeTargetRef): boolean;
   checkTag(target: EdgeTargetRef, tag: string): boolean;
   getName(target: EdgeTargetRef): string;
@@ -669,6 +672,108 @@ interface EdgeGameObject {
   jump(force?: number, maxJumps?: number): boolean;
   setVelocity(x: number, y: number, z: number, isGlobal?: boolean): boolean;
   setAngularVelocity(x: number, y: number, z: number, isGlobal?: boolean): boolean;
+  getBone(name: string): EdgeBone | null;
+  getBoneByIndex(index?: number): EdgeBone | null;
+  getBones(recursive?: boolean): EdgeBone[];
+  getRootBones(): EdgeBone[];
+  getBoneCount(): number;
+  hasBone(name: string): boolean;
+  resetBonePose(): boolean;
+  [key: string]: any;
+}
+
+interface EdgeQuaternion {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+
+type EdgeBoneSpace = 'world' | 'armature' | 'local' | 'parent' | 'bone';
+
+interface EdgeBone {
+  readonly uuid: string;
+  name: string;
+  readonly type: 'Bone';
+  readonly isBone: true;
+  readonly isEdgeBone: true;
+  readonly raw: any;
+  readonly position: EdgeVector3;
+  readonly rotation: EdgeVector3;
+  readonly quaternion: EdgeQuaternion;
+  readonly scale: EdgeVector3;
+  length: number;
+  readonly rootPosition: EdgeVector3;
+  readonly headPosition: EdgeVector3;
+
+  getOwner(): EdgeGameObject | null;
+  getIndex(): number;
+  getSkeletonIndex(): number;
+  getSkinnedMeshes(): any[];
+
+  getPosition(world?: boolean): EdgeVector3;
+  setPosition(x: number, y: number, z: number, world?: boolean): boolean;
+  setPosition(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean }): boolean;
+  getLocalPosition(): EdgeVector3;
+  setLocalPosition(x: number, y: number, z: number): boolean;
+  setLocalPosition(value: Partial<EdgeVector3>): boolean;
+  getWorldPosition(): EdgeVector3;
+  setWorldPosition(x: number, y: number, z: number): boolean;
+  setWorldPosition(value: Partial<EdgeVector3>): boolean;
+
+  getRotation(world?: boolean, order?: string): EdgeVector3;
+  setRotation(x: number, y: number, z: number, world?: boolean, order?: string): boolean;
+  setRotation(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean; order?: string }): boolean;
+  getLocalRotation(order?: string): EdgeVector3;
+  setLocalRotation(x: number, y: number, z: number, order?: string): boolean;
+  setLocalRotation(value: Partial<EdgeVector3>, order?: string): boolean;
+  getWorldRotation(order?: string): EdgeVector3;
+  setWorldRotation(x: number, y: number, z: number, order?: string): boolean;
+  setWorldRotation(value: Partial<EdgeVector3>, order?: string): boolean;
+  getLocalQuaternion(): EdgeQuaternion;
+  setLocalQuaternion(x: number, y: number, z: number, w: number): boolean;
+  setLocalQuaternion(value: Partial<EdgeQuaternion>): boolean;
+  getWorldQuaternion(): EdgeQuaternion;
+  setWorldQuaternion(x: number, y: number, z: number, w: number): boolean;
+  setWorldQuaternion(value: Partial<EdgeQuaternion>): boolean;
+
+  getScale(world?: boolean): EdgeVector3;
+  setScale(x: number, y: number, z: number, world?: boolean): boolean;
+  setScale(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean }): boolean;
+  getLocalScale(): EdgeVector3;
+  setLocalScale(x: number, y: number, z: number): boolean;
+  setLocalScale(value: Partial<EdgeVector3>): boolean;
+  getWorldScale(): EdgeVector3;
+  setWorldScale(x: number, y: number, z: number): boolean;
+  setWorldScale(value: Partial<EdgeVector3>): boolean;
+
+  getMatrix(world?: boolean): number[];
+  getBindMatrix(): number[];
+  getInverseBindMatrix(): number[];
+  resetPose(): boolean;
+
+  getLength(childName?: string): number;
+  setLength(length: number, options?: { moveChildren?: boolean; childBone?: string; childName?: string }): boolean;
+  getRootPosition(space?: EdgeBoneSpace): EdgeVector3;
+  setRootPosition(position: Partial<EdgeVector3>, space?: EdgeBoneSpace): boolean;
+  getHeadPosition(space?: EdgeBoneSpace, childName?: string): EdgeVector3;
+  setHeadPosition(position: Partial<EdgeVector3>, space?: EdgeBoneSpace, options?: { childBone?: string; childName?: string; rotateBone?: boolean }): boolean;
+  getDirection(space?: EdgeBoneSpace, childName?: string): EdgeVector3;
+
+  getParentBone(): EdgeBone | null;
+  getRootBone(): EdgeBone | null;
+  getChildBone(nameOrIndex?: string | number): EdgeBone | null;
+  getChildBones(recursive?: boolean): EdgeBone[];
+  getChildBoneCount(recursive?: boolean): number;
+  getDescendantBones(): EdgeBone[];
+  getAncestorBones(): EdgeBone[];
+  getSiblingBones(): EdgeBone[];
+
+  getAttachedObjects(recursive?: boolean): EdgeGameObject[];
+  getAttachedObjectCount(recursive?: boolean): number;
+  attachObject(gameObject: EdgeGameObject, options?: EdgeParentOptions): boolean;
+  detachObject(gameObject: EdgeGameObject, options?: EdgeParentOptions): boolean;
+  getInfo(): Record<string, any>;
   [key: string]: any;
 }
 
@@ -729,7 +834,7 @@ interface EdgeColorObject {
 }
 
 type EdgeColor = string | number | EdgeColorObject | [number, number, number] | [number, number, number, number];
-type EdgeTargetRef = string | EdgeGameObject;
+type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
 type EdgeWidgetRef = string | EdgeWidget;
 type EdgeFocusDirection = 'up' | 'down' | 'left' | 'right' | 'next' | 'previous' | string;
 
