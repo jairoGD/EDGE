@@ -4930,13 +4930,9 @@ vec2 shaderGraphFlipbookUv( vec2 uv, vec2 spriteGrid, vec2 spriteFlip, float fra
     float column = mod( safeFrame, columns );
     float row = min( floor( safeFrame / columns ), rows - 1.0 );
     vec2 localUv = fract( uv );
-    localUv.y = fract( 1.0 - localUv.y );
     bool shouldFlipX = ( spriteFlip.x > 0.5 );
     if ( spriteFlip.y > 0.5 ) {
         localUv.y = fract( 1.0 - localUv.y );
-    }
-    if ( !gl_FrontFacing ) {
-        shouldFlipX = !shouldFlipX;
     }
     if ( shouldFlipX ) {
         localUv.x = fract( 1.0 - localUv.x );
@@ -4945,11 +4941,15 @@ vec2 shaderGraphFlipbookUv( vec2 uv, vec2 spriteGrid, vec2 spriteFlip, float fra
 }`.trim();
 }
 
-function createShaderGraphFlipbookFrameCode(columnsCode, rowsCode, speedCode, frameCode, loopCode, timeCode) {
+function createShaderGraphFlipbookFrameCode(columnsCode, rowsCode, speedCode, frameCode, loopCode, timeCode, frameLinked = false) {
     const totalFrames = `max( floor( max( ${columnsCode}, 1.0 ) ) * floor( max( ${rowsCode}, 1.0 ) ), 1.0 )`;
+    const manualFrame = `floor( ${frameCode} + 0.000001 )`;
     const animatedFrame = `floor( ( ${frameCode} + ${speedCode} * ${timeCode} ) + 0.000001 )`;
-    const wrappedFrame = `mod( mod( ${animatedFrame}, ${totalFrames} ) + ${totalFrames}, ${totalFrames} )`;
-    const clampedFrame = `clamp( ${animatedFrame}, 0.0, ${totalFrames} - 1.0 )`;
+    const selectedFrame = frameLinked
+        ? manualFrame
+        : `( ${loopCode} >= 0.5 ? ${animatedFrame} : ${manualFrame} )`;
+    const wrappedFrame = `mod( mod( ${selectedFrame}, ${totalFrames} ) + ${totalFrames}, ${totalFrames} )`;
+    const clampedFrame = `clamp( ${selectedFrame}, 0.0, ${totalFrames} - 1.0 )`;
     return `( ${loopCode} >= 0.5 ? ${wrappedFrame} : ${clampedFrame} )`;
 }
 
@@ -5481,15 +5481,22 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 || { glslType: 'float', code: (node.loop === false ? '0.0' : '1.0'), uniforms: [] };
             const time = createShaderGraphTimeExpression(node, 'time', 0);
             if (uv && columns && rows && speed && baseFrame) {
-                const animatedFrameCode = frameInputLink
-                    ? baseFrame.code
-                    : createShaderGraphFlipbookFrameCode(columns.code, rows.code, speed.code, baseFrame.code, loop.code, time.code);
+                const resolvedFrameCode = createShaderGraphFlipbookFrameCode(
+                    columns.code,
+                    rows.code,
+                    speed.code,
+                    baseFrame.code,
+                    loop.code,
+                    time.code,
+                    !!frameInputLink
+                );
+                const frameDependencies = frameInputLink ? [baseFrame] : [speed, baseFrame, time];
                 const uvExpression = {
                     glslType: 'vec2',
-                    code: `shaderGraphFlipbookUv( ${uv.code}, vec2( max( ${columns.code}, 1.0 ), max( ${rows.code}, 1.0 ) ), vec2( 0.0 ), ${animatedFrameCode} )`,
-                    uniforms: mergeShaderGraphGpuUniforms(uv, columns, rows, speed, baseFrame, loop, time),
-                    helpers: mergeShaderGraphGpuHelpers(uv, columns, rows, speed, baseFrame, loop, time),
-                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(uv, columns, rows, speed, baseFrame, loop, time, {
+                    code: `shaderGraphFlipbookUv( ${uv.code}, vec2( max( ${columns.code}, 1.0 ), max( ${rows.code}, 1.0 ) ), vec2( 0.0 ), ${resolvedFrameCode} )`,
+                    uniforms: mergeShaderGraphGpuUniforms(uv, columns, rows, loop, ...frameDependencies),
+                    helpers: mergeShaderGraphGpuHelpers(uv, columns, rows, loop, ...frameDependencies),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(uv, columns, rows, loop, ...frameDependencies, {
                         helperDeclarations: [createShaderGraphFlipbookHelperDeclaration()]
                     }),
                     usesUv: true
@@ -8255,7 +8262,7 @@ function applyMaterialShaderGraphAlphaState(material, materialPatch, outputValue
     }
 
     if (transparencyMode === 'cutout') {
-        if ('alphaTest' in material) material.alphaTest = alphaThreshold;
+        if ('alphaTest' in material) material.alphaTest = Math.max(alphaThreshold, 0.000001);
     }
 }
 
@@ -8267,7 +8274,9 @@ export function applyMaterialShaderGraphUniformPatch(material, options = {}) {
     const markNeedsUpdate = options.markNeedsUpdate !== false;
     const outputValues = options.outputValues || getMaterialShaderGraphOutputValues(material);
     const materialPatch = options.materialPatch || buildMaterialPatch(outputValues, options.texturePaths, options.surfaceInfo);
-    if (outputValuesRequireFullMaterialApply(outputValues)) return false;
+    const canPatchSampledTextures = options.allowSampledTextureUniformPatch === true
+        && !outputValuesUseGeneratedTexture(outputValues);
+    if (outputValuesRequireFullMaterialApply(outputValues) && !canPatchSampledTextures) return false;
     if (applyMaterialShaderGraphNativeModel(material, materialPatch.renderState, THREERef)) return false;
     const graphProgram = options.gpuProgram !== undefined
         ? options.gpuProgram
@@ -8474,9 +8483,11 @@ export class MaterialGraphRuntime {
             applied = applyMaterialShaderGraphUniformPatch(this.material, {
                 ...applyOptions,
                 markNeedsUpdate: false,
+                allowSampledTextureUniformPatch: true,
                 outputValues: this.compiledGraph.outputValues,
                 texturePaths: this.compiledGraph.texturePaths,
-                materialPatch: this.compiledGraph.materialPatch
+                materialPatch: this.compiledGraph.materialPatch,
+                compiledGraph: this.compiledGraph
             });
             appliedUniformPatch = applied;
         }

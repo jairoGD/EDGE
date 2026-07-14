@@ -12,7 +12,7 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=35';
+} from '../../shared/MaterialShaderGraph.js?v=38';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,

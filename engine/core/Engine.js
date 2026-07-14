@@ -59,7 +59,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=35';
+} from '../shared/MaterialShaderGraph.js?v=38';
 
 const GIZMO_LAYER = 1;
 
@@ -16055,7 +16055,8 @@ export class Engine {
                 : (entry && typeof entry === 'object' ? entry.path : '');
             const path = String(rawPath || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
             if (!path || seen.has(path)) return;
-            if (!path.toLowerCase().endsWith('.js')) return;
+            const lowerPath = path.toLowerCase();
+            if (!lowerPath.endsWith('.js') && !lowerPath.endsWith('.py')) return;
             seen.add(path);
             descriptors.push({
                 path,
@@ -18217,8 +18218,24 @@ export class Engine {
             return null;
         }
     }
+    relativizePath(path) {
+        if (!path) return path;
 
+        const normalizedPath = String(path).replace(/\\/g, '/').replace(/\/+/g, '/');
+        const windowProjectRoot = typeof window !== 'undefined' ? window.projectRoot : '';
+        const normalizedRoot = String(this.projectRoot || windowProjectRoot || '')
+            .replace(/\\/g, '/')
+            .replace(/\/+$/g, '');
+        if (!normalizedRoot) return normalizedPath;
 
+        const lowerPath = normalizedPath.toLowerCase();
+        const lowerRoot = normalizedRoot.toLowerCase();
+        if (lowerPath === lowerRoot) return '';
+        if (lowerPath.startsWith(lowerRoot + '/')) {
+            return normalizedPath.slice(normalizedRoot.length).replace(/^\/+/, '');
+        }
+        return normalizedPath;
+    }
 
     absolutizePath(path) {
         if (!path) return path;

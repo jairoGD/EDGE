@@ -97,6 +97,100 @@ test('Engine exposes the official logic API to Python and JavaScript scripts', a
     assert.equal(Object.hasOwn(engine, 'edge'), false);
 });
 
+test('Engine accepts JavaScript and Python assets as global scripts', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+
+    const descriptors = engine._getConfiguredGlobalScriptDescriptors({
+        globalScripts: [
+            'scripts/bootstrap.js',
+            { path: 'scripts/gameplay.py', enabled: true },
+            { path: 'scripts/disabled.py', enabled: false },
+            'logics/not-a-global-script.logic'
+        ]
+    });
+
+    assert.deepEqual(descriptors, [
+        { path: 'scripts/bootstrap.js', enabled: true },
+        { path: 'scripts/gameplay.py', enabled: true },
+        { path: 'scripts/disabled.py', enabled: false }
+    ]);
+});
+
+test('Engine prepares and starts compiled Python global scripts', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const requestedPaths = [];
+    const originalFetch = globalThis.fetch;
+    engine.isPlaying = true;
+    engine.projectRoot = 'C:/Project';
+    engine.globalScriptHost = null;
+    engine.globalScriptRuntimes = [];
+    engine._globalScriptPaths = [];
+    engine.projectScriptCache = new Map();
+    engine.pendingProjectScriptLoads = new Map();
+    engine.pythonAssetManifestCache = null;
+    engine.pythonAssetManifestPath = '';
+    engine.logic = {};
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60, elapsedTime: 0 };
+    engine._createScriptScopeHelpers = () => ({});
+    engine._getRuntimeGlobalScope = () => ({});
+    engine.absolutizePath = (assetPath) => {
+        const normalized = String(assetPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        return `C:/Project/${normalized}`;
+    };
+    globalThis.fetch = async (url) => {
+        const requestedPath = decodeURIComponent(String(url).split('path=')[1] || '');
+        requestedPaths.push(requestedPath);
+        if (requestedPath.endsWith('/.edge/python-assets.json')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    version: 1,
+                    assets: {
+                        'python-global-script': {
+                            id: 'python-global-script',
+                            sourcePath: 'scripts/global.py',
+                            outputPath: '.edge/python/python-global-script.js',
+                            status: 'compiled',
+                            error: ''
+                        }
+                    }
+                })
+            };
+        }
+        if (requestedPath.endsWith('/.edge/python/python-global-script.js')) {
+            return {
+                ok: true,
+                status: 200,
+                text: async () => 'return { start() { gameObject.pythonStarted = true; } };'
+            };
+        }
+        throw new Error(`Unexpected script read: ${requestedPath}`);
+    };
+
+    try {
+        const runtimes = await engine._prepareGlobalScriptsForPlay(true, {
+            globalScripts: [{ path: 'scripts/global.py', enabled: true }]
+        });
+
+        assert.equal(runtimes.length, 1);
+        assert.equal(runtimes[0].path, 'scripts/global.py');
+        assert.equal(typeof runtimes[0].instance.start, 'function');
+        assert.equal(engine._startGlobalScriptRuntimes(), true);
+        assert.equal(engine.globalScriptHost.pythonStarted, true);
+        assert.equal(runtimes[0]._started, true);
+        assert.deepEqual(requestedPaths, [
+            'C:/Project/.edge/python-assets.json',
+            'C:/Project/.edge/python/python-global-script.js'
+        ]);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
 test('Engine exposes script utility functions globally to compiled Python', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
