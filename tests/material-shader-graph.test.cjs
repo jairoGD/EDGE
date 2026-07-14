@@ -5832,6 +5832,71 @@ test('MaterialShaderGraph routes Normal Map node to native normalMap and normalS
     assert.equal(material.normalScale.y, 0.42);
 });
 
+test('MaterialShaderGraph applies vector-driven Normal Map nodes through the GPU backend', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'time', type: 'time', outputs: ['Time', 'Sine Time', 'Cos Time', 'Delta Time'] },
+            { id: 'speed', type: 'math', operation: 'Multiply', valueA: 0, valueB: 0.1, valueC: 0, inputs: ['Value A', 'Value B', 'Value C'], outputs: ['Value'] },
+            { id: 'offset', type: 'combineXYZ', inputs: ['X', 'Y', 'Z'], outputs: ['Vector'] },
+            { id: 'image', type: 'imageTexture', path: 'textures/normal.png', tiling: [3, 2], offset: [0, 0], inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha'] },
+            { id: 'normal', type: 'normalMap', strength: 0.75, space: 'Tangent', inputs: ['Color', 'Strength'], outputs: ['Normal'] },
+            { id: 'bsdf', type: 'principledBsdf', inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] }
+        ],
+        links: [
+            { from: 'time', fromSocket: 'Time', to: 'speed', toSocket: 'Value A' },
+            { from: 'speed', fromSocket: 'Value', to: 'offset', toSocket: 'X' },
+            { from: 'offset', fromSocket: 'Vector', to: 'image', toSocket: 'Vector' },
+            { from: 'image', fromSocket: 'Color', to: 'normal', toSocket: 'Color' },
+            { from: 'normal', fromSocket: 'Normal', to: 'bsdf', toSocket: 'Normal' },
+            { from: 'bsdf', fromSocket: 'BSDF', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const texture = { isTexture: true, name: 'normal' };
+    const material = {
+        uuid: 'mat-animated-normal',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        normalMap: null,
+        normalScale: { x: 1, y: 1, set(x, y) { this.x = x; this.y = y; } }
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\nvec3 totalEmissiveRadiance = emissive;\n#include <alphamap_fragment>\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.ok(program.expressions.normal);
+    assert.match(program.expressions.normal.code, /shaderGraphTangentSpaceNormal/);
+    assert.match(program.expressions.normal.code, /u_time_time/);
+    assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'image' && uniform.key === 'path'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material, {
+        loadTexture() {
+            return texture;
+        }
+    });
+    material.onBeforeCompile(shader, {});
+    mod.updateMaterialShaderGraphTimeUniforms(material, 2.5, 0.016);
+
+    assert.equal(material.normalMap, null);
+    assert.equal(shader.uniforms.u_image_path.value, texture);
+    assert.equal(shader.uniforms.u_time_time.value, 2.5);
+    assert.match(shader.fragmentShader, /vec3 shaderGraphTangentSpaceNormal/);
+    assert.match(shader.fragmentShader, /normal = shaderGraphTangentSpaceNormal/);
+});
+
 test('MaterialShaderGraph routes Bump node to native bumpMap and bumpScale', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const texture = { isTexture: true };

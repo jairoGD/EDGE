@@ -7,5 +7,6 @@
   ],
   "stubPath": "types",
   "pythonVersion": "3.12",
-  "reportMissingModuleSource": "none"
+  "reportMissingModuleSource": "none",
+  "typeCheckingMode": "off"
 }

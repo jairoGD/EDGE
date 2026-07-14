@@ -9,9 +9,10 @@ async function loadEngineForDebugTest() {
     const sourcePath = path.join(REPO_ROOT, 'engine/core/Engine.js');
     const source = await fs.readFile(sourcePath, 'utf8');
     const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
-    const stubs = `
+const stubs = `
 const THREE = {};
 function createDefaultPostProcessConfig() { return {}; }
+function getRuntimeConsoleBridge() { return null; }
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
@@ -94,6 +95,68 @@ test('Engine exposes the official logic API to Python and JavaScript scripts', a
     assert.equal(javascriptCallCount, 1);
     assert.equal(Object.hasOwn(engine, 'EDGE'), false);
     assert.equal(Object.hasOwn(engine, 'edge'), false);
+});
+
+test('Engine exposes script utility functions globally to compiled Python', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.logic = {
+        System: {
+            sendMessage: () => ({}),
+            receiveMessage: () => false
+        },
+        setLogicState: () => true,
+        getLogicState: () => '',
+        setGlobalLogicState: () => true,
+        getGlobalLogicState: () => ''
+    };
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60 };
+    engine._getRuntimeGlobalScope = () => ({});
+
+    const player = { triggerCount: 0 };
+    const script = { path: 'scripts/Player.py', state: {} };
+    const module = engine.runCompiledPythonSource(
+        player,
+        script,
+        'return { update() { if (doOnce()) gameObject.triggerCount += 1; } };'
+    );
+
+    module.update();
+    module.update();
+    assert.equal(player.triggerCount, 1);
+});
+
+test('Engine gives each keyless doOnce callsite a stable unique random float', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.logic = {
+        System: {
+            sendMessage: () => ({}),
+            receiveMessage: () => false
+        },
+        setLogicState: () => true,
+        getLogicState: () => '',
+        setGlobalLogicState: () => true,
+        getGlobalLogicState: () => ''
+    };
+    engine.time = { deltaTime: 1 / 60 };
+    const script = { path: 'scripts/Player.py', state: {} };
+    const helpers = engine._createScriptScopeHelpers({}, script);
+
+    function firstCallsite() { return helpers.doOnce(); }
+    function secondCallsite() { return helpers.doOnce(); }
+
+    assert.equal(firstCallsite(), true);
+    assert.equal(firstCallsite(), false);
+    assert.equal(secondCallsite(), true);
+    assert.equal(secondCallsite(), false);
+
+    const autoKeys = Object.values(script.state.__EDGE_flow.doOnceAutoKeys);
+    assert.equal(autoKeys.length, 2);
+    assert.equal(typeof autoKeys[0], 'number');
+    assert.equal(typeof autoKeys[1], 'number');
+    assert.notEqual(autoKeys[0], autoKeys[1]);
 });
 
 test('Engine debug stats keep long collection values and wrap them', async () => {

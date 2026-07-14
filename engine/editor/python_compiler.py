@@ -18,6 +18,9 @@ SUPPORTED_TRANSCRYPT_PYTHON_MAX = (3, 12)
 ENGINE_ROOT = Path(__file__).resolve().parents[2]
 TYPE_STUB_SOURCE = ENGINE_ROOT / 'Documentation' / 'types' / 'edge.pyi'
 JAVASCRIPT_TYPE_STUB_SOURCE = ENGINE_ROOT / 'Documentation' / 'types' / 'edge.d.ts'
+GLOBAL_BUILTINS_DECLARATIONS_SOURCE = ENGINE_ROOT / 'Documentation' / 'types' / 'edge_builtins.pyi'
+EDGE_BUILTINS_BEGIN = '# --- EDGE GLOBAL SCRIPT UTILITIES BEGIN ---'
+EDGE_BUILTINS_END = '# --- EDGE GLOBAL SCRIPT UTILITIES END ---'
 
 
 def normalize_path(path):
@@ -91,12 +94,100 @@ def _append_unique_path(values, path):
     return result
 
 
+def _pylance_version_from_path(path):
+    match = re.search(r'ms-python\.vscode-pylance-([0-9]+(?:\.[0-9]+)*)', str(path), re.IGNORECASE)
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split('.'))
+
+
+def _find_pylance_builtins_stub():
+    explicit_path = str(os.environ.get('EDGE_PYLANCE_BUILTINS', '')).strip()
+    if explicit_path:
+        candidate = Path(explicit_path).expanduser()
+        if candidate.is_file():
+            return candidate.resolve()
+
+    extension_roots = []
+    explicit_extensions_root = str(os.environ.get('VSCODE_EXTENSIONS', '')).strip()
+    if explicit_extensions_root:
+        extension_roots.append(Path(explicit_extensions_root).expanduser())
+    home = Path.home()
+    extension_roots.extend([
+        home / '.vscode' / 'extensions',
+        home / '.vscode-insiders' / 'extensions',
+        home / '.cursor' / 'extensions',
+        home / '.windsurf' / 'extensions'
+    ])
+
+    candidates = []
+    for extension_root in extension_roots:
+        if not extension_root.is_dir():
+            continue
+        candidates.extend(extension_root.glob(
+            'ms-python.vscode-pylance-*/dist/typeshed-fallback/stdlib/builtins.pyi'
+        ))
+
+    site_packages_candidates = [
+        Path(sys.prefix) / 'Lib' / 'site-packages' / 'pyright' / 'dist' / 'typeshed-fallback' / 'stdlib' / 'builtins.pyi',
+        Path(sys.prefix) / 'lib' / 'python' / 'site-packages' / 'pyright' / 'dist' / 'typeshed-fallback' / 'stdlib' / 'builtins.pyi'
+    ]
+    candidates.extend(path for path in site_packages_candidates if path.is_file())
+    candidates = [path.resolve() for path in candidates if path.is_file()]
+    if not candidates:
+        return None
+    candidates.sort(
+        key=lambda path: (_pylance_version_from_path(path), path.stat().st_mtime_ns),
+        reverse=True
+    )
+    return candidates[0]
+
+
+def _strip_edge_builtins_block(source_text):
+    pattern = re.compile(
+        rf'\n?{re.escape(EDGE_BUILTINS_BEGIN)}[\s\S]*?{re.escape(EDGE_BUILTINS_END)}\n?',
+        re.MULTILINE
+    )
+    return pattern.sub('\n', str(source_text or '')).rstrip()
+
+
+def _ensure_python_global_builtins_stub(root):
+    target = root / 'types' / 'builtins.pyi'
+    declarations = GLOBAL_BUILTINS_DECLARATIONS_SOURCE.read_text(encoding='utf-8').strip() \
+        if GLOBAL_BUILTINS_DECLARATIONS_SOURCE.is_file() else ''
+    if not declarations:
+        return None
+
+    source = _find_pylance_builtins_stub()
+    if source:
+        base_text = source.read_text(encoding='utf-8')
+    elif target.is_file() and EDGE_BUILTINS_BEGIN in target.read_text(encoding='utf-8'):
+        base_text = target.read_text(encoding='utf-8')
+    elif target.is_file():
+        base_text = target.read_text(encoding='utf-8')
+    else:
+        return None
+
+    base_text = _strip_edge_builtins_block(base_text)
+    combined = (
+        f'{base_text}\n\n'
+        f'{EDGE_BUILTINS_BEGIN}\n'
+        f'{declarations}\n'
+        f'{EDGE_BUILTINS_END}\n'
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.is_file() or target.read_text(encoding='utf-8') != combined:
+        target.write_text(combined, encoding='utf-8')
+    return target
+
+
 def ensure_python_editor_support(project_root):
     root = Path(project_root).resolve()
     stub_target = root / 'types' / 'edge.pyi'
     legacy_stub_target = root / 'types' / 'edge_api.pyi'
     javascript_stub_target = root / 'types' / 'edge.d.ts'
     legacy_javascript_stub_target = root / 'types' / 'edge-api.d.ts'
+    global_builtins_stub_target = _ensure_python_global_builtins_stub(root)
     if TYPE_STUB_SOURCE.is_file():
         stub_target.parent.mkdir(parents=True, exist_ok=True)
         source_bytes = TYPE_STUB_SOURCE.read_bytes()
@@ -140,6 +231,7 @@ def ensure_python_editor_support(project_root):
 
     return {
         'stubPath': normalize_path(stub_target),
+        'globalBuiltinsStubPath': normalize_path(global_builtins_stub_target) if global_builtins_stub_target else '',
         'javascriptStubPath': normalize_path(javascript_stub_target),
         'settingsPath': normalize_path(settings_path),
         'pyrightConfigPath': normalize_path(pyright_path)

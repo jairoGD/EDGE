@@ -15686,6 +15686,8 @@ export class Engine {
 
     runCompiledPythonSource(gameObject, script, source, params = {}) {
         try {
+            const scriptHelpers = this._createScriptScopeHelpers(gameObject, script);
+            const helperNames = Object.keys(scriptHelpers);
             const factory = new Function(
                 'logic',
                 'gameObject',
@@ -15693,6 +15695,7 @@ export class Engine {
                 'Time',
                 'State',
                 'call',
+                ...helperNames,
                 'globalThis',
                 String(source || '')
             );
@@ -15703,6 +15706,7 @@ export class Engine {
                 this.time,
                 script.state || {},
                 params.call || (() => {}),
+                ...helperNames.map((name) => scriptHelpers[name]),
                 this._getRuntimeGlobalScope()
             );
             return module && typeof module === 'object' ? module : null;
@@ -17115,11 +17119,15 @@ export class Engine {
         if (!script.state.__EDGE_flow || typeof script.state.__EDGE_flow !== 'object') {
             script.state.__EDGE_flow = {
                 doOnce: {},
+                doOnceAutoKeys: {},
                 waits: {}
             };
         }
         if (!script.state.__EDGE_flow.doOnce || typeof script.state.__EDGE_flow.doOnce !== 'object') {
             script.state.__EDGE_flow.doOnce = {};
+        }
+        if (!script.state.__EDGE_flow.doOnceAutoKeys || typeof script.state.__EDGE_flow.doOnceAutoKeys !== 'object') {
+            script.state.__EDGE_flow.doOnceAutoKeys = {};
         }
         if (!script.state.__EDGE_flow.waits || typeof script.state.__EDGE_flow.waits !== 'object') {
             script.state.__EDGE_flow.waits = {};
@@ -17127,9 +17135,57 @@ export class Engine {
         return script.state.__EDGE_flow;
     }
 
-    _scriptDoOnce(script, key = 'default', options = {}) {
-        const safeKey = String(key == null ? 'default' : key || 'default');
-        const opts = (options && typeof options === 'object') ? options : {};
+    _createScriptRandomFloat() {
+        const cryptoRef = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+        if (cryptoRef && typeof cryptoRef.getRandomValues === 'function') {
+            const values = new Uint32Array(2);
+            cryptoRef.getRandomValues(values);
+            const mantissa = ((values[0] & 0x001fffff) * 0x100000000) + values[1];
+            return mantissa / 0x20000000000000;
+        }
+        return Math.random();
+    }
+
+    _getScriptUtilityCallsite(stack, fallback = 'anonymous') {
+        const lines = String(stack || '')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        return lines[2] || lines[1] || fallback;
+    }
+
+    _getScriptAutoDoOnceKey(script, callsiteStack = '') {
+        const flow = this._getScriptFlowStore(script);
+        const callsite = this._getScriptUtilityCallsite(callsiteStack, 'doOnce:anonymous');
+        if (Object.prototype.hasOwnProperty.call(flow.doOnceAutoKeys, callsite)) {
+            return flow.doOnceAutoKeys[callsite];
+        }
+
+        const usedKeys = new Set([
+            ...Object.keys(flow.doOnce),
+            ...Object.values(flow.doOnceAutoKeys).map((value) => String(value))
+        ]);
+        let randomKey = 0;
+        do {
+            randomKey = this._createScriptRandomFloat();
+        } while ((!Number.isFinite(randomKey) || randomKey <= 0 || usedKeys.has(String(randomKey))));
+
+        flow.doOnceAutoKeys[callsite] = randomKey;
+        return randomKey;
+    }
+
+    _scriptDoOnce(script, key, options = {}, callsiteStack = '') {
+        let resolvedKey = key;
+        let opts = options;
+        if (resolvedKey && typeof resolvedKey === 'object' && !Array.isArray(resolvedKey)) {
+            opts = resolvedKey;
+            resolvedKey = undefined;
+        }
+        opts = (opts && typeof opts === 'object') ? opts : {};
+        if (resolvedKey === undefined || resolvedKey === null || resolvedKey === '') {
+            resolvedKey = this._getScriptAutoDoOnceKey(script, callsiteStack);
+        }
+        const safeKey = String(resolvedKey);
         const flow = this._getScriptFlowStore(script);
         if (opts.reset === true) {
             delete flow.doOnce[safeKey];
@@ -17143,9 +17199,14 @@ export class Engine {
         return true;
     }
 
-    _scriptResetDoOnce(script, key = 'default') {
-        const safeKey = String(key == null ? 'default' : key || 'default');
+    _scriptResetDoOnce(script, key) {
         const flow = this._getScriptFlowStore(script);
+        if (key === undefined || key === null || key === '') {
+            flow.doOnce = {};
+            flow.doOnceAutoKeys = {};
+            return true;
+        }
+        const safeKey = String(key);
         delete flow.doOnce[safeKey];
         return true;
     }
@@ -17198,9 +17259,9 @@ export class Engine {
         return {
             sendMessage: (...args) => this.logic.System.sendMessage(...args),
             receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
-            DoOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
-            doOnce: (key = 'default', options = {}) => this._scriptDoOnce(script, key, options),
-            resetDoOnce: (key = 'default') => this._scriptResetDoOnce(script, key),
+            DoOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
+            doOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
+            resetDoOnce: (key) => this._scriptResetDoOnce(script, key),
             wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options),
             resetWait: (key = 'default') => this._scriptResetWait(script, key),
             setLogicState: (stateName, target = gameObject, logicPath = '') => this.logic.setLogicState(target, stateName, logicPath),

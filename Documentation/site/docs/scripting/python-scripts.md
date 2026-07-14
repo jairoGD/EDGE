@@ -22,7 +22,7 @@ If `uv` is installed, EDGE can automatically use a managed Python 3.12 Transcryp
 
 Generated files live under the hidden project folder `.edge/python/`. Web and Windows builds compile every Python asset, omit all `.py` sources, and package only JavaScript output.
 
-When the first Python asset is compiled, EDGE creates `types/edge.pyi`, `types/edge.d.ts`, `.vscode/settings.json`, and `pyrightconfig.json` in the project. Pylance remains enabled for API autocomplete and syntax diagnostics, but CPython semantic type checking is disabled because EDGE executes Transcrypt-generated JavaScript rather than CPython. The compiler removes `from edge import ...` before invoking Transcrypt, so this import exists only for Pylance and never enters the generated JavaScript.
+When the first Python asset is compiled, EDGE creates `types/edge.pyi`, `types/builtins.pyi`, `types/edge.d.ts`, `.vscode/settings.json`, and `pyrightconfig.json` in the project. `edge.pyi` describes the optional `edge` imports, while `builtins.pyi` extends the standard Pylance builtins with EDGE's global utility functions. Pylance remains enabled for API autocomplete and syntax diagnostics, but CPython semantic type checking is disabled because EDGE executes Transcrypt-generated JavaScript rather than CPython. The compiler removes `from edge import ...` before invoking Transcrypt, so this import exists only for Pylance and never enters the generated JavaScript.
 
 ## Gameplay Example
 
@@ -51,6 +51,23 @@ def update():
     vertical = Input.axis("Vertical")
     applyMovement(horizontal, 0, -vertical, 4.0)
 ```
+
+## Global Utility Functions
+
+Script utility functions are injected directly into every Python gameplay script. They do not need to be imported from `edge`:
+
+```python
+from edge import object
+
+
+def update():
+    if object.position.x > 100 and doOnce():
+        print("Passed position 100")
+```
+
+The global utilities are `sendMessage`, `receiveMessage`, `DoOnce`, `doOnce`, `resetDoOnce`, `wait`, `resetWait`, `setLogicState`, `getLogicState`, `setGlobalLogicState`, and `getGlobalLogicState`.
+
+When `doOnce()` is called without a key, EDGE creates a high-entropy random float for that callsite and reuses it on later frames. Different keyless calls therefore do not conflict, while each individual call still returns `True` only once. Calling `resetDoOnce()` without a key clears every Do Once state in the current script.
 
 `object` is the object that owns the script and is available as a typed global.
 Lifecycle functions do not need to receive it as a parameter. Avoid `def start(object):`,

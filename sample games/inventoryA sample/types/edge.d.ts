@@ -67,13 +67,13 @@ declare global {
    * Returns true only once for a key until resetDoOnce() is called.
    * Useful inside update() for one-shot code.
    */
-  function DoOnce(key?: string, options?: EdgeDoOnceOptions): boolean;
+  function DoOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
   /** Lowercase alias for DoOnce(). ex: if (DoOnce("intro")){console.log("runs once");}*/
-  function doOnce(key?: string, options?: EdgeDoOnceOptions): boolean;
+  function doOnce(key?: string | number, options?: EdgeDoOnceOptions): boolean;
 
   /** Resets a DoOnce key. */
-  function resetDoOnce(key?: string): boolean;
+  function resetDoOnce(key?: string | number): boolean;
 
   /**
    * Frame-based wait helper.

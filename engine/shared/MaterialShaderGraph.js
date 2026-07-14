@@ -3587,7 +3587,7 @@ function createShaderGraphUniformExpression(context, node, key, glslType) {
 }
 
 function getMaterialSurfaceOutputGlslType(outputKey) {
-    if (outputKey === 'baseColor' || outputKey === 'emissive') return 'vec3';
+    if (outputKey === 'baseColor' || outputKey === 'normal' || outputKey === 'emissive') return 'vec3';
     if (outputKey === 'roughness' || outputKey === 'metalness' || outputKey === 'alpha' || outputKey === 'ao') return 'float';
     return null;
 }
@@ -3648,35 +3648,39 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
         if (!node) return null;
         const type = normalizeShaderNodeType(node.type);
         if (type === 'principledBsdf') {
-            const shadingModel = normalizePrincipledShadingModel(node.shadingModel);
-            if (outputKey === 'roughness' && shadingModel === 'phong') {
-                expression = {
-                    glslType: 'float',
-                    code: formatGlslFloat(getPhongRoughnessFromShininess(node.shininess), 0.75),
-                    uniforms: []
-                };
-            } else if (outputKey === 'roughness' && (shadingModel === 'lambert' || shadingModel === 'toon')) {
-                expression = {
-                    glslType: 'float',
-                    code: formatGlslFloat(1, 1),
-                    uniforms: []
-                };
-            } else if (outputKey === 'metalness' && shadingModel !== 'pbr') {
-                expression = {
-                    glslType: 'float',
-                    code: formatGlslFloat(0, 0),
-                    uniforms: []
-                };
+            if (outputKey === 'normal') {
+                expression = getShaderGraphGpuInputExpression(context, node, 'Normal', null, 'vec3');
             } else {
-                const spec = getPrincipledOutputSpec(outputKey);
-                if (!spec || !spec.uniformKey || !spec.glslType) return null;
-                expression = getShaderGraphGpuInputExpression(
-                    context,
-                    node,
-                    spec.socket,
-                    spec.uniformKey,
-                    spec.glslType
-                );
+                const shadingModel = normalizePrincipledShadingModel(node.shadingModel);
+                if (outputKey === 'roughness' && shadingModel === 'phong') {
+                    expression = {
+                        glslType: 'float',
+                        code: formatGlslFloat(getPhongRoughnessFromShininess(node.shininess), 0.75),
+                        uniforms: []
+                    };
+                } else if (outputKey === 'roughness' && (shadingModel === 'lambert' || shadingModel === 'toon')) {
+                    expression = {
+                        glslType: 'float',
+                        code: formatGlslFloat(1, 1),
+                        uniforms: []
+                    };
+                } else if (outputKey === 'metalness' && shadingModel !== 'pbr') {
+                    expression = {
+                        glslType: 'float',
+                        code: formatGlslFloat(0, 0),
+                        uniforms: []
+                    };
+                } else {
+                    const spec = getPrincipledOutputSpec(outputKey);
+                    if (!spec || !spec.uniformKey || !spec.glslType) return null;
+                    expression = getShaderGraphGpuInputExpression(
+                        context,
+                        node,
+                        spec.socket,
+                        spec.uniformKey,
+                        spec.glslType
+                    );
+                }
             }
         } else if (type === 'opticsBsdf') {
             if (outputKey === 'baseColor') {
@@ -3807,6 +3811,29 @@ function createShaderGraphTimeExpression(node, key = 'time', fallback = 0) {
         fallback,
         { shaderGraphSource: 'time' }
     );
+}
+
+function createShaderGraphNormalMapHelperDeclaration() {
+    return `
+mat3 shaderGraphTangentFrame( vec3 eyePosition, vec3 surfaceNormal, vec2 uv ) {
+    vec3 q0 = dFdx( eyePosition.xyz );
+    vec3 q1 = dFdy( eyePosition.xyz );
+    vec2 st0 = dFdx( uv.st );
+    vec2 st1 = dFdy( uv.st );
+    vec3 q1perp = cross( q1, surfaceNormal );
+    vec3 q0perp = cross( surfaceNormal, q0 );
+    vec3 tangent = q1perp * st0.x + q0perp * st1.x;
+    vec3 bitangent = q1perp * st0.y + q0perp * st1.y;
+    float determinant = max( dot( tangent, tangent ), dot( bitangent, bitangent ) );
+    float scale = determinant == 0.0 ? 0.0 : inversesqrt( determinant );
+    return mat3( tangent * scale, bitangent * scale, surfaceNormal );
+}
+
+vec3 shaderGraphTangentSpaceNormal( vec3 mapColor, float strength, vec3 eyePosition, vec3 surfaceNormal, vec2 uv ) {
+    vec3 mapNormal = mapColor * 2.0 - 1.0;
+    mapNormal.xy *= max( strength, 0.0 );
+    return normalize( shaderGraphTangentFrame( eyePosition, surfaceNormal, uv ) * mapNormal );
+}`.trim();
 }
 
 function createShaderGraphVariableExpression(node, key, uniformType, glslType, value, options = {}) {
@@ -4586,7 +4613,9 @@ function createShaderGraphOpticsBaseColorExpression(context, node) {
     const source = normalizeOpticsSourceMode(node.source);
     const reflectionMode = normalizeOpticsReflectionMode(node.reflectionMode);
     const worldNormalCode = linkedNormal
-        ? `normalize( ${linkedNormal.code} )`
+        ? (linkedNormal.normalSpace === 'view'
+            ? `normalize( inverseTransformDirection( ${linkedNormal.code}, viewMatrix ) )`
+            : `normalize( ${linkedNormal.code} )`)
         : 'normalize( inverseTransformDirection( normal, viewMatrix ) )';
     const code = `
         shaderGraphOpticsBaseColor_${sanitizeUniformToken(node.id)}(
@@ -5422,6 +5451,24 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     usesUv: mergeShaderGraphGpuUsesUv(vector, tiling, offset)
                 };
             }
+        } else if (type === 'normalMap' && socket === 'Normal' && String(node.space || 'Tangent') === 'Tangent') {
+            const color = getShaderGraphGpuInputExpression(context, node, 'Color', null, 'vec3');
+            const strength = getShaderGraphGpuInputExpression(context, node, 'Strength', 'strength', 'float');
+            if (color && strength) {
+                expression = {
+                    glslType: 'vec3',
+                    code: `shaderGraphTangentSpaceNormal( ${color.code}, ${strength.code}, -vViewPosition, normal, vUv )`,
+                    uniforms: mergeShaderGraphGpuUniforms(color, strength),
+                    helpers: mergeShaderGraphGpuHelpers(color, strength, { helpers: ['normalMap'] }),
+                    helperDeclarations: mergeShaderGraphGpuHelperDeclarations(
+                        color,
+                        strength,
+                        { helperDeclarations: [createShaderGraphNormalMapHelperDeclaration()] }
+                    ),
+                    usesUv: true,
+                    normalSpace: 'view'
+                };
+            }
         } else if (type === 'flipbook' && (socket === 'Color' || socket === 'Alpha' || socket === 'UV')) {
             const sampler = createShaderGraphUniformExpression(context, node, 'path', 'sampler2D');
             const uv = getShaderGraphGpuVectorInputExpression(context, node, 'UV');
@@ -6038,6 +6085,23 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
     return false;
 }
 
+function isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph) {
+    const graph = compiledGraph && compiledGraph.graph;
+    if (!graph) return false;
+    const sourceLink = findResolvedMaterialShaderGraphOutputSourceLink(graph, 'normal');
+    const normalMapNode = getShaderGraphLinkSourceNode(graph, sourceLink);
+    if (!normalMapNode || normalizeShaderNodeType(normalMapNode.type) !== 'normalMap') return false;
+    if (String(normalMapNode.space || 'Tangent') !== 'Tangent') return false;
+    if (isShaderGraphNodeInputLinked(graph, normalMapNode.id, 'Strength')) return false;
+
+    const colorLink = findShaderGraphInputLinkInGraph(graph, normalMapNode.id, 'Color');
+    const imageTextureNode = getShaderGraphLinkSourceNode(graph, colorLink);
+    return !!(
+        imageTextureNode
+        && isShaderGraphImageTextureNodeNativeCompatible(graph, imageTextureNode)
+    );
+}
+
 function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey) {
     const graph = compiledGraph && compiledGraph.graph;
     const outputValue = compiledGraph && compiledGraph.outputValues && compiledGraph.outputValues[outputKey];
@@ -6071,6 +6135,7 @@ function isMaterialShaderGraphOutputNativelyRepresented(compiledGraph, outputKey
 function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
     const graph = compiledGraph && compiledGraph.graph;
     const surfaceInfo = compiledGraph && compiledGraph.surfaceInfo;
+    if (outputKey === 'normal' && isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph)) return null;
     const supportsDirectSurfaceUnlitGpu = !!(
         outputKey === 'baseColor'
         && surfaceInfo
@@ -6128,7 +6193,7 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
 
 export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const expressions = {};
-    ['baseColor', 'roughness', 'metalness', 'emissive', 'alpha', 'ao'].forEach((outputKey) => {
+    ['baseColor', 'normal', 'roughness', 'metalness', 'emissive', 'alpha', 'ao'].forEach((outputKey) => {
         const expression = createMaterialShaderGraphGpuExpression(compiledGraph, outputKey);
         if (expression) expressions[outputKey] = expression;
     });
@@ -6504,6 +6569,15 @@ function injectMaterialShaderGraphGpuProgram(shader, program, THREERef = null, o
                 `vec4 diffuseColor = vec4( ${baseColor.code}, opacity );`
             );
         }
+    }
+
+    const normal = program.expressions.normal;
+    if (normal && normal.glslType === 'vec3') {
+        shader.fragmentShader = injectAfterInclude(
+            shader.fragmentShader,
+            'normal_fragment_maps',
+            `normal = ${normal.code};`
+        );
     }
 
     const roughness = program.expressions.roughness;
@@ -7274,6 +7348,7 @@ function getMaterialShaderGraphGpuHandledMapProps(graphProgram) {
     const outputs = getMaterialShaderGraphGpuHandledOutputKeys(graphProgram);
     const mapProps = new Set();
     if (outputs.has('baseColor')) mapProps.add('map');
+    if (outputs.has('normal')) mapProps.add('normalMap');
     if (outputs.has('roughness')) mapProps.add('roughnessMap');
     if (outputs.has('metalness')) mapProps.add('metalnessMap');
     if (outputs.has('emissive')) mapProps.add('emissiveMap');
@@ -7628,6 +7703,11 @@ function getNodeUniformSpecs(node) {
     }
     if (type === 'rgb') return [{ key: 'color', type: 'color3', value: parseColorValue(node.color, '#ffffff') }];
     if (type === 'value') return [{ key: 'value', type: 'float', value: Number.isFinite(Number(node.value)) ? Number(node.value) : 0 }];
+    if (type === 'normalMap') return [{
+        key: 'strength',
+        type: 'float',
+        value: Math.max(0, Number.isFinite(Number(node.strength)) ? Number(node.strength) : 1)
+    }];
     if (isShaderGraphTextureSampleNodeType(type)) {
         const isVideo = type === 'playVideo';
         return [
