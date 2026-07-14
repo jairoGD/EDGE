@@ -1,17 +1,12 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import {
+    createDefaultGameControllerData,
+    DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS
+} from './GameControllerDefaults.js?v=1';
+
 function buildDefaultGCData() {
-    return {
-        initialScene: 'scenes/mainScene.scene',
-        globalLogicPath: '',
-        globalScripts: [],
-        useInterfaceMipmaps: true,
-        projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
-        globalVars: [],
-        actions: [],
-        axes: [],
-        axis2: []
-    };
+    return createDefaultGameControllerData();
 }
 
 function normalizeProjectTags(tags) {
@@ -229,9 +224,9 @@ export function createGameControllerDataController(options = {}) {
         const engine = getEngine();
         if (!engine || !data) return;
 
-        const mip = data.useMipmaps !== undefined ? data.useMipmaps : true;
-        const interfaceMip = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : true;
-        const aa = data.antialias !== undefined ? data.antialias : true;
+        const mip = data.useMipmaps !== undefined ? data.useMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useMipmaps;
+        const interfaceMip = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useInterfaceMipmaps;
+        const aa = data.antialias !== undefined ? data.antialias : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.antialias;
         const vs = data.vsync !== undefined ? data.vsync : true;
 
         if (engine.applyMipmapSetting) engine.applyMipmapSetting(mip);

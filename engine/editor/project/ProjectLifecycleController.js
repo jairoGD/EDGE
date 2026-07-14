@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { createProjectAssetHotReloadController } from './ProjectAssetHotReloadController.js?v=3';
+import { createDefaultGameControllerData } from './GameControllerDefaults.js?v=1';
 
 export function createProjectLifecycleController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -335,23 +336,9 @@ export function createProjectLifecycleController(options = {}) {
                     })
                 });
 
-                const newProjectGcData = {
-                    initialScene: 'scenes/mainScene.scene',
-                    globalLogicPath: 'logics/global.logic',
-                    useMipmaps: true,
-                    useInterfaceMipmaps: true,
-                    projectTags: ['Untagged', 'Player', 'Enemy', 'Projectile', 'Obstacle'],
-                    globalVars: [],
-                    actions: [],
-                    axes: [],
-                    axis2: [],
-                    windowWidth: 1280,
-                    windowHeight: 720,
-                    internalRes: 1.0,
-                    fpsLimit: 0,
-                    antialias: true,
-                    vsync: true
-                };
+                const newProjectGcData = createDefaultGameControllerData({
+                    globalLogicPath: 'logics/global.logic'
+                });
                 setGameControllerData(newProjectGcData);
                 await windowRef.fetch('/api/save', {
                     method: 'POST',

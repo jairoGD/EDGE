@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=1';
 
 export function createGameControllerUIController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -871,9 +872,9 @@ export function createGameControllerUIController(options = {}) {
         const windowHeight = parseInt(panel.querySelector('#gc-window-height')?.value || '720', 10);
         const internalRes = parseFloat(panel.querySelector('#gc-internal-res')?.value || '1.0');
         const fpsLimit = parseInt(panel.querySelector('#gc-fps-limit')?.value || '0', 10);
-        const antialias = panel.querySelector('#gc-antialias')?.checked ?? true;
-        const useMipmaps = panel.querySelector('#gc-mipmaps')?.checked ?? true;
-        const useInterfaceMipmaps = panel.querySelector('#gc-interface-mipmaps')?.checked ?? true;
+        const antialias = panel.querySelector('#gc-antialias')?.checked ?? DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.antialias;
+        const useMipmaps = panel.querySelector('#gc-mipmaps')?.checked ?? DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useMipmaps;
+        const useInterfaceMipmaps = panel.querySelector('#gc-interface-mipmaps')?.checked ?? DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useInterfaceMipmaps;
         const vsync = panel.querySelector('#gc-vsync')?.checked ?? true;
 
         const vars = [];
@@ -966,9 +967,9 @@ export function createGameControllerUIController(options = {}) {
             if (panel.querySelector('#gc-window-height')) panel.querySelector('#gc-window-height').value = data.windowHeight || 720;
             if (panel.querySelector('#gc-internal-res')) panel.querySelector('#gc-internal-res').value = data.internalRes || 1.0;
             if (panel.querySelector('#gc-fps-limit')) panel.querySelector('#gc-fps-limit').value = data.fpsLimit || 0;
-            if (panel.querySelector('#gc-antialias')) panel.querySelector('#gc-antialias').checked = data.antialias !== undefined ? data.antialias : true;
-            if (panel.querySelector('#gc-mipmaps')) panel.querySelector('#gc-mipmaps').checked = data.useMipmaps !== undefined ? data.useMipmaps : true;
-            if (panel.querySelector('#gc-interface-mipmaps')) panel.querySelector('#gc-interface-mipmaps').checked = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : true;
+            if (panel.querySelector('#gc-antialias')) panel.querySelector('#gc-antialias').checked = data.antialias !== undefined ? data.antialias : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.antialias;
+            if (panel.querySelector('#gc-mipmaps')) panel.querySelector('#gc-mipmaps').checked = data.useMipmaps !== undefined ? data.useMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useMipmaps;
+            if (panel.querySelector('#gc-interface-mipmaps')) panel.querySelector('#gc-interface-mipmaps').checked = data.useInterfaceMipmaps !== undefined ? data.useInterfaceMipmaps : DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS.useInterfaceMipmaps;
             if (panel.querySelector('#gc-vsync')) panel.querySelector('#gc-vsync').checked = data.vsync !== undefined ? data.vsync : true;
 
             const varsList = panel.querySelector('#gc-vars-list');
