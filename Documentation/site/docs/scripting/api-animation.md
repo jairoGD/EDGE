@@ -17,7 +17,7 @@ function update() {
   if (!enemy) return;
 
   if (logic.getDistance(gameObject, enemy) < 3) {
-    enemy.playAction('enemy_attack', 1.2, false, 0.08, 0.12, 1.0, 'Replace', 'Responsive');
+    enemy.playAction('enemy_attack', 1.2, false, 'Responsive', 0.08, 0.12, 1.0, 'Replace');
   }
 }
 ```
@@ -53,7 +53,7 @@ Common pattern:
 
 ## Interrupt Mode (Script API Only)
 
-`object.playAction(..., mode, interruptMode)` supports:
+The fourth parameter of `object.playAction(..., interruptMode, ...)` supports:
 
 - `Smooth`
 - `Responsive`
@@ -67,7 +67,7 @@ Meaning:
 
 ## 1. Play Actions
 
-### `object.playAction(actionName, speed = 1, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace', interruptMode = 'Smooth')`
+### `object.playAction(actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace')`
 
 Starts (or re-requests) an action on a target object.
 
@@ -77,11 +77,11 @@ Parameters:
 - `actionName`: action asset name (without `.action`).
 - `speed`: playback speed.
 - `loop`: loop enabled or not.
+- `interruptMode`: transition policy (`Smooth`, `Responsive`, `Instant`).
 - `blendIn`: fade-in time in seconds.
 - `blendOut`: fade-out time in seconds (used when action exits).
 - `influence`: weight/intensity (`0..1`).
 - `mode`: playback mode (`Replace`, `Overlay`, `Additive`).
-- `interruptMode`: transition policy (`Smooth`, `Responsive`, `Instant`).
 
 Return:
 
@@ -95,8 +95,8 @@ Example (layered attack over run):
 const player = logic.getObject('Player');
 if (!player) return;
 
-player.playAction('player_run', 1.0, true, 0.12, 0.12, 1.0, 'Replace', 'Smooth');
-player.playAction('player_attack', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
+player.playAction('player_run', 1.0, true, 'Smooth', 0.12, 0.12, 1.0, 'Replace');
+player.playAction('player_attack', 1.0, false, 'Instant', 0.05, 0.08, 1.0, 'Overlay');
 ```
 
 ## 2. Query Current Action
@@ -185,9 +185,9 @@ if (!player) return;
 
 const moving = logic.motionSensor(player, { threshold: 0.1 });
 if (moving) {
-  player.playAction('player_run', 1.0, true, 0.1, 0.12, 1.0, 'Replace', 'Responsive');
+  player.playAction('player_run', 1.0, true, 'Responsive', 0.1, 0.12, 1.0, 'Replace');
 } else {
-  player.playAction('player_idle', 1.0, true, 0.15, 0.15);
+  player.playAction('player_idle', 1.0, true, 'Smooth', 0.15, 0.15);
 }
 ```
 
@@ -197,7 +197,7 @@ if (moving) {
 const enemy = logic.getObject('Enemy');
 if (!enemy) return;
 
-enemy.playAction('enemy_hit', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant');
+enemy.playAction('enemy_hit', 1.0, false, 'Instant', 0.05, 0.08, 1.0, 'Overlay');
 ```
 
 ### Additive recoil layer
@@ -206,7 +206,7 @@ enemy.playAction('enemy_hit', 1.0, false, 0.05, 0.08, 1.0, 'Overlay', 'Instant')
 const player = logic.getObject('Player');
 if (!player) return;
 
-player.playAction('player_recoil', 1.0, false, 0.03, 0.08, 0.6, 'Additive', 'Instant');
+player.playAction('player_recoil', 1.0, false, 'Instant', 0.03, 0.08, 0.6, 'Additive');
 ```
 
 ### Temporary slow motion on one action

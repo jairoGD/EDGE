@@ -2844,7 +2844,7 @@ export class LogicRunner {
                 return normalized === 'true' || normalized === '1' || normalized === 'instant';
             })();
         const resolvedInterruptMode = interruptModeValue ? 'Instant' : 'Smooth';
-        target.playAction(playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode, resolvedInterruptMode);
+        target.playAction(playActionName, Number.isFinite(speedValue) ? speedValue : 1.0, __playActionLoop_${nid}, resolvedInterruptMode, parseFloat(${blendIn}) || 0.0, parseFloat(${blendOut}) || 0.0, Number.isFinite(influenceValue) ? influenceValue : 1.0, resolvedMode);
     }
     if (engine && engine.logicRunner && typeof engine.logicRunner._updatePlayActionNodeOutputs === 'function') {
         engine.logicRunner._updatePlayActionNodeOutputs({ data: node_${nid}_data }, target, playActionName, Number(context && context.executionSerial) || 0);

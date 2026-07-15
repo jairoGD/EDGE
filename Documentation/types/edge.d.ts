@@ -5,6 +5,34 @@
  * and basic JavaScript IntelliSense. It does not change runtime behavior.
  */
 
+/** Animation transition policy: `Smooth`, `Responsive`, or `Instant`. */
+type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
+
+/** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
+type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
+
+/** Window presentation mode accepted by `logic.System.setDisplayMode()`. */
+type EdgeDisplayMode = 'windowed' | 'borderless' | 'fullscreen';
+
+/** Object-local axis accepted by axis, look-at, and angle helpers. */
+type EdgeAxisName =
+  | '+X Axis' | '-X Axis' | '+Y Axis' | '-Y Axis' | '+Z Axis' | '-Z Axis'
+  | '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z';
+
+/** Axes that a look-at operation can rotate. */
+type EdgeLookAtRotationAxis = 'All Axis' | 'X Axis' | 'Y Axis' | 'Z Axis';
+
+/** Euler rotation orders supported by bone transform methods. */
+type EdgeRotationOrder = 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
+
+/** Transform channels accepted by `setValue()` and `getValue()`. */
+type EdgeTransformValueType =
+  | 'Local Position' | 'World Position' | 'Local Angle' | 'World Angle'
+  | 'Scale' | 'Local Transform' | 'World Transform';
+
+/** Axis masks accepted by position and rotation transform operations. */
+type EdgeTransformAxisMode = 'XYZ' | 'X' | 'Y' | 'Z';
+
 declare global {
   /** Main scripting API available inside game scripts. */
   const logic: LogicAPI;
@@ -147,7 +175,7 @@ interface LogicAPI {
   getScale(obj: EdgeGameObject | string): EdgeVector3;
 
   /** Returns a local/world axis vector from an object or axis name. */
-  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: string): EdgeVector3;
+  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
 
   /** Casts a ray and returns hit information. */
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
@@ -265,7 +293,7 @@ interface LogicAPI {
   getGlobalLogicState(): string;
 
   /** Reads a named value such as World Position, Rotation, Scale, or custom supported values. */
-  getValue(target: EdgeTargetRef, valueType?: string): any;
+  getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
 
   // Materials and colors
 
@@ -479,7 +507,7 @@ interface EdgeSystemAPI {
   getDeltaTime(): number;
 
   /** Changes display mode, such as windowed/fullscreen when supported. */
-  setDisplayMode(mode: string): Promise<{ success: boolean; mode: string; reason?: string }>;
+  setDisplayMode(mode: EdgeDisplayMode): Promise<{ success: boolean; mode: EdgeDisplayMode; reason?: string }>;
 }
 
 interface EdgeObjectAPI {
@@ -488,7 +516,7 @@ interface EdgeObjectAPI {
   getObjects(): EdgeGameObject[];
   getObjectByTag(tag: string): EdgeGameObject | null;
   getObjectsByTag(tag: string): EdgeGameObject[];
-  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: string): EdgeVector3;
+  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   moveTo(target: EdgeTargetRef, destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
@@ -502,8 +530,8 @@ interface EdgeObjectAPI {
   setEnabled(target: EdgeTargetRef, enabled: boolean, options?: Record<string, any>): any;
   destroy(target: EdgeTargetRef, options?: Record<string, any>): any;
   setDynamics(target: EdgeTargetRef, options?: Record<string, any>): any;
-  setValue(target: EdgeTargetRef, valueType: string, value: any, influence?: number): any;
-  getValue(target: EdgeTargetRef, valueType?: string): any;
+  setValue(target: EdgeTargetRef, valueType: EdgeTransformValueType, value: any, influence?: number): any;
+  getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
   setMaterial(target: EdgeTargetRef, slotIndex: number, materialRef: string): any;
   setColor(target: EdgeTargetRef, slotIndex: number, color: EdgeColor, influence?: number): any;
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
@@ -651,7 +679,7 @@ interface EdgeGameObject {
   setActive(active?: boolean, options?: Record<string, any>): boolean;
   destroy(options?: Record<string, any>): boolean;
   setDynamics(options?: Record<string, any>): boolean;
-  setValue(valueType: string, value: any, influence?: number): boolean;
+  setValue(valueType: EdgeTransformValueType, value: any, influence?: number): boolean;
   setParent(parent: EdgeGameObject | null, options?: EdgeParentOptions): any;
   clearParent(options?: EdgeParentOptions): boolean;
   lookAt(options?: EdgeLookAtOptions): boolean;
@@ -661,7 +689,7 @@ interface EdgeGameObject {
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
-  playAction(actionName: string, speed?: number, loop?: boolean, blendIn?: number, blendOut?: number, influence?: number, mode?: string, interruptMode?: string): any;
+  playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): any;
   stopAction(actionName?: string, fadeTime?: number): boolean;
   setActionSpeed(actionName?: string, speed?: number): boolean;
   setActionLoop(actionName?: string, loop?: boolean): boolean;
@@ -721,15 +749,15 @@ interface EdgeBone {
   setWorldPosition(x: number, y: number, z: number): boolean;
   setWorldPosition(value: Partial<EdgeVector3>): boolean;
 
-  getRotation(world?: boolean, order?: string): EdgeVector3;
-  setRotation(x: number, y: number, z: number, world?: boolean, order?: string): boolean;
-  setRotation(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean; order?: string }): boolean;
-  getLocalRotation(order?: string): EdgeVector3;
-  setLocalRotation(x: number, y: number, z: number, order?: string): boolean;
-  setLocalRotation(value: Partial<EdgeVector3>, order?: string): boolean;
-  getWorldRotation(order?: string): EdgeVector3;
-  setWorldRotation(x: number, y: number, z: number, order?: string): boolean;
-  setWorldRotation(value: Partial<EdgeVector3>, order?: string): boolean;
+  getRotation(world?: boolean, order?: EdgeRotationOrder): EdgeVector3;
+  setRotation(x: number, y: number, z: number, world?: boolean, order?: EdgeRotationOrder): boolean;
+  setRotation(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean; order?: EdgeRotationOrder }): boolean;
+  getLocalRotation(order?: EdgeRotationOrder): EdgeVector3;
+  setLocalRotation(x: number, y: number, z: number, order?: EdgeRotationOrder): boolean;
+  setLocalRotation(value: Partial<EdgeVector3>, order?: EdgeRotationOrder): boolean;
+  getWorldRotation(order?: EdgeRotationOrder): EdgeVector3;
+  setWorldRotation(x: number, y: number, z: number, order?: EdgeRotationOrder): boolean;
+  setWorldRotation(value: Partial<EdgeVector3>, order?: EdgeRotationOrder): boolean;
   getLocalQuaternion(): EdgeQuaternion;
   setLocalQuaternion(x: number, y: number, z: number, w: number): boolean;
   setLocalQuaternion(value: Partial<EdgeQuaternion>): boolean;
@@ -923,6 +951,7 @@ interface EdgeSceneLoadResult {
 interface EdgeSetTransformOptions {
   local?: boolean;
   global?: boolean;
+  axisMode?: EdgeTransformAxisMode;
   influence?: number;
   syncPhysics?: boolean;
   [key: string]: any;
@@ -944,7 +973,9 @@ interface EdgeParentOptions {
 interface EdgeLookAtOptions {
   target?: EdgeTargetRef | EdgeVector3;
   position?: EdgeVector3;
-  axis?: string;
+  front?: EdgeAxisName;
+  up?: EdgeAxisName;
+  rotAxis?: EdgeLookAtRotationAxis;
   influence?: number;
   [key: string]: any;
 }

@@ -62,9 +62,9 @@ function update() {
       speed: MOVE_SPEED,
       stopDistance: STOP_DISTANCE
     });
-    gameObject.playAction('enemy_run', 1.0, true, 0.1, 0.15);
+    gameObject.playAction('enemy_run', 1.0, true, 'Smooth', 0.1, 0.15);
   } else {
-    gameObject.playAction('enemy_attack', 1.0, false, 0.08, 0.12);
+    gameObject.playAction('enemy_attack', 1.0, false, 'Smooth', 0.08, 0.12);
   }
 }
 ```

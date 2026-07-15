@@ -428,7 +428,7 @@ export class GameObject extends SceneObject {
         return '';
     }
 
-    async playAction(name, speed = 1.0, loop = true, blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace', interruptMode = 'Smooth') {
+    async playAction(name, speed = 1.0, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, playbackMode = 'Replace') {
         const resolvedName = String(name || '').trim();
         if (!resolvedName) return null;
 

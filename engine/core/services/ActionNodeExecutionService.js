@@ -125,7 +125,7 @@ export class ActionNodeExecutionService {
         }
 
         if (!runtime.skipFollow && shouldExecute && target && this.engine && this.engine.logic) {
-            target.playAction(actionName, speed, loopEnabled, blendIn, blendOut, influence, finalMode, finalInterruptMode);
+            target.playAction(actionName, speed, loopEnabled, finalInterruptMode, blendIn, blendOut, influence, finalMode);
         }
 
         runtime.updatePlayActionNodeOutputs(node, target, actionName, runtime.executionSerial);
