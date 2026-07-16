@@ -206,7 +206,7 @@ export function update(ctx) {
         const filename = name.toLowerCase().endsWith('.py') ? name : name + '.py';
         const parentPath = targetDir || (projectRoot.replace(/\\/g, '/') + '/scripts');
         const fullPath = parentPath.replace(/\/$/, '') + '/' + filename;
-        const template = `from edge import logic, Input, Time, State, object
+        const template = `from edge import gui, logic, Input, Time, State, object
 
 
 def start():

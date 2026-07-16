@@ -186,7 +186,7 @@ export function createLogicScriptAttachmentController(options = {}) {
             directory = null;
         }
 
-        const template = `from edge import logic, Input, Time, State, object
+        const template = `from edge import gui, logic, Input, Time, State, object
 
 
 def start():

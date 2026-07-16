@@ -1,245 +1,87 @@
 # GUI API Reference
 
-This page documents runtime GUI scripting through `logic` APIs.
-
-## Quick Start
+Use the `gui` namespace for all runtime interface and widget work. Widget references can be an `id`, `logicName`, `name`, or the object returned by `gui.getWidget()`.
 
 ```js
-function updateHUD(hp, maxHp) {
-  const percent = maxHp > 0 ? hp / maxHp : 0;
-  logic.setProgressBarWidgetPercent('hud_health_bar', percent);
-  logic.setWidgetText('hud_health_text', `${Math.max(0, Math.floor(hp))}`);
+function update() {
+  if (gui.widgetClicked('btn_pause')) {
+    gui.addInterface('PauseMenu');
+  }
 }
 ```
 
-## Widget References
+```py
+from edge import gui
 
-Most GUI methods accept `ref` as:
-
-- widget `id`
-- widget `logicName`
-- widget `name`
-- widget ref object returned by `logic.getWidget(...)`
-
-Resolution is flexible and supports common runtime lookup patterns.
-
-## 1. Generic Widget Access
-
-### `logic.getWidget(ref)`
-
-Returns a normalized widget reference object (or `null`).
-
-Useful fields include:
-
-- `id`, `logicName`, `type`, `name`
-- `text`, `value`, `checked`
-- `activeTabIndex`, `activeTabName`
-- `activeOptionIndex`, `activeOptionName`
-
-### `logic.setWidgetText(ref, text)`
-
-Sets widget text.
-
-### `logic.getWidgetText(ref)`
-
-Gets widget text (`string`).
-
-## 2. Generic Value API
-
-### `logic.getWidgetValue(ref, valueType)`
-### `logic.setWidgetValue(ref, valueType, value)`
-
-Supported `valueType` tokens:
-
-- `position x`
-- `position y`
-- `width`
-- `height`
-- `rotation`
-- `scale x`
-- `scale y`
-- `opacity`
-- `pivot x`
-- `pivot y`
-- `text`
-- `value`
-- `checked`
-- `active tab`
-- `active option`
-
-Notes:
-
-- Tokens are normalized internally, so case/spacing variations are tolerated.
-- Some setters are queued when widget is not ready yet, so they may return `true` before visual application.
-
-## 3. Visibility and Interaction
-
-### `logic.setWidgetVisible(ref, visible)`
-
-Shows/hides a widget.
-
-### `logic.setWidgetEnabled(ref, enabled)`
-
-Enables/disables interaction.
-
-## 4. Switch Widgets
-
-### `logic.getSwitchWidgetValue(ref)`
-
-Returns `boolean`.
-
-### `logic.setSwitchWidgetValue(ref, checked)`
-
-Sets switch checked state.
-
-## 5. Slider Widgets
-
-### `logic.getSliderWidgetPercent(ref)`
-
-Returns normalized percent `0..1`.
-
-### `logic.setSliderWidgetPercent(ref, percent)`
-
-Sets slider by percent `0..1` (clamped and snapped by slider step when configured).
-
-## 6. Grid Layout Widgets
-
-### `logic.getGridLayoutWidgetChildCount(ref)`
-
-Returns visible child count.
-
-### `logic.getGridLayoutWidgetChildByIndex(ref, index)`
-
-Returns child widget ref or `null`.
-
-### `logic.getGridLayoutWidgetChildByName(ref, name)`
-
-Returns child widget ref by `id/logicName/name` match or `null`.
-
-## 7. Progress Bar Widgets
-
-### `logic.getProgressBarWidgetPercent(ref)`
-
-Returns normalized percent `0..1`.
-
-### `logic.setProgressBarWidgetPercent(ref, percent)`
-
-Sets progress by percent `0..1` (clamped, step-aware).
-
-### `logic.getProgressBarWidgetFillEnd(ref)`
-
-Returns fill endpoint in GUI container coordinates:
-
-```js
-{ x: number, y: number }
+def update():
+    if gui.widgetClicked('btn_pause'):
+        gui.addInterface('PauseMenu')
 ```
 
-### `logic.setProgressBarWidgetMin(ref, minValue)`
-### `logic.setProgressBarWidgetMax(ref, maxValue)`
+## Widget Events
 
-Adjust range safely (engine auto-fixes invalid min/max ordering).
+The event methods are polling helpers, intended for `update()`. They are true only in the script frame where the event occurred, matching `Input.pressed()` behavior. Use a stable `logicName` for widgets controlled by code.
 
-## 8. Sprite Widgets (GUI Sprite Animations)
+### `gui.widgetClicked(ref)`
 
-### `logic.setSpriteWidgetTexture(ref, texturePath)`
+Returns `true` when the widget is clicked. This is the usual button/switch/slider activation check.
 
-Swaps the sprite widget texture at runtime (uses your `textures/` assets).
+### `gui.widgetReleased(ref)`
 
-### `logic.setSpriteWidgetAnimation(ref, animationName)`
+Returns `true` in the frame where an active pointer press is released.
 
-Sets active animation and starts playback.
+### `gui.widgetHeld(ref)`
 
-### `logic.setSpriteWidgetFrameRange(ref, animationName, startFrame, endFrame)`
+Returns `true while` a held widget emits its continuous hold event.
 
-Sets animation frame range.
+### `gui.isWidgetPressed(ref)` / `gui.isWidgetHovered(ref)` / `gui.isWidgetFocused(ref)`
 
-### `logic.setSpriteWidgetAnimationFps(ref, animationName, fps)`
+Return the current state of the widget. `isWidgetPressed()` is available for button widgets; hover and focus are useful for visual/state-driven interface behavior.
 
-Sets animation FPS (`>= 0.1` effective minimum).
+### `gui.widgetEvent(ref, state)`
 
-### `logic.setSpriteWidgetLoop(ref, animationName, loop)`
-
-Sets animation loop mode.
-
-### `logic.setSpriteWidgetFlip(ref, flipX, flipY)`
-
-Flips sprite widget rendering.
-
-### `logic.getSpriteWidgetCurrentFrame(ref, animationName)`
-
-Returns current frame (`number`).
-
-### `logic.setSpriteWidgetFrame(ref, frame, options = {})`
-
-Sets explicit frame (manual frame control).
-
-Useful options:
-
-- `animationRef`
-- `pause`
-- `resetElapsed`
-
-### `logic.stopSpriteWidgetAnimation(ref, animationName)`
-
-Stops animation and resets to start frame.
-
-### `logic.setSpriteWidgetPlayback(ref, isPlaying, options = {})`
-
-Pauses/resumes sprite widget animation.
-
-Useful options:
-
-- `animationRef`
-- `restart`
-- `resetToStart`
-
-## 9. Interface-Level Control
-
-### `logic.setInterface(ref)`
-
-Shows only this interface (hides others).
-
-### `logic.addInterface(ref)`
-
-Shows interface without hiding others.
-
-### `logic.removeInterface(ref)`
-
-Hides interface.
-
-## 10. Cursor and Mouse Helpers
-
-### `logic.setCursorVisible(visible)`
-
-Shows/hides runtime cursor.
-
-### `logic.setCursor(texturePath)`
-
-Sets cursor texture path. Empty path resets to default cursor image.
-
-### `logic.setMousePosition(x, y)`
-
-Sets cursor/mouse position (clamped to canvas bounds when GUI manager is active).
-
-### `logic.getMousePosition()`
-
-Returns:
+Generic version for event states such as `click`, `released`, `hold`, or `submit`.
 
 ```js
-{ x: number, y: number }
+if (gui.widgetEvent('btn_confirm', 'submit')) {
+  gui.setWidgetText('status', 'Confirmed');
+}
 ```
 
-## 11. Practical Tips
+### `gui.getLastWidgetEvent(ref?)`
 
-- Prefer stable `logicName` for runtime-controlled widgets.
-- Use one logic flow per important widget to avoid conflicting writes.
-- For sliders/progress bars, work in `0..1` percent space for simple gameplay math.
-- Use `setInterface` for full screen changes (HUD -> Pause), and `add/removeInterface` for overlays.
-- If you attach logic directly to a widget, GUI nodes can use that widget as context when no explicit target is provided.
-- In `.js` scripts, `onGUIClick(guiEvent)` handles click callbacks; for extended GUI event states (`hold`, `focus`, `input`, `change`, etc.), use logic-node event flow (`ON GUI CLICK` node).
+Returns the latest event in the current script frame, including `state`, `logicName`, `action`, and `widget`; returns `null` when there is no event.
 
-## See Also
+For immediate callback handling, JavaScript and Python scripts can also implement `onGUIClick(guiEvent)`. Polling with `gui.widgetClicked()` is preferable when the decision belongs in `update()`.
 
-- [GUI Runtime Integration](/editor/gui-runtime-integration)
-- [Sprite / 2D Animation API](/scripting/api-sprite)
-- [Practical Recipes](/scripting/practical-recipes)
+## Core Widget Methods
+
+- `gui.getWidget(ref)`, `gui.getWidgetParent(ref)`, `gui.getWidgetChildList(ref)` and the child/index helpers inspect the hierarchy.
+- `gui.setWidgetText(ref, text)` / `gui.getWidgetText(ref)` manage text.
+- `gui.setWidgetValue(ref, valueType, value)` / `gui.getWidgetValue(ref, valueType)` manage generic values such as `position x`, `width`, `opacity`, `value`, `checked`, `active tab`, and `active option`.
+- `gui.setWidgetVisible(ref, visible)`, `gui.setWidgetEnabled(ref, enabled)`, and `gui.setWidgetInteractive(ref, interactive)` control interaction.
+- `gui.setWidgetData(ref, key, value)`, `gui.getWidgetData(...)`, and `gui.clearWidgetData(...)` keep widget-local runtime data.
+- `gui.setWidgetColor(ref, field, color)`, `gui.setWidgetOpacity(ref, opacity)`, `gui.setWidgetClass(ref, className)`, and `gui.animateWidget(ref, options)` control presentation.
+
+## Specific Widgets
+
+- Switch: `gui.getSwitchWidgetValue(ref)` / `gui.setSwitchWidgetValue(ref, checked)`.
+- Slider: `gui.getSliderWidgetPercent(ref)` / `gui.setSliderWidgetPercent(ref, percent)` using `0..1`.
+- Progress bar: `gui.getProgressBarWidgetPercent(ref)`, `gui.setProgressBarWidgetPercent(ref, percent)`, `gui.setProgressBarWidgetMin(...)`, and `gui.setProgressBarWidgetMax(...)`.
+- Sprite: `gui.setSpriteWidgetTexture(ref, texturePath)`, `gui.setSpriteWidgetAnimation(...)`, frame/FPS/loop/flip controls, and playback controls.
+- Grid and virtual grid: child helpers, `gui.setGridLayoutSettings(...)`, `gui.setVirtualGridItemCount(...)`, `gui.scrollVirtualGrid(...)`, and visible-range/rect queries.
+
+## Creation, Layout, and Focus
+
+- Create/destroy: `gui.createWidget(options)`, `gui.createWidgetFromTemplate(...)`, `gui.cloneWidget(...)`, `gui.destroyWidget(ref)`, and `gui.clearWidgetChildren(ref)`.
+- Hierarchy/layout: `gui.setWidgetParent(...)`, sibling-index methods, `gui.refreshWidgetLayout(...)`, rectangle helpers, and scrolling methods.
+- Focus/navigation: `gui.setFocusedWidget(...)`, `gui.moveGuiFocus(...)`, `gui.setFocusNavigation(...)`, `gui.activateFocusedWidget(...)`, and input/UI context methods.
+
+## Interfaces and Cursor
+
+- `gui.setInterface(ref)` shows only one interface.
+- `gui.addInterface(ref)` and `gui.removeInterface(ref)` manage overlays.
+- `gui.setCursorVisible(visible)`, `gui.setCursor(texturePath)`, `gui.setMousePosition(x, y)`, and `gui.getMousePosition()` control the runtime cursor.
+- `gui.sendWidgetMessage(widget, messageName, content?, options?)` sends a message only to scripts attached to a widget.
+
+`logic` still contains the underlying methods, but new scripts should use `gui` so UI code remains grouped and easy to discover.

@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=106';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=3';
+import { LogicAPI } from './api/LogicAPI.js?v=4';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -3087,6 +3087,10 @@ export class Engine {
             this.stats.animations = aTime;
             this.stats.logic = lTime;
             this.stats.scripts = sTime;
+        }
+
+        if (this.guiManager && typeof this.guiManager.clearFrameWidgetEvents === 'function') {
+            this.guiManager.clearFrameWidgetEvents();
         }
 
         // Particle emitters are also previewed in editor mode (not only during Play).
@@ -15785,6 +15789,7 @@ export class Engine {
             const helperNames = Object.keys(scriptHelpers);
             const factory = new Function(
                 'logic',
+                'gui',
                 'gameObject',
                 'Input',
                 'Time',
@@ -15796,6 +15801,7 @@ export class Engine {
             );
             const module = factory(
                 this.logic,
+                this.logic.gui,
                 gameObject,
                 this.input,
                 this.time,
@@ -17931,6 +17937,7 @@ export class Engine {
         if (!script._scope) {
             script._scope = {
                 logic: this.logic,
+                gui: this.logic.gui,
                 gameObject: gameObject,
                 Input: this.input,
                 Time: this.time,

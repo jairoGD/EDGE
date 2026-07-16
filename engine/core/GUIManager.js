@@ -419,6 +419,9 @@ export class GUIManager {
         this.inputContextName = 'default';
         this.uiContextStack = [];
         this.focusNavigationByWidgetId = new Map();
+        this.widgetEventsById = new Map();
+        this.lastWidgetEventById = new Map();
+        this.lastWidgetEvent = null;
         this.widgetAnimations = new Map();
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
@@ -5293,9 +5296,7 @@ export class GUIManager {
             }
         }
 
-        if (!this.engine.triggerGUIEvent) return;
-
-        this.engine.triggerGUIEvent({
+        const event = {
             type: 'click',
             state,
             logicOnly: state !== 'click',
@@ -5304,7 +5305,55 @@ export class GUIManager {
             logicName: widget.logicName || '',
             action: widget.action || '',
             widget: this.createWidgetRef(record)
-        });
+        };
+        this.recordWidgetEvent(widget, event);
+        if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
+    }
+
+    recordWidgetEvent(widget, event) {
+        const widgetId = String(widget?.id || event?.widgetId || '').trim();
+        const state = String(event?.state || event?.type || '').trim().toLowerCase();
+        if (!widgetId || !state) return;
+        const events = this.widgetEventsById.get(widgetId) || new Set();
+        events.add(state);
+        this.widgetEventsById.set(widgetId, events);
+        const snapshot = { ...event, state };
+        this.lastWidgetEventById.set(widgetId, snapshot);
+        this.lastWidgetEvent = snapshot;
+    }
+
+    clearFrameWidgetEvents() {
+        this.widgetEventsById.clear();
+        this.lastWidgetEventById.clear();
+        this.lastWidgetEvent = null;
+    }
+
+    hasWidgetEvent(ref, state = 'click') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const widgetId = String(target?.widget?.id || '').trim();
+        const normalizedState = String(state || '').trim().toLowerCase();
+        return !!(widgetId && normalizedState && this.widgetEventsById.get(widgetId)?.has(normalizedState));
+    }
+
+    getLastWidgetEvent(ref = null) {
+        if (!ref) {
+            return this.lastWidgetEvent ? { ...this.lastWidgetEvent } : null;
+        }
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        const event = this.lastWidgetEventById.get(String(target?.widget?.id || '').trim());
+        return event ? { ...event } : null;
+    }
+
+    isWidgetPressed(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        return !!(record?.buttonPointersPressed && record.buttonPointersPressed.size > 0);
+    }
+
+    isWidgetHovered(ref) {
+        const record = this.resolveWidgetRecord(ref);
+        if (!record?.widget?.enabled) return false;
+        if (record.buttonHovered) return true;
+        return !!(record.contentElement && typeof record.contentElement.matches === 'function' && record.contentElement.matches(':hover'));
     }
 
     startHoldEventLoop() {

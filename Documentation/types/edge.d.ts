@@ -37,6 +37,12 @@ declare global {
   /** Main scripting API available inside game scripts. */
   const logic: LogicAPI;
 
+  /**
+   * GUI and widget API. Prefer this namespace for all runtime interface work.
+   * Python equivalent: `from edge import gui`.
+   */
+  const gui: GuiAPI;
+
   /** The object that owns the current script. Global scripts use a virtual global host object. */
   const gameObject: EdgeGameObject;
 
@@ -153,6 +159,8 @@ declare global {
 }
 
 interface LogicAPI {
+  /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
+  readonly gui: GuiAPI;
   /** Raw input API. Same object as the global Input. */
   Input: EdgeInputAPI;
 
@@ -391,6 +399,20 @@ interface LogicAPI {
   setFocusScope(ref?: EdgeWidgetRef | null): any;
   getFocusScope(): EdgeWidget | null;
   isWidgetFocused(ref: EdgeWidgetRef): boolean;
+  /** Returns true during the script frame in which the widget emitted the requested state. */
+  widgetEvent(ref: EdgeWidgetRef, state?: string): boolean;
+  /** Returns true during the script frame in which the widget was clicked. */
+  widgetClicked(ref: EdgeWidgetRef): boolean;
+  /** Returns true during the script frame in which the widget was released. */
+  widgetReleased(ref: EdgeWidgetRef): boolean;
+  /** Returns true during frames while a widget is held. */
+  widgetHeld(ref: EdgeWidgetRef): boolean;
+  /** Returns true while a button widget has an active pointer press. */
+  isWidgetPressed(ref: EdgeWidgetRef): boolean;
+  /** Returns true while the pointer is over an enabled widget. */
+  isWidgetHovered(ref: EdgeWidgetRef): boolean;
+  /** Returns the latest event for a widget in the current script frame. */
+  getLastWidgetEvent(ref?: EdgeWidgetRef | null): EdgeGUIEvent | null;
   getFocusNeighbor(direction: EdgeFocusDirection, options?: Record<string, any>): EdgeWidget | null;
   moveGuiFocus(direction: EdgeFocusDirection, options?: Record<string, any>): any;
   activateFocusedWidget(state?: string): any;
@@ -451,6 +473,31 @@ interface LogicAPI {
   /** Gets current mouse position. */
   getMousePosition(): EdgeVector2;
 }
+
+/**
+ * Dedicated runtime GUI namespace. It contains all widget, layout, focus,
+ * interface, cursor, and widget-event methods; it deliberately excludes world
+ * object APIs from `logic`.
+ */
+type GuiAPI = Pick<LogicAPI,
+  | 'getWidget' | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
+  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
+  | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
+  | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
+  | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
+  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget' | 'setWidgetStyleState' | 'setWidgetColor' | 'setWidgetOpacity' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
+  | 'setFocusedWidget' | 'getFocusedWidget' | 'clearGuiFocus' | 'setDefaultFocus' | 'setFocusNavigation' | 'setFocusScope' | 'getFocusScope' | 'isWidgetFocused' | 'getFocusNeighbor' | 'moveGuiFocus' | 'activateFocusedWidget'
+  | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
+  | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
+  | 'setWidgetText' | 'getWidgetText' | 'getWidgetValue' | 'setWidgetValue' | 'setWidgetVisible' | 'setWidgetEnabled' | 'setWidgetInteractive'
+  | 'getSwitchWidgetValue' | 'setSwitchWidgetValue' | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
+  | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
+  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
+> & {
+  /** Sends a message only to scripts attached to the target widget. */
+  sendWidgetMessage(widget: EdgeWidgetRef, messageName: string, content?: any, options?: EdgeMessageOptions): EdgeWidgetMessageResult;
+};
 
 interface EdgeSystemAPI {
   /**

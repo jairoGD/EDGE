@@ -5,6 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=5';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
+import { GuiAPI } from './GuiAPI.js?v=1';
 
 export class LogicAPI {
     constructor(engine) {
@@ -16,6 +17,7 @@ export class LogicAPI {
         this.System = new SystemAPI(engine);
         this._character = new CharacterAPI(engine);
         this._animation = new AnimationAPI(engine);
+        this.gui = new GuiAPI(this);
 
         // --- SCRATCH / POOL OBJECTS (Minimize GC pressure) ---
         this._tmpThreeVec = new THREE.Vector3();
@@ -467,6 +469,34 @@ export class LogicAPI {
 
     isWidgetFocused(ref) {
         return this.engine.guiManager ? this.engine.guiManager.isWidgetFocused(ref) : false;
+    }
+
+    widgetEvent(ref, state = 'click') {
+        return this.engine.guiManager ? this.engine.guiManager.hasWidgetEvent(ref, state) : false;
+    }
+
+    widgetClicked(ref) {
+        return this.widgetEvent(ref, 'click');
+    }
+
+    widgetReleased(ref) {
+        return this.widgetEvent(ref, 'released');
+    }
+
+    widgetHeld(ref) {
+        return this.widgetEvent(ref, 'hold');
+    }
+
+    isWidgetPressed(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetPressed(ref) : false;
+    }
+
+    isWidgetHovered(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetHovered(ref) : false;
+    }
+
+    getLastWidgetEvent(ref = null) {
+        return this.engine.guiManager ? this.engine.guiManager.getLastWidgetEvent(ref) : null;
     }
 
     getFocusNeighbor(direction, options) {
