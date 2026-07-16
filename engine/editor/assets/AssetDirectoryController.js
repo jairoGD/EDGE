@@ -11,6 +11,7 @@ import {
     isInsideProjectAssetCategory,
     isRequiredProjectRootFolder
 } from './AssetProtectedFolders.js?v=4';
+import { isExternallyOpenableAsset, openAssetWithConfiguredProgram } from './AssetOpenService.js?v=1';
 
 export function createAssetDirectoryController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -2456,7 +2457,7 @@ export function createAssetDirectoryController(options = {}) {
                     selectFile(filePath, event.ctrlKey || event.metaKey, event.shiftKey);
                 };
 
-                item.ondblclick = (event) => {
+                item.ondblclick = async (event) => {
                     if (event) {
                         event.preventDefault();
                         event.stopPropagation();
@@ -2464,6 +2465,15 @@ export function createAssetDirectoryController(options = {}) {
                     if (file.isDir) {
                         loadDirectory(file.path);
                         return;
+                    }
+
+                    if (isExternallyOpenableAsset(filePath)) {
+                        const result = await openAssetWithConfiguredProgram(windowRef, filePath);
+                        if (result.ok) return;
+                        if (!result.useBuiltInEditor) {
+                            showToast(`Could not open ${file.name}: ${result.error || 'unknown error'}`, 'error');
+                            return;
+                        }
                     }
 
                     if (ext === 'scene') {

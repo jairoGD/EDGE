@@ -6,6 +6,7 @@ import mimetypes
 import urllib.parse
 import shutil
 import subprocess
+import sys
 import ctypes
 import base64
 import time
@@ -809,6 +810,8 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_delete()
         elif parsed_path == '/api/show_in_explorer':
             self.handle_show_in_explorer()
+        elif parsed_path == '/api/open_asset':
+            self.handle_open_asset()
         elif parsed_path == '/api/repair_windows_build_template':
             self.handle_repair_windows_build_template()
         elif parsed_path == '/api/prepare_windows_build':
@@ -876,6 +879,46 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(result, 200 if result.get('status') == 'compiled' else 422)
         except Exception as error:
             self.send_json({'status': 'error', 'error': str(error)}, 500)
+
+    def handle_open_asset(self):
+        allowed_asset_extensions = {
+            '.js', '.py',
+            '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tga', '.svg', '.avif', '.hdr', '.exr',
+            '.wav', '.mp3', '.ogg', '.m4a', '.aac', '.flac', '.opus', '.weba',
+            '.mp4', '.webm', '.ogv', '.m4v', '.mov'
+        }
+        try:
+            data = self.read_json_body()
+            asset_path = Path(data.get('path') or '').expanduser().resolve()
+            program_path = str(data.get('programPath') or '').strip()
+            if not asset_path.is_file():
+                self.send_json({'error': 'Asset file does not exist.'}, 404)
+                return
+            if asset_path.suffix.lower() not in allowed_asset_extensions:
+                self.send_json({'error': 'This asset type cannot be opened externally.'}, 400)
+                return
+            if not any(is_edge_project_root(parent) for parent in [asset_path.parent, *asset_path.parents]):
+                self.send_json({'error': 'Asset must belong to an EDGE project.'}, 403)
+                return
+
+            if program_path:
+                executable_path = Path(program_path).expanduser().resolve()
+                if not executable_path.is_file() or executable_path.suffix.lower() != '.exe':
+                    self.send_json({'error': 'Selected application must be an existing .exe file.'}, 400)
+                    return
+                subprocess.Popen([str(executable_path), str(asset_path)], cwd=str(executable_path.parent), shell=False)
+                self.send_json({'openedWith': normalize_fs_path(executable_path)})
+                return
+
+            if os.name == 'nt':
+                os.startfile(str(asset_path))
+            elif sys.platform == 'darwin':
+                subprocess.Popen(['open', str(asset_path)], shell=False)
+            else:
+                subprocess.Popen(['xdg-open', str(asset_path)], shell=False)
+            self.send_json({'openedWith': 'system-default'})
+        except Exception as error:
+            self.send_json({'error': str(error)}, 500)
 
     def handle_fs_list(self):
         path = self.get_query_param('path')

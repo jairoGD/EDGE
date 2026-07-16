@@ -1,5 +1,13 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import * as THREE from 'three';
+import {
+    AUDIO_ASSET_EXTENSIONS,
+    getAssetOpenExtension,
+    getAssetOpenProgram,
+    setAssetOpenProgram,
+    TEXTURE_ASSET_EXTENSIONS,
+    VIDEO_ASSET_EXTENSIONS
+} from '../assets/AssetOpenService.js?v=1';
 
 export function createFileInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -14,8 +22,9 @@ export function createFileInspectorController(options = {}) {
     const getBindSceneInspectorControls = () => (typeof options.bindSceneInspectorControls === 'function' ? options.bindSceneInspectorControls : windowRef.bindSceneInspectorControls);
     const getRenderModelHierarchy = () => (typeof options.renderModelHierarchy === 'function' ? options.renderModelHierarchy : windowRef.uiRenderModelHierarchy);
     const THREERef = options.THREE || windowRef.THREE || globalThis.THREE || THREE;
-    const TEXTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tga', 'svg', 'avif']);
-    const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac']);
+    const TEXTURE_EXTENSIONS = TEXTURE_ASSET_EXTENSIONS;
+    const AUDIO_EXTENSIONS = AUDIO_ASSET_EXTENSIONS;
+    const VIDEO_EXTENSIONS = VIDEO_ASSET_EXTENSIONS;
     const MODEL_PREVIEW_STRIP_TEXTURE_KEYS = [
         'map',
         'alphaMap',
@@ -63,6 +72,53 @@ export function createFileInspectorController(options = {}) {
     function isActiveInspection(contentDiv, expectedPath) {
         if (!contentDiv) return false;
         return String(contentDiv.dataset.inspectedFilePath || '') === String(expectedPath || '');
+    }
+
+    function mountAssetOpenProgramPicker(contentDiv, selectedFilePath, kind) {
+        if (!contentDiv || !selectedFilePath || !kind) return;
+        const host = contentDiv.querySelector('[data-asset-open-program-picker]');
+        if (!host) return;
+
+        const programPath = getAssetOpenProgram(windowRef, selectedFilePath);
+        const extension = getAssetOpenExtension(selectedFilePath);
+        const isScript = kind === 'script';
+        const defaultLabel = isScript ? 'Built-in Script Editor' : 'Windows default app';
+        const label = isScript ? 'External Editor' : 'Open With';
+        const displayValue = String(programPath || defaultLabel)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+        host.innerHTML = `
+            <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--editor-border); text-align: left;">
+                <div style="font-size: 11px; color: var(--editor-text-soft); margin-bottom: 5px;">${label}</div>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                    <input type="text" readonly value="${displayValue}" title="${displayValue}"
+                           style="flex: 1; min-width: 0; padding: 5px 6px; border: 1px solid var(--editor-border); border-radius: 3px; background: var(--editor-surface-1); color: var(--editor-text-soft); font-size: 10px;">
+                    <button type="button" data-asset-open-program-browse class="gc-btn-small">Browse...</button>
+                    <button type="button" data-asset-open-program-clear class="gc-btn-small" ${programPath ? '' : 'disabled'}>Default</button>
+                </div>
+                <div style="font-size: 10px; color: var(--editor-text-muted); margin-top: 5px;">Applies to all ${extension} files. ${isScript ? 'Without an external editor, double-click opens the built-in Script Editor.' : 'Without a selection, double-click uses the Windows default app.'}</div>
+            </div>
+        `;
+
+        const rerender = () => renderSelectedFileInspector({ contentDiv, selectedFilePath });
+        const browseButton = host.querySelector('[data-asset-open-program-browse]');
+        const clearButton = host.querySelector('[data-asset-open-program-clear]');
+        if (browseButton) {
+            browseButton.onclick = () => {
+                if (typeof windowRef.showPicker !== 'function') return;
+                windowRef.showPicker('Select Application', programPath || 'C:/', (pickedPath) => {
+                    if (!pickedPath) return;
+                    if (setAssetOpenProgram(windowRef, selectedFilePath, pickedPath)) rerender();
+                }, ['.exe'], { confirmLabel: 'Select Application' });
+            };
+        }
+        if (clearButton) {
+            clearButton.onclick = () => {
+                if (setAssetOpenProgram(windowRef, selectedFilePath, '')) rerender();
+            };
+        }
     }
 
     function cleanupModelInspectorPreview(contentDiv) {
@@ -536,9 +592,11 @@ export function createFileInspectorController(options = {}) {
                 <p>Editing is now handled in the <b>Script Editor</b> window.</p>
                 <button class="gc-btn-small" onclick="window.layoutMgr.openPanel('scripteditor'); window.uiScriptEditorLoad('${normalizedPath}')">Open Editor</button>
                 ${isPython ? `<button id="${compileButtonId}" class="gc-btn-small" style="margin-left:6px;">Recompile</button>` : ''}
+                <div data-asset-open-program-picker></div>
             </div>
         `;
 
+        mountAssetOpenProgramPicker(contentDiv, selectedFilePath, 'script');
         if (!isPython) return;
 
         const statusElement = documentRef.getElementById(statusId);
@@ -782,8 +840,11 @@ export function createFileInspectorController(options = {}) {
                         <div style="font-size:11px; color:var(--editor-text);"><span style="color:var(--editor-text-muted);">Loading metadata...</span></div>
                     </div>
                 </div>
+                <div data-asset-open-program-picker></div>
             </div>
         `;
+
+        mountAssetOpenProgramPicker(contentDiv, selectedFilePath, 'texture');
 
         const updateMetadata = (values) => {
             if (!isActiveInspection(contentDiv, normalizeInspectablePath(selectedFilePath))) return;
@@ -859,9 +920,11 @@ export function createFileInspectorController(options = {}) {
                     </audio>
                     <div id="${statusId}" style="margin-top: 8px; font-size: 11px; color: var(--editor-text-muted);">Loading audio metadata...</div>
                 </div>
+                <div data-asset-open-program-picker></div>
             </div>
         `;
 
+        mountAssetOpenProgramPicker(contentDiv, selectedFilePath, 'audio');
         const audioEl = documentRef.getElementById(audioId);
         const statusEl = documentRef.getElementById(statusId);
         if (!audioEl) return;
@@ -897,6 +960,43 @@ export function createFileInspectorController(options = {}) {
                 audioEl.load();
                 updateStatus('Streaming preview mode. Metadata may appear gradually for some files.');
             });
+    }
+
+    function renderVideoFileInspector(contentDiv, selectedFilePath, filename) {
+        const previewUrl = getFilePreviewUrl(selectedFilePath);
+        const relativePath = toRelativePath(selectedFilePath);
+        const videoId = `file-inspector-video-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+        const statusId = `${videoId}-status`;
+        contentDiv.innerHTML = `
+            <div style="padding: 10px;">
+                <div style="font-weight: bold; margin-bottom: 10px; color: #dcb67a;">Video Inspector</div>
+                <div style="font-size: 13px; margin-bottom: 8px;"><strong>${filename}</strong></div>
+                <div style="font-size: 11px; margin-bottom: 12px; color: var(--editor-text-muted); word-break: break-all;">${relativePath}</div>
+                <div style="border: 1px solid var(--editor-border); border-radius: 6px; background: #111; padding: 10px;">
+                    <video id="${videoId}" controls preload="metadata" style="width: 100%; max-height: 220px; background: #000;"></video>
+                    <div id="${statusId}" style="margin-top: 8px; font-size: 11px; color: var(--editor-text-muted);">Loading video metadata...</div>
+                </div>
+                <div data-asset-open-program-picker></div>
+            </div>
+        `;
+
+        mountAssetOpenProgramPicker(contentDiv, selectedFilePath, 'video');
+        const videoEl = documentRef.getElementById(videoId);
+        const statusEl = documentRef.getElementById(statusId);
+        if (!videoEl) return;
+        videoEl.onloadedmetadata = () => {
+            if (!statusEl) return;
+            const width = Number(videoEl.videoWidth) || 0;
+            const height = Number(videoEl.videoHeight) || 0;
+            const duration = Number(videoEl.duration);
+            const durationLabel = Number.isFinite(duration) ? `${duration.toFixed(2)}s` : 'Unknown duration';
+            statusEl.textContent = `${width && height ? `${width} x ${height}` : 'Unknown resolution'} • ${durationLabel}`;
+        };
+        videoEl.onerror = () => {
+            if (statusEl) statusEl.textContent = 'Preview unavailable for this video format.';
+        };
+        videoEl.src = previewUrl + (previewUrl.includes('?') ? '&' : '?') + `t=${Date.now()}`;
+        videoEl.load();
     }
 
     function renderGenericFileInspector(contentDiv, selectedFilePath, filename) {
@@ -974,6 +1074,11 @@ export function createFileInspectorController(options = {}) {
 
         if (AUDIO_EXTENSIONS.has(ext)) {
             renderAudioFileInspector(contentDiv, selectedFilePath, filename);
+            return true;
+        }
+
+        if (VIDEO_EXTENSIONS.has(ext)) {
+            renderVideoFileInspector(contentDiv, selectedFilePath, filename);
             return true;
         }
 
