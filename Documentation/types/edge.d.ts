@@ -46,6 +46,55 @@ type EdgeTransformValueType =
 /** Axis masks accepted by position and rotation transform operations. */
 type EdgeTransformAxisMode = 'XYZ' | 'X' | 'Y' | 'Z';
 
+/**
+ * Selects one renderable model mesh.
+ * Use the exact `name` or `uuid` returned by `getMeshes()` / `getMeshNames()`,
+ * or a zero-based numeric index. Scene-object names and parent Group names are not valid.
+ */
+type EdgeMeshReference = string | number;
+
+/** Coordinate space used when reading or writing mesh vertices. */
+type EdgeMeshSpace = 'local' | 'world';
+
+interface EdgeMeshAttributeInfo {
+  name: string;
+  itemSize: number;
+  count: number;
+  normalized: boolean;
+}
+
+/** Safe description of one renderable mesh in a `.model` object. */
+interface EdgeMeshInfo {
+  index: number;
+  name: string;
+  uuid: string;
+  type: 'mesh' | 'skinned-mesh';
+  visible: boolean;
+  vertexCount: number;
+  triangleCount: number;
+  indexed: boolean;
+  attributes: EdgeMeshAttributeInfo[];
+  materialNames: string[];
+}
+
+interface EdgeMeshVertexReadOptions {
+  /** Defaults to `local`. World uses the current object transform. */
+  space?: EdgeMeshSpace;
+  /** Zero-based first vertex. Defaults to `0`. */
+  start?: number;
+  /** Maximum vertices to return. Defaults to all remaining vertices. */
+  count?: number;
+}
+
+interface EdgeMeshVertexWriteOptions {
+  /** Defaults to `local`. World values are converted back to local geometry space. */
+  space?: EdgeMeshSpace;
+  /** Zero-based first vertex to replace. Defaults to `0`. */
+  start?: number;
+  /** Defaults to `true`; set false when doing several edits before recalculating normals yourself. */
+  recomputeNormals?: boolean;
+}
+
 declare global {
   /** Main scripting API available inside game scripts. */
   const logic: LogicAPI;
@@ -229,6 +278,21 @@ interface LogicAPI {
 
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
+
+  /** Returns safe metadata for every renderable mesh in a model object. */
+  getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
+
+  /** Returns safe metadata for one mesh selected by name, UUID, or index. */
+  getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+
+  /** Returns mesh names in render traversal order. */
+  getMeshNames(target: EdgeTargetRef): string[];
+
+  /** Returns geometry vertices in local space by default. */
+  getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+
+  /** Returns the geometry index buffer, or an empty array for non-indexed meshes. */
+  getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
 
   /**
    * Sends a logic message.
@@ -576,6 +640,11 @@ interface EdgeObjectAPI {
   getObjects(): EdgeGameObject[];
   getObjectByTag(tag: string): EdgeGameObject | null;
   getObjectsByTag(tag: string): EdgeGameObject[];
+  getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
+  getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+  getMeshNames(target: EdgeTargetRef): string[];
+  getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
   getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
@@ -748,6 +817,14 @@ interface EdgeGameObject {
   setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
+  getMeshes(): EdgeMeshInfo[];
+  getMesh(meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+  getMeshNames(): string[];
+  getMeshVertices(meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshIndices(meshReference?: EdgeMeshReference): number[];
+  setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
+  setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
+  setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
   playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): any;
   stopAction(actionName?: string, fadeTime?: number): boolean;
@@ -794,6 +871,7 @@ interface EdgeBone {
   readonly rootPosition: EdgeVector3;
   readonly headPosition: EdgeVector3;
 
+  setMeshVisible(target: EdgeTargetRef, meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   getOwner(): EdgeGameObject | null;
   getIndex(): number;
   getSkeletonIndex(): number;

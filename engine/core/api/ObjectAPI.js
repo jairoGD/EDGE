@@ -70,6 +70,193 @@ export class ObjectAPI {
         return null;
     }
 
+    _getMeshEntries(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        const root = this._getObject3D(target);
+        if (!root) return [];
+
+        const entries = [];
+        const addNode = (node) => {
+            if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.geometry) return;
+            entries.push({ node, index: entries.length });
+        };
+
+        if (typeof root.traverse === 'function') root.traverse(addNode);
+        else addNode(root);
+        return entries;
+    }
+
+    _resolveMeshEntry(targetReference, meshReference = 0) {
+        const entries = this._getMeshEntries(targetReference);
+        if (entries.length === 0) return null;
+
+        const index = Number(meshReference);
+        if (typeof meshReference === 'number' && Number.isInteger(index)) {
+            return entries[index] || null;
+        }
+
+        const requested = String(meshReference ?? '').trim();
+        if (!requested) return entries[0];
+        const exact = entries.find(({ node }) => node.name === requested || node.uuid === requested);
+        if (exact) return exact;
+
+        const requestedLower = requested.toLowerCase();
+        return entries.find(({ node }) => (
+            String(node.name || '').toLowerCase() === requestedLower
+            || String(node.uuid || '').toLowerCase() === requestedLower
+        )) || null;
+    }
+
+    _describeMesh(entry) {
+        if (!entry || !entry.node || !entry.node.geometry) return null;
+        const { node, index } = entry;
+        const geometry = node.geometry;
+        const position = typeof geometry.getAttribute === 'function'
+            ? geometry.getAttribute('position')
+            : geometry.attributes?.position;
+        const indexAttribute = geometry.index || null;
+        const attributes = Object.entries(geometry.attributes || {}).map(([name, attribute]) => ({
+            name,
+            itemSize: Number(attribute?.itemSize) || 0,
+            count: Number(attribute?.count) || 0,
+            normalized: !!attribute?.normalized
+        }));
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        const vertexCount = Number(position?.count) || 0;
+        const indexCount = Number(indexAttribute?.count) || 0;
+
+        return {
+            index,
+            name: String(node.name || `Mesh ${index + 1}`),
+            uuid: String(node.uuid || ''),
+            type: node.isSkinnedMesh ? 'skinned-mesh' : 'mesh',
+            visible: node.visible !== false,
+            vertexCount,
+            triangleCount: Math.floor((indexAttribute ? indexCount : vertexCount) / 3),
+            indexed: !!indexAttribute,
+            attributes,
+            materialNames: materials.filter(Boolean).map((material) => String(material.name || 'DefaultMaterial'))
+        };
+    }
+
+    _getMeshPositionAttribute(entry) {
+        const geometry = entry?.node?.geometry;
+        if (!geometry) return null;
+        return typeof geometry.getAttribute === 'function'
+            ? geometry.getAttribute('position')
+            : geometry.attributes?.position || null;
+    }
+
+    _ensureWritableMeshGeometry(entry) {
+        const node = entry?.node;
+        if (!node?.geometry) return null;
+        node.userData = node.userData || {};
+        if (node.userData.__edgeRuntimeGeometryWritable !== true) {
+            node.geometry = node.geometry.clone();
+            node.userData.__edgeRuntimeGeometryWritable = true;
+        }
+        return node.geometry;
+    }
+
+    _finalizeMeshGeometryUpdate(geometry, recomputeNormals = true) {
+        if (!geometry) return;
+        if (recomputeNormals && typeof geometry.computeVertexNormals === 'function') geometry.computeVertexNormals();
+        if (typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        if (typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+    }
+
+    getMeshes(targetReference) {
+        return this._getMeshEntries(targetReference)
+            .map((entry) => this._describeMesh(entry))
+            .filter(Boolean);
+    }
+
+    getMesh(targetReference, meshReference = 0) {
+        return this._describeMesh(this._resolveMeshEntry(targetReference, meshReference));
+    }
+
+    getMeshNames(targetReference) {
+        return this.getMeshes(targetReference).map((mesh) => mesh.name);
+    }
+
+    getMeshVertices(targetReference, meshReference = 0, options = {}) {
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        const position = this._getMeshPositionAttribute(entry);
+        if (!position) return [];
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const start = Math.max(0, Math.min(position.count, Math.floor(Number(opts.start) || 0)));
+        const requestedCount = Number(opts.count);
+        const end = Number.isFinite(requestedCount)
+            ? Math.max(start, Math.min(position.count, start + Math.max(0, Math.floor(requestedCount))))
+            : position.count;
+        const worldSpace = String(opts.space || 'local').toLowerCase() === 'world';
+        if (worldSpace) entry.node.updateWorldMatrix(true, false);
+
+        const point = new THREE.Vector3();
+        const vertices = [];
+        for (let vertexIndex = start; vertexIndex < end; vertexIndex += 1) {
+            point.fromBufferAttribute(position, vertexIndex);
+            if (worldSpace) point.applyMatrix4(entry.node.matrixWorld);
+            vertices.push({ x: point.x, y: point.y, z: point.z });
+        }
+        return vertices;
+    }
+
+    getMeshIndices(targetReference, meshReference = 0) {
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        const indexAttribute = entry?.node?.geometry?.index || null;
+        if (!indexAttribute) return [];
+        return Array.from(indexAttribute.array || []);
+    }
+
+    setMeshVisible(targetReference, meshReference = 0, visible = true) {
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        if (!entry?.node) return false;
+        entry.node.userData = entry.node.userData || {};
+        entry.node.userData.__edgeRuntimeMeshVisible = visible !== false;
+        entry.node.visible = entry.node.userData.__edgeRuntimeMeshVisible;
+        return true;
+    }
+
+    setMeshVertex(targetReference, meshReference, vertexIndex, value, options = {}) {
+        return this.setMeshVertices(targetReference, meshReference, [value], {
+            ...(options && typeof options === 'object' ? options : {}),
+            start: vertexIndex
+        }) === 1;
+    }
+
+    setMeshVertices(targetReference, meshReference = 0, vertices = [], options = {}) {
+        if (!Array.isArray(vertices) || vertices.length === 0) return 0;
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        if (!entry) return 0;
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const geometry = this._ensureWritableMeshGeometry(entry);
+        const position = geometry && (typeof geometry.getAttribute === 'function'
+            ? geometry.getAttribute('position')
+            : geometry.attributes?.position);
+        if (!position) return 0;
+
+        const start = Math.max(0, Math.floor(Number(opts.start) || 0));
+        const worldSpace = String(opts.space || 'local').toLowerCase() === 'world';
+        if (worldSpace) entry.node.updateWorldMatrix(true, false);
+        const worldToLocal = worldSpace ? new THREE.Matrix4().copy(entry.node.matrixWorld).invert() : null;
+        const point = new THREE.Vector3();
+        const limit = Math.min(vertices.length, Math.max(0, position.count - start));
+
+        for (let offset = 0; offset < limit; offset += 1) {
+            point.copy(this._toVector3(vertices[offset]));
+            if (worldToLocal) point.applyMatrix4(worldToLocal);
+            position.setXYZ(start + offset, point.x, point.y, point.z);
+        }
+
+        if (limit === 0) return 0;
+        position.needsUpdate = true;
+        this._finalizeMeshGeometryUpdate(geometry, opts.recomputeNormals !== false);
+        return limit;
+    }
+
     _findBoneOwner(bone, fallbackOwner = null) {
         if (fallbackOwner && fallbackOwner.mesh) return fallbackOwner;
         let cursor = bone || null;

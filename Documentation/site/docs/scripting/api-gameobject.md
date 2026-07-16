@@ -279,6 +279,47 @@ Returns an object like:
 
 - `targetModelRef` (optional override; defaults to target model path)
 
+### Inspecting model meshes
+
+Use the exact mesh name, UUID, or zero-based index to identify a part of a `.model`.
+Names must come from `getMeshNames()` or the `name` field of `getMeshes()`; scene
+object names and parent-group names are not mesh references.
+
+```js
+const meshes = hero.getMeshes();
+const names = hero.getMeshNames();
+const body = hero.getMesh('Body');
+hero.setMeshVisible('Body', false);
+
+const firstTenWorldVertices = hero.getMeshVertices('Body', {
+  space: 'world',
+  count: 10
+});
+const indices = hero.getMeshIndices('Body');
+```
+
+`getMeshes()` returns safe metadata: `index`, `name`, `uuid`, `type`, visibility,
+vertex/triangle counts, index usage, attributes, and material names. The same read
+functions are available through `logic`, for example `logic.getMeshes(hero)`.
+
+Use `object.setMeshVisible(meshReference, visible = true)` to show or hide a single
+mesh without disabling the whole game object. This state persists while the game is
+running and is restored independently from whole-object visibility.
+
+### Editing vertices
+
+```js
+hero.setMeshVertex('Body', 0, { x: 0, y: 1, z: 0 });
+hero.setMeshVertices('Body', [
+  { x: 0, y: 1, z: 0 },
+  { x: 1, y: 1, z: 0 }
+], { start: 12 });
+```
+
+Vertex writes clone that mesh geometry before changing it, so another object using
+the same `.model` is not modified. `space` accepts `local` (default) or `world`;
+set `recomputeNormals: false` only when batching edits and handling normals yourself.
+
 ## 5. Spatial Queries and Sensing
 
 ### `logic.raycast(targetOrOptions, options = {})`

@@ -445,6 +445,8 @@ export class GUIManager {
         this.boundWindowBlur = this.handleWindowBlur.bind(this);
         this.boundVisibilityChange = this.handleVisibilityChange.bind(this);
         this.boundPointerDown = this.handlePointerDown.bind(this);
+        this.boundUncapturedPointerUp = this.handleUncapturedPointerUp.bind(this);
+        this.boundUncapturedPointerCancel = this.handleUncapturedPointerCancel.bind(this);
         this.boundPointerLockChange = this.handlePointerLockChange.bind(this);
         this.boundLockedCanvasPointerDown = this.handleLockedCanvasPointerDown.bind(this);
         this.boundLockedCanvasPointerUp = this.handleLockedCanvasPointerUp.bind(this);
@@ -483,6 +485,8 @@ export class GUIManager {
         document.addEventListener('visibilitychange', this.boundVisibilityChange);
         document.addEventListener('pointerlockchange', this.boundPointerLockChange);
         window.addEventListener('pointerdown', this.boundPointerDown, true);
+        window.addEventListener('pointerup', this.boundUncapturedPointerUp);
+        window.addEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root.addEventListener('wheel', this.boundWheel, { capture: true, passive: false });
         this.root.addEventListener('selectstart', this.boundRootSelectStart);
         this.root.addEventListener('dragstart', this.boundRootDragStart);
@@ -512,6 +516,8 @@ export class GUIManager {
         document.removeEventListener('visibilitychange', this.boundVisibilityChange);
         document.removeEventListener('pointerlockchange', this.boundPointerLockChange);
         window.removeEventListener('pointerdown', this.boundPointerDown, true);
+        window.removeEventListener('pointerup', this.boundUncapturedPointerUp);
+        window.removeEventListener('pointercancel', this.boundUncapturedPointerCancel);
         this.root?.removeEventListener('wheel', this.boundWheel, true);
         this.root?.removeEventListener('selectstart', this.boundRootSelectStart);
         this.root?.removeEventListener('dragstart', this.boundRootDragStart);
@@ -1045,12 +1051,14 @@ export class GUIManager {
 
     handleWindowBlur() {
         this.windowActive = false;
+        this.releaseAllDomButtonHolds();
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
     }
 
     handleVisibilityChange() {
         this.pageVisible = document.visibilityState !== 'hidden';
+        if (!this.pageVisible) this.releaseAllDomButtonHolds();
         this.syncSystemCursorVisibility();
         this.refreshCursorElement();
     }
@@ -1443,6 +1451,49 @@ export class GUIManager {
             screenScaleY,
             thickness
         };
+    }
+
+    handleUncapturedPointerUp(event) {
+        this.releaseDomButtonHoldForPointer(event?.pointerId);
+    }
+
+    handleUncapturedPointerCancel(event) {
+        this.releaseDomButtonHoldForPointer(event?.pointerId);
+    }
+
+    releaseDomButtonHoldForPointer(pointerId) {
+        const suffix = `:${String(pointerId ?? '')}`;
+        if (suffix === ':') return false;
+        const keys = [];
+        this.activeHoldWidgets.forEach((payload, key) => {
+            if (payload?.kind === 'dom-button' && String(key).endsWith(suffix)) keys.push(key);
+        });
+        keys.forEach((key) => this.releaseDomButtonHold(key));
+        return keys.length > 0;
+    }
+
+    releaseAllDomButtonHolds() {
+        const keys = [];
+        this.activeHoldWidgets.forEach((payload, key) => {
+            if (payload?.kind === 'dom-button') keys.push(key);
+        });
+        keys.forEach((key) => this.releaseDomButtonHold(key));
+        return keys.length;
+    }
+
+    releaseDomButtonHold(holdKey) {
+        const payload = this.activeHoldWidgets.get(holdKey);
+        if (!payload || payload.kind !== 'dom-button') return false;
+
+        this.activeHoldWidgets.delete(holdKey);
+        if (payload.record?.buttonPointersPressed) payload.record.buttonPointersPressed.delete(holdKey);
+        this.clearButtonClickAnimationLatch(payload.record);
+        if (payload.record) {
+            payload.record.buttonHovered = false;
+            this.applyWidgetStyles(payload.record);
+        }
+        this.emitWidgetEvent(payload.interfaceId, payload.widget, payload.record, 'released');
+        return true;
     }
 
     getPanelScrollbarHit(record, clientX, clientY) {
@@ -5795,7 +5846,7 @@ export class GUIManager {
                 }
 
                 const holdKey = holdKeyForPointer(event.pointerId);
-                this.activeHoldWidgets.set(holdKey, { interfaceId: guiInterface.id, widget, record });
+                this.activeHoldWidgets.set(holdKey, { kind: 'dom-button', interfaceId: guiInterface.id, widget, record });
                 record.buttonPointersPressed.add(holdKey);
                 this.triggerButtonClickAnimation(record);
                 this.applyWidgetStyles(record);
@@ -5825,6 +5876,10 @@ export class GUIManager {
                 this.clearButtonClickAnimationLatch(record);
                 this.applyWidgetStyles(record);
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
+            });
+
+            content.addEventListener('lostpointercapture', (event) => {
+                this.releaseDomButtonHoldForPointer(event.pointerId);
             });
 
             // Fallback when browser emits native click path without usable pointerup sequence.

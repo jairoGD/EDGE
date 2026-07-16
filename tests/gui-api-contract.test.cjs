@@ -50,6 +50,8 @@ test('GUI event polling is exposed to JavaScript and Python scripts', async () =
     assert.match(guiManagerSource, /let suppressNextNativePointerClick = false/);
     assert.match(guiManagerSource, /suppressNextNativePointerClick = true/);
     assert.match(guiManagerSource, /if \(suppressNextNativePointerClick\) \{/);
+    assert.match(guiManagerSource, /window\.addEventListener\('pointerup', this\.boundUncapturedPointerUp\)/);
+    assert.match(guiManagerSource, /releaseDomButtonHoldForPointer\(pointerId\)/);
     assert.match(guiManagerSource, /hasWidgetEvent\(ref, state = 'click'\)/);
     assert.match(engineSource, /gui: this\.logic\.gui/);
     assert.match(engineSource, /const factory = new Function\([\s\S]*?'logic',[\s\S]*?'gui',[\s\S]*?'gameObject'/);

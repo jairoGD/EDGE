@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=120';
+import { GameObject } from './GameObject.js?v=121';
 import { Camera } from './Camera.js?v=107';
 import { DirectionalLight } from './DirectionalLight.js?v=106';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -22,14 +22,14 @@ import { SpotLight } from './SpotLight.js?v=106';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=4';
+import { LogicAPI } from './api/LogicAPI.js?v=7';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=224';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=99';
+import { GUIManager } from './GUIManager.js?v=100';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
@@ -8383,7 +8383,7 @@ export class Engine {
             this._restoreRuntimeOwnedRenderableVisibility(go);
             ownedNodes.forEach((node) => {
                 if (!node) return;
-                node.visible = true;
+                node.visible = node.userData?.__edgeRuntimeMeshVisible !== false;
             });
             return;
         }

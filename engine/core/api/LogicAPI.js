@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=4';
+import { ObjectAPI } from './ObjectAPI.js?v=7';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
@@ -104,6 +104,26 @@ export class LogicAPI {
 
     getObjectsByTag(tag) {
         return this._objects.getObjectsByTag(tag);
+    }
+
+    getMeshes(target) {
+        return this._objects.getMeshes(target);
+    }
+
+    getMesh(target, meshReference = 0) {
+        return this._objects.getMesh(target, meshReference);
+    }
+
+    getMeshNames(target) {
+        return this._objects.getMeshNames(target);
+    }
+
+    getMeshVertices(target, meshReference = 0, options = {}) {
+        return this._objects.getMeshVertices(target, meshReference, options);
+    }
+
+    getMeshIndices(target, meshReference = 0) {
+        return this._objects.getMeshIndices(target, meshReference);
     }
 
     sendMessage(messageName, targetReference = undefined, content = undefined, options = {}) {

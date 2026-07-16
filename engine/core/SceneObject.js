@@ -100,6 +100,38 @@ export class SceneObject {
         return this._getObjectAPI()?.setMaterialColor(this, slotIndex, color, influence) ?? false;
     }
 
+    getMeshes() {
+        return this._getObjectAPI()?.getMeshes(this) ?? [];
+    }
+
+    getMesh(meshReference = 0) {
+        return this._getObjectAPI()?.getMesh(this, meshReference) ?? null;
+    }
+
+    getMeshNames() {
+        return this._getObjectAPI()?.getMeshNames(this) ?? [];
+    }
+
+    getMeshVertices(meshReference = 0, options = {}) {
+        return this._getObjectAPI()?.getMeshVertices(this, meshReference, options) ?? [];
+    }
+
+    getMeshIndices(meshReference = 0) {
+        return this._getObjectAPI()?.getMeshIndices(this, meshReference) ?? [];
+    }
+
+    setMeshVisible(meshReference = 0, visible = true) {
+        return this._getObjectAPI()?.setMeshVisible(this, meshReference, visible) ?? false;
+    }
+
+    setMeshVertex(meshReference, vertexIndex, value, options = {}) {
+        return this._getObjectAPI()?.setMeshVertex(this, meshReference, vertexIndex, value, options) ?? false;
+    }
+
+    setMeshVertices(meshReference = 0, vertices = [], options = {}) {
+        return this._getObjectAPI()?.setMeshVertices(this, meshReference, vertices, options) ?? 0;
+    }
+
     replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {}) {
         return this._getObjectAPI()?.replaceMesh(this, srcModelRef, srcMeshName, targetMeshName, options)
             ?? Promise.resolve({ success: false, reason: 'Object is not attached to an engine' });

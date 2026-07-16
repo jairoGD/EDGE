@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=2';
+import { SceneObject } from './SceneObject.js?v=3';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
