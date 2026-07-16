@@ -1,6 +1,7 @@
 
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -473,6 +474,7 @@ export class Engine {
         };
         this._sceneBackgroundTexture = null;
         this._sceneBackgroundTexturePath = '';
+        this._sceneBackgroundVideo = null;
         this._sceneBackgroundLoadToken = 0;
         this.applySceneBackgroundSettings();
         this.gizmoScene = new THREE.Scene(); // Dedicated scene for gizmos (always on top)
@@ -4073,7 +4075,36 @@ export class Engine {
         return normalized === 'fixed' ? 'fixed' : 'dynamic';
     }
 
+    _isSceneBackgroundVideoPath(path) {
+        const normalizedPath = String(path || '').trim().split(/[?#]/, 1)[0].toLowerCase();
+        return /\.(mp4|webm|ogv|m4v)$/.test(normalizedPath);
+    }
+
+    _isSceneBackgroundHdrPath(path) {
+        const normalizedPath = String(path || '').trim().split(/[?#]/, 1)[0].toLowerCase();
+        return normalizedPath.endsWith('.hdr');
+    }
+
+    _disposeSceneBackgroundVideo(video = this._sceneBackgroundVideo) {
+        if (!video) return;
+        if (video.__shaderGraphPlaybackRetryTimer) {
+            clearTimeout(video.__shaderGraphPlaybackRetryTimer);
+            video.__shaderGraphPlaybackRetryTimer = null;
+        }
+        video.onloadeddata = null;
+        video.onerror = null;
+        try {
+            video.pause();
+        } catch (_error) {}
+        try {
+            video.removeAttribute('src');
+            video.load();
+        } catch (_error) {}
+        if (video === this._sceneBackgroundVideo) this._sceneBackgroundVideo = null;
+    }
+
     _disposeSceneBackgroundTexture() {
+        this._disposeSceneBackgroundVideo();
         if (this._sceneBackgroundTexture && typeof this._sceneBackgroundTexture.dispose === 'function') {
             this._sceneBackgroundTexture.dispose();
         }
@@ -4747,9 +4778,68 @@ export class Engine {
             absolutePath = panoramaPath;
         }
 
-        const textureLoader = new THREE.TextureLoader();
+        const requestUrl = `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`;
+        if (this._isSceneBackgroundVideoPath(panoramaPath)) {
+            if (typeof document === 'undefined' || typeof THREE.VideoTexture !== 'function') {
+                console.warn('[Scene Background] Video panoramas are unavailable in this environment:', absolutePath);
+                this._disposeSceneBackgroundTexture();
+                this.scene.background = new THREE.Color(sceneBackground.solidColor);
+                this._syncLayerEnvironmentUniforms();
+                return;
+            }
+
+            this._disposeSceneBackgroundVideo();
+            const video = document.createElement('video');
+            this._configureManagedVideoElement(video, { autoplay: true, loop: true });
+            video.src = requestUrl;
+            this._sceneBackgroundVideo = video;
+
+            video.onloadeddata = () => {
+                if (loadToken !== this._sceneBackgroundLoadToken || !this.sceneBackground || this.sceneBackground.mode !== 'panorama') {
+                    this._disposeSceneBackgroundVideo(video);
+                    return;
+                }
+
+                const videoTexture = new THREE.VideoTexture(video);
+                videoTexture.name = panoramaPath.split('/').pop() || 'ScenePanoramaVideo';
+                if ('colorSpace' in videoTexture) videoTexture.colorSpace = THREE.SRGBColorSpace;
+                if ('encoding' in videoTexture) videoTexture.encoding = THREE.sRGBEncoding;
+                videoTexture.mapping = THREE.EquirectangularReflectionMapping;
+                videoTexture.wrapS = THREE.ClampToEdgeWrapping;
+                videoTexture.wrapT = THREE.ClampToEdgeWrapping;
+                videoTexture.generateMipmaps = false;
+                videoTexture.minFilter = THREE.LinearFilter;
+                videoTexture.magFilter = THREE.LinearFilter;
+                videoTexture.needsUpdate = true;
+
+                const previousTexture = this._sceneBackgroundTexture;
+                this._sceneBackgroundTexture = videoTexture;
+                this._sceneBackgroundTexturePath = panoramaPath;
+                this.scene.background = videoTexture;
+                this._syncLayerEnvironmentUniforms();
+
+                if (previousTexture && previousTexture !== videoTexture && typeof previousTexture.dispose === 'function') {
+                    previousTexture.dispose();
+                }
+                this._ensureManagedVideoPlayback(video, { autoplay: true, loop: true });
+            };
+
+            video.onerror = (error) => {
+                if (loadToken !== this._sceneBackgroundLoadToken) return;
+                console.warn('[Scene Background] Failed to load panoramic video:', absolutePath, error);
+                this._disposeSceneBackgroundTexture();
+                this.scene.background = new THREE.Color(sceneBackground.solidColor);
+                this._syncLayerEnvironmentUniforms();
+            };
+
+            video.load();
+            return;
+        }
+
+        const isHdrPanorama = this._isSceneBackgroundHdrPath(panoramaPath);
+        const textureLoader = isHdrPanorama ? new RGBELoader() : new THREE.TextureLoader();
         textureLoader.load(
-            `/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`,
+            requestUrl,
             (loadedTexture) => {
                 if (loadToken !== this._sceneBackgroundLoadToken) {
                     if (loadedTexture && typeof loadedTexture.dispose === 'function') loadedTexture.dispose();
@@ -4760,8 +4850,10 @@ export class Engine {
                     return;
                 }
 
-                if ('colorSpace' in loadedTexture) loadedTexture.colorSpace = THREE.SRGBColorSpace;
-                if ('encoding' in loadedTexture) loadedTexture.encoding = THREE.sRGBEncoding;
+                if (!isHdrPanorama) {
+                    if ('colorSpace' in loadedTexture) loadedTexture.colorSpace = THREE.SRGBColorSpace;
+                    if ('encoding' in loadedTexture) loadedTexture.encoding = THREE.sRGBEncoding;
+                }
                 loadedTexture.mapping = THREE.EquirectangularReflectionMapping;
                 loadedTexture.wrapS = THREE.ClampToEdgeWrapping;
                 loadedTexture.wrapT = THREE.ClampToEdgeWrapping;
@@ -4777,14 +4869,17 @@ export class Engine {
                 loadedTexture.needsUpdate = true;
 
                 const previousTexture = this._sceneBackgroundTexture;
+                const previousVideo = this._sceneBackgroundVideo;
                 this._sceneBackgroundTexture = loadedTexture;
                 this._sceneBackgroundTexturePath = panoramaPath;
+                this._sceneBackgroundVideo = null;
                 this.scene.background = loadedTexture;
                 this._syncLayerEnvironmentUniforms();
 
                 if (previousTexture && previousTexture !== loadedTexture && typeof previousTexture.dispose === 'function') {
                     previousTexture.dispose();
                 }
+                this._disposeSceneBackgroundVideo(previousVideo);
             },
             undefined,
             (error) => {
@@ -6869,7 +6964,7 @@ export class Engine {
             }
         });
 
-        if (this._sceneBackgroundTexture && this._sceneBackgroundTexture.isTexture) {
+        if (this._sceneBackgroundTexture && this._sceneBackgroundTexture.isTexture && !this._sceneBackgroundTexture.isVideoTexture) {
             if (useMipmaps) {
                 this._sceneBackgroundTexture.generateMipmaps = true;
                 this._sceneBackgroundTexture.minFilter = THREE.LinearMipmapLinearFilter;

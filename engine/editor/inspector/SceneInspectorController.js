@@ -32,6 +32,30 @@ export function createSceneInspectorController(options = {}) {
         if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
         return null;
     };
+    const canonicalizePath = (path) => {
+        const normalized = normalizePath(path).trim();
+        const driveMatch = normalized.match(/^([A-Za-z]:)(?:\/|$)/);
+        const prefix = driveMatch ? `${driveMatch[1].toUpperCase()}/` : (normalized.startsWith('/') ? '/' : '');
+        const remainder = driveMatch
+            ? normalized.slice(driveMatch[0].length)
+            : normalized.replace(/^\/+/, '');
+        const segments = [];
+        remainder.split('/').forEach((segment) => {
+            if (!segment || segment === '.') return;
+            if (segment === '..') {
+                if (segments.length > 0) segments.pop();
+                return;
+            }
+            segments.push(segment);
+        });
+        return `${prefix}${segments.join('/')}`.replace(/\/+$/, '');
+    };
+    const isPathInsideRoot = (path, root) => {
+        const normalizedPath = canonicalizePath(path).toLowerCase();
+        const normalizedRoot = canonicalizePath(root).toLowerCase();
+        return !!normalizedPath && !!normalizedRoot
+            && (normalizedPath === normalizedRoot || normalizedPath.startsWith(`${normalizedRoot}/`));
+    };
 
     function markSceneDirty() {
         if (typeof options.markSceneDirty === 'function') options.markSceneDirty();
@@ -305,14 +329,14 @@ export function createSceneInspectorController(options = {}) {
                     </div>
                 </div>
                 <div id="scene-bg-panorama-options" style="display: ${backgroundMode === 'panorama' ? 'block' : 'none'};">
-                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Panoramic Texture:</label>
+                    <label style="color: var(--editor-text-soft); font-size: 11px; display: block; margin-bottom: 4px;">Panoramic Texture / Video:</label>
                     <div style="display: flex; gap: 6px;">
                         <input type="text" id="scene-bg-panorama-path" value="${background.panoramicTexturePath ? String(background.panoramicTexturePath).replace(/"/g, '&quot;') : ''}" placeholder="textures/sky/panorama.jpg"
                                style="flex: 1; min-width: 0; padding: 6px; background: var(--editor-surface-1); color: var(--editor-text); border: 1px solid var(--editor-border-strong); border-radius: 3px; font-size: 12px;">
                         <button type="button" id="scene-bg-panorama-browse" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Browse...</button>
                         <button type="button" id="scene-bg-panorama-clear" class="gc-btn-small" style="padding: 2px 8px; font-size: 10px; white-space: nowrap;">Clear</button>
                     </div>
-                    <div style="font-size: 10px; color: #666; margin-top: 5px;">Use equirectangular image formats like PNG/JPG/WebP.</div>
+                    <div style="font-size: 10px; color: #666; margin-top: 5px;">Only project textures are allowed. Use equirectangular PNG/JPG/WebP/HDR images or MP4/WebM/OGV videos.</div>
                 </div>
             </div>
         `;
@@ -368,6 +392,19 @@ export function createSceneInspectorController(options = {}) {
         const sceneBgPanoramaPathInput = document.getElementById('scene-bg-panorama-path');
         const sceneBgPanoramaBrowseBtn = document.getElementById('scene-bg-panorama-browse');
         const sceneBgPanoramaClearBtn = document.getElementById('scene-bg-panorama-clear');
+        const getTexturesRoot = () => {
+            const projectRoot = normalizePath(getProjectRoot()).trim().replace(/\/+$/, '');
+            return projectRoot ? `${projectRoot}/textures` : '';
+        };
+        const isAbsolutePath = (path) => /^[A-Za-z]:\//.test(path) || path.startsWith('/') || path.startsWith('//');
+        const toAbsolutePath = (path) => {
+            if (isAbsolutePath(path)) return canonicalizePath(path);
+            if (engine && typeof engine.absolutizePath === 'function') {
+                return canonicalizePath(engine.absolutizePath(path));
+            }
+            const projectRoot = normalizePath(getProjectRoot()).trim().replace(/\/+$/, '');
+            return canonicalizePath(projectRoot ? `${projectRoot}/${path.replace(/^\/+/, '')}` : path);
+        };
 
         const updateSceneBackgroundOptionsVisibility = (mode) => {
             const normalizedMode = String(mode || 'solid').toLowerCase();
@@ -380,6 +417,13 @@ export function createSceneInspectorController(options = {}) {
 
         const applyPanoramaPath = (rawPath, forcePanoramaMode = false) => {
             const normalized = normalizePath(rawPath).trim();
+            const texturesRoot = getTexturesRoot();
+            if (normalized && (!texturesRoot || !isPathInsideRoot(toAbsolutePath(normalized), texturesRoot))) {
+                if (typeof windowRef.showToast === 'function') {
+                    windowRef.showToast('Select a panorama inside the project textures folder.', 'warning');
+                }
+                return;
+            }
             const relativized = normalized ? relativizePath(normalized) : '';
             const finalPath = normalized ? normalizePath(relativized || normalized) : '';
             if (sceneBgPanoramaPathInput) sceneBgPanoramaPathInput.value = finalPath;
@@ -456,23 +500,33 @@ export function createSceneInspectorController(options = {}) {
                 sceneBgPanoramaBrowseBtn.title = 'Picker unavailable';
             } else {
                 sceneBgPanoramaBrowseBtn.onclick = () => {
-                    let startPath = getProjectRoot() || 'C:/';
+                    const texturesRoot = getTexturesRoot();
+                    if (!texturesRoot) {
+                        sceneBgPanoramaBrowseBtn.disabled = true;
+                        sceneBgPanoramaBrowseBtn.title = 'Open a project before selecting a panorama';
+                        return;
+                    }
+
+                    let startPath = texturesRoot;
                     if (sceneBgPanoramaPathInput && sceneBgPanoramaPathInput.value) {
                         const currentPath = normalizePath(sceneBgPanoramaPathInput.value).trim();
                         if (currentPath) {
-                            const isAbsolute = /^[A-Za-z]:\//.test(currentPath) || currentPath.startsWith('//');
-                            if (isAbsolute) startPath = currentPath;
-                            else if (engine && typeof engine.absolutizePath === 'function') {
-                                startPath = normalizePath(engine.absolutizePath(currentPath));
-                            }
+                            const candidatePath = toAbsolutePath(currentPath);
+                            if (isPathInsideRoot(candidatePath, texturesRoot)) startPath = candidatePath;
                         }
                     }
 
-                    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga'];
-                    showPicker('Select Panoramic Texture', startPath, (pickedPath) => {
+                    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga', '.hdr', '.mp4', '.webm', '.ogv', '.m4v'];
+                    showPicker('Select Panoramic Texture or Video', startPath, (pickedPath) => {
                         if (!pickedPath) return;
+                        if (!isPathInsideRoot(pickedPath, texturesRoot)) {
+                            if (typeof windowRef.showToast === 'function') {
+                                windowRef.showToast('Select a panorama inside the project textures folder.', 'warning');
+                            }
+                            return;
+                        }
                         applyPanoramaPath(pickedPath, true);
-                    }, allowedExtensions);
+                    }, allowedExtensions, { rootPath: texturesRoot, rootLabel: 'Textures' });
                 };
             }
         }
