@@ -516,7 +516,7 @@ export function createSceneInspectorController(options = {}) {
                         }
                     }
 
-                    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga', '.hdr', '.mp4', '.webm', '.ogv', '.m4v'];
+                    const allowedExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tga', '.hdr', '.mp4', '.webm', '.ogv', '.m4v', '.mov'];
                     showPicker('Select Panoramic Texture or Video', startPath, (pickedPath) => {
                         if (!pickedPath) return;
                         if (!isPathInsideRoot(pickedPath, texturesRoot)) {

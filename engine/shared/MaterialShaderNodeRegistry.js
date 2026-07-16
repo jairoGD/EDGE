@@ -1,5 +1,5 @@
 const IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif', '.hdr', '.exr']);
-const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.ogg', '.m4v', '.mov']);
+const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.m4v', '.mov']);
 
 const number = (key, label, value = 0, options = {}) => Object.freeze({ key, label, kind: 'number', value, ...options });
 const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kind: 'color', value });
@@ -273,7 +273,7 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     node('playVideo', 'Game Nodes', 'Play Video', 'Sample a video file as a texture with autoplay, loop, and time control.', ['Vector', 'Tiling', 'Offset', 'Time'], ['Color', 'Alpha', 'R', 'G', 'B'], [
         Object.freeze({
             ...texture('path', 'Video'),
-            folder: 'others',
+            folder: 'textures',
             extensions: VIDEO_EXTENSIONS
         }),
         vector2('tiling', 'Tiling', [1, 1]),

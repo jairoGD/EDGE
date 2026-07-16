@@ -12,7 +12,7 @@ test('scene panorama picker stays inside textures and accepts supported media', 
     assert.match(source, /const canonicalizePath = \(path\) => \{/);
     assert.match(source, /if \(normalized && \(!texturesRoot \|\| !isPathInsideRoot\(toAbsolutePath\(normalized\), texturesRoot\)\)\)/);
     assert.match(source, /rootPath: texturesRoot, rootLabel: 'Textures'/);
-    assert.match(source, /'\.hdr', '\.mp4', '\.webm', '\.ogv', '\.m4v'/);
+    assert.match(source, /'\.hdr', '\.mp4', '\.webm', '\.ogv', '\.m4v', '\.mov'/);
 });
 
 test('scene panorama runtime loads HDR images and equirectangular videos', async () => {

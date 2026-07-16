@@ -12,6 +12,7 @@ export function createProjectImportController(options = {}) {
 
     const FBXLoaderCtor = options.FBXLoader || windowRef.FBXLoader;
     const GLTFLoaderCtor = options.GLTFLoader || windowRef.GLTFLoader;
+    const TEXTURE_IMPORT_EXTENSIONS = Object.freeze(['png', 'jpg', 'jpeg', 'tga', 'bmp', 'webp', 'gif', 'svg', 'avif', 'hdr', 'mp4', 'webm', 'ogv', 'm4v', 'mov']);
 
     const getProjectRoot = () => (typeof options.getProjectRoot === 'function' ? options.getProjectRoot() : (windowRef.projectRoot || ''));
     const showPicker = (...args) => {
@@ -2512,28 +2513,27 @@ export function createProjectImportController(options = {}) {
         return { failed: false };
     }
 
-    async function importSingleImage(srcPath, projectRoot, progress) {
+    async function importSingleTextureAsset(srcPath, projectRoot, progress) {
         const normalizedPath = normalizePath(srcPath || '');
         if (!normalizedPath) return { failed: true };
 
         const ext = normalizedPath.split('.').pop().toLowerCase();
-        const allowed = ['png', 'jpg', 'jpeg', 'tga', 'bmp', 'webp', 'gif', 'svg', 'avif'];
-        if (!allowed.includes(ext)) {
+        if (!TEXTURE_IMPORT_EXTENSIONS.includes(ext)) {
             return { failed: true };
         }
 
         const filename = normalizedPath.split('/').pop() || normalizedPath;
-        const destDir = normalizePath(projectRoot) + '/Textures';
+        const destDir = normalizePath(projectRoot) + '/textures';
         const destPath = destDir + '/' + filename;
 
-        progress?.(20, 'Preparing texture folder...');
+        progress?.(20, 'Preparing textures folder...');
         await fetchRef('/api/create_folder', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: destDir })
         });
 
-        progress?.(60, 'Copying texture...');
+        progress?.(60, 'Copying texture asset...');
         const res = await fetchRef('/api/copy', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2548,7 +2548,7 @@ export function createProjectImportController(options = {}) {
             throw new Error(err || 'Copy failed');
         }
 
-        progress?.(100, 'Texture imported');
+        progress?.(100, 'Texture asset imported');
         return { failed: false };
     }
 
@@ -2687,24 +2687,23 @@ export function createProjectImportController(options = {}) {
         }, ['.glb', '.gltf'], { multiSelect: true });
     }
 
-    function uiImportImage() {
+    function uiImportTexture() {
         const projectRoot = ensureProjectRoot();
         if (!projectRoot) return;
 
-        showPicker('Select Image to Import', 'C:/', async (selection) => {
+        showPicker('Select Texture or Video to Import', 'C:/', async (selection) => {
             const paths = normalizePickerSelection(selection);
             if (!paths.length) return;
 
-            const allowed = ['png', 'jpg', 'jpeg', 'tga', 'bmp', 'webp', 'gif', 'svg', 'avif'];
             const validPaths = paths.filter((path) => {
                 const ext = path.split('.').pop().toLowerCase();
-                return allowed.includes(ext);
+                return TEXTURE_IMPORT_EXTENSIONS.includes(ext);
             });
             if (!validPaths.length) return;
 
             const result = await runImportQueue(validPaths, {
-                title: 'Texture Import Queue',
-                processItem: async (srcPath, ctx) => importSingleImage(srcPath, projectRoot, ctx.updateProgress)
+                title: 'Texture / Video Import Queue',
+                processItem: async (srcPath, ctx) => importSingleTextureAsset(srcPath, projectRoot, ctx.updateProgress)
             });
 
             if (result.imported > 0) {
@@ -2714,13 +2713,13 @@ export function createProjectImportController(options = {}) {
 
             const skipped = Math.max(0, result.total - result.imported - result.failed);
             if (result.cancelled) {
-                showToast(`Texture import cancelled. Imported: ${result.imported}, failed: ${result.failed}, skipped: ${skipped}.`, 'warning');
+                showToast(`Texture / video import cancelled. Imported: ${result.imported}, failed: ${result.failed}, skipped: ${skipped}.`, 'warning');
             } else if (result.failed > 0) {
-                showToast(`Texture import finished. Imported: ${result.imported}, failed: ${result.failed}.`, 'warning');
+                showToast(`Texture / video import finished. Imported: ${result.imported}, failed: ${result.failed}.`, 'warning');
             } else {
-                showToast(`Texture import finished. Imported ${result.imported} file(s).`, 'success');
+                showToast(`Texture / video import finished. Imported ${result.imported} file(s).`, 'success');
             }
-        }, ['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif'], { multiSelect: true });
+        }, TEXTURE_IMPORT_EXTENSIONS.map((extension) => `.${extension}`), { multiSelect: true });
     }
 
     function installGlobals() {
@@ -2729,7 +2728,7 @@ export function createProjectImportController(options = {}) {
         windowRef.importModelPaths = importModelPaths;
         windowRef.uiImportFBX = uiImportFBX;
         windowRef.uiImportGLB = uiImportGLB;
-        windowRef.uiImportImage = uiImportImage;
+        windowRef.uiImportTexture = uiImportTexture;
     }
 
     const controller = {
@@ -2738,7 +2737,7 @@ export function createProjectImportController(options = {}) {
         importModelPaths,
         uiImportFBX,
         uiImportGLB,
-        uiImportImage,
+        uiImportTexture,
         installGlobals
     };
 

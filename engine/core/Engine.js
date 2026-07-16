@@ -4077,7 +4077,7 @@ export class Engine {
 
     _isSceneBackgroundVideoPath(path) {
         const normalizedPath = String(path || '').trim().split(/[?#]/, 1)[0].toLowerCase();
-        return /\.(mp4|webm|ogv|m4v)$/.test(normalizedPath);
+        return /\.(mp4|webm|ogv|m4v|mov)$/.test(normalizedPath);
     }
 
     _isSceneBackgroundHdrPath(path) {

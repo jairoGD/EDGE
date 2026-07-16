@@ -92,6 +92,7 @@ export function createAssetDirectoryController(options = {}) {
     }
 
     const TEXTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tga', 'svg', 'avif']);
+    const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'ogv', 'm4v', 'mov']);
     const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba', 'webm']);
     const MODEL_SOURCE_EXTENSIONS = new Set(['fbx', 'glb', 'gltf']);
     const THREERef = options.THREE || windowRef.THREE || globalThis.THREE || THREE;
@@ -1649,6 +1650,7 @@ export function createAssetDirectoryController(options = {}) {
     function getExternalAssetCategoryFromExtension(ext) {
         if (!ext) return 'others';
         if (TEXTURE_EXTENSIONS.has(ext)) return 'textures';
+        if (VIDEO_EXTENSIONS.has(ext)) return 'textures';
         if (AUDIO_EXTENSIONS.has(ext)) return 'sounds';
         if (ext === 'js') return 'scripts';
         if (ext === 'logic') return 'logics';
@@ -1664,6 +1666,7 @@ export function createAssetDirectoryController(options = {}) {
         const normalized = String(mimeType || '').trim().toLowerCase();
         if (!normalized) return '';
         if (normalized.startsWith('image/')) return 'textures';
+        if (normalized.startsWith('video/')) return 'textures';
         if (normalized.startsWith('audio/')) return 'sounds';
         if (normalized.includes('javascript')) return 'scripts';
         if (normalized.includes('json')) return 'others';
@@ -1745,12 +1748,13 @@ export function createAssetDirectoryController(options = {}) {
                 }
             }
             const categoryByMime = getExternalAssetCategoryFromMimeType(file?.type || '');
+            const categoryByExtension = getExternalAssetCategoryFromExtension(ext);
             return {
                 name: name || (sourcePath ? String(sourcePath).split('/').pop() : ''),
                 ext,
                 sourcePath,
                 file,
-                category: getExternalAssetCategoryFromExtension(ext) || categoryByMime || 'others'
+                category: categoryByMime || categoryByExtension || 'others'
             };
         }).filter((entry) => !!entry.name);
 
