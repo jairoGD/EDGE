@@ -5769,7 +5769,7 @@ export class GUIManager {
 
         if (widget.type === 'button') {
             const holdKeyForPointer = (pointerId) => `${widget.id}:${pointerId}`;
-            let lastSyntheticClickTime = 0;
+            let suppressNextNativePointerClick = false;
 
             content.addEventListener('pointerenter', () => {
                 record.buttonHovered = true;
@@ -5784,6 +5784,7 @@ export class GUIManager {
             content.addEventListener('pointerdown', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                suppressNextNativePointerClick = false;
 
                 if (content.setPointerCapture && event.pointerId !== undefined) {
                     try {
@@ -5812,7 +5813,7 @@ export class GUIManager {
                 this.applyWidgetStyles(record);
                 if (wasHolding) {
                     this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
-                    lastSyntheticClickTime = Date.now();
+                    suppressNextNativePointerClick = true;
                 }
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'released');
             });
@@ -5830,7 +5831,10 @@ export class GUIManager {
             content.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                if (Date.now() - lastSyntheticClickTime < 32) return;
+                if (suppressNextNativePointerClick) {
+                    suppressNextNativePointerClick = false;
+                    return;
+                }
                 this.triggerButtonClickAnimation(record);
                 this.applyWidgetStyles(record);
                 this.emitWidgetEvent(guiInterface.id, widget, record, 'click');
@@ -7447,9 +7451,9 @@ export class GUIManager {
     emitWidgetLifecycleEvent(widgetOrRecord, state = 'widget-created') {
         const record = widgetOrRecord?.widget ? widgetOrRecord : this.resolveWidgetRecord(widgetOrRecord);
         const widget = record?.widget || widgetOrRecord;
-        if (!widget || !this.engine?.triggerGUIEvent) return;
+        if (!widget) return;
         const guiInterface = this.getInterfaceContainingWidget(widget);
-        this.engine.triggerGUIEvent({
+        const event = {
             type: state,
             state,
             logicOnly: true,
@@ -7458,7 +7462,9 @@ export class GUIManager {
             logicName: widget.logicName || '',
             action: widget.action || '',
             widget: this.createWidgetRef(record || widget)
-        });
+        };
+        this.recordWidgetEvent(widget, event);
+        if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
     }
 
     createWidgetRuntime(options = {}) {
@@ -7911,10 +7917,10 @@ export class GUIManager {
         this.focusedWidgetId = nextId;
         this.applyGuiFocusVisuals();
 
-        if (options.emit !== false && previousId !== nextId && this.engine?.triggerGUIEvent) {
+        if (options.emit !== false && previousId !== nextId) {
             const currentRecord = this.widgetRecordsById.get(nextId) || null;
             const previousRecord = previousId ? (this.widgetRecordsById.get(previousId) || null) : null;
-            this.engine.triggerGUIEvent({
+            const event = {
                 type: 'focus-changed',
                 state: 'focus-changed',
                 logicOnly: true,
@@ -7924,7 +7930,9 @@ export class GUIManager {
                 action: target.widget.action || '',
                 widget: this.createWidgetRef(currentRecord || target.widget),
                 previousWidget: previousRecord?.widget ? this.createWidgetRef(previousRecord) : null
-            });
+            };
+            this.recordWidgetEvent(target.widget, event);
+            if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
         }
         return true;
     }
@@ -8096,10 +8104,10 @@ export class GUIManager {
         if (!neighbor) return null;
         this.setFocusedWidget(neighbor);
         const currentWidget = this.getFocusedWidget();
-        if (this.engine?.triggerGUIEvent && currentWidget) {
+        if (currentWidget) {
             const target = this.resolveWidgetHierarchyTarget(currentWidget);
             const record = target?.record || this.resolveWidgetRecord(currentWidget);
-            this.engine.triggerGUIEvent({
+            const event = {
                 type: 'navigate',
                 state: 'navigate',
                 logicOnly: true,
@@ -8110,7 +8118,9 @@ export class GUIManager {
                 direction: String(direction || ''),
                 widget: currentWidget,
                 previousWidget
-            });
+            };
+            this.recordWidgetEvent(target?.widget || currentWidget, event);
+            if (this.engine?.triggerGUIEvent) this.engine.triggerGUIEvent(event);
         }
         return currentWidget;
     }

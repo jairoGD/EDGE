@@ -10,7 +10,7 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     const { GuiAPI } = await loadEsmModuleFromRepo('engine/core/api/GuiAPI.js');
     const calls = [];
     const logic = {
-        widgetClicked(ref) { calls.push(['widgetClicked', ref]); return ref === 'btn_pause'; },
+        widgetClicked(ref, state) { calls.push(['widgetClicked', ref, state]); return ref === 'btn_pause' && state === 'hold'; },
         setWidgetText(ref, text) { calls.push(['setWidgetText', ref, text]); return true; },
         System: {
             sendWidgetMessage(widget, messageName, content, options) {
@@ -21,11 +21,11 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     };
     const gui = new GuiAPI(logic);
 
-    assert.equal(gui.widgetClicked('btn_pause'), true);
+    assert.equal(gui.widgetClicked('btn_pause', 'hold'), true);
     assert.equal(gui.setWidgetText('status', 'Paused'), true);
     assert.deepEqual(gui.sendWidgetMessage('btn_pause', 'PauseChanged', { open: true }), { success: true, count: 1, payloads: [] });
     assert.deepEqual(calls, [
-        ['widgetClicked', 'btn_pause'],
+        ['widgetClicked', 'btn_pause', 'hold'],
         ['setWidgetText', 'status', 'Paused'],
         ['sendWidgetMessage', 'btn_pause', 'PauseChanged', { open: true }, {}]
     ]);
@@ -44,16 +44,24 @@ test('GUI event polling is exposed to JavaScript and Python scripts', async () =
     ]);
 
     assert.match(logicApiSource, /this\.gui = new GuiAPI\(this\)/);
-    assert.match(logicApiSource, /widgetClicked\(ref\)/);
+    assert.match(logicApiSource, /widgetClicked\(ref, state = 'click'\)/);
     assert.match(guiManagerSource, /recordWidgetEvent\(widget, event\)/);
+    assert.match(guiManagerSource, /recordWidgetEvent\(target\.widget, event\)/);
+    assert.match(guiManagerSource, /let suppressNextNativePointerClick = false/);
+    assert.match(guiManagerSource, /suppressNextNativePointerClick = true/);
+    assert.match(guiManagerSource, /if \(suppressNextNativePointerClick\) \{/);
     assert.match(guiManagerSource, /hasWidgetEvent\(ref, state = 'click'\)/);
     assert.match(engineSource, /gui: this\.logic\.gui/);
     assert.match(engineSource, /const factory = new Function\([\s\S]*?'logic',[\s\S]*?'gui',[\s\S]*?'gameObject'/);
     assert.match(engineSource, /const module = factory\([\s\S]*?this\.logic,[\s\S]*?this\.logic\.gui,[\s\S]*?gameObject/);
     assert.match(engineSource, /clearFrameWidgetEvents\(\)/);
     assert.match(javascriptStub, /const gui: GuiAPI/);
-    assert.match(javascriptStub, /widgetClicked\(ref: EdgeWidgetRef\): boolean/);
+    assert.match(javascriptStub, /type EdgeGUIEventState/);
+    assert.match(javascriptStub, /widgetClicked\(ref: EdgeWidgetRef, state\?: EdgeGUIEventState\): boolean/);
+    assert.match(javascriptStub, /state\?: EdgeGUIEventState/);
     assert.match(pythonStub, /class GuiAPI\(Protocol\)/);
+    assert.match(pythonStub, /EdgeGUIEventState = Literal/);
+    assert.match(pythonStub, /def widgetClicked\(self, ref: EdgeWidgetRef, state: EdgeGUIEventState = \.\.\.\) -> bool/);
     assert.match(pythonStub, /gui: GuiAPI/);
     assert.match(docsSource, /from edge import gui/);
     assert.match(projectTemplateSource, /from edge import gui, logic/);

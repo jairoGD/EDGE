@@ -22,9 +22,19 @@ def update():
 
 The event methods are polling helpers, intended for `update()`. They are true only in the script frame where the event occurred, matching `Input.pressed()` behavior. Use a stable `logicName` for widgets controlled by code.
 
-### `gui.widgetClicked(ref)`
+### `gui.widgetClicked(ref, state = 'click')`
 
-Returns `true` when the widget is clicked. This is the usual button/switch/slider activation check.
+Returns `true` when the widget emits `state`. The default is `click`, so this remains the usual button/switch/slider activation check.
+
+```py
+# All three checks use the same function.
+if gui.widgetClicked('btn_confirm'):
+    print('clicked')
+if gui.widgetClicked('btn_confirm', 'hold'):
+    print('holding')
+if gui.widgetClicked('btn_confirm', 'released'):
+    print('released')
+```
 
 ### `gui.widgetReleased(ref)`
 
@@ -32,7 +42,7 @@ Returns `true` in the frame where an active pointer press is released.
 
 ### `gui.widgetHeld(ref)`
 
-Returns `true while` a held widget emits its continuous hold event.
+Returns `true` while a held widget emits its continuous hold event.
 
 ### `gui.isWidgetPressed(ref)` / `gui.isWidgetHovered(ref)` / `gui.isWidgetFocused(ref)`
 
@@ -40,7 +50,13 @@ Return the current state of the widget. `isWidgetPressed()` is available for but
 
 ### `gui.widgetEvent(ref, state)`
 
-Generic version for event states such as `click`, `released`, `hold`, or `submit`.
+Generic version for the same event states accepted by `widgetClicked`:
+
+- `click`, `hold`, `released`
+- `focus`, `blur`, `input`, `change`
+- `submit`, `cancel`
+- `focus-changed`, `navigate`
+- `widget-created`, `widget-destroyed`
 
 ```js
 if (gui.widgetEvent('btn_confirm', 'submit')) {
@@ -59,6 +75,7 @@ For immediate callback handling, JavaScript and Python scripts can also implemen
 - `gui.getWidget(ref)`, `gui.getWidgetParent(ref)`, `gui.getWidgetChildList(ref)` and the child/index helpers inspect the hierarchy.
 - `gui.setWidgetText(ref, text)` / `gui.getWidgetText(ref)` manage text.
 - `gui.setWidgetValue(ref, valueType, value)` / `gui.getWidgetValue(ref, valueType)` manage generic values such as `position x`, `width`, `opacity`, `value`, `checked`, `active tab`, and `active option`.
+- `gui.setWidgetStyleState(ref, state)` provides visual-state suggestions: `normal`, `over`, `click`, `idle`, `on`, and `off`.
 - `gui.setWidgetVisible(ref, visible)`, `gui.setWidgetEnabled(ref, enabled)`, and `gui.setWidgetInteractive(ref, interactive)` control interaction.
 - `gui.setWidgetData(ref, key, value)`, `gui.getWidgetData(...)`, and `gui.clearWidgetData(...)` keep widget-local runtime data.
 - `gui.setWidgetColor(ref, field, color)`, `gui.setWidgetOpacity(ref, opacity)`, `gui.setWidgetClass(ref, className)`, and `gui.animateWidget(ref, options)` control presentation.

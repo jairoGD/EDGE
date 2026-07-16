@@ -11,6 +11,19 @@ type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
 /** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
 type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
 
+/** States emitted by GUI widgets and accepted by GUI event polling methods. */
+type EdgeGUIEventState =
+  | 'click' | 'hold' | 'released' | 'focus' | 'blur' | 'input' | 'change'
+  | 'submit' | 'cancel' | 'focus-changed' | 'navigate' | 'widget-created' | 'widget-destroyed';
+
+/** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
+type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
+
+/** Named channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`. */
+type EdgeWidgetValueType =
+  | 'position x' | 'position y' | 'width' | 'height' | 'rotation' | 'scale x' | 'scale y'
+  | 'opacity' | 'pivot x' | 'pivot y' | 'text' | 'value' | 'checked' | 'active tab' | 'active option';
+
 /** Window presentation mode accepted by `logic.System.setDisplayMode()`. */
 type EdgeDisplayMode = 'windowed' | 'borderless' | 'fullscreen';
 
@@ -385,7 +398,7 @@ interface LogicAPI {
   clearWidgetData(ref: EdgeWidgetRef, key?: string): any;
   bindWidgetField(ref: EdgeWidgetRef, sourceKey: string, targetField: string): any;
   applyDataToWidget(ref: EdgeWidgetRef, data: Record<string, any>): any;
-  setWidgetStyleState(ref: EdgeWidgetRef, state: string): any;
+  setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): any;
   setWidgetColor(ref: EdgeWidgetRef, field: string, color: EdgeColor): any;
   setWidgetOpacity(ref: EdgeWidgetRef, opacity: number): any;
   setSpriteWidgetTint(ref: EdgeWidgetRef, color: EdgeColor): any;
@@ -400,9 +413,9 @@ interface LogicAPI {
   getFocusScope(): EdgeWidget | null;
   isWidgetFocused(ref: EdgeWidgetRef): boolean;
   /** Returns true during the script frame in which the widget emitted the requested state. */
-  widgetEvent(ref: EdgeWidgetRef, state?: string): boolean;
-  /** Returns true during the script frame in which the widget was clicked. */
-  widgetClicked(ref: EdgeWidgetRef): boolean;
+  widgetEvent(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
+  /** Returns true during the script frame in which the widget emitted `state` (default: `click`). */
+  widgetClicked(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
   /** Returns true during the script frame in which the widget was released. */
   widgetReleased(ref: EdgeWidgetRef): boolean;
   /** Returns true during frames while a widget is held. */
@@ -415,7 +428,7 @@ interface LogicAPI {
   getLastWidgetEvent(ref?: EdgeWidgetRef | null): EdgeGUIEvent | null;
   getFocusNeighbor(direction: EdgeFocusDirection, options?: Record<string, any>): EdgeWidget | null;
   moveGuiFocus(direction: EdgeFocusDirection, options?: Record<string, any>): any;
-  activateFocusedWidget(state?: string): any;
+  activateFocusedWidget(state?: EdgeGUIEventState): any;
   setInputContext(name?: string): any;
   getInputContext(): string;
   pushUiContext(name: string): any;
@@ -424,8 +437,8 @@ interface LogicAPI {
   lockWidgetGroup(ref?: EdgeWidgetRef | null): any;
   setWidgetText(ref: EdgeWidgetRef, text: string): any;
   getWidgetText(ref: EdgeWidgetRef): string;
-  getWidgetValue(ref: EdgeWidgetRef, valueType: string): any;
-  setWidgetValue(ref: EdgeWidgetRef, valueType: string, value: any): any;
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): any;
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any): any;
   setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): any;
   setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): any;
   setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
@@ -922,12 +935,17 @@ interface EdgeScriptContext {
 }
 
 interface EdgeGUIEvent {
+  type?: EdgeGUIEventState;
+  state?: EdgeGUIEventState;
   widget?: EdgeWidget | null;
   widgetId?: string;
   interfaceId?: string;
   button?: number;
   x?: number;
   y?: number;
+  logicName?: string;
+  action?: string;
+  direction?: EdgeFocusDirection;
   logicOnly?: boolean;
   [key: string]: any;
 }

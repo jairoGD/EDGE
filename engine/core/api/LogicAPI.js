@@ -475,8 +475,8 @@ export class LogicAPI {
         return this.engine.guiManager ? this.engine.guiManager.hasWidgetEvent(ref, state) : false;
     }
 
-    widgetClicked(ref) {
-        return this.widgetEvent(ref, 'click');
+    widgetClicked(ref, state = 'click') {
+        return this.widgetEvent(ref, state);
     }
 
     widgetReleased(ref) {
