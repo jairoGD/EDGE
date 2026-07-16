@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=121';
+import { GameObject } from './GameObject.js?v=122';
 import { Camera } from './Camera.js?v=107';
 import { DirectionalLight } from './DirectionalLight.js?v=106';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=106';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=7';
+import { LogicAPI } from './api/LogicAPI.js?v=9';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -8375,6 +8375,33 @@ export class Engine {
         }
     }
 
+    _getConfiguredMeshVisibility(go, node) {
+        if (!node) return true;
+        const overrides = Array.isArray(go?.meshVisibilityOverrides) ? go.meshVisibilityOverrides : [];
+        const nodeUUID = String(node.uuid || '');
+        const nodeName = String(node.name || '');
+        const byUUID = nodeUUID
+            ? overrides.find((entry) => entry && String(entry.uuid || '') === nodeUUID)
+            : null;
+        if (byUUID) return byUUID.visible !== false;
+
+        const byName = nodeName
+            ? overrides.find((entry) => entry && String(entry.name || '') === nodeName)
+            : null;
+        return !byName || byName.visible !== false;
+    }
+
+    applyGameObjectMeshVisibilityOverrides(go) {
+        if (!go) return;
+        this._collectOwnedRenderableNodes(go).forEach((node) => {
+            if (!node) return;
+            const visible = this._getConfiguredMeshVisibility(go, node);
+            node.userData = node.userData || {};
+            node.userData.__edgeRuntimeMeshVisible = visible;
+            node.visible = visible;
+        });
+    }
+
     _setOwnedRenderablesRuntimeVisible(go, visible) {
         if (!go) return;
         const ownedNodes = this._collectOwnedRenderableNodes(go);
@@ -8412,7 +8439,10 @@ export class Engine {
             const ownedNodes = this._collectOwnedRenderableNodes(go);
             ownedNodes.forEach((node) => {
                 if (!node) return;
-                node.visible = true;
+                const visible = this._getConfiguredMeshVisibility(go, node);
+                node.userData = node.userData || {};
+                node.userData.__edgeRuntimeMeshVisible = visible;
+                node.visible = visible;
             });
             return;
         }
@@ -15582,6 +15612,11 @@ export class Engine {
         const oldMesh = gameObject.mesh;
         gameObject.mesh = newMesh;
         gameObject.mesh.userData.gameObject = gameObject;
+        if ((gameObject.mesh.isMesh || gameObject.mesh.isSkinnedMesh)
+            && !gameObject.mesh.userData.__edgeSourceMeshName
+            && gameObject.mesh.name) {
+            gameObject.mesh.userData.__edgeSourceMeshName = gameObject.mesh.name;
+        }
         gameObject.mesh.name = gameObject.name;
 
         // Apply Transforms
@@ -15624,6 +15659,8 @@ export class Engine {
             node.userData = node.userData || {};
             node.userData.gameObject = gameObject;
         });
+
+        this.applyGameObjectMeshVisibilityOverrides(gameObject);
 
         // 4. Re-attach to Parent
         if (gameObject.parent) {

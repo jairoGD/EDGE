@@ -441,6 +441,12 @@ export class PropertyChangeCommand {
             if (window.refreshInspector) window.refreshInspector();
         }
 
+        if (this.propertyPath === 'meshVisibilityOverrides'
+            && this.engine
+            && typeof this.engine.applyGameObjectMeshVisibilityOverrides === 'function') {
+            this.engine.applyGameObjectMeshVisibilityOverrides(go);
+        }
+
         // 3. UI/Hierarchy Sync
         if (this.propertyPath === 'name') {
             if (this.engine && typeof this.engine.ensureUniqueGameObjectName === 'function') {

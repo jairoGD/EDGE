@@ -63,10 +63,94 @@ export function createRenderInspectorBindingController(options = {}) {
     function bindModelControls(obj) {
         if (!obj || (obj.type !== 'GameObject' && obj.type !== 'PrefabActor' && obj.type !== 'Empty')) return;
         const modelInvisibleCheckbox = document.getElementById('inspector-model-invisible');
-        if (!modelInvisibleCheckbox) return;
+        if (modelInvisibleCheckbox) {
+            modelInvisibleCheckbox.addEventListener('change', () => {
+                executePropertyChange(obj, 'runtimeInvisible', modelInvisibleCheckbox.checked);
+            });
+        }
 
-        modelInvisibleCheckbox.addEventListener('change', () => {
-            executePropertyChange(obj, 'runtimeInvisible', modelInvisibleCheckbox.checked);
+        const cloneVisibilityOverrides = () => (Array.isArray(obj.meshVisibilityOverrides)
+            ? obj.meshVisibilityOverrides.map((entry) => ({ ...entry }))
+            : []);
+        const updateMeshVisibilityButton = (button, visible) => {
+            button.dataset.meshVisible = String(visible);
+            button.title = visible ? 'Mesh visible (click to hide)' : 'Mesh hidden (click to show)';
+            const icon = button.querySelector('.inspector-model-mesh-visibility-icon');
+            const iconPath = `engine/editor/ui/icons/${visible ? 'show.svg' : 'hide.svg'}`;
+            if (icon) {
+                icon.style.webkitMask = `url('${iconPath}') center / contain no-repeat`;
+                icon.style.mask = `url('${iconPath}') center / contain no-repeat`;
+            }
+            const name = button.parentElement?.querySelector('.inspector-model-mesh-name');
+            if (name) name.style.color = visible ? 'var(--editor-text)' : 'var(--editor-text-muted)';
+        };
+        const meshListToggle = document.getElementById('inspector-model-mesh-list-toggle');
+        const meshList = document.getElementById('inspector-model-mesh-list');
+        const meshListArrow = document.getElementById('inspector-model-mesh-list-arrow');
+        if (meshListToggle && meshList) {
+            meshListToggle.addEventListener('click', () => {
+                const expanded = meshListToggle.getAttribute('aria-expanded') !== 'true';
+                meshListToggle.setAttribute('aria-expanded', String(expanded));
+                meshList.style.display = expanded ? 'block' : 'none';
+                if (meshListArrow) meshListArrow.innerHTML = expanded ? '&#9660;' : '&#9654;';
+            });
+        }
+        document.querySelectorAll('.inspector-model-mesh-visible').forEach((button) => {
+            button.addEventListener('click', () => {
+                const engine = getEngine();
+                const meshReference = String(button.dataset.meshReference || '').trim();
+                const mesh = engine?.logic?.getMesh?.(obj, meshReference);
+                if (!mesh) return;
+                const visible = button.dataset.meshVisible !== 'true';
+
+                const nextOverrides = cloneVisibilityOverrides();
+                let entryIndex = nextOverrides.findIndex((entry) => (
+                    String(entry?.uuid || '') === String(mesh.uuid || '')
+                ));
+                if (entryIndex < 0) {
+                    entryIndex = nextOverrides.findIndex((entry) => (
+                        String(entry?.name || '') === String(mesh.name || '')
+                    ));
+                }
+                const nextEntry = {
+                    uuid: String(mesh.uuid || ''),
+                    name: String(mesh.name || ''),
+                    visible
+                };
+                if (entryIndex >= 0) nextOverrides[entryIndex] = nextEntry;
+                else nextOverrides.push(nextEntry);
+
+                if (!executePropertyChange(obj, 'meshVisibilityOverrides', nextOverrides)) return;
+                updateMeshVisibilityButton(button, visible);
+            });
+        });
+
+        const copyText = async (value) => {
+            if (!value) return false;
+            if (windowRef.navigator?.clipboard && windowRef.isSecureContext) {
+                try {
+                    await windowRef.navigator.clipboard.writeText(value);
+                    return true;
+                } catch (_error) { }
+            }
+            const textarea = document.createElement('textarea');
+            textarea.value = value;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.top = '-10000px';
+            document.body.appendChild(textarea);
+            textarea.select();
+            const copied = document.execCommand('copy');
+            textarea.remove();
+            return copied;
+        };
+        document.querySelectorAll('.inspector-model-mesh-copy').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const originalTitle = button.title;
+                const copied = await copyText(String(button.dataset.meshName || ''));
+                button.title = copied ? 'Copied!' : 'Copy failed';
+                setTimeout(() => { button.title = originalTitle; }, 1200);
+            });
         });
     }
 

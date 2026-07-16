@@ -25,9 +25,9 @@ import { createCameraRenderInspectorController } from '../inspector/CameraRender
 import { createLightRenderInspectorController } from '../inspector/LightRenderInspectorController.js?v=2';
 import { createParticleEmitterRenderInspectorController } from '../inspector/ParticleEmitterRenderInspectorController.js?v=5';
 import { createSpeakerAudioInspectorController } from '../inspector/SpeakerAudioInspectorController.js?v=1';
-import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=8';
+import { createRenderInspectorBindingController } from '../inspector/RenderInspectorBindingController.js?v=12';
 import { createSpeakerAudioInspectorBindingController } from '../inspector/SpeakerAudioInspectorBindingController.js?v=1';
-import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=1';
+import { createModelMaterialRenderInspectorController } from '../inspector/ModelMaterialRenderInspectorController.js?v=4';
 import { createPhysicsInspectorController } from '../inspector/PhysicsInspectorController.js?v=2';
 import { createPhysicsInspectorBindingController } from '../inspector/PhysicsInspectorBindingController.js?v=2';
 import { createLogicInspectorController } from '../inspector/LogicInspectorController.js?v=4';
@@ -44,7 +44,7 @@ import { createMaterialPersistenceController } from '../inspector/MaterialPersis
 import { createMaterialRefreshController } from '../inspector/MaterialRefreshController.js?v=2';
 import { createMaterialSlotController } from '../inspector/MaterialSlotController.js?v=1';
 import { createMaterialTextureController } from '../inspector/MaterialTextureController.js?v=27';
-import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=1';
+import { createRenderMeshController } from '../inspector/RenderMeshController.js?v=2';
 import { createPrefabActionsController } from '../prefabs/PrefabActionsController.js?v=5';
 import { createPrefabViewportDropController } from '../prefabs/PrefabViewportDropController.js?v=6';
 import { createObjectCreationController } from '../ui/ObjectCreationController.js?v=1';

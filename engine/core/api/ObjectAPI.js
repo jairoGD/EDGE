@@ -78,12 +78,19 @@ export class ObjectAPI {
         const entries = [];
         const addNode = (node) => {
             if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.geometry) return;
+            if (target && node.userData?.gameObject && node.userData.gameObject !== target) return;
             entries.push({ node, index: entries.length });
         };
 
         if (typeof root.traverse === 'function') root.traverse(addNode);
         else addNode(root);
         return entries;
+    }
+
+    _getMeshEntryName(entry) {
+        const node = entry?.node;
+        const sourceName = String(node?.userData?.__edgeSourceMeshName || '').trim();
+        return sourceName || String(node?.name || `Mesh ${Number(entry?.index || 0) + 1}`);
     }
 
     _resolveMeshEntry(targetReference, meshReference = 0) {
@@ -97,13 +104,18 @@ export class ObjectAPI {
 
         const requested = String(meshReference ?? '').trim();
         if (!requested) return entries[0];
-        const exact = entries.find(({ node }) => node.name === requested || node.uuid === requested);
+        const exact = entries.find((entry) => (
+            entry.node.name === requested
+            || this._getMeshEntryName(entry) === requested
+            || entry.node.uuid === requested
+        ));
         if (exact) return exact;
 
         const requestedLower = requested.toLowerCase();
-        return entries.find(({ node }) => (
-            String(node.name || '').toLowerCase() === requestedLower
-            || String(node.uuid || '').toLowerCase() === requestedLower
+        return entries.find((entry) => (
+            String(entry.node.name || '').toLowerCase() === requestedLower
+            || this._getMeshEntryName(entry).toLowerCase() === requestedLower
+            || String(entry.node.uuid || '').toLowerCase() === requestedLower
         )) || null;
     }
 
@@ -127,7 +139,7 @@ export class ObjectAPI {
 
         return {
             index,
-            name: String(node.name || `Mesh ${index + 1}`),
+            name: this._getMeshEntryName(entry),
             uuid: String(node.uuid || ''),
             type: node.isSkinnedMesh ? 'skinned-mesh' : 'mesh',
             visible: node.visible !== false,

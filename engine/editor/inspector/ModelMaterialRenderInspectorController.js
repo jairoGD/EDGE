@@ -20,6 +20,35 @@ export function createModelMaterialRenderInspectorController(options = {}) {
         const modelDisplayName = obj.meshPath
             ? (cachedModelList.find((entry) => entry.path === obj.meshPath)?.name || obj.meshPath.split('/').pop())
             : 'Default Cube';
+        const escapeHtml = (value) => String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        const meshEntries = typeof obj.getMeshes === 'function'
+            ? obj.getMeshes()
+            : (typeof engine.logic?.getMeshes === 'function' ? engine.logic.getMeshes(obj) : []);
+        const meshListContent = meshEntries.length > 0
+            ? meshEntries.map((mesh) => {
+                const meshName = String(mesh.name || `Mesh ${Number(mesh.index || 0) + 1}`);
+                const meshReference = String(mesh.uuid || meshName);
+                const visible = mesh.visible !== false;
+                const visibilityIcon = visible ? 'show.svg' : 'hide.svg';
+                const visibilityTitle = visible ? 'Mesh visible (click to hide)' : 'Mesh hidden (click to show)';
+                return `
+                    <div style="display:flex; align-items:center; gap:6px; min-width:0; padding:4px 6px; border-bottom:1px solid var(--editor-border);">
+                        <button type="button" class="gc-btn-small inspector-model-mesh-visible" data-mesh-reference="${escapeHtml(meshReference)}" data-mesh-visible="${visible}" title="${visibilityTitle}" style="width:22px; height:22px; padding:0; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <span class="inspector-model-mesh-visibility-icon" style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask:url('engine/editor/ui/icons/${visibilityIcon}') center / contain no-repeat; mask:url('engine/editor/ui/icons/${visibilityIcon}') center / contain no-repeat;"></span>
+                        </button>
+                        <span class="inspector-model-mesh-name" title="${escapeHtml(meshName)}" style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:${visible ? 'var(--editor-text)' : 'var(--editor-text-muted)'};">${escapeHtml(meshName)}</span>
+                        <button type="button" class="gc-btn-small inspector-model-mesh-copy" data-mesh-name="${escapeHtml(meshName)}" title="Copy mesh name" style="width:22px; height:22px; padding:0; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <span style="width:14px; height:14px; display:block; background:var(--editor-text); -webkit-mask:url('engine/editor/ui/icons/copy.svg') center / contain no-repeat; mask:url('engine/editor/ui/icons/copy.svg') center / contain no-repeat;"></span>
+                        </button>
+                    </div>
+                `;
+            }).join('')
+            : '<div style="padding:6px; color:var(--editor-text-soft); font-size:11px;">No renderable meshes loaded.</div>';
 
         const modelContent = `
             <div style="margin-bottom: 12px;">
@@ -37,6 +66,15 @@ export function createModelMaterialRenderInspectorController(options = {}) {
                 <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
                     <label style="font-size: 11px; color:var(--editor-text-soft); min-width: 35px;">Invisible</label>
                     <input type="checkbox" id="inspector-model-invisible" ${obj.runtimeInvisible ? 'checked' : ''} style="cursor: pointer;" title="Set Visibility Ingame">
+                </div>
+                <div style="margin-top:12px;">
+                    <button type="button" id="inspector-model-mesh-list-toggle" aria-expanded="false" style="width:100%; display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; border:0; background:transparent; color:var(--editor-text-soft); font-size:11px; cursor:pointer; text-align:left;">
+                        <span id="inspector-model-mesh-list-arrow" style="font-size:10px;">&#9654;</span>
+                        <span>Meshes (${meshEntries.length})</span>
+                    </button>
+                    <div id="inspector-model-mesh-list" style="display:none; background:var(--editor-surface-1); border:1px solid var(--editor-border-strong); max-height:180px; overflow-y:auto;">
+                        ${meshListContent}
+                    </div>
                 </div>
             </div>
         `;

@@ -19,6 +19,7 @@ export class GameObject extends SceneObject {
         this.materialSlots = []; // Array of material paths (.mat)
         this.materialSlotNames = []; // Array of material names from the source model (parallel to materialSlots)
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
+        this.meshVisibilityOverrides = [];
         this.activeMaterialSlotIndex = 0; // For UI selection
         this.parentBoneName = null; // Name of the bone this object is parented to (if any)
 
@@ -1260,6 +1261,9 @@ export class GameObject extends SceneObject {
             materialSlots: this.materialSlots, // Save slots
             materialSlotNames: this.materialSlotNames, // Save names for deduplication mapping
             materialUUIDs: this.materialUUIDs, // Save UUIDs for rescue
+            meshVisibilityOverrides: Array.isArray(this.meshVisibilityOverrides)
+                ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
+                : [],
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
             parentBoneName: this.parentBoneName,
             transform: {
@@ -1348,6 +1352,15 @@ export class GameObject extends SceneObject {
         this.materialSlots = data.materialSlots || [];
         this.materialSlotNames = data.materialSlotNames || [];
         this.materialUUIDs = data.materialUUIDs || []; // Load UUIDs for rescue
+        this.meshVisibilityOverrides = Array.isArray(data.meshVisibilityOverrides)
+            ? data.meshVisibilityOverrides
+                .filter((entry) => entry && typeof entry === 'object')
+                .map((entry) => ({
+                    uuid: String(entry.uuid || ''),
+                    name: String(entry.name || ''),
+                    visible: entry.visible !== false
+                }))
+            : [];
         this.activeMaterialSlotIndex = data.activeMaterialSlotIndex || 0;
         this.parentBoneName = data.parentBoneName || null;
 
