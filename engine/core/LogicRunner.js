@@ -4,7 +4,7 @@ import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
 import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=14';
-import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=5';
+import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=6';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
@@ -16,7 +16,7 @@ import { MovementNodeExecutionService } from './services/MovementNodeExecutionSe
 import { ActionNodeExecutionService } from './services/ActionNodeExecutionService.js?v=6';
 import { AudioNodeExecutionService } from './services/AudioNodeExecutionService.js?v=1';
 import { SystemControlNodeExecutionService } from './services/SystemControlNodeExecutionService.js?v=3';
-import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=6';
+import { ControllerCameraNodeExecutionService } from './services/ControllerCameraNodeExecutionService.js?v=7';
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
@@ -4219,205 +4219,30 @@ export class LogicRunner {
                 str += `node_${node.id.replace(/-/g, '_')}_data["vector"] = { x: Number(${getVal('x')}) || 0, y: Number(${getVal('y')}) || 0, z: Number(${getVal('z')}) || 0 };\n`;
             }
             if (node.type === 'EDGE-3rd-person-camera') {
-                const nid = node.id.replace(/-/g, '_');
                 const target = getVal('target');
                 const player = getVal('player');
-                const ax = getVal('axisX');
-                const ay = getVal('axisY');
-                const minD = getVal('minDist');
-                const maxD = getVal('maxDist');
-                const baseD = getVal('baseDist');
-                const sx = getVal('sensX');
-                const sy = getVal('sensY');
-                const yOffset = getVal('yOffset');
                 const camOffsetH = getVal('camOffset', 'x');
                 const camOffsetV = getVal('camOffset', 'y');
-                const invX = getVal('invX');
-                const invY = getVal('invY');
-                const colTag = getVal('colTag');
-                const allowCamFallback = resolveTargetPolicy(node, 'target', true);
-                const allowPlayerFallback = resolveTargetPolicy(node, 'player', true);
-
+                const nid = node.id.replace(/-/g, '_');
                 str += `
-{
-// 3rd Person Camera Logic JIT
-const __thirdPersonCameraInput_${nid} = ${target};
-let rawCamGo_${nid} = __resolveTarget(__thirdPersonCameraInput_${nid}, ${allowCamFallback});
-let camGo = (typeof engine.resolveCameraGameObject === "function")
-    ? (engine.resolveCameraGameObject(rawCamGo_${nid} || __thirdPersonCameraInput_${nid}) || rawCamGo_${nid})
-    : rawCamGo_${nid};
-let playerGo = __resolveTarget(${player}, ${allowPlayerFallback});
-if (camGo && playerGo && camGo.mesh && playerGo.mesh) {
-    if (typeof engine.setActiveCamera === "function") {
-        const cameraObject = camGo.cameraComponent || (camGo.mesh && camGo.mesh.isCamera ? camGo.mesh : null);
-        const controlId = "logic-node:${nid}";
-        const canAutoActivate = (typeof engine.canCameraControllerAutoActivate === "function")
-            ? engine.canCameraControllerAutoActivate(controlId, camGo)
-            : true;
-        if (cameraObject && engine.camera !== cameraObject && canAutoActivate) {
-            engine.setActiveCamera(camGo, {
-                source: "camera-controller",
-                controlId,
-                explicit: false
-            });
-        }
-    }
-
-    const rawPos = playerGo.mesh.position;
-    const pPos = new THREE.Vector3(rawPos.x, rawPos.y + parseFloat(${yOffset}), rawPos.z);
-    
-    if (!camGo._camState) {
-        // Initialize state based on current scene positions
-        const cPos = camGo.mesh.position;
-        const dx = cPos.x - pPos.x;
-        const dy = cPos.y - pPos.y;
-        const dz = cPos.z - pPos.z;
-        const dist = Math.sqrt(dx*dx + dy*dy + dz*dz) || 5.0;
-        const pitch = Math.asin(Math.max(-1, Math.min(1, dy / dist)));
-        const yaw = Math.atan2(dx, dz);
-        camGo._camState = { yaw, pitch, distance: dist };
-    }
-
-    let aX = ${ax};
-    let aY = ${ay};
-    // Fallback: If disconnected aX/aY are passed as string raw data, query input axis map directly.
-    if (typeof aX === 'string') aX = engine.input.axis(aX);
-    if (typeof aY === 'string') aY = engine.input.axis(aY);
-    
-    aX = parseFloat(aX) || 0;
-    aY = parseFloat(aY) || 0;
-
-    if (${invX}) aX = -aX;
-    if (${invY}) aY = -aY;
-
-    // Time.deltaTime is available globally via engine.time
-    const dt = engine.time ? engine.time.deltaTime : 0.016;
-
-    camGo._camState.yaw -= aX * (parseFloat(${sx}) * 50.0) * dt;
-    camGo._camState.pitch += aY * (parseFloat(${sy}) * 50.0) * dt;
-
-    // Clamp Pitch to avoid gimbal lock (-89 to 89 degrees)
-    const maxPitch = (Math.PI / 2) - 0.02;
-    camGo._camState.pitch = Math.max(-maxPitch, Math.min(maxPitch, camGo._camState.pitch));
-
-    // Clamp Distance using external base parameter
-    camGo._camState.distance = Math.max(parseFloat(${minD}), Math.min(parseFloat(${maxD}), parseFloat(${baseD})));
-
-    // Spherical to Cartesian
-    const cy = Math.cos(camGo._camState.yaw);
-    const sy_ = Math.sin(camGo._camState.yaw);
-    const cp = Math.cos(camGo._camState.pitch);
-    const sp = Math.sin(camGo._camState.pitch);
-
-    const d = camGo._camState.distance;
-    const offset = {
-        x: d * cp * sy_,
-        y: d * sp,
-        z: d * cp * cy
-    };
-
-    const targetPos = new THREE.Vector3(pPos.x + offset.x, pPos.y + offset.y, pPos.z + offset.z);
-
-    // Camera framing offset values (used in look target so camera distance stays stable).
-    const camH = parseFloat(${camOffsetH}) || 0;
-    const camV = parseFloat(${camOffsetV}) || 0;
-
-    // Camera Collision: sphere-like sweep using multi-ray sampling.
-    const collisionTag = String(${colTag} || '').trim();
-    if (collisionTag) {
-        const baseDir = new THREE.Vector3().subVectors(targetPos, pPos);
-        const baseDistance = baseDir.length();
-
-        if (baseDistance > 1e-6) {
-            baseDir.divideScalar(baseDistance);
-
-            const collidableMeshes = [];
-            const allCameraCollisionObjects = (typeof engine.getAllGameObjects === "function")
-                ? engine.getAllGameObjects()
-                : (Array.isArray(engine.gameObjects) ? engine.gameObjects : []);
-            for (let i = 0; i < allCameraCollisionObjects.length; i++) {
-                const go = allCameraCollisionObjects[i];
-                // Don't collide with the camera itself or the target player
-                if (go !== camGo && go !== playerGo && go && go.mesh && Array.isArray(go.tags) && go.tags.some(t => String(t || '').trim() === collisionTag)) {
-                    collidableMeshes.push(go.mesh);
-                }
-            }
-
-            if (collidableMeshes.length > 0) {
-                const raycaster = new THREE.Raycaster();
-                const camObj = camGo.mesh;
-                const camNear = (camObj && Number.isFinite(camObj.near)) ? Math.max(0.01, camObj.near) : 0.1;
-                const camFovDeg = (camObj && Number.isFinite(camObj.fov)) ? Math.max(1, camObj.fov) : 60;
-                const camAspect = (camObj && Number.isFinite(camObj.aspect) && camObj.aspect > 0) ? camObj.aspect : (16 / 9);
-                const halfFovRad = (camFovDeg * Math.PI / 180) * 0.5;
-                const nearHalfHeight = Math.tan(halfFovRad) * camNear;
-                const nearHalfWidth = nearHalfHeight * camAspect;
-                const nearClipRadius = Math.sqrt((nearHalfWidth * nearHalfWidth) + (nearHalfHeight * nearHalfHeight));
-                const castRadius = Math.max(0.2, nearClipRadius + 0.05);
-                const safetyPadding = Math.max(0.12, castRadius + camNear);
-
-                const worldUp = new THREE.Vector3(0, 1, 0);
-                const castRight = new THREE.Vector3().crossVectors(baseDir, worldUp);
-                if (castRight.lengthSq() < 1e-6) castRight.set(1, 0, 0);
-                else castRight.normalize();
-                const castUp = new THREE.Vector3().crossVectors(castRight, baseDir).normalize();
-
-                const sampleOffsets = [
-                    [0, 0],
-                    [1, 0], [-1, 0], [0, 1], [0, -1],
-                    [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
-                ];
-
-                let allowedDistance = baseDistance;
-                const sampleOffset = new THREE.Vector3();
-                const sampleOrigin = new THREE.Vector3();
-
-                for (let s = 0; s < sampleOffsets.length; s++) {
-                    const sample = sampleOffsets[s];
-                    sampleOffset.copy(castRight).multiplyScalar(sample[0] * castRadius)
-                        .addScaledVector(castUp, sample[1] * castRadius);
-                    sampleOrigin.copy(pPos).add(sampleOffset);
-
-                    raycaster.set(sampleOrigin, baseDir);
-                    raycaster.far = baseDistance;
-                    const intersects = raycaster.intersectObjects(collidableMeshes, true);
-                    if (intersects.length > 0) {
-                        const hitDistance = Math.max(0, intersects[0].distance - safetyPadding);
-                        if (hitDistance < allowedDistance) allowedDistance = hitDistance;
-                    }
-                }
-
-                if (allowedDistance < baseDistance) {
-                    targetPos.copy(pPos).addScaledVector(baseDir, allowedDistance);
-                }
-            }
-        }
-    }
-
-    camGo.mesh.position.copy(targetPos);
-    
-    if (camGo.body && engine.logic) {
-        engine.logic._objects.move(camGo, camGo.mesh.position.x, camGo.mesh.position.y, camGo.mesh.position.z, true); // true = raw set
-    }
-    
-        const lookTarget = pPos.clone();
-    if (camH !== 0 || camV !== 0) {
-        const forwardVec = new THREE.Vector3().subVectors(pPos, targetPos).normalize();
-        const worldUp = new THREE.Vector3(0, 1, 0);
-        const rightVec = new THREE.Vector3().crossVectors(forwardVec, worldUp);
-        if (rightVec.lengthSq() < 1e-6) rightVec.set(1, 0, 0);
-        rightVec.normalize();
-        const upVec = new THREE.Vector3().crossVectors(rightVec, forwardVec).normalize();
-        lookTarget.addScaledVector(rightVec, camH);
-        lookTarget.addScaledVector(upVec, camV);
-    }
-
-    camGo.mesh.lookAt(lookTarget.x, lookTarget.y, lookTarget.z);
-}
-}
+engine.logic.thirdPersonCamera(${target}, ${player}, {
+    axisX: ${getVal('axisX')},
+    axisY: ${getVal('axisY')},
+    minDist: ${getVal('minDist')},
+    maxDist: ${getVal('maxDist')},
+    baseDist: ${getVal('baseDist')},
+    sensX: ${getVal('sensX')},
+    sensY: ${getVal('sensY')},
+    yOffset: ${getVal('yOffset')},
+    camOffset: { x: ${camOffsetH}, y: ${camOffsetV} },
+    invX: ${getVal('invX')},
+    invY: ${getVal('invY')},
+    colTag: ${getVal('colTag')},
+    collisionDistance: ${getVal('collisionDistance')},
+    controlId: "logic-node:${nid}"
+});
 `;
             }
-
             if (node.type === 'EDGE-character-controller') {
                 const target = getVal('target');
                 const hData = getVal('horizontal');

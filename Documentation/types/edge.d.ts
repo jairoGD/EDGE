@@ -1328,6 +1328,19 @@ interface EdgeThirdPersonCameraOptions {
   height?: number;
   sensitivity?: number;
   smooth?: number;
+  axisX?: string | number;
+  axisY?: string | number;
+  minDist?: number;
+  maxDist?: number;
+  baseDist?: number;
+  sensX?: number;
+  sensY?: number;
+  yOffset?: number;
+  camOffset?: EdgeVec2;
+  invX?: boolean;
+  invY?: boolean;
+  colTag?: string;
+  collisionDistance?: number;
   [key: string]: any;
 }
 

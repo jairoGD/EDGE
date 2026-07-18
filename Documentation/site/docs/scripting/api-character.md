@@ -143,6 +143,7 @@ Options:
 - `yOffset`: player focus height offset (default `1.0`)
 - `camOffset`: look framing offset `{ x, y }`
 - `colTag`: collision tag for camera obstruction handling
+- `collisionDistance`: collision clearance/radius in world units (default `0.3`)
 
 Return:
 
@@ -161,7 +162,8 @@ function update() {
     baseDist: 4.8,
     minDist: 2.0,
     maxDist: 8.0,
-    colTag: 'WorldCollision'
+    colTag: 'WorldCollision',
+    collisionDistance: 0.2
   });
 }
 ```

@@ -30,7 +30,8 @@ function update() {
     minDist: 2.0,
     maxDist: 8.0,
     invY: true,
-    colTag: 'WorldCollision'
+    colTag: 'WorldCollision',
+    collisionDistance: 0.2
   });
 
   if (Input.pressed('Jump')) {

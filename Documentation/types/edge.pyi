@@ -507,6 +507,19 @@ class EdgeThirdPersonCameraOptions(TypedDict, total=False):
     height: float
     sensitivity: float
     smooth: float
+    axisX: Union[str, float]
+    axisY: Union[str, float]
+    minDist: float
+    maxDist: float
+    baseDist: float
+    sensX: float
+    sensY: float
+    yOffset: float
+    camOffset: EdgeVec2
+    invX: bool
+    invY: bool
+    colTag: str
+    collisionDistance: float
 
 
 class EdgeCreateWidgetOptions(TypedDict, total=False):

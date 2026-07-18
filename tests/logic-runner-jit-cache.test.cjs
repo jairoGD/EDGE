@@ -123,3 +123,55 @@ test('LogicRunner keeps scene picking for click sensors', async () => {
     assert.equal(result.object, hitObject);
     assert.equal(pickCount, 1);
 });
+
+test('LogicRunner JIT delegates Game Camera to the shared Character API path', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const calls = [];
+    const engine = {
+        logic: {
+            thirdPersonCamera(camera, player, options) {
+                calls.push({ camera, player, options });
+            }
+        },
+        input: {}
+    };
+    const runner = new LogicRunner(engine);
+    const cameraNode = {
+        id: 'game-camera',
+        type: 'EDGE-3rd-person-camera',
+        data: {
+            target: 'Main Camera',
+            player: 'Player',
+            axisX: 0,
+            axisY: 0,
+            minDist: 2,
+            maxDist: 8,
+            baseDist: 5,
+            sensX: 1,
+            sensY: 1,
+            yOffset: 1.5,
+            camOffset: { x: 0, y: 0 },
+            invX: false,
+            invY: false,
+            colTag: 'wall',
+            collisionDistance: 0.18
+        }
+    };
+    const index = {
+        nodes: new Map([[cameraNode.id, cameraNode]]),
+        linksBySource: new Map(),
+        linksByTarget: new Map(),
+        entryNodesByEvent: new Map([['update', [cameraNode]]])
+    };
+    const logicData = {};
+    runner._ensureIndex = () => ({ states: new Map([['main', index]]) });
+
+    const compiled = runner.compile(logicData, 'update', 'main');
+    assert.equal(typeof compiled, 'function');
+    compiled(engine, { name: 'Owner' }, { logicData });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].camera, 'Main Camera');
+    assert.equal(calls[0].player, 'Player');
+    assert.equal(calls[0].options.collisionDistance, 0.18);
+});

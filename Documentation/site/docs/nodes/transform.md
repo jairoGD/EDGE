@@ -116,9 +116,9 @@ Parameters:
 
 ## Character
 
-### `3RD PERSON CAMERA` (`EDGE-3rd-person-camera`)
+### `GAME CAMERA` (`EDGE-3rd-person-camera`)
 
-Executes the `3RD PERSON CAMERA` action according to connected parameters.
+Executes the `GAME CAMERA` action according to connected parameters. The node can be used for different gameplay camera profiles despite retaining its internal type id.
 
 Parameters:
 
@@ -136,6 +136,7 @@ Parameters:
 - `Invert X` (id: `invX`, type: `toggle`) (default: `false`) - Invert Horizontal Look Direction
 - `Invert Y` (id: `invY`, type: `toggle`) (default: `false`) - Invert Vertical Look Direction
 - `Col. Tag` (id: `colTag`, type: `string`) (default: ``) - Collision Tag for raycast Anti-Clipping (e.g Use "static" to collide against all map terrain)
+- `Col. Distance` (id: `collisionDistance`, type: `float`) (default: `0.3`) - Clearance/radius kept between the camera and collision surfaces.
 
 ### `CHARACTER CONTROLLER` (`EDGE-character-controller`)
 

@@ -1,3 +1,5 @@
+import { getCameraCollisionService } from "./CameraCollisionService.js?v=1";
+
 export class ControllerCameraNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -167,6 +169,8 @@ export class ControllerCameraNodeExecutionService {
             const invX = runtime.resolveData(node, 'invX');
             const invY = runtime.resolveData(node, 'invY');
             const colTag = runtime.resolveData(node, 'colTag');
+            const collisionDistanceRaw = parseFloat(runtime.resolveData(node, 'collisionDistance'));
+            const collisionDistance = Number.isFinite(collisionDistanceRaw) ? Math.max(0, collisionDistanceRaw) : 0.3;
 
             if (invX) ax = -ax;
             if (invY) ay = -ay;
@@ -196,72 +200,14 @@ export class ControllerCameraNodeExecutionService {
 
             const collisionTag = String(colTag || '').trim();
             if (collisionTag) {
-                const baseDir = new THREERef.Vector3().subVectors(targetPos, pPos);
-                const baseDistance = baseDir.length();
-
-                if (baseDistance > 1e-6) {
-                    baseDir.divideScalar(baseDistance);
-
-                    const collidableMeshes = [];
-                    const allObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
-                        ? this.engine.getAllGameObjects()
-                        : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : []);
-                    for (let i = 0; i < allObjects.length; i++) {
-                        const go = allObjects[i];
-                        if (go !== camGo && go !== playerGo && go && go.mesh && Array.isArray(go.tags) && go.tags.some((t) => String(t || '').trim() === collisionTag)) {
-                            collidableMeshes.push(go.mesh);
-                        }
-                    }
-
-                    if (collidableMeshes.length > 0) {
-                        const raycaster = new THREERef.Raycaster();
-                        const camObj = camGo.mesh;
-                        const camNear = (camObj && Number.isFinite(camObj.near)) ? Math.max(0.01, camObj.near) : 0.1;
-                        const camFovDeg = (camObj && Number.isFinite(camObj.fov)) ? Math.max(1, camObj.fov) : 60;
-                        const camAspect = (camObj && Number.isFinite(camObj.aspect) && camObj.aspect > 0) ? camObj.aspect : (16 / 9);
-                        const halfFovRad = (camFovDeg * Math.PI / 180) * 0.5;
-                        const nearHalfHeight = Math.tan(halfFovRad) * camNear;
-                        const nearHalfWidth = nearHalfHeight * camAspect;
-                        const nearClipRadius = Math.sqrt((nearHalfWidth * nearHalfWidth) + (nearHalfHeight * nearHalfHeight));
-                        const castRadius = Math.max(0.2, nearClipRadius + 0.05);
-                        const safetyPadding = Math.max(0.12, castRadius + camNear);
-
-                        const worldUp = new THREERef.Vector3(0, 1, 0);
-                        const castRight = new THREERef.Vector3().crossVectors(baseDir, worldUp);
-                        if (castRight.lengthSq() < 1e-6) castRight.set(1, 0, 0);
-                        else castRight.normalize();
-                        const castUp = new THREERef.Vector3().crossVectors(castRight, baseDir).normalize();
-
-                        const sampleOffsets = [
-                            [0, 0],
-                            [1, 0], [-1, 0], [0, 1], [0, -1],
-                            [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
-                        ];
-
-                        let allowedDistance = baseDistance;
-                        const sampleOffset = new THREERef.Vector3();
-                        const sampleOrigin = new THREERef.Vector3();
-
-                        for (let s = 0; s < sampleOffsets.length; s++) {
-                            const sample = sampleOffsets[s];
-                            sampleOffset.copy(castRight).multiplyScalar(sample[0] * castRadius)
-                                .addScaledVector(castUp, sample[1] * castRadius);
-                            sampleOrigin.copy(pPos).add(sampleOffset);
-
-                            raycaster.set(sampleOrigin, baseDir);
-                            raycaster.far = baseDistance;
-                            const intersects = raycaster.intersectObjects(collidableMeshes, true);
-                            if (intersects.length > 0) {
-                                const hitDistance = Math.max(0, intersects[0].distance - safetyPadding);
-                                if (hitDistance < allowedDistance) allowedDistance = hitDistance;
-                            }
-                        }
-
-                        if (allowedDistance < baseDistance) {
-                            targetPos.copy(pPos).addScaledVector(baseDir, allowedDistance);
-                        }
-                    }
-                }
+                getCameraCollisionService(this.engine, THREERef).resolve({
+                    originPosition: pPos,
+                    targetPosition: targetPos,
+                    cameraMesh: camGo.mesh,
+                    collisionTag,
+                    collisionDistance,
+                    excludedObjects: [camGo, playerGo]
+                });
             }
 
             camGo.mesh.position.copy(targetPos);

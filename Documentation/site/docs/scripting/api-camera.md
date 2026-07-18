@@ -91,6 +91,7 @@ Main options:
 - `maxDist`: maximum clamp distance (default `10.0`)
 - `camOffset`: look target offset `{ x, y }` (horizontal/vertical framing offset)
 - `colTag`: optional tag used to test camera obstruction and pull camera forward when blocked
+- `collisionDistance`: collision clearance/radius in world units (default `0.3`); lower values let the camera approach surfaces more closely
 
 Return:
 
@@ -109,7 +110,8 @@ function update() {
     minDist: 2.0,
     maxDist: 7.5,
     invY: true,
-    colTag: 'WorldCollision'
+    colTag: 'WorldCollision',
+    collisionDistance: 0.2
   });
 }
 ```

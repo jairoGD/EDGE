@@ -361,7 +361,8 @@ test('Mouse Look applies camera collision by tag for a child camera', async () =
             stickEnabled: false,
             minPitch: -1,
             maxPitch: 1,
-            colTag: 'wall'
+            colTag: 'wall',
+            collisionDistance: 0.1
         }
     };
     const runtime = makeRuntime(node, { target: pivot }, { three: FAKE_THREE });
@@ -372,8 +373,7 @@ test('Mouse Look applies camera collision by tag for a child camera', async () =
     const cameraWorld = new FakeVector3();
     cameraMesh.getWorldPosition(cameraWorld);
     assert.equal(node.data.collision, true);
-    assert.ok(cameraWorld.z > -2, `expected camera before wall, got z=${cameraWorld.z}`);
-    assert.ok(cameraWorld.z < -0.1, `expected camera still behind pivot, got z=${cameraWorld.z}`);
+    assert.ok(Math.abs(cameraWorld.z + 1.9) < 1e-8, `expected 0.1 collision clearance, got z=${cameraWorld.z}`);
 });
 
 test('Mouse Look applies rotation to a bone target instead of its owner object', async () => {

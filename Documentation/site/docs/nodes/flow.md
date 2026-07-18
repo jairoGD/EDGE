@@ -12,7 +12,23 @@ Triggers flow when the `COLLISION` event happens.
 
 Parameters:
 
-- No input parameters.
+- `Pivot` (id: `target`, type: `object`) - Object that receives yaw and, when no camera is set, pitch.
+- `Camera` (id: `camera`, type: `object`) - Optional camera that receives pitch and collision correction.
+- `Axis X` (id: `axisX`, type: `object`) - Horizontal input axis or float link.
+- `Axis Y` (id: `axisY`, type: `object`) - Vertical input axis or float link.
+- `Mouse` (id: `mouseEnabled`, type: `toggle`) (default: `true`)
+- `Require Lock` (id: `requireLock`, type: `toggle`) (default: `true`)
+- `Stick` (id: `stickEnabled`, type: `toggle`) (default: `true`)
+- `Mouse Sens` (id: `mouseSensitivity`, type: `float`) (default: `0.002`)
+- `Stick Sens` (id: `stickSensitivity`, type: `float`) (default: `3`)
+- `Deadzone` (id: `deadzone`, type: `float`) (default: `0.05`)
+- `Invert X` (id: `invertX`, type: `toggle`) (default: `false`)
+- `Invert Y` (id: `invertY`, type: `toggle`) (default: `false`)
+- `Min Pitch` (id: `minPitch`, type: `float`) (default: `-1.2`)
+- `Max Pitch` (id: `maxPitch`, type: `float`) (default: `1.2`)
+- `Reset` (id: `reset`, type: `boolean`) (default: `false`)
+- `Col. Tag` (id: `colTag`, type: `string`) - Tag used by camera anti-clipping.
+- `Col. Distance` (id: `collisionDistance`, type: `float`) (default: `0.3`) - Clearance/radius kept between the camera and collision surfaces.
 
 Data outputs:
 
@@ -68,9 +84,11 @@ Data outputs:
 - `Normal` (id: `normal`, type: `vec3`)
 - `Distance` (id: `distance`, type: `float`)
 - `Value` (id: `value`, type: `float`)
-- `X` (id: `x`, type: `float`)
-- `Y` (id: `y`, type: `float`)
-- `Any` (id: `any`, type: `boolean`)
+- `Yaw` (id: `yaw`, type: `float`)
+- `Pitch` (id: `pitch`, type: `float`)
+- `Delta X` (id: `deltaX`, type: `float`)
+- `Delta Y` (id: `deltaY`, type: `float`)
+- `Active` (id: `active`, type: `boolean`)
 
 ### `MOUSE LOOK` (`EDGE-mouse-look`)
 

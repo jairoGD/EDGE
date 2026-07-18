@@ -1,3 +1,5 @@
+import { getCameraCollisionService } from "./CameraCollisionService.js?v=1";
+
 export class InputNodeExecutionService {
     constructor(engine) {
         this.engine = engine;
@@ -114,15 +116,9 @@ export class InputNodeExecutionService {
         return true;
     }
 
-    _matchesTag(gameObject, tag) {
-        const normalizedTag = String(tag || '').trim();
-        if (!normalizedTag || !gameObject || !Array.isArray(gameObject.tags)) return false;
-        return gameObject.tags.some((entry) => String(entry || '').trim() === normalizedTag);
-    }
-
     _applyCameraCollisionByTag(options = {}) {
         const THREERef = options.three || null;
-        if (!THREERef || typeof THREERef.Vector3 !== 'function' || typeof THREERef.Raycaster !== 'function') return false;
+        if (!THREERef || typeof THREERef.Vector3 !== 'function') return false;
         const pivotMesh = options.pivotMesh || null;
         const cameraMesh = options.cameraMesh || null;
         const collisionTag = String(options.collisionTag || '').trim();
@@ -145,70 +141,18 @@ export class InputNodeExecutionService {
         const desiredCameraPos = this._getWorldPosition(cameraMesh, THREERef);
         if (!fromPos || !desiredCameraPos) return false;
 
-        const baseDir = new THREERef.Vector3().subVectors(desiredCameraPos, fromPos);
-        const baseDistance = baseDir.length();
-        if (!(baseDistance > 1e-6)) return false;
-        baseDir.divideScalar(baseDistance);
-
-        const collidableMeshes = [];
-        const allObjects = this.engine && typeof this.engine.getAllGameObjects === 'function'
-            ? this.engine.getAllGameObjects()
-            : (Array.isArray(this.engine && this.engine.gameObjects) ? this.engine.gameObjects : []);
-        for (let i = 0; i < allObjects.length; i++) {
-            const gameObject = allObjects[i];
-            if (!gameObject || gameObject === options.pivotObject || gameObject === options.cameraObject) continue;
-            if (!gameObject.mesh || !this._matchesTag(gameObject, collisionTag)) continue;
-            collidableMeshes.push(gameObject.mesh);
-        }
-        if (collidableMeshes.length === 0) return false;
-
-        const raycaster = new THREERef.Raycaster();
-        const camNear = (cameraMesh && Number.isFinite(cameraMesh.near)) ? Math.max(0.01, cameraMesh.near) : 0.1;
-        const camFovDeg = (cameraMesh && Number.isFinite(cameraMesh.fov)) ? Math.max(1, cameraMesh.fov) : 60;
-        const camAspect = (cameraMesh && Number.isFinite(cameraMesh.aspect) && cameraMesh.aspect > 0) ? cameraMesh.aspect : (16 / 9);
-        const halfFovRad = (camFovDeg * Math.PI / 180) * 0.5;
-        const nearHalfHeight = Math.tan(halfFovRad) * camNear;
-        const nearHalfWidth = nearHalfHeight * camAspect;
-        const nearClipRadius = Math.sqrt((nearHalfWidth * nearHalfWidth) + (nearHalfHeight * nearHalfHeight));
-        const castRadius = Math.max(0.2, nearClipRadius + 0.05);
-        const safetyPadding = Math.max(0.12, castRadius + camNear);
-
-        const worldUp = new THREERef.Vector3(0, 1, 0);
-        const castRight = new THREERef.Vector3().crossVectors(baseDir, worldUp);
-        if (castRight.lengthSq() < 1e-6) castRight.set(1, 0, 0);
-        else castRight.normalize();
-        const castUp = new THREERef.Vector3().crossVectors(castRight, baseDir).normalize();
-        const sampleOffsets = [
-            [0, 0],
-            [1, 0], [-1, 0], [0, 1], [0, -1],
-            [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]
-        ];
-
-        let allowedDistance = baseDistance;
-        const sampleOffset = new THREERef.Vector3();
-        const sampleOrigin = new THREERef.Vector3();
-        for (let sampleIndex = 0; sampleIndex < sampleOffsets.length; sampleIndex++) {
-            const sample = sampleOffsets[sampleIndex];
-            sampleOffset.copy(castRight).multiplyScalar(sample[0] * castRadius)
-                .addScaledVector(castUp, sample[1] * castRadius);
-            sampleOrigin.copy(fromPos).add(sampleOffset);
-
-            raycaster.set(sampleOrigin, baseDir);
-            raycaster.far = baseDistance;
-            const intersects = raycaster.intersectObjects(collidableMeshes, true);
-            if (intersects.length > 0) {
-                const hitDistance = Math.max(0, intersects[0].distance - safetyPadding);
-                if (hitDistance < allowedDistance) allowedDistance = hitDistance;
-            }
-        }
-
-        if (allowedDistance < baseDistance) {
-            const correctedWorldPos = fromPos.clone().addScaledVector(baseDir, allowedDistance);
-            this._setWorldPosition(cameraMesh, correctedWorldPos, THREERef);
-            return true;
-        }
-
-        return false;
+        const correctedWorldPos = desiredCameraPos.clone();
+        const collisionService = getCameraCollisionService(this.engine, THREERef);
+        const collided = collisionService.resolve({
+            originPosition: fromPos,
+            targetPosition: correctedWorldPos,
+            cameraMesh,
+            collisionTag,
+            collisionDistance: options.collisionDistance,
+            excludedObjects: [options.pivotObject, options.cameraObject]
+        });
+        if (collided) this._setWorldPosition(cameraMesh, correctedWorldPos, THREERef);
+        return collided;
     }
 
     _handleKey(node, runtime) {
@@ -261,6 +205,7 @@ export class InputNodeExecutionService {
         const minPitch = this._coerceNumber(runtime.resolveData(node, 'minPitch'), -1.2);
         const maxPitch = this._coerceNumber(runtime.resolveData(node, 'maxPitch'), 1.2);
         const collisionTag = String(runtime.resolveData(node, 'colTag') || '').trim();
+        const collisionDistance = Math.max(0, this._coerceNumber(runtime.resolveData(node, 'collisionDistance'), 0.3));
         const lowerPitch = Math.min(minPitch, maxPitch);
         const upperPitch = Math.max(minPitch, maxPitch);
 
@@ -334,6 +279,7 @@ export class InputNodeExecutionService {
             pivotMesh,
             cameraMesh: collisionCameraMesh,
             collisionTag,
+            collisionDistance,
             state
         });
 

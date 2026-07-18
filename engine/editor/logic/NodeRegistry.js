@@ -1508,7 +1508,8 @@ export class NodeRegistry {
                     { id: 'minPitch', label: 'Min Pitch', type: 'float', inline: true, defaultValue: -1.2, description: 'Minimum vertical angle in radians.' },
                     { id: 'maxPitch', label: 'Max Pitch', type: 'float', inline: true, defaultValue: 1.2, description: 'Maximum vertical angle in radians.' },
                     { id: 'reset', label: 'Reset', type: 'boolean', inline: true, defaultValue: false, description: 'Reinitializes yaw and pitch from the current target/camera rotation.' },
-                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision tag for camera anti-clipping, usually walls or level geometry.' }
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision tag for camera anti-clipping, usually walls or level geometry.' },
+                    { id: 'collisionDistance', label: 'Col. Distance', type: 'float', inline: true, defaultValue: 0.3, description: 'Clearance kept between the camera and collision geometry. Smaller values allow the camera closer to surfaces.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' },
@@ -4569,7 +4570,7 @@ export class NodeRegistry {
             },
             'EDGE-3rd-person-camera': {
                 type: 'EDGE-3rd-person-camera',
-                title: '3RD PERSON CAMERA',
+                title: 'GAME CAMERA',
                 category: 'Character',
                 color: '#16a085',
                 inputs: [
@@ -4587,7 +4588,8 @@ export class NodeRegistry {
                     { id: 'camOffset', label: 'Cam offset adjust', type: 'vec2', inline: true, defaultValue: { x: 0, y: 0 }, axisLabels: { x: 'H', y: 'V' }, description: 'Framing offset relative to camera axes (H = horizontal, V = vertical)' },
                     { id: 'invX', label: 'Invert X', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Horizontal Look Direction' },
                     { id: 'invY', label: 'Invert Y', type: 'toggle', inline: true, defaultValue: false, description: 'Invert Vertical Look Direction' },
-                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision Tag for raycast Anti-Clipping (e.g Use \"static\" to collide against all map terrain)' }
+                    { id: 'colTag', label: 'Col. Tag', type: 'string', inline: true, tagPicker: true, defaultValue: '', description: 'Collision Tag for raycast Anti-Clipping (e.g Use \"static\" to collide against all map terrain)' },
+                    { id: 'collisionDistance', label: 'Col. Distance', type: 'float', inline: true, defaultValue: 0.3, description: 'Clearance kept between the camera and collision geometry. Smaller values allow the camera closer to surfaces.' }
                 ],
                 outputs: [
                     { id: 'execOut', label: '', type: 'exec' }
