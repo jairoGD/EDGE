@@ -1,0 +1,220 @@
+# Python Gameplay API Examples
+
+Python uses the same runtime objects and methods as JavaScript. This page focuses on recently added APIs and common gameplay combinations.
+
+## Find Objects and the Active Camera
+
+```python
+from edge import logic, getActiveCamera
+
+
+def start():
+    player = logic.getObject("Player")
+    enemies = logic.getObjectsByTag("Enemy")
+    camera = getActiveCamera()
+
+    if player:
+        print("Player:", player.name)
+    print("Enemies:", len(enemies))
+    if camera:
+        print("Active camera:", camera.name)
+```
+
+Camera aliases:
+
+- `getActiveCamera()`
+- `logic.getActiveCamera()`
+- `logic.Camera.getActiveCamera()`
+- `logic.Camera.getActive()`
+
+## Look At in 3D
+
+```python
+from edge import logic, getSelf
+
+
+def update():
+    target = logic.getObject("Target")
+    if not target:
+        return
+
+    getSelf().lookAt(target, {
+        "front": "-Z Axis",
+        "rotAxis": "All Axis",
+        "weight": 1.0,
+        "turnSpeed": 180,
+    })
+```
+
+`front` accepts `+X Axis`, `-X Axis`, `+Y Axis`, `-Y Axis`, `+Z Axis`, and `-Z Axis`. `rotAxis` accepts `All Axis`, `X Axis`, `Y Axis`, or `Z Axis`.
+
+The focus may be an object, object name, bone, or world position dictionary:
+
+```python
+getSelf().lookAt({"x": 0, "y": 2, "z": 8}, {
+    "front": "+Z Axis",
+    "turnSpeed": 90,
+})
+```
+
+## Look At in 2D
+
+Use `lookAt2D()` when a character should rotate only on the horizontal plane:
+
+```python
+def face_player():
+    player = logic.getObject("Player")
+    if player:
+        getSelf().lookAt2D(player, {
+            "front": "-Z Axis",
+            "influence": 1.0,
+            "turnSpeed": 240,
+        })
+```
+
+`faceTarget()` is an alias of `lookAt2D()`.
+
+## Play Actions and Interrupt Modes
+
+The fourth `playAction()` parameter controls how the previous action is interrupted:
+
+- `Smooth`: previous action uses its own blend-out.
+- `Responsive`: previous action exits using the incoming blend-in.
+- `Instant`: previous action is cut immediately.
+
+```python
+from edge import getSelf
+
+
+def play_idle():
+    getSelf().playAction(
+        "hero_idle",  # action name
+        1.0,          # speed
+        True,         # loop
+        "Smooth",     # interrupt mode
+        0.15,         # blend in
+        0.15,         # blend out
+        1.0,          # influence
+        "Replace",    # Replace, Overlay, or Additive
+    )
+
+
+def play_hit():
+    getSelf().playAction("hero_hit", 1.0, False, "Instant", 0.03, 0.08, 1.0, "Overlay")
+```
+
+## Global and Object Variables
+
+Variables must first exist in the Game Controller or object Inspector. Setters preserve the configured type and return `False` for unknown variable names.
+
+```python
+from edge import logic, getSelf
+
+
+def add_score():
+    score = logic.getGlobalVariable("Score", 0)
+    logic.setGlobalVariable("Score", score + 10)
+
+
+def damage_self(amount=10):
+    self_object = getSelf()
+    health = self_object.getVariable("Health", 100)
+    self_object.setVariable("Health", max(0, health - amount))
+```
+
+Reference-based variants are also available:
+
+```python
+logic.getObjectVariable("Player", "Health", 100)
+logic.setObjectVariable("Player", "Health", 80)
+logic.hasObjectVariable("Player", "Health")
+logic.getObjectVariableNames("Player")
+```
+
+## Inspect Model Meshes
+
+A mesh reference is an exact mesh name, UUID, or zero-based index returned by the mesh API. Scene-object names and parent group names are not valid mesh references.
+
+```python
+from edge import getSelf
+
+
+def print_meshes():
+    model = getSelf()
+    for mesh in model.getMeshes():
+        print(mesh["index"], mesh["name"], mesh["vertexCount"], mesh["visible"])
+
+
+def hide_hair():
+    getSelf().setMeshVisible("Hair", False)
+
+
+def show_hair():
+    getSelf().setMeshVisible("Hair", True)
+```
+
+Useful methods:
+
+- `getMeshes()` and `getMeshNames()`
+- `getMesh(meshReference)`
+- `getMeshVertices(meshReference, options)`
+- `getMeshIndices(meshReference)`
+- `setMeshVisible(meshReference, visible)`
+
+## Read and Edit Vertices
+
+```python
+def inspect_vertices():
+    vertices = getSelf().getMeshVertices("Body", {
+        "space": "world",
+        "start": 0,
+        "count": 10,
+    })
+    for vertex in vertices:
+        print(vertex.x, vertex.y, vertex.z)
+
+
+def move_first_vertex():
+    getSelf().setMeshVertex("Body", 0, {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+    })
+```
+
+Vertex edits clone the selected mesh geometry first, preventing changes from affecting other objects that share the same `.model`.
+
+## Bones
+
+```python
+def rotate_head():
+    head = getSelf().getBone("Head")
+    if head:
+        head.setLocalRotation(0.15, 0, 0)
+        print(head.getWorldPosition())
+```
+
+Bone rotations use radians. Bone references expose local/world transforms, hierarchy, length/head/root helpers, and object attachment methods.
+
+## Movement and Physics
+
+```python
+from edge import Input, getSelf
+
+
+def update_movement():
+    horizontal = Input.axis("Horizontal")
+    vertical = Input.axis("Vertical")
+    getSelf().move(horizontal * 4.0, 0, -vertical * 4.0, True)
+
+
+def jump():
+    getSelf().jump(6.5, 1)
+```
+
+## See Also
+
+- [Python Context, Lifecycle and Functions](/python/context-lifecycle)
+- [Python GUI and Widgets](/python/gui)
+- [GameObject API Reference](/scripting/api-gameobject)
+- [Animation API Reference](/scripting/api-animation)

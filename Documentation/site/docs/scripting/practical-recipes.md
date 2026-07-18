@@ -54,7 +54,7 @@ function update() {
   const player = logic.getObject(TARGET_NAME);
   if (!player || !logic.isValid(player)) return;
 
-  gameObject.lookAt({ atObject: player, turnSpeed: 360, front: '-Z Axis' });
+  gameObject.lookAt(player, { turnSpeed: 360, front: '-Z Axis' });
 
   const distance = logic.getDistance(gameObject, player, false);
   if (distance > ATTACK_DISTANCE) {
@@ -84,8 +84,8 @@ function update() {
   State.hp = Math.max(0, State.hp - (5 * Time.deltaTime));
 
   const percent = State.maxHp > 0 ? (State.hp / State.maxHp) : 0;
-  logic.setProgressBarWidgetPercent('hud_health_bar', percent);
-  logic.setWidgetText('hud_health_text', `${Math.ceil(State.hp)} / ${State.maxHp}`);
+  gui.setProgressBarWidgetPercent('hud_health_bar', percent);
+  gui.setWidgetText('hud_health_text', `${Math.ceil(State.hp)} / ${State.maxHp}`);
 }
 ```
 
@@ -104,12 +104,12 @@ function update() {
 
   State.isPaused = !State.isPaused;
   logic.System.setTimeScale(State.isPaused ? 0 : 1);
-  logic.setCursorVisible(State.isPaused);
+  gui.setCursorVisible(State.isPaused);
 
   if (State.isPaused) {
-    logic.addInterface('PauseMenu');
+    gui.addInterface('PauseMenu');
   } else {
-    logic.removeInterface('PauseMenu');
+    gui.removeInterface('PauseMenu');
   }
 }
 ```
@@ -192,13 +192,32 @@ Attach this script directly to a GUI `button` widget in the widget `Logic` tab.
 // ButtonWidget.js
 function onGUIClick(guiEvent) {
   if (!guiEvent || !guiEvent.widget) return;
-  logic.setWidgetText(guiEvent.widget, 'Clicked!');
+  gui.setWidgetText(guiEvent.widget, 'Clicked!');
 }
 ```
 
 Use this for simple widget-local click behavior.
 
-## Recipe 8: Message Receiver (`onMessage`)
+## Recipe 8: Isolated Inspector Function
+
+Attach this script to an enemy, select `updateAim` in the function picker, then select `Update`. The other functions remain available for different attachments without running automatically.
+
+```js
+function initializeHealth() {
+  getSelf().setVariable('Health', 100);
+}
+
+function updateAim() {
+  const player = logic.getObject('Player');
+  if (player) getSelf().lookAt2D(player, { front: '-Z Axis', turnSpeed: 180 });
+}
+
+function hideHair() {
+  getSelf().setMeshVisible('Hair', false);
+}
+```
+
+## Recipe 9: Message Receiver (`onMessage`)
 
 Attach this script to any runtime object that should react to messages.
 
@@ -222,3 +241,5 @@ function onMessage(payload) {
 - [Input, Time and Script Context](/scripting/api-input-time-context)
 - [GUI API Reference](/scripting/api-gui)
 - [System API Reference](/scripting/api-system)
+- [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [Python Examples](/python/gameplay-api)

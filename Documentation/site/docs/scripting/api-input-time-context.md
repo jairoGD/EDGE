@@ -186,4 +186,5 @@ Common event hooks:
 
 - [System API Reference](/scripting/api-system)
 - [Character API Reference](/scripting/api-character)
-- [Logic API Basics](/scripting/logic-api)
+- [JavaScript Scripting Overview](/scripting/logic-api)
+- [Python Context, Lifecycle and Functions](/python/context-lifecycle)

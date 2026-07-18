@@ -4,6 +4,8 @@ This page shows which script hooks are actually called at runtime and when to us
 
 ## Main Script Hooks
 
+These hooks apply when the attachment's function picker is set to **Entire script**.
+
 ### `start()`
 
 Runs once when the script starts in play mode.
@@ -67,6 +69,30 @@ Useful payload fields:
 
 `other` is the other runtime object involved in the event.
 
+## Isolated Function Execution
+
+The Inspector can execute one top-level function instead of the complete script:
+
+- Object attachment: `Start` or `Update`.
+- Widget attachment: `Start`, `Update`, or `On Click`.
+
+The selected function is called without arguments. It still receives `logic`, `gui`, `gameObject`, `owner`, `getSelf()`, `getActiveCamera()`, `Input`, `Time`, and `State` through script scope.
+
+```js
+function initializeWeapon() {
+  const self = getSelf();
+  self.setVariable('Ammo', 30);
+}
+
+function updateEnemyAim() {
+  const enemy = getSelf();
+  const player = logic.getObject('Player');
+  if (player) enemy.lookAt(player, { front: '-Z Axis', turnSpeed: 240 });
+}
+```
+
+Select `initializeWeapon + Start` or `updateEnemyAim + Update` in the attachment. Leave the function picker on **Entire script** to restore normal lifecycle dispatch.
+
 ## Practical Pattern
 
 1. Initialize in `start()`.
@@ -95,7 +121,8 @@ function onGUIClick(guiEvent) {
 
 ## See Also
 
-- [Scripting: Logic API Basics](/scripting/logic-api)
+- [JavaScript Scripting Overview](/scripting/logic-api)
+- [Script Attachments and Isolated Functions](/scripting/script-attachments)
 - [GUI API Reference](/scripting/api-gui)
 - [Flow and State Nodes](/nodes/flow)
 

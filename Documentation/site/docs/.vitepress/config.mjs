@@ -55,22 +55,30 @@ export default defineConfig({
         ]
       },
       {
-        text: 'Scripting',
+        text: 'JavaScript',
         items: [
-          { text: 'Logic API Basics', link: '/scripting/logic-api' },
-          { text: 'Python Gameplay Scripts', link: '/scripting/python-scripts' },
+          { text: 'JavaScript Overview', link: '/scripting/logic-api' },
+          { text: 'Script Attachments and Functions', link: '/scripting/script-attachments' },
           { text: 'GameObject API Reference', link: '/scripting/api-gameobject' },
           { text: 'Animation API Reference', link: '/scripting/api-animation' },
           { text: 'Audio API Reference', link: '/scripting/api-audio' },
           { text: 'Camera API Reference', link: '/scripting/api-camera' },
           { text: 'Character API Reference', link: '/scripting/api-character' },
-          { text: 'Sprite / 2D Animation API', link: '/scripting/api-sprite' },
           { text: 'System API Reference', link: '/scripting/api-system' },
           { text: 'Input, Time and Script Context', link: '/scripting/api-input-time-context' },
           { text: 'GUI API Reference', link: '/scripting/api-gui' },
           { text: 'Dynamic GUI Widgets', link: '/scripting/api-gui-dynamic-widgets' },
           { text: 'Practical Recipes', link: '/scripting/practical-recipes' },
           { text: 'Lifecycle and Events', link: '/scripting/events-lifecycle' }
+        ]
+      },
+      {
+        text: 'Python',
+        items: [
+          { text: 'Overview and Setup', link: '/python/index' },
+          { text: 'Context, Lifecycle and Functions', link: '/python/context-lifecycle' },
+          { text: 'Gameplay API Examples', link: '/python/gameplay-api' },
+          { text: 'GUI and Widgets', link: '/python/gui' }
         ]
       },
       {

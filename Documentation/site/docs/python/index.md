@@ -1,0 +1,71 @@
+# Python Overview and Setup
+
+EDGE accepts `.py` assets for gameplay code. Python is compiled to JavaScript with Transcrypt before play and before export; the browser/Electron runtime executes only the generated JavaScript bundle.
+
+The final game does not embed CPython, Pyodide, or a Python interpreter.
+
+## Requirements
+
+The editor compiler supports Python 3.8 through 3.12 with Transcrypt:
+
+```bash
+python -m pip install -r requirements-editor.txt
+```
+
+If `uv` is installed, EDGE can use a managed Python 3.12 environment automatically. Set `EDGE_TRANSCRYPT_PYTHON` when the editor should use a specific compatible Python executable.
+
+## Creating and Attaching a Script
+
+1. Create a **Python Script** in the Scripts asset category.
+2. Edit and save the `.py` file in the Script Editor.
+3. Confirm that the file Inspector reports a successful compilation.
+4. Attach the script in an object's or widget's Logic tab.
+5. Choose **Entire script** or select one top-level function.
+6. For an isolated function, choose `Start`, `Update`, or widget-only `On Click`.
+
+Saving recompiles the asset automatically. **Recompile Python** forces a fresh compilation when needed.
+
+## Generated Files and Builds
+
+Compiled assets are stored in the project's hidden `.edge/python/` directory and indexed by `.edge/python-assets.json`.
+
+Web and Windows builds:
+
+- compile every Python asset;
+- omit the original `.py` sources; and
+- package the generated JavaScript output.
+
+## Autocomplete and Type Stubs
+
+EDGE creates editor support files in the project:
+
+- `types/edge.pyi`: Python API types and accepted string literals;
+- `types/builtins.pyi`: injected global utility functions;
+- `types/edge.d.ts`: JavaScript API types;
+- `.vscode/settings.json` and `pyrightconfig.json`: Pylance configuration.
+
+Imports such as `from edge import logic, object` exist for autocomplete only. EDGE removes them before Transcrypt runs, then injects those names into the runtime script scope.
+
+```python
+from edge import logic, Input, object
+
+
+def update():
+    if Input.pressed("Jump"):
+        object.jump(6.5, 1)
+```
+
+## Python Runtime Rules
+
+- API method names stay in `camelCase`, exactly like JavaScript.
+- Use `True`, `False`, `None`, and Python dictionaries for API options.
+- Keep gameplay code browser-compatible.
+- Native CPython modules and packages are not available in the game runtime.
+- The API is the same engine API used by JavaScript; only the language syntax changes.
+
+## Next Steps
+
+- [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
+- [Gameplay API Examples](/python/gameplay-api)
+- [GUI and Widgets](/python/gui)
+- [JavaScript API Reference](/scripting/logic-api)

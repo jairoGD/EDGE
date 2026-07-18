@@ -1,0 +1,136 @@
+# Python Context, Lifecycle and Functions
+
+Every Python gameplay script receives the EDGE runtime context automatically.
+
+## Typed Imports
+
+Use `from edge import ...` for autocomplete and hover documentation:
+
+```python
+from edge import (
+    logic,
+    gui,
+    Input,
+    Time,
+    State,
+    object,
+    getSelf,
+    getActiveCamera,
+)
+```
+
+The compiler removes this import before Transcrypt runs. These names are supplied by the engine at runtime.
+
+## Getting Self / Script Owner
+
+`object` is the traditional Python owner reference. `getSelf()` is the clearest option in reusable functions:
+
+```python
+from edge import object, getSelf
+
+
+def start():
+    print(object.name)
+    print(getSelf().name)
+```
+
+Both references point to the object that owns the current attachment. `logic.getSelf()` and the injected `owner`/`self` aliases are also available, but `object` or `getSelf()` are recommended.
+
+For widget attachments, the owner is an internal widget script host. Manipulate the visible widget through `gui` and its `logicName` or id.
+
+## Entire Script Lifecycle
+
+Leave the attachment function picker on **Entire script** to use lifecycle hooks:
+
+```python
+from edge import Input, State, object
+
+
+def start():
+    State["speed"] = 4.0
+
+
+def update():
+    horizontal = Input.axis("Horizontal")
+    vertical = Input.axis("Vertical")
+    object.move(horizontal * State["speed"], 0, -vertical * State["speed"], True)
+
+
+def fixedUpdate():
+    # Physics-step work belongs here.
+    pass
+```
+
+Entire scripts may also define `onMessage`, `onGUIClick`, collision hooks, and trigger hooks.
+
+## Running One Isolated Function
+
+The attachment can execute one top-level `def` instead of the complete script:
+
+```python
+from edge import logic, getSelf
+
+
+def initialize_enemy():
+    enemy = getSelf()
+    enemy.setVariable("Health", 100)
+    enemy.playAction("enemy_idle", 1.0, True, "Instant")
+
+
+def update_enemy_aim():
+    enemy = getSelf()
+    player = logic.getObject("Player")
+    if player:
+        enemy.lookAt2D(player, {
+            "front": "-Z Axis",
+            "turnSpeed": 240,
+        })
+```
+
+In the Inspector:
+
+- select `initialize_enemy` + `Start`; or
+- select `update_enemy_aim` + `Update`.
+
+Widget attachments additionally support `On Click`.
+
+The selected function receives no positional arguments. Use `object`, `getSelf()`, `logic`, `gui`, `Input`, `Time`, and `State` directly.
+
+Selecting a function disables full lifecycle/event dispatch for that attachment. Clear the function picker to return to **Entire script**.
+
+## Persistent State
+
+`State` belongs to the script attachment and survives between frames:
+
+```python
+from edge import State, Time
+
+
+def update_timer():
+    elapsed = State.get("elapsed", 0.0)
+    State["elapsed"] = elapsed + Time.deltaTime
+```
+
+## Utility Functions
+
+These helpers are injected globally and may also be imported for autocomplete:
+
+- `sendMessage`, `receiveMessage`
+- `DoOnce`, `doOnce`, `resetDoOnce`
+- `wait`, `resetWait`
+- `setLogicState`, `getLogicState`
+- `setGlobalLogicState`, `getGlobalLogicState`
+- `getSelf`, `getActiveCamera`
+
+```python
+def update():
+    if doOnce("ready"):
+        sendMessage("player-ready")
+```
+
+## See Also
+
+- [Python Overview and Setup](/python/index)
+- [Python Gameplay API Examples](/python/gameplay-api)
+- [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [Lifecycle and Events](/scripting/events-lifecycle)

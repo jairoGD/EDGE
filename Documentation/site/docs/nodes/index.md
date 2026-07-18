@@ -21,4 +21,5 @@ This section is generated from the editor real node catalog (`NodeRegistry`) and
 ## See Also
 
 - [Editor: Logic Editor Concepts](/editor/logic-editor)
-- [Scripting: Logic API Basics](/scripting/logic-api)
+- [JavaScript Scripting Overview](/scripting/logic-api)
+- [Python Overview and Setup](/python/index)

@@ -448,15 +448,6 @@ if (head) {
 }
 ```
 
-```py
-def start():
-    player = logic.getObject("Player")
-    head = player.getBone("Head")
-    if head:
-        head.setLocalRotation(0.2, 0, 0)
-        print(head.getWorldPosition())
-```
-
 ### Armature lookup on `object`
 
 - `object.getBone(name)`: finds by exact name, UUID, then case-insensitive name.
@@ -590,5 +581,6 @@ Notes for `spawnPrefab` options:
 ## See Also
 
 - [Practical Recipes](/scripting/practical-recipes)
-- [Logic API Basics](/scripting/logic-api)
+- [JavaScript Scripting Overview](/scripting/logic-api)
 - [Lifecycle and Events](/scripting/events-lifecycle)
+- [Python Gameplay API Examples](/python/gameplay-api)

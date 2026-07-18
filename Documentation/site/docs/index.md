@@ -24,7 +24,7 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Physics System](/engine/physics)
 - [Prefabs System](/engine/prefabs)
 
-## Logic and API Docs
+## Logic and Nodes
 
 - [Nodes Overview](/nodes/index)
 - [Flow and State Nodes](/nodes/flow)
@@ -33,9 +33,22 @@ This site is modular and page-based, so each topic can evolve independently with
 - [Physics and Collision Nodes](/nodes/physics)
 - [Sensing and Conditions Nodes](/nodes/sensing-conditions)
 - [Audio, VFX, and Spawn Nodes](/nodes/audio-vfx)
-- [Logic API Basics](/scripting/logic-api)
+
+## JavaScript
+
+- [JavaScript Scripting Overview](/scripting/logic-api)
+- [Script Attachments and Isolated Functions](/scripting/script-attachments)
+- [GameObject API Reference](/scripting/api-gameobject)
+- [GUI API Reference](/scripting/api-gui)
 - [Practical Recipes](/scripting/practical-recipes)
 - [Lifecycle and Events](/scripting/events-lifecycle)
+
+## Python
+
+- [Overview and Setup](/python/index)
+- [Context, Lifecycle and Isolated Functions](/python/context-lifecycle)
+- [Gameplay API Examples](/python/gameplay-api)
+- [GUI and Widgets](/python/gui)
 
 ## Assets and Runtime Behavior
 

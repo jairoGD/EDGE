@@ -10,14 +10,6 @@ function update() {
 }
 ```
 
-```py
-from edge import gui
-
-def update():
-    if gui.widgetClicked('btn_pause'):
-        gui.addInterface('PauseMenu')
-```
-
 ## Widget Events
 
 The event methods are polling helpers, intended for `update()`. They are true only in the script frame where the event occurred, matching `Input.pressed()` behavior. Use a stable `logicName` for widgets controlled by code.
@@ -26,14 +18,10 @@ The event methods are polling helpers, intended for `update()`. They are true on
 
 Returns `true` when the widget emits `state`. The default is `click`, so this remains the usual button/switch/slider activation check.
 
-```py
-# All three checks use the same function.
-if gui.widgetClicked('btn_confirm'):
-    print('clicked')
-if gui.widgetClicked('btn_confirm', 'hold'):
-    print('holding')
-if gui.widgetClicked('btn_confirm', 'released'):
-    print('released')
+```js
+if (gui.widgetClicked('btn_confirm')) console.log('clicked');
+if (gui.widgetClicked('btn_confirm', 'hold')) console.log('holding');
+if (gui.widgetClicked('btn_confirm', 'released')) console.log('released');
 ```
 
 ### `gui.widgetReleased(ref)`
@@ -68,7 +56,7 @@ if (gui.widgetEvent('btn_confirm', 'submit')) {
 
 Returns the latest event in the current script frame, including `state`, `logicName`, `action`, and `widget`; returns `null` when there is no event.
 
-For immediate callback handling, JavaScript and Python scripts can also implement `onGUIClick(guiEvent)`. Polling with `gui.widgetClicked()` is preferable when the decision belongs in `update()`.
+For immediate callback handling, an entire JavaScript script can implement `onGUIClick(guiEvent)`. A widget attachment can also select one isolated function with execution mode `On Click`. Polling with `gui.widgetClicked()` is preferable when the decision belongs in `update()`.
 
 ## Core Widget Methods
 
@@ -102,3 +90,5 @@ For immediate callback handling, JavaScript and Python scripts can also implemen
 - `gui.sendWidgetMessage(widget, messageName, content?, options?)` sends a message only to scripts attached to a widget.
 
 `logic` still contains the underlying methods, but new scripts should use `gui` so UI code remains grouped and easy to discover.
+
+For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui).
