@@ -1,5 +1,6 @@
 const GUI_LOGIC_METHODS = Object.freeze([
     'getWidget', 'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
+    'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames',
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',
     'getTabsPageRect', 'getDropdownOptionRect', 'guiScreenToLocalPoint', 'guiLocalToScreenPoint',
     'scrollWidgetToChild', 'scrollWidgetBy', 'getWidgetScroll', 'setWidgetScroll', 'getVisibleChildRange',

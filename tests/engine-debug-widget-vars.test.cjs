@@ -72,6 +72,50 @@ test('Engine debug stats include GUI widget variables marked for debug', async (
     ]);
 });
 
+test('widget script owner exposes the widget Inspector variable API', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const widget = {
+        id: 'button_1',
+        name: 'Button 1',
+        logicName: 'button_one',
+        vars: [{ name: 'newVar', type: 'Float', value: 69 }]
+    };
+    engine.logic = {
+        getWidgetVariable(target, variableName, fallback) {
+            const variable = target.vars.find((entry) => entry.name === variableName);
+            return variable ? variable.value : fallback;
+        },
+        setWidgetVariable(target, variableName, value) {
+            const variable = target.vars.find((entry) => entry.name === variableName);
+            if (!variable) return false;
+            variable.value = Number(value);
+            return true;
+        },
+        hasWidgetVariable(target, variableName) {
+            return target.vars.some((entry) => entry.name === variableName);
+        },
+        getWidgetVariableNames(target) {
+            return target.vars.map((entry) => entry.name);
+        }
+    };
+
+    const host = engine._createWidgetLogicHost('hud', widget);
+    assert.equal(host.vars, widget.vars);
+    assert.equal(host.getVariable('newVar'), 69);
+    assert.equal(host.getVariable('missing', 'fallback'), 'fallback');
+    assert.equal(host.hasVariable('newVar'), true);
+    assert.deepEqual(host.getVariableNames(), ['newVar']);
+    assert.equal(host.setVariable('newVar', 42), true);
+    assert.equal(widget.vars[0].value, 42);
+
+    const replacementVariables = [{ name: 'action', type: 'String', value: 'jump' }];
+    widget.vars = replacementVariables;
+    engine._refreshWidgetLogicHost(host, 'hud', widget);
+    assert.equal(host.vars, replacementVariables);
+    assert.equal(host.getVariable('action'), 'jump');
+});
+
 test('Engine exposes the official logic API to Python and JavaScript scripts', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const player = {

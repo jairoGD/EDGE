@@ -22,7 +22,7 @@ import { SpotLight } from './SpotLight.js?v=108';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=11';
+import { LogicAPI } from './api/LogicAPI.js?v=12';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -16016,11 +16016,32 @@ export class Engine {
         return `${safeInterfaceId}::${safeWidgetId}::${safePath}`;
     }
 
+    _bindWidgetLogicHostVariableAPI(host, widget) {
+        if (!host || !widget) return host || null;
+        if (!Array.isArray(widget.vars)) widget.vars = [];
+        host._widget = widget;
+        host.vars = widget.vars;
+        host.getVariable = (variableName, fallback = null) => {
+            if (!this.logic || typeof this.logic.getWidgetVariable !== 'function') return fallback;
+            return this.logic.getWidgetVariable(host._widget, variableName, fallback);
+        };
+        host.setVariable = (variableName, value) => (
+            this.logic?.setWidgetVariable(host._widget, variableName, value) ?? false
+        );
+        host.hasVariable = (variableName) => (
+            this.logic?.hasWidgetVariable(host._widget, variableName) ?? false
+        );
+        host.getVariableNames = () => (
+            this.logic?.getWidgetVariableNames(host._widget) ?? []
+        );
+        return host;
+    }
+
     _createWidgetLogicHost(interfaceId, widget) {
         const safeInterfaceId = String(interfaceId || '').trim();
         const safeWidgetId = String(widget && widget.id || '').trim();
         const safeWidgetName = String(widget && widget.name || safeWidgetId || 'Widget').trim();
-        return {
+        const host = {
             name: `[GUI Widget] ${safeWidgetName}`,
             uuid: `__gui_widget_logic_host__:${safeInterfaceId}:${safeWidgetId}`,
             type: 'GUIWidgetLogicHost',
@@ -16041,6 +16062,7 @@ export class Engine {
             _widgetId: safeWidgetId,
             _widgetLogicName: String(widget && widget.logicName || '').trim()
         };
+        return this._bindWidgetLogicHostVariableAPI(host, widget);
     }
 
     _refreshWidgetLogicHost(host, interfaceId, widget) {
@@ -16067,7 +16089,7 @@ export class Engine {
         host._widgetInterfaceId = safeInterfaceId;
         host._widgetId = safeWidgetId;
         host._widgetLogicName = String(widget && widget.logicName || '').trim();
-        return host;
+        return this._bindWidgetLogicHostVariableAPI(host, widget);
     }
 
     _collectWidgetLogicRuntimeDescriptors() {

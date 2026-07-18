@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=5';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=1';
+import { GuiAPI } from './GuiAPI.js?v=2';
 
 export class LogicAPI {
     constructor(engine) {
@@ -346,6 +346,67 @@ export class LogicAPI {
 
     getWidget(ref) {
         return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+    }
+
+    _findWidgetVariable(ref, variableName = '') {
+        const manager = this.engine?.guiManager;
+        const directWidget = ref && typeof ref === 'object' && ref._widget
+            ? ref._widget
+            : null;
+        const target = !directWidget && manager && typeof manager.resolveWidgetHierarchyTarget === 'function'
+            ? manager.resolveWidgetHierarchyTarget(ref)
+            : null;
+        const widget = directWidget || target?.widget || null;
+        const name = String(variableName == null ? '' : variableName).trim();
+        const variables = Array.isArray(widget?.vars) ? widget.vars : [];
+        const variable = name
+            ? variables.find((entry) => entry && String(entry.name || '').trim() === name) || null
+            : null;
+        return { widget, variable, variables };
+    }
+
+    getWidgetVariable(ref, variableName, fallback = null) {
+        const { widget, variable } = this._findWidgetVariable(ref, variableName);
+        if (!widget || !variable) return fallback;
+        const runner = this.engine?.logicRunner;
+        if (runner && typeof runner._registerVariableValueOwner === 'function') {
+            runner._registerVariableValueOwner(variable.value, {
+                scope: 'object',
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target: widget
+            });
+        }
+        return variable.value;
+    }
+
+    setWidgetVariable(ref, variableName, value) {
+        const { widget, variable } = this._findWidgetVariable(ref, variableName);
+        if (!widget || !variable) return false;
+        const runner = this.engine?.logicRunner;
+        if (runner && typeof runner._applyLogicVariableOperation === 'function') {
+            return !!runner._applyLogicVariableOperation(variable, value, 'Assign', {
+                scope: 'object',
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target: widget,
+                objectName: String(widget.logicName || widget.name || widget.id || 'GUI Widget')
+            });
+        }
+        variable.value = runner && typeof runner._coerceLogicVariableValue === 'function'
+            ? runner._coerceLogicVariableValue(variable.type, value)
+            : value;
+        return true;
+    }
+
+    hasWidgetVariable(ref, variableName) {
+        return !!this._findWidgetVariable(ref, variableName).variable;
+    }
+
+    getWidgetVariableNames(ref) {
+        return this._findWidgetVariable(ref).variables
+            .map((entry) => String(entry && entry.name || '').trim())
+            .filter(Boolean);
     }
 
     getWidgetParent(ref) {

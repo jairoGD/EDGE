@@ -101,6 +101,40 @@ gui.setSwitchWidgetValue("music_toggle", True)
 gui.setSliderWidgetPercent("volume_slider", 0.5)
 ```
 
+## Widget Inspector Variables
+
+When the script is attached to the widget itself, `object` and `getSelf()` read that widget's Inspector variables:
+
+```python
+from edge import object
+
+
+def setAction():
+    value = object.getVariable("newVar", 0)
+    print(value)
+
+    object.setVariable("newVar", value + 1)
+```
+
+The following owner methods are available:
+
+- `object.getVariable(name, fallback)`
+- `object.setVariable(name, value)`
+- `object.hasVariable(name)`
+- `object.getVariableNames()`
+
+To access variables from a different widget, use its id, `logicName`, name, or widget reference:
+
+```python
+value = gui.getWidgetVariable("Button 1", "newVar", 0)
+gui.setWidgetVariable("Button 1", "newVar", value + 1)
+
+if gui.hasWidgetVariable("Button 1", "newVar"):
+    print(gui.getWidgetVariableNames("Button 1"))
+```
+
+`setVariable()` and `setWidgetVariable()` return `False` when the variable was not previously created in the widget Inspector.
+
 ## Interfaces and Cursor
 
 ```python

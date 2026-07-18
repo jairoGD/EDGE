@@ -61,6 +61,7 @@ For immediate callback handling, an entire JavaScript script can implement `onGU
 ## Core Widget Methods
 
 - `gui.getWidget(ref)`, `gui.getWidgetParent(ref)`, `gui.getWidgetChildList(ref)` and the child/index helpers inspect the hierarchy.
+- `gui.getWidgetVariable(ref, name, fallback)`, `setWidgetVariable(...)`, `hasWidgetVariable(...)`, and `getWidgetVariableNames(...)` access variables configured in the widget Inspector.
 - `gui.setWidgetText(ref, text)` / `gui.getWidgetText(ref)` manage text.
 - `gui.setWidgetValue(ref, valueType, value)` / `gui.getWidgetValue(ref, valueType)` manage generic values such as `position x`, `width`, `opacity`, `value`, `checked`, `active tab`, and `active option`.
 - `gui.setWidgetStyleState(ref, state)` provides visual-state suggestions: `normal`, `over`, `click`, `idle`, `on`, and `off`.
@@ -90,5 +91,25 @@ For immediate callback handling, an entire JavaScript script can implement `onGU
 - `gui.sendWidgetMessage(widget, messageName, content?, options?)` sends a message only to scripts attached to a widget.
 
 `logic` still contains the underlying methods, but new scripts should use `gui` so UI code remains grouped and easy to discover.
+
+## Widget Inspector Variables
+
+Inside a script attached to the widget itself, the script owner exposes the same variable helpers as a GameObject:
+
+```js
+function showPrice() {
+  const price = getSelf().getVariable('Price', 0);
+  getSelf().setVariable('Price', price + 1);
+}
+```
+
+From another object or widget, use the explicit GUI API:
+
+```js
+const price = gui.getWidgetVariable('shop_button', 'Price', 0);
+gui.setWidgetVariable('shop_button', 'Price', price + 1);
+```
+
+Setters only update variables already defined in the widget Inspector and preserve the configured variable type.
 
 For Python syntax and widget examples, see [Python: GUI and Widgets](/python/gui).

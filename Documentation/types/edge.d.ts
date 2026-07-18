@@ -465,6 +465,14 @@ interface LogicAPI {
 
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
+  /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
+  getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
+  /** Updates an existing widget Inspector variable while preserving its configured type. */
+  setWidgetVariable(ref: EdgeWidgetRef, variableName: string, value: any): boolean;
+  /** Returns true when the widget defines the Inspector variable. */
+  hasWidgetVariable(ref: EdgeWidgetRef, variableName: string): boolean;
+  /** Returns all Inspector variable names defined by the widget. */
+  getWidgetVariableNames(ref: EdgeWidgetRef): string[];
   getWidgetParent(ref: EdgeWidgetRef): EdgeWidget | null;
   getWidgetChildCount(ref: EdgeWidgetRef): number;
   getWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
@@ -602,7 +610,8 @@ interface LogicAPI {
  * object APIs from `logic`.
  */
 type GuiAPI = Pick<LogicAPI,
-  | 'getWidget' | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
+  | 'getWidget' | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
+  | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'

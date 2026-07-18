@@ -6,6 +6,24 @@ const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
+async function loadLogicAPIForWidgetVariableTest() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/LogicAPI.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+class FakeVector3 {}
+class FakeQuaternion {}
+const THREE = { Vector3: FakeVector3, Quaternion: FakeQuaternion };
+class ObjectAPI { constructor() {} }
+class AudioAPI { constructor() {} }
+class CameraAPI { constructor() {} }
+class SystemAPI { constructor() {} }
+class CharacterAPI { constructor() {} }
+class AnimationAPI { constructor() {} }
+class GuiAPI { constructor() {} }
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
 test('Scene objects expose variable access through the bound object API', async () => {
     const { SceneObject } = await loadEsmModuleFromRepo('engine/core/SceneObject.js');
     const player = new SceneObject();
@@ -59,13 +77,53 @@ test('Logic API preserves configured variable types through LogicRunner', async 
     assert.match(objectApiSource, /if \(!target \|\| !variable\) return false/);
 });
 
+test('Logic API reads and updates variables from any widget reference', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const widget = {
+        id: 'button_1',
+        name: 'Button 1',
+        logicName: 'button_one',
+        vars: [
+            { name: 'newVar', type: 'Float', value: 69 },
+            { name: 'count', type: 'Int', value: 2 }
+        ]
+    };
+    const engine = {
+        input: {},
+        guiManager: {
+            resolveWidgetHierarchyTarget(ref) {
+                return ref === widget || ref === 'button_one' ? { widget } : null;
+            }
+        },
+        logicRunner: {
+            _applyLogicVariableOperation(variable, value) {
+                variable.value = variable.type === 'Int' ? Math.trunc(Number(value) || 0) : Number(value);
+                return true;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    assert.equal(logic.getWidgetVariable('button_one', 'newVar'), 69);
+    assert.equal(logic.getWidgetVariable('button_one', 'missing', 'fallback'), 'fallback');
+    assert.equal(logic.hasWidgetVariable(widget, 'count'), true);
+    assert.deepEqual(logic.getWidgetVariableNames('button_one'), ['newVar', 'count']);
+    assert.equal(logic.setWidgetVariable('button_one', 'count', 8.9), true);
+    assert.equal(widget.vars[1].value, 8);
+    assert.equal(logic.setWidgetVariable('button_one', 'missing', 1), false);
+});
+
 test('JavaScript and Python stubs expose variable APIs', async () => {
     const [javascriptStub, pythonStub] = await Promise.all([
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8')
     ]);
 
-    ['getGlobalVariable', 'setGlobalVariable', 'getObjectVariable', 'setObjectVariable'].forEach((methodName) => {
+    [
+        'getGlobalVariable', 'setGlobalVariable', 'getObjectVariable', 'setObjectVariable',
+        'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames'
+    ].forEach((methodName) => {
         assert.match(javascriptStub, new RegExp(`${methodName}\\(`));
         assert.match(pythonStub, new RegExp(`def ${methodName}\\(`));
     });

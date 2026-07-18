@@ -12,6 +12,10 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
     const logic = {
         widgetClicked(ref, state) { calls.push(['widgetClicked', ref, state]); return ref === 'btn_pause' && state === 'hold'; },
         setWidgetText(ref, text) { calls.push(['setWidgetText', ref, text]); return true; },
+        getWidgetVariable(ref, variableName, fallback) {
+            calls.push(['getWidgetVariable', ref, variableName, fallback]);
+            return 69;
+        },
         System: {
             sendWidgetMessage(widget, messageName, content, options) {
                 calls.push(['sendWidgetMessage', widget, messageName, content, options]);
@@ -23,10 +27,12 @@ test('GuiAPI delegates widget operations and widget-local messages', async () =>
 
     assert.equal(gui.widgetClicked('btn_pause', 'hold'), true);
     assert.equal(gui.setWidgetText('status', 'Paused'), true);
+    assert.equal(gui.getWidgetVariable('btn_pause', 'newVar', 0), 69);
     assert.deepEqual(gui.sendWidgetMessage('btn_pause', 'PauseChanged', { open: true }), { success: true, count: 1, payloads: [] });
     assert.deepEqual(calls, [
         ['widgetClicked', 'btn_pause', 'hold'],
         ['setWidgetText', 'status', 'Paused'],
+        ['getWidgetVariable', 'btn_pause', 'newVar', 0],
         ['sendWidgetMessage', 'btn_pause', 'PauseChanged', { open: true }, {}]
     ]);
 });
@@ -38,7 +44,7 @@ test('GUI event polling is exposed to JavaScript and Python scripts', async () =
         fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8'),
-        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/scripting/api-gui.md'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'Documentation/site/docs/python/gui.md'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/project/ProjectAssetCreationController.js'), 'utf8'),
         fs.readFile(path.join(REPO_ROOT, 'engine/editor/inspector/LogicScriptAttachmentController.js'), 'utf8')
     ]);
