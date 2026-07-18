@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=9';
+import { ObjectAPI } from './ObjectAPI.js?v=10';
 import { AudioAPI } from './AudioAPI.js?v=1';
 import { CameraAPI } from './CameraAPI.js?v=4';
 import { SystemAPI } from './SystemAPI.js?v=1';
@@ -104,6 +104,85 @@ export class LogicAPI {
 
     getObjectsByTag(tag) {
         return this._objects.getObjectsByTag(tag);
+    }
+
+    _getGlobalVariables() {
+        if (this.engine && typeof this.engine._getCurrentGlobalLogicVariables === 'function') {
+            const variables = this.engine._getCurrentGlobalLogicVariables();
+            return Array.isArray(variables) ? variables : [];
+        }
+        if (this.engine?.globalLogicHost && Array.isArray(this.engine.globalLogicHost.vars)) {
+            return this.engine.globalLogicHost.vars;
+        }
+        return [];
+    }
+
+    _findGlobalVariable(variableName) {
+        const name = String(variableName == null ? '' : variableName).trim();
+        if (!name) return null;
+        return this._getGlobalVariables().find((entry) => (
+            entry && String(entry.name || '').trim() === name
+        )) || null;
+    }
+
+    getGlobalVariable(variableName, fallback = null) {
+        const variable = this._findGlobalVariable(variableName);
+        if (!variable) return fallback;
+        const runner = this.engine?.logicRunner;
+        if (runner && typeof runner._registerVariableValueOwner === 'function') {
+            runner._registerVariableValueOwner(variable.value, {
+                scope: 'global',
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target: this.engine?.globalLogicHost || null
+            });
+        }
+        return variable.value;
+    }
+
+    setGlobalVariable(variableName, value) {
+        const variable = this._findGlobalVariable(variableName);
+        if (!variable) return false;
+        const runner = this.engine?.logicRunner;
+        if (runner && typeof runner._applyLogicVariableOperation === 'function') {
+            return runner._applyLogicVariableOperation(variable, value, 'Assign', {
+                scope: 'global',
+                isGlobal: true,
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target: this.engine?.globalLogicHost || null
+            });
+        }
+        variable.value = runner && typeof runner._coerceLogicVariableValue === 'function'
+            ? runner._coerceLogicVariableValue(variable.type, value)
+            : value;
+        return true;
+    }
+
+    hasGlobalVariable(variableName) {
+        return !!this._findGlobalVariable(variableName);
+    }
+
+    getGlobalVariableNames() {
+        return this._getGlobalVariables()
+            .map((entry) => String(entry && entry.name || '').trim())
+            .filter(Boolean);
+    }
+
+    getObjectVariable(target, variableName, fallback = null) {
+        return this._objects.getVariable(target, variableName, fallback);
+    }
+
+    setObjectVariable(target, variableName, value) {
+        return this._objects.setVariable(target, variableName, value);
+    }
+
+    hasObjectVariable(target, variableName) {
+        return this._objects.hasVariable(target, variableName);
+    }
+
+    getObjectVariableNames(target) {
+        return this._objects.getVariableNames(target);
     }
 
     getMeshes(target) {

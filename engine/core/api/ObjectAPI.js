@@ -483,6 +483,62 @@ export class ObjectAPI {
         return this.sceneQuery.getObjectsByTag(tag);
     }
 
+    _findVariable(targetReference, variableName) {
+        const target = this._resolveGameObject(targetReference);
+        const name = String(variableName == null ? '' : variableName).trim();
+        if (!target || !name || !Array.isArray(target.vars)) return { target, variable: null };
+        const variable = target.vars.find((entry) => (
+            entry && String(entry.name || '').trim() === name
+        )) || null;
+        return { target, variable };
+    }
+
+    getVariable(targetReference, variableName, fallback = null) {
+        const { target, variable } = this._findVariable(targetReference, variableName);
+        if (!variable) return fallback;
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._registerVariableValueOwner === 'function') {
+            runner._registerVariableValueOwner(variable.value, {
+                scope: 'object',
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target
+            });
+        }
+        return variable.value;
+    }
+
+    setVariable(targetReference, variableName, value) {
+        const { target, variable } = this._findVariable(targetReference, variableName);
+        if (!target || !variable) return false;
+        const runner = this._getLogicRunner();
+        if (runner && typeof runner._applyLogicVariableOperation === 'function') {
+            return runner._applyLogicVariableOperation(variable, value, 'Assign', {
+                scope: 'object',
+                varName: String(variable.name || variableName || '').trim(),
+                variable,
+                target,
+                objectName: String(target.name || '')
+            });
+        }
+        variable.value = runner && typeof runner._coerceLogicVariableValue === 'function'
+            ? runner._coerceLogicVariableValue(variable.type, value)
+            : value;
+        return true;
+    }
+
+    hasVariable(targetReference, variableName) {
+        return !!this._findVariable(targetReference, variableName).variable;
+    }
+
+    getVariableNames(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || !Array.isArray(target.vars)) return [];
+        return target.vars
+            .map((entry) => String(entry && entry.name || '').trim())
+            .filter(Boolean);
+    }
+
     getAxisVector(targetOrAxis, axisName = '+X Axis') {
         return this.sceneQuery.getAxisVector(targetOrAxis, axisName);
     }

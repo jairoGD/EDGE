@@ -52,6 +52,22 @@ def update():
     applyMovement(horizontal, 0, -vertical, 4.0)
 ```
 
+Game Controller and object variables use the same runtime API as JavaScript:
+
+```python
+from edge import logic, object
+
+
+def update():
+    score = logic.getGlobalVariable("Score", 0)
+    logic.setGlobalVariable("Score", score + 1)
+
+    health = object.getVariable("Health", 100)
+    object.setVariable("Health", health - 1)
+```
+
+`setGlobalVariable()` and `setVariable()` return `False` if the named variable was not previously defined in the Game Controller or object Inspector.
+
 ## Global Utility Functions
 
 Script utility functions are injected directly into every Python gameplay script. They do not need to be imported from `edge`:

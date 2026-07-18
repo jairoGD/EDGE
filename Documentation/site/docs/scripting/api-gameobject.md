@@ -76,6 +76,31 @@ Returns:
 
 Returns `true` when object is still valid in scene/runtime.
 
+## Runtime Variables
+
+Variables created in the Game Controller or an object's Inspector can be read and updated without accessing the internal `vars` array.
+
+```js
+const player = logic.getObject('Player');
+
+const score = logic.getGlobalVariable('Score', 0);
+logic.setGlobalVariable('Score', score + 10);
+
+const health = player.getVariable('Health', 100);
+player.setVariable('Health', health - 20);
+```
+
+Reference-based object access is also available:
+
+```js
+logic.getObjectVariable('Player', 'Health', 100);
+logic.setObjectVariable('Player', 'Health', 80);
+logic.hasObjectVariable('Player', 'Health');
+logic.getObjectVariableNames('Player');
+```
+
+Global helpers are `getGlobalVariable`, `setGlobalVariable`, `hasGlobalVariable`, and `getGlobalVariableNames`. Object setters only update variables already defined in the Inspector; an unknown name returns `false`. Values are coerced to the configured variable type.
+
 ## 2. Transform and Movement (Reference-Based)
 
 ### `object.setValue(valueType, value, influence = 1)`

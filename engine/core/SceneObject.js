@@ -44,6 +44,22 @@ export class SceneObject {
         return this._getObjectAPI()?.setValue(this, valueType, value, influence) ?? false;
     }
 
+    getVariable(variableName, fallback = null) {
+        return this._getObjectAPI()?.getVariable(this, variableName, fallback) ?? fallback;
+    }
+
+    setVariable(variableName, value) {
+        return this._getObjectAPI()?.setVariable(this, variableName, value) ?? false;
+    }
+
+    hasVariable(variableName) {
+        return this._getObjectAPI()?.hasVariable(this, variableName) ?? false;
+    }
+
+    getVariableNames() {
+        return this._getObjectAPI()?.getVariableNames(this) ?? [];
+    }
+
     clearParent(options = {}) {
         return this._getObjectAPI()?.clearParent(this, options) ?? false;
     }

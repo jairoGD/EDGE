@@ -279,6 +279,30 @@ interface LogicAPI {
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
 
+  /** Returns a Game Controller variable value, or fallback when it does not exist. */
+  getGlobalVariable(variableName: string, fallback?: any): any;
+
+  /** Updates an existing Game Controller variable, preserving its configured type. */
+  setGlobalVariable(variableName: string, value: any): boolean;
+
+  /** Returns true when the Game Controller defines the variable. */
+  hasGlobalVariable(variableName: string): boolean;
+
+  /** Returns the names of all Game Controller variables. */
+  getGlobalVariableNames(): string[];
+
+  /** Returns an object variable value, or fallback when it does not exist. */
+  getObjectVariable(target: EdgeTargetRef, variableName: string, fallback?: any): any;
+
+  /** Updates an existing object variable, preserving its configured type. */
+  setObjectVariable(target: EdgeTargetRef, variableName: string, value: any): boolean;
+
+  /** Returns true when the target object defines the variable. */
+  hasObjectVariable(target: EdgeTargetRef, variableName: string): boolean;
+
+  /** Returns the names of all variables defined by the target object. */
+  getObjectVariableNames(target: EdgeTargetRef): string[];
+
   /** Returns safe metadata for every renderable mesh in a model object. */
   getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
 
@@ -640,6 +664,10 @@ interface EdgeObjectAPI {
   getObjects(): EdgeGameObject[];
   getObjectByTag(tag: string): EdgeGameObject | null;
   getObjectsByTag(tag: string): EdgeGameObject[];
+  getVariable(target: EdgeTargetRef, variableName: string, fallback?: any): any;
+  setVariable(target: EdgeTargetRef, variableName: string, value: any): boolean;
+  hasVariable(target: EdgeTargetRef, variableName: string): boolean;
+  getVariableNames(target: EdgeTargetRef): string[];
   getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
   getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(target: EdgeTargetRef): string[];
@@ -809,6 +837,14 @@ interface EdgeGameObject {
   destroy(options?: Record<string, any>): boolean;
   setDynamics(options?: Record<string, any>): boolean;
   setValue(valueType: EdgeTransformValueType, value: any, influence?: number): boolean;
+  /** Returns this object's variable value, or fallback when it does not exist. */
+  getVariable(variableName: string, fallback?: any): any;
+  /** Updates an existing object variable, preserving its configured type. */
+  setVariable(variableName: string, value: any): boolean;
+  /** Returns true when this object defines the variable. */
+  hasVariable(variableName: string): boolean;
+  /** Returns the names of all variables defined by this object. */
+  getVariableNames(): string[];
   setParent(parent: EdgeGameObject | null, options?: EdgeParentOptions): any;
   clearParent(options?: EdgeParentOptions): boolean;
   lookAt(options?: EdgeLookAtOptions): boolean;
