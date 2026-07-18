@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=39';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=40';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -15,7 +15,7 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=43';
+} from '../../shared/GUIAsset.js?v=44';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -24,7 +24,7 @@ import {
     SCRIPT_EXECUTION_MODES
 } from '../../shared/ScriptAttachment.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v71';
+const GUI_EDITOR_VERSION = 'v72';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -164,10 +164,14 @@ function getScrollbarArrowClipPath(axis = 'y', direction = 'start') {
 const ANCHOR_PRESET_OPTIONS = [
     { value: 'expand', label: 'Expand' },
     { value: 'top-left', label: 'Top Left' },
+    { value: 'top-center', label: 'Center Top' },
     { value: 'top-right', label: 'Top Right' },
-    { value: 'bottom-left', label: 'Bottom Left' },
-    { value: 'bottom-right', label: 'Bottom Right' },
+    { value: 'center-left', label: 'Center Left' },
     { value: 'center', label: 'Center' },
+    { value: 'center-right', label: 'Center Right' },
+    { value: 'bottom-left', label: 'Bottom Left' },
+    { value: 'bottom-center', label: 'Center Bottom' },
+    { value: 'bottom-right', label: 'Bottom Right' },
     { value: 'custom', label: 'Custom' }
 ];
 const TEXT_LAYOUT_OPTIONS = [

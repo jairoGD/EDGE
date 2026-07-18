@@ -82,10 +82,14 @@ let supportsColorLayerCrossFadeCache = null;
 export const GUI_WIDGET_ANCHOR_PRESETS = Object.freeze({
     expand: Object.freeze({ anchor: [0, 0, 1, 1], pivot: [0, 0] }),
     'top-left': Object.freeze({ anchor: [0, 0, 0, 0], pivot: [0, 0] }),
+    'top-center': Object.freeze({ anchor: [0.5, 0, 0.5, 0], pivot: [0.5, 0] }),
     'top-right': Object.freeze({ anchor: [1, 0, 1, 0], pivot: [1, 0] }),
+    'center-left': Object.freeze({ anchor: [0, 0.5, 0, 0.5], pivot: [0, 0.5] }),
+    center: Object.freeze({ anchor: [0.5, 0.5, 0.5, 0.5], pivot: [0.5, 0.5] }),
+    'center-right': Object.freeze({ anchor: [1, 0.5, 1, 0.5], pivot: [1, 0.5] }),
     'bottom-left': Object.freeze({ anchor: [0, 1, 0, 1], pivot: [0, 1] }),
-    'bottom-right': Object.freeze({ anchor: [1, 1, 1, 1], pivot: [1, 1] }),
-    center: Object.freeze({ anchor: [0.5, 0.5, 0.5, 0.5], pivot: [0.5, 0.5] })
+    'bottom-center': Object.freeze({ anchor: [0.5, 1, 0.5, 1], pivot: [0.5, 1] }),
+    'bottom-right': Object.freeze({ anchor: [1, 1, 1, 1], pivot: [1, 1] })
 });
 
 function nearlyEqual(a, b, epsilon = LAYOUT_EPSILON) {

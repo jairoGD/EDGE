@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
-import { GUIManager } from '../../core/GUIManager.js?v=101';
+import { GUIManager } from '../../core/GUIManager.js?v=102';
+import { clearEditorConsoleOnPlay } from './EditorConsolePreferences.js?v=1';
 
 export function createDebugDisplayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -284,6 +285,7 @@ export function createDebugDisplayController(options = {}) {
     }
 
     async function startSimulation(engine) {
+        clearEditorConsoleOnPlay(windowRef);
         const snapshot = engine.toJSON();
         simulationSession = {
             sceneSnapshotText: JSON.stringify(snapshot),

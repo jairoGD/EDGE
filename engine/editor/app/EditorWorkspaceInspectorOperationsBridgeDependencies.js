@@ -61,7 +61,7 @@ import { createGameControllerDataController } from '../project/GameControllerDat
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=16';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=3';
-import { createProjectPlayController } from '../project/ProjectPlayController.js?v=3';
+import { createProjectPlayController } from '../project/ProjectPlayController.js?v=4';
 import { createTagController } from '../inspector/TagController.js?v=2';
 import { createModelPickerController } from '../inspector/ModelPickerController.js?v=1';
 import { createMaterialPickerController } from '../inspector/MaterialPickerController.js?v=1';

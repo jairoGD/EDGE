@@ -1,4 +1,5 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import { clearEditorConsoleOnPlay } from '../ui/EditorConsolePreferences.js?v=1';
 
 export function createProjectPlayController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -73,6 +74,8 @@ export function createProjectPlayController(options = {}) {
             const stopped = await stopGameInEditor();
             if (!stopped) return;
         }
+
+        clearEditorConsoleOnPlay(windowRef);
 
         // AUTO-SAVE BEFORE PLAY
         try {

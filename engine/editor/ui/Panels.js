@@ -1,9 +1,13 @@
 // Panels.js
 import { LogicSystem } from '../logic/LogicSystem.js?v=132';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=106';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=107';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=5';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=6';
+import {
+    getEditorConsoleAutoClearOnPlay,
+    setEditorConsoleAutoClearOnPlay
+} from './EditorConsolePreferences.js?v=1';
 import {
     cloneMaterialShaderGraph,
     compileMaterialShaderGraph,
@@ -391,6 +395,7 @@ function updateEditorConsoleToolbarIndicator() {
 function createConsolePanel(panel) {
     ensureEditorConsoleStore();
     ensureEditorConsoleBridge();
+    window.clearEditorConsoleEntries = clearEditorConsoleEntries;
     const container = document.createElement('div');
     container.id = 'panel-console-container';
     container.className = 'editor-panel-root editor-panel-surface editor-panel-col';
@@ -419,6 +424,22 @@ function createConsolePanel(panel) {
     const count = document.createElement('span');
     count.className = 'editor-console-count';
     toolbarActions.appendChild(count);
+
+    const autoClearLabel = document.createElement('label');
+    autoClearLabel.className = 'editor-console-auto-clear';
+    autoClearLabel.title = 'Clear the Runtime Console whenever Play starts';
+    const autoClearCheckbox = document.createElement('input');
+    autoClearCheckbox.type = 'checkbox';
+    autoClearCheckbox.id = 'chk-console-auto-clear-on-play';
+    autoClearCheckbox.checked = getEditorConsoleAutoClearOnPlay(window);
+    autoClearCheckbox.addEventListener('change', () => {
+        setEditorConsoleAutoClearOnPlay(autoClearCheckbox.checked, window);
+    });
+    const autoClearText = document.createElement('span');
+    autoClearText.textContent = 'Clear on Play';
+    autoClearLabel.appendChild(autoClearCheckbox);
+    autoClearLabel.appendChild(autoClearText);
+    toolbarActions.appendChild(autoClearLabel);
 
     const clearBtn = document.createElement('button');
     clearBtn.className = 'gc-btn-small';
