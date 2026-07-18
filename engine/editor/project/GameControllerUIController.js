@@ -29,7 +29,7 @@ export function createGameControllerUIController(options = {}) {
         if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
         return undefined;
     };
-    const GLOBAL_VAR_TYPES = ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'];
+    const GLOBAL_VAR_TYPES = ['Float', 'Int', 'String', 'Boolean', 'Array', 'Dictionary', 'Object', 'Vector2', 'Vector3', 'Prefab'];
 
     function getGlobalVarTypeClass(type) {
         const normalized = String(type || 'String').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -59,6 +59,8 @@ export function createGameControllerUIController(options = {}) {
                 value = { x: Number(value && value.x) || 0, y: Number(value && value.y) || 0, z: Number(value && value.z) || 0 };
             } else if (type === 'Array') {
                 value = Array.isArray(value) ? value : [];
+            } else if (type === 'Dictionary') {
+                value = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
             } else if (type === 'Boolean') {
                 value = !!value;
             } else if (type === 'Object') {
@@ -84,6 +86,7 @@ export function createGameControllerUIController(options = {}) {
     function getGlobalVarDefaultValue(type) {
         if (type === 'Boolean') return false;
         if (type === 'Array') return [];
+        if (type === 'Dictionary') return {};
         if (type === 'Object') return null;
         if (type === 'Vector2') return { x: 0, y: 0 };
         if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
@@ -130,6 +133,12 @@ export function createGameControllerUIController(options = {}) {
         if (type === 'Array') {
             const display = Array.isArray(variable.value) ? `[${variable.value.length} items]` : '[]';
             return `<input type="text" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(display)}" readonly placeholder="[ ]">`;
+        }
+        if (type === 'Dictionary') {
+            const dictionary = variable.value && typeof variable.value === 'object' && !Array.isArray(variable.value)
+                ? variable.value
+                : {};
+            return `<input type="text" class="gc-input gc-global-var-value gc-global-var-dictionary gc-flex-fill" value="${escapeHtml(JSON.stringify(dictionary))}" placeholder='{"key":"value"}'>`;
         }
         const inputType = type === 'Float' || type === 'Int' ? 'number' : 'text';
         const step = type === 'Float' ? '0.01' : (type === 'Int' ? '1' : null);
@@ -193,6 +202,14 @@ export function createGameControllerUIController(options = {}) {
             };
         } else if (type === 'Array') {
             value = [];
+        } else if (type === 'Dictionary') {
+            const rawValue = String(row.querySelector('.gc-global-var-dictionary')?.value || '').trim();
+            try {
+                const parsedValue = rawValue ? JSON.parse(rawValue) : {};
+                value = parsedValue && typeof parsedValue === 'object' && !Array.isArray(parsedValue) ? parsedValue : {};
+            } catch (_error) {
+                value = {};
+            }
         } else if (type === 'Float' || type === 'Int') {
             value = Number(row.querySelector('.gc-global-var-value')?.value) || 0;
         } else {

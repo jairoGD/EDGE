@@ -105,13 +105,14 @@ def play_hit():
 
 ## Global and Object Variables
 
-Variables must first exist in the Game Controller or object Inspector. Setters preserve the configured type and return `False` for unknown variable names.
+Global variables can be created at runtime from any script. Object variables must first exist in the object Inspector. Setters preserve the configured type and return `False` for unknown variable names.
 
 ```python
 from edge import logic, getSelf
 
 
 def add_score():
+    logic.createGlobalVariable("Score", 0, "Int", {"saveEnabled": True})
     score = logic.getGlobalVariable("Score", 0)
     logic.setGlobalVariable("Score", score + 10)
 
@@ -121,6 +122,27 @@ def damage_self(amount=10):
     health = self_object.getVariable("Health", 100)
     self_object.setVariable("Health", max(0, health - amount))
 ```
+
+Global state can also be initialized directly at module level. Calling creation again is safe because an existing variable is not overwritten:
+
+```python
+logic.createGlobalVariable("currentAction", "fellatio")
+logic.createGlobalVariable("currentStage", "A")
+logic.createGlobalVariable(
+    "playerData",
+    {"level": 1, "unlockedActions": ["idle"]},
+    "Dictionary",
+    {"saveEnabled": True, "debugEnabled": True},
+)
+
+
+def unlock_action(action_name):
+    player_data = logic.getGlobalVariable("playerData", {})
+    player_data["unlockedActions"].append(action_name)
+    logic.setGlobalVariable("playerData", player_data)
+```
+
+The type argument is optional and defaults to `Auto`. Supported explicit types are `Float`, `Int`, `String`, `Boolean`, `Array`, `Dictionary`, `Object`, `Vector2`, `Vector3`, and `Prefab`. Python dictionaries infer `Dictionary` automatically; `Object` is reserved for GameObject references. `createGlobalVariable()` returns `False` without changing the existing value when that name already exists.
 
 Reference-based variants are also available:
 

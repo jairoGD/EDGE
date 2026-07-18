@@ -9,6 +9,15 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Literal, Optional, Protocol, Sequence, Tuple, TypedDict, Union, overload
 
+EdgeVariableType = Literal["Float", "Int", "String", "Boolean", "Array", "Dictionary", "Object", "Vector2", "Vector3", "Prefab"]
+
+
+class EdgeGlobalVariableOptions(TypedDict, total=False):
+    """Optional runtime global-variable behavior."""
+
+    saveEnabled: bool
+    debugEnabled: bool
+
 
 class EdgeVector2(Protocol):
     x: float
@@ -739,6 +748,9 @@ class LogicAPI(Protocol):
     def getObjectsByTag(self, tag: str) -> List[EdgeGameObject]: ...
     def getGlobalVariable(self, variableName: str, fallback: Any = ...) -> Any:
         """Return a Game Controller variable value, or fallback when it does not exist."""
+        ...
+    def createGlobalVariable(self, variableName: str, initialValue: Any = ..., variableType: Union[EdgeVariableType, Literal["Auto"]] = ..., options: Optional[EdgeGlobalVariableOptions] = ...) -> bool:
+        """Create a runtime global variable; use Auto to infer its type from initialValue."""
         ...
     def setGlobalVariable(self, variableName: str, value: Any) -> bool:
         """Update an existing Game Controller variable while preserving its configured type."""

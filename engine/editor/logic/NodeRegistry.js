@@ -1776,7 +1776,7 @@ export class NodeRegistry {
                         label: 'Type',
                         type: 'select',
                         inline: true,
-                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Dictionary', 'Object', 'Vector2', 'Vector3', 'Prefab'],
                         defaultValue: 'Float',
                         rerenderOnChange: true
                     },
@@ -2834,7 +2834,7 @@ export class NodeRegistry {
                         label: 'Type',
                         type: 'select',
                         inline: true,
-                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Dictionary', 'Object', 'Vector2', 'Vector3', 'Prefab'],
                         defaultValue: 'Float',
                         visibleFor: { field: 'createMissing', values: [true, 'true'] },
                         description: 'Type used only when Create Missing is enabled.'

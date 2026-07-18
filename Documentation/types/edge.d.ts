@@ -41,6 +41,16 @@ type EdgeLookAtMode = '3D' | '2D';
 /** Front axes supported by horizontal 2D look-at. */
 type EdgeLookAt2DFrontAxis = '+X Axis' | '-X Axis' | '+Z Axis' | '-Z Axis' | '+X' | '-X' | '+Z' | '-Z';
 
+/** Variable types supported by runtime and Inspector variables. */
+type EdgeVariableType = 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Dictionary' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab';
+
+interface EdgeGlobalVariableOptions {
+  /** Includes the variable in the engine save-game data. */
+  saveEnabled?: boolean;
+  /** Shows the variable in runtime debug information. */
+  debugEnabled?: boolean;
+}
+
 /** Euler rotation orders supported by bone transform methods. */
 type EdgeRotationOrder = 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
 
@@ -302,6 +312,9 @@ interface LogicAPI {
 
   /** Returns a Game Controller variable value, or fallback when it does not exist. */
   getGlobalVariable(variableName: string, fallback?: any): any;
+
+  /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
+  createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
 
   /** Updates an existing Game Controller variable, preserving its configured type. */
   setGlobalVariable(variableName: string, value: any): boolean;
@@ -1044,7 +1057,7 @@ interface EdgeWidget {
 
 interface EdgeVariable {
   name: string;
-  type?: 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab' | string;
+  type?: EdgeVariableType | string;
   value?: any;
   saveEnabled?: boolean;
   debugEnabled?: boolean;

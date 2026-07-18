@@ -26,6 +26,7 @@ export class ObjectStateNodeExecutionService {
         if (token === 'boolean' || token === 'bool') return 'Boolean';
         if (token === 'array' || token === 'list') return 'Array';
         if (token === 'object') return 'Object';
+        if (token === 'dictionary' || token === 'dict' || token === 'map' || token === 'json') return 'Dictionary';
         if (token === 'vector2' || token === 'vec2') return 'Vector2';
         if (token === 'vector3' || token === 'vec3') return 'Vector3';
         if (token === 'prefab') return 'Prefab';

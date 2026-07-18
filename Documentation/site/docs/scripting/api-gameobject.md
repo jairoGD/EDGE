@@ -86,8 +86,19 @@ Variables created in the Game Controller or an object's Inspector can be read an
 ```js
 const player = logic.getObject('Player');
 
+logic.createGlobalVariable('Score', 0, 'Int', { saveEnabled: true });
+logic.createGlobalVariable('CurrentAction', 'fellatio');
+logic.createGlobalVariable('PlayerData', {
+  level: 1,
+  unlockedActions: ['idle']
+}, 'Dictionary');
+
 const score = logic.getGlobalVariable('Score', 0);
 logic.setGlobalVariable('Score', score + 10);
+
+const playerData = logic.getGlobalVariable('PlayerData', {});
+playerData.level += 1;
+logic.setGlobalVariable('PlayerData', playerData);
 
 const health = player.getVariable('Health', 100);
 player.setVariable('Health', health - 20);
@@ -102,7 +113,7 @@ logic.hasObjectVariable('Player', 'Health');
 logic.getObjectVariableNames('Player');
 ```
 
-Global helpers are `getGlobalVariable`, `setGlobalVariable`, `hasGlobalVariable`, and `getGlobalVariableNames`. Object setters only update variables already defined in the Inspector; an unknown name returns `false`. Values are coerced to the configured variable type.
+`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The type can be `Auto`, `Float`, `Int`, `String`, `Boolean`, `Array`, `Dictionary`, `Object`, `Vector2`, `Vector3`, or `Prefab`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists. Setters only update existing variables and coerce values to their configured type.
 
 ## 2. Transform and Movement (Reference-Based)
 

@@ -46,6 +46,8 @@ function normalizeGlobalVariable(variable) {
             };
         } else if (type === 'Array') {
             value = Array.isArray(value) ? value : [];
+        } else if (type === 'Dictionary') {
+            value = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
         } else if (type === 'Boolean') {
             value = !!value;
         } else if (type === 'Prefab') {

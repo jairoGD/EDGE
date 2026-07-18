@@ -58,6 +58,22 @@ test('LogicRunner creates missing global variables on assignment', async () => {
     });
 });
 
+test('LogicRunner creates and clones dictionary global variables', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const globalVars = [];
+    const runner = new LogicRunner({
+        _getCurrentGlobalLogicVariables() {
+            return globalVars;
+        }
+    });
+    const source = { level: 1, inventory: ['Potion'] };
+
+    assert.equal(runner._setGlobalVariableValue('playerData', source, 'Assign'), true);
+    assert.equal(globalVars[0].type, 'Dictionary');
+    assert.deepEqual(globalVars[0].value, source);
+    assert.notEqual(globalVars[0].value, source);
+});
+
 test('LogicRunner print formatting serializes plain dictionaries with name fields', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const runner = new LogicRunner({});

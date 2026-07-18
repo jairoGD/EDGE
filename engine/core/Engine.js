@@ -22,12 +22,12 @@ import { SpotLight } from './SpotLight.js?v=108';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=12';
+import { LogicAPI } from './api/LogicAPI.js?v=14';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=226';
+import { LogicRunner } from './LogicRunner.js?v=227';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=101';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
@@ -16314,6 +16314,8 @@ export class Engine {
                 };
             } else if (type === 'Array') {
                 value = Array.isArray(value) ? [...value] : [];
+            } else if (type === 'Dictionary') {
+                value = this._cloneLogicVariableValue('Dictionary', value);
             } else if (type === 'Boolean') {
                 value = this._coerceLogicVariableBooleanValue(value);
             } else if (type === 'Object') {
@@ -16367,6 +16369,21 @@ export class Engine {
                 return JSON.parse(JSON.stringify(Array.isArray(value) ? value : []));
             } catch (_error) {
                 return [];
+            }
+        }
+        if (type === 'Dictionary') {
+            const dictionaryValue = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(dictionaryValue);
+                } catch (_error) {
+                    // Fall back to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(dictionaryValue));
+            } catch (_error) {
+                return { ...dictionaryValue };
             }
         }
         if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);

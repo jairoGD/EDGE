@@ -60,3 +60,28 @@ test('Game Controller defaults return independent editable mappings', async () =
     assert.equal(second.actions[0].bindings[0].value, 'w');
     assert.equal(second.axes[0].bindings.length, 4);
 });
+
+test('Game Controller accepts dictionary global variables', async () => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const source = await fs.readFile(
+        path.join(__dirname, '..', 'engine/editor/project/GameControllerDataController.js'),
+        'utf8'
+    );
+
+    assert.match(source, /type === 'Dictionary'/);
+    assert.match(source, /!Array\.isArray\(value\) \? \{ \.\.\.value \} : \{\}/);
+});
+
+test('Game Controller UI exposes dictionary JSON values', async () => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const source = await fs.readFile(
+        path.join(__dirname, '..', 'engine/editor/project/GameControllerUIController.js'),
+        'utf8'
+    );
+
+    assert.match(source, /GLOBAL_VAR_TYPES = \[[^\]]*'Dictionary'/);
+    assert.match(source, /gc-global-var-dictionary/);
+    assert.match(source, /JSON\.parse\(rawValue\)/);
+});

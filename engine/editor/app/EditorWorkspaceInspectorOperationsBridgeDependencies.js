@@ -56,8 +56,8 @@ import { createInspectorToolsBootstrapController } from '../inspector/InspectorT
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=2';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=25';
-import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=7';
-import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=6';
+import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=8';
+import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=7';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=16';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=3';

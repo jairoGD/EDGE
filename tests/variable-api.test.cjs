@@ -77,6 +77,66 @@ test('Logic API preserves configured variable types through LogicRunner', async 
     assert.match(objectApiSource, /if \(!target \|\| !variable\) return false/);
 });
 
+test('Logic API creates typed runtime global variables from scripts', async () => {
+    const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
+    const variables = [];
+    const normalizeType = (typeName) => {
+        const token = String(typeName || '').toLowerCase();
+        if (token === 'int') return 'Int';
+        if (token === 'string') return 'String';
+        if (token === 'boolean') return 'Boolean';
+        if (token === 'array') return 'Array';
+        if (token === 'object' || token === 'dictionary') return 'Dictionary';
+        return 'Float';
+    };
+    const engine = {
+        input: {},
+        globalLogicHost: { vars: variables },
+        _getCurrentGlobalLogicVariables: () => variables,
+        logicRunner: {
+            _getLogicValueType(value) {
+                if (typeof value === 'string') return 'string';
+                if (typeof value === 'boolean') return 'boolean';
+                if (Array.isArray(value)) return 'array';
+                if (value && typeof value === 'object') return 'object';
+                return Number.isInteger(value) ? 'int' : 'float';
+            },
+            _normalizeLogicVariableTypeName: normalizeType,
+            _coerceLogicVariableValue(typeName, value) {
+                const type = normalizeType(typeName);
+                if (type === 'Int') return Math.trunc(Number(value) || 0);
+                if (type === 'Float') return Number(value) || 0;
+                if (type === 'String') return value == null ? '' : String(value);
+                if (type === 'Boolean') return !!value;
+                if (type === 'Array') return Array.isArray(value) ? value.slice() : [];
+                if (type === 'Dictionary') return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+                return value;
+            },
+            _registerVariableValueOwner() {}
+        }
+    };
+    const logic = new LogicAPI(engine);
+
+    assert.equal(logic.createGlobalVariable('currentAction', 'fellatio'), true);
+    assert.deepEqual(variables[0], {
+        name: 'currentAction',
+        type: 'String',
+        value: 'fellatio',
+        saveEnabled: false,
+        debugEnabled: false
+    });
+    assert.equal(logic.createGlobalVariable('stage', 1.9, 'Int', { debugEnabled: true }), true);
+    assert.equal(variables[1].value, 1);
+    assert.equal(variables[1].debugEnabled, true);
+    assert.equal(logic.createGlobalVariable('currentAction', 'idle'), false);
+    assert.equal(logic.getGlobalVariable('currentAction'), 'fellatio');
+    assert.equal(logic.createGlobalVariable('playerData', { level: 1 }), true);
+    assert.equal(variables[2].type, 'Dictionary');
+    assert.deepEqual(variables[2].value, { level: 1 });
+    assert.equal(logic.createGlobalVariable('settings', { volume: 0.5 }, 'Dictionary'), true);
+    assert.equal(variables[3].type, 'Dictionary');
+});
+
 test('Logic API reads and updates variables from any widget reference', async () => {
     const { LogicAPI } = await loadLogicAPIForWidgetVariableTest();
     const widget = {
@@ -121,7 +181,7 @@ test('JavaScript and Python stubs expose variable APIs', async () => {
     ]);
 
     [
-        'getGlobalVariable', 'setGlobalVariable', 'getObjectVariable', 'setObjectVariable',
+        'getGlobalVariable', 'createGlobalVariable', 'setGlobalVariable', 'getObjectVariable', 'setObjectVariable',
         'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames'
     ].forEach((methodName) => {
         assert.match(javascriptStub, new RegExp(`${methodName}\\(`));

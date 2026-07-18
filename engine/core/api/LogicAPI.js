@@ -148,6 +148,76 @@ export class LogicAPI {
         return variable.value;
     }
 
+    createGlobalVariable(variableName, initialValue = null, variableType = 'Auto', options = {}) {
+        const name = String(variableName == null ? '' : variableName).trim();
+        if (!name || this._findGlobalVariable(name)) return false;
+        const variables = this._getGlobalVariables();
+        if (!Array.isArray(variables)) return false;
+
+        const runner = this.engine?.logicRunner;
+        const requestedType = String(variableType == null ? '' : variableType).trim();
+        let resolvedType = requestedType;
+        if (!resolvedType || resolvedType.toLowerCase() === 'auto') {
+            if (runner && typeof runner._getLogicValueType === 'function') {
+                resolvedType = runner._getLogicValueType(initialValue);
+                if (String(resolvedType).toLowerCase() === 'object') resolvedType = 'Dictionary';
+                if (String(resolvedType).toLowerCase() === 'gameobject') resolvedType = 'Object';
+            } else if (Array.isArray(initialValue)) {
+                resolvedType = 'Array';
+            } else if (typeof initialValue === 'boolean') {
+                resolvedType = 'Boolean';
+            } else if (typeof initialValue === 'string') {
+                resolvedType = 'String';
+            } else if (typeof initialValue === 'number') {
+                resolvedType = Number.isInteger(initialValue) ? 'Int' : 'Float';
+            } else if (initialValue && typeof initialValue === 'object') {
+                resolvedType = 'Dictionary';
+            } else {
+                resolvedType = 'Float';
+            }
+        }
+
+        const normalizeType = (typeName) => {
+            if (runner && typeof runner._normalizeLogicVariableTypeName === 'function') {
+                return runner._normalizeLogicVariableTypeName(typeName);
+            }
+            const token = String(typeName || '').trim().toLowerCase();
+            if (token === 'int' || token === 'integer') return 'Int';
+            if (token === 'string' || token === 'str' || token === 'text') return 'String';
+            if (token === 'boolean' || token === 'bool') return 'Boolean';
+            if (token === 'array' || token === 'list') return 'Array';
+            if (token === 'object' || token === 'gameobject' || token === 'game object') return 'Object';
+            if (token === 'dictionary' || token === 'dict' || token === 'map' || token === 'json') return 'Dictionary';
+            if (token === 'vector2' || token === 'vec2') return 'Vector2';
+            if (token === 'vector3' || token === 'vec3') return 'Vector3';
+            if (token === 'prefab') return 'Prefab';
+            return 'Float';
+        };
+        const type = normalizeType(resolvedType);
+        const value = runner && typeof runner._coerceLogicVariableValue === 'function'
+            ? runner._coerceLogicVariableValue(type, initialValue)
+            : initialValue;
+        const settings = options && typeof options === 'object' ? options : {};
+        const variable = {
+            name,
+            type,
+            value,
+            saveEnabled: settings.saveEnabled === true,
+            debugEnabled: settings.debugEnabled === true
+        };
+        variables.push(variable);
+
+        if (runner && typeof runner._registerVariableValueOwner === 'function') {
+            runner._registerVariableValueOwner(variable.value, {
+                scope: 'global',
+                varName: name,
+                variable,
+                target: this.engine?.globalLogicHost || null
+            });
+        }
+        return true;
+    }
+
     setGlobalVariable(variableName, value) {
         const variable = this._findGlobalVariable(variableName);
         if (!variable) return false;

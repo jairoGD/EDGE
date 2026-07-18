@@ -3,13 +3,13 @@ import { TargetResolverService } from './services/TargetResolverService.js?v=5';
 import { ActionPlaybackService } from './services/ActionPlaybackService.js?v=2';
 import { LogicDiagnosticsService } from './services/LogicDiagnosticsService.js?v=5';
 import { GuiWidgetService } from './services/GuiWidgetService.js?v=1';
-import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=13';
+import { GuiNodeExecutionService } from './services/GuiNodeExecutionService.js?v=14';
 import { InputNodeExecutionService } from './services/InputNodeExecutionService.js?v=5';
 import { EventNodeExecutionService } from './services/EventNodeExecutionService.js?v=4';
 import { FlowNodeExecutionService } from './services/FlowNodeExecutionService.js?v=6';
 import { DataNodeExecutionService } from './services/DataNodeExecutionService.js?v=4';
 import { ObjectQueryNodeExecutionService } from './services/ObjectQueryNodeExecutionService.js?v=3';
-import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=8';
+import { ObjectStateNodeExecutionService } from './services/ObjectStateNodeExecutionService.js?v=9';
 import { LookAtNodeExecutionService } from './services/LookAtNodeExecutionService.js?v=1';
 import { RuntimeInteractionNodeExecutionService } from './services/RuntimeInteractionNodeExecutionService.js?v=1';
 import { MovementNodeExecutionService } from './services/MovementNodeExecutionService.js?v=1';
@@ -1046,7 +1046,7 @@ export class LogicRunner {
             const inferredType = Array.isArray(value)
                 ? 'Array'
                 : (value && typeof value === 'object'
-                    ? 'Object'
+                    ? (this._isLogicGameObjectLike(value) ? 'Object' : 'Dictionary')
                     : this._getLogicValueType(value));
             const normalizedType = this._normalizeLogicVariableTypeName(inferredType);
             variable = {
@@ -1075,6 +1075,7 @@ export class LogicRunner {
         if (normalizedType === 'boolean' || normalizedType === 'bool') return 'Boolean';
         if (normalizedType === 'array' || normalizedType === 'list') return 'Array';
         if (normalizedType === 'object') return 'Object';
+        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map' || normalizedType === 'json') return 'Dictionary';
         if (normalizedType === 'vector2' || normalizedType === 'vec2') return 'Vector2';
         if (normalizedType === 'vector3' || normalizedType === 'vec3') return 'Vector3';
         if (normalizedType === 'prefab') return 'Prefab';
@@ -1143,6 +1144,22 @@ export class LogicRunner {
                 return JSON.parse(JSON.stringify(arrayValue));
             } catch (_error) {
                 return [];
+            }
+        }
+
+        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map' || normalizedType === 'json') {
+            const dictionaryValue = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(dictionaryValue);
+                } catch (_error) {
+                    // Fall through to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(dictionaryValue));
+            } catch (_error) {
+                return { ...dictionaryValue };
             }
         }
 

@@ -159,7 +159,8 @@ export class GuiNodeExecutionService {
         if (lower === 'string' || lower === 'text') return 'String';
         if (lower === 'boolean' || lower === 'bool') return 'Boolean';
         if (lower === 'array' || lower === 'list') return 'Array';
-        if (lower === 'object' || lower === 'dict' || lower === 'dictionary' || lower === 'json') return 'Object';
+        if (lower === 'object') return 'Object';
+        if (lower === 'dict' || lower === 'dictionary' || lower === 'map' || lower === 'json') return 'Dictionary';
         if (lower === 'vector2' || lower === 'vec2') return 'Vector2';
         if (lower === 'vector3' || lower === 'vec3') return 'Vector3';
         if (lower === 'prefab') return 'Prefab';
@@ -170,6 +171,7 @@ export class GuiNodeExecutionService {
         if (typeName === 'Boolean') return false;
         if (typeName === 'String' || typeName === 'Prefab') return '';
         if (typeName === 'Array') return [];
+        if (typeName === 'Dictionary') return {};
         if (typeName === 'Object') return {};
         if (typeName === 'Vector2') return { x: 0, y: 0 };
         if (typeName === 'Vector3') return { x: 0, y: 0, z: 0 };
@@ -185,6 +187,7 @@ export class GuiNodeExecutionService {
         if (type === 'String') return value == null ? '' : String(value);
         if (type === 'Prefab') return String(value || '').replace(/\\/g, '/');
         if (type === 'Array') return Array.isArray(value) ? this._cloneRuntimeValue(value) : [];
+        if (type === 'Dictionary') return value && typeof value === 'object' && !Array.isArray(value) ? this._cloneRuntimeValue(value) : {};
         if (type === 'Object') return value && typeof value === 'object' ? this._cloneRuntimeValue(value) : {};
         if (type === 'Vector2') {
             return {
