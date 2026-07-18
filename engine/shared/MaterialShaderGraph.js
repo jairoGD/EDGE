@@ -3243,6 +3243,9 @@ function normalizeSignatureNode(node) {
     }
     if (type === 'separateColor' || type === 'combineColor') signature.mode = String(node.mode || 'RGB');
     if (type === 'mapping') signature.mappingType = normalizeShaderGraphMappingType(node.mappingType);
+    if (type === 'attribute' || type === 'vertexColor') {
+        signature.attributeName = normalizeShaderGraphAttributeName(node.attributeName);
+    }
     if (type === 'opticsBsdf') {
         signature.source = normalizeOpticsSourceMode(node.source);
         signature.reflectionMode = normalizeOpticsReflectionMode(node.reflectionMode);
@@ -3865,6 +3868,7 @@ function createShaderGraphAttributeBinding(node, attributeName, options = {}) {
     return {
         nodeId: String(node && node.id || ''),
         attributeName: normalizedAttributeName,
+        isVertexColor: options.isVertexColor === true,
         attributeType: normalizeShaderGraphAttributeType(options.attributeType, 'vec4'),
         varyingType: normalizeShaderGraphAttributeType(options.varyingType, options.attributeType || 'vec4'),
         sourceExpression: typeof options.sourceExpression === 'string' && options.sourceExpression.trim()
@@ -3939,6 +3943,24 @@ function mergeShaderGraphGpuAttributes(...expressions) {
         const keyB = `${b.attributeName}:${b.varyingName}`;
         return keyA.localeCompare(keyB);
     });
+}
+
+function inheritReferencedShaderGraphGpuAttributes(context, expression) {
+    if (!expression || !context || !context.cache) return expression;
+    const source = [
+        String(expression.code || ''),
+        ...(Array.isArray(expression.helperDeclarations) ? expression.helperDeclarations : [])
+    ].join('\n');
+    if (!source) return expression;
+    const dependencies = [expression];
+    context.cache.forEach((cachedExpression) => {
+        if (!cachedExpression || cachedExpression === expression) return;
+        const referenced = (Array.isArray(cachedExpression.attributes) ? cachedExpression.attributes : [])
+            .some((binding) => binding && binding.varyingName && source.includes(binding.varyingName));
+        if (referenced) dependencies.push(cachedExpression);
+    });
+    const attributes = mergeShaderGraphGpuAttributes(...dependencies);
+    return attributes.length > 0 ? { ...expression, attributes } : expression;
 }
 
 function shaderGraphGpuProgramUsesHelper(program, helperName) {
@@ -5028,7 +5050,8 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
         } else if (type === 'attribute' || type === 'vertexColor') {
             const binding = createShaderGraphAttributeBinding(
                 node,
-                type === 'vertexColor' ? 'color' : node.attributeName
+                node.attributeName,
+                { isVertexColor: type === 'vertexColor' }
             );
             const sourceCode = binding.varyingName;
             if (socket === 'Color') {
@@ -5931,6 +5954,7 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
             }
         }
 
+        expression = inheritReferencedShaderGraphGpuAttributes(context, expression);
         context.cache.set(key, expression);
         return expression;
     } finally {
@@ -6276,7 +6300,8 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
             binding.attributeName,
             binding.attributeType || 'vec4',
             binding.varyingName,
-            binding.varyingType || binding.attributeType || 'vec4'
+            binding.varyingType || binding.attributeType || 'vec4',
+            binding.isVertexColor === true
         ]),
         helpers,
         helperDeclarations,
@@ -7205,14 +7230,17 @@ function preventStandardMapDoubleSampleForShaderGraph(material, graphProgram) {
 
 function preventStandardVertexColorConflictForShaderGraph(material, graphProgram) {
     if (!material) return;
-    const usesColorAttribute = !!(
+    const usesVertexColor = !!(
         Array.isArray(graphProgram && graphProgram.attributeBindings)
-        && graphProgram.attributeBindings.some((binding) => binding && binding.attributeName === 'color')
+        && graphProgram.attributeBindings.some((binding) => (
+            binding
+            && (binding.isVertexColor === true || binding.attributeName === 'color')
+        ))
     );
-    if (usesColorAttribute && material.vertexColors) {
+    if (usesVertexColor && material.vertexColors) {
         material.userData._shaderGraphGpuSuppressedVertexColors = true;
         material.vertexColors = false;
-    } else if (!usesColorAttribute && material.userData._shaderGraphGpuSuppressedVertexColors) {
+    } else if (!usesVertexColor && material.userData._shaderGraphGpuSuppressedVertexColors) {
         material.vertexColors = true;
         delete material.userData._shaderGraphGpuSuppressedVertexColors;
     }
@@ -7954,6 +7982,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'outputs',
         'mapProp',
         'title',
+        'attributeName',
         'shadingModel',
         'specular',
         'shininess',

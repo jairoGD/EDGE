@@ -301,7 +301,9 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
         vector('defaultVector', 'Default Vector', [0, 0, 0]),
         number('defaultAlpha', 'Default Alpha', 1, { min: 0, max: 1, step: 0.01 })
     ], { width: 280 }),
-    node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'])
+    node('vertexColor', 'Game Nodes', 'Vertex Color', 'Read vertex color data from the mesh.', [], ['Color', 'Alpha', 'R', 'G', 'B'], [
+        text('attributeName', 'Color Set', 'color', { labelWidth: 82, uiWidget: 'vertexColorAttributeSelect' })
+    ], { width: 330 })
 ]);
 
 const DEFINITIONS_BY_TYPE = new Map(MATERIAL_SHADER_NODE_DEFINITIONS.map((definition) => [definition.type, definition]));

@@ -12,14 +12,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=38';
+} from '../../shared/MaterialShaderGraph.js?v=41';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=8';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=9';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -3224,6 +3224,27 @@ function createShaderEditorPanelContent(container, panel) {
         }));
     }
 
+    function getShaderVertexColorAttributeOptions(node, control) {
+        const currentValueRaw = node && control ? (node[control.key] ?? control.value ?? 'color') : 'color';
+        const currentValue = String(currentValueRaw || 'color').trim() || 'color';
+        const engine = window.engineRef;
+        let options = [];
+        if (engine && typeof engine.getMaterialVertexColorAttributeOptions === 'function' && currentMaterial) {
+            const result = engine.getMaterialVertexColorAttributeOptions(currentMaterial);
+            if (Array.isArray(result)) options = result;
+        }
+        if (!Array.isArray(options) || options.length === 0) {
+            options = [{ name: currentValue, label: currentValue, itemSize: 4 }];
+        }
+        if (!options.some((option) => String(option && option.name || '').trim() === currentValue)) {
+            options = [{ name: currentValue, label: currentValue, itemSize: 4 }, ...options];
+        }
+        return options.map((option) => ({
+            value: String(option && option.name || currentValue).trim() || currentValue,
+            label: String(option && option.label || option && option.name || currentValue).trim() || currentValue
+        }));
+    }
+
     function getNodeControlsHeight(node) {
         return getShaderNodeBodyRows(node)
             .reduce((height, row) => height + getShaderNodeBodyRowHeight(row), 0);
@@ -3906,7 +3927,9 @@ function createShaderEditorPanelContent(container, panel) {
         if (render) renderGraph();
         else renderLinks();
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
-        const requiresFullGraphApply = normalizedNodeType === 'normalMap' || normalizedNodeType === 'bump';
+        const requiresFullGraphApply = normalizedNodeType === 'normalMap'
+            || normalizedNodeType === 'bump'
+            || normalizedNodeType === 'vertexColor';
         queueShaderGraphPreviewApply({
             autoSave: true,
             fullGraph: requiresFullGraphApply,
@@ -4478,7 +4501,7 @@ function createShaderEditorPanelContent(container, panel) {
             )
         );
 
-        if (control.uiWidget === 'geometryAttributeSelect') {
+        if (control.uiWidget === 'geometryAttributeSelect' || control.uiWidget === 'vertexColorAttributeSelect') {
             const selectEl = document.createElement('select');
             Object.assign(selectEl.style, {
                 background: '#181818',
@@ -4493,7 +4516,10 @@ function createShaderEditorPanelContent(container, panel) {
                 boxSizing: 'border-box'
             });
             selectEl.disabled = disabled;
-            getShaderGeometryAttributeOptions(node, control).forEach((option) => {
+            const attributeOptions = control.uiWidget === 'vertexColorAttributeSelect'
+                ? getShaderVertexColorAttributeOptions(node, control)
+                : getShaderGeometryAttributeOptions(node, control);
+            attributeOptions.forEach((option) => {
                 const optionEl = document.createElement('option');
                 optionEl.value = option.value;
                 optionEl.textContent = option.label;
@@ -4503,7 +4529,9 @@ function createShaderEditorPanelContent(container, panel) {
             selectEl.addEventListener('mousedown', (event) => event.stopPropagation());
             selectEl.onfocus = () => { beforeEdit = snapshotGraph(); };
             selectEl.onchange = () => {
-                commit(selectEl.value, beforeEdit || snapshotGraph());
+                commit(selectEl.value, beforeEdit || snapshotGraph(), {
+                    render: control.uiWidget === 'vertexColorAttributeSelect'
+                });
                 beforeEdit = null;
             };
             root.appendChild(selectEl);

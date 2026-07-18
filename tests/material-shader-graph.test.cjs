@@ -2497,6 +2497,9 @@ test('MaterialShaderNodeRegistry removes dead game nodes from the add menu', asy
     assert.equal(gameNodeTypes.includes('zDepth'), true);
     assert.equal(gameNodeTypes.includes('fresnel'), true);
     assert.equal(gameNodeTypes.includes('vertexColor'), true);
+    const vertexColor = definitions.find((definition) => definition.type === 'vertexColor');
+    assert.equal(vertexColor.controls[0].key, 'attributeName');
+    assert.equal(vertexColor.controls[0].uiWidget, 'vertexColorAttributeSelect');
     assert.equal(gameNodeTypes.includes('dissolve'), false);
     assert.equal(gameNodeTypes.includes('hitFlash'), false);
     assert.equal(gameNodeTypes.includes('alphaClip'), false);
@@ -5720,7 +5723,7 @@ test('MaterialShaderGraph compiles Vertex Color node through the Attribute path'
         version: 1,
         nodes: [
             { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
-            { id: 'vertex-color', type: 'vertexColor', outputs: ['Color', 'Alpha', 'R', 'G', 'B'] }
+            { id: 'vertex-color', type: 'vertexColor', attributeName: 'color_1', outputs: ['Color', 'Alpha', 'R', 'G', 'B'] }
         ],
         links: [
             { from: 'vertex-color', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
@@ -5731,7 +5734,8 @@ test('MaterialShaderGraph compiles Vertex Color node through the Attribute path'
 
     assert.equal(compiled.surfaceInfo.mode, 'unlit');
     assert.equal(program.supported, true);
-    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'color'), true);
+    assert.equal(program.attributeBindings.some((binding) => binding.attributeName === 'color_1'), true);
+    assert.equal(program.attributeBindings.some((binding) => binding.isVertexColor === true), true);
     assert.match(program.expressions.baseColor.code, /rgb/);
 });
 
