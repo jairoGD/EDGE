@@ -3,8 +3,8 @@ import {
     estimateActionFrameRate,
     getTrackInterpolation,
     getSupportedTrackInterpolations
-} from './ActionClipModel.js?v=2';
-import { ActionTimelineView } from './ActionTimelineView.js?v=4';
+} from './ActionClipModel.js?v=3';
+import { ActionTimelineView } from './ActionTimelineView.js?v=6';
 
 const STYLE_ID = 'edge-action-editor-styles';
 
@@ -16,8 +16,15 @@ function ensureStyles() {
         .action-editor-root { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; background:#17191d; color:var(--editor-text, #ddd); font:12px Arial,sans-serif; }
         .action-editor-toolbar { display:flex; align-items:center; gap:6px; min-height:34px; padding:4px 7px; box-sizing:border-box; background:var(--editor-surface-2, #25272c); border-bottom:1px solid var(--editor-border, #3a3d43); flex-wrap:wrap; }
         .action-editor-toolbar .gc-btn-small { min-height:24px; }
-        .action-editor-file { min-width:130px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; margin-right:4px; }
+        .action-editor-file { min-width:130px; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; margin-left:auto; }
         .action-editor-separator { width:1px; height:20px; background:var(--editor-border, #444); margin:0 2px; }
+        .action-editor-toolbar-menu-wrap { position:relative; display:inline-flex; align-items:center; }
+        .action-editor-toolbar-menu-button[aria-expanded="true"] { background:var(--editor-surface-3, #343840); }
+        .action-editor-toolbar-menu { position:fixed; z-index:10002; min-width:180px; display:none; flex-direction:column; gap:2px; padding:6px; box-sizing:border-box; background:var(--editor-surface-1, #202226); border:1px solid var(--editor-border-strong, #4a4d54); border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+        .action-editor-toolbar-menu.is-open { display:flex; }
+        .action-editor-toolbar-menu-item { width:100%; min-height:27px; padding:5px 8px; box-sizing:border-box; border:0; border-radius:4px; background:transparent; color:var(--editor-text, #ddd); text-align:left; cursor:pointer; font-size:11px; }
+        .action-editor-toolbar-menu-item:hover:not(:disabled), .action-editor-toolbar-menu-item:focus-visible:not(:disabled) { background:#373a41; outline:none; }
+        .action-editor-toolbar-menu-item:disabled { color:var(--editor-text-muted, #777); cursor:default; opacity:.55; }
         .action-editor-field { display:inline-flex; align-items:center; gap:4px; color:var(--editor-text-muted, #aaa); white-space:nowrap; }
         .action-editor-field input[type="number"] { width:68px; height:24px; box-sizing:border-box; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; padding:2px 5px; }
         .action-editor-field select { height:24px; min-width:96px; color:var(--editor-text, #ddd); background:var(--editor-surface-1, #191b20); border:1px solid var(--editor-border, #444); border-radius:3px; }
@@ -63,6 +70,15 @@ function createButton(label, title = label) {
     return button;
 }
 
+function createMenuItem(label, title = label) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'action-editor-toolbar-menu-item';
+    button.textContent = label;
+    button.title = title;
+    return button;
+}
+
 function createSeparator() {
     const separator = document.createElement('span');
     separator.className = 'action-editor-separator';
@@ -84,6 +100,17 @@ function isTypingTarget(element) {
     return tagName === 'input' || tagName === 'textarea' || tagName === 'select' || element.isContentEditable;
 }
 
+async function confirmAction(title, message) {
+    const editorModal = window.EditorModal;
+    if (!editorModal || typeof editorModal.confirm !== 'function') {
+        if (typeof window.showToast === 'function') {
+            window.showToast('The engine confirmation dialog is unavailable.', 'warning');
+        }
+        return false;
+    }
+    return (await editorModal.confirm(title, message, true)) === true;
+}
+
 export function createActionEditorPanelContent(panel) {
     ensureStyles();
     const root = document.createElement('div');
@@ -95,24 +122,100 @@ export function createActionEditorPanelContent(panel) {
     let timelineView = null;
     let mode = 'dope';
     let loadingSerial = 0;
+    const toolbarMenus = [];
 
     const toolbar = document.createElement('div');
     toolbar.className = 'action-editor-toolbar';
     const fileInfo = document.createElement('span');
     fileInfo.className = 'action-editor-file';
     fileInfo.textContent = 'No .action selected';
-    toolbar.appendChild(fileInfo);
 
-    const saveButton = createButton('Save', 'Save action (Ctrl+S)');
-    const reloadButton = createButton('Reload', 'Discard edits and reload the file');
-    const revertButton = createButton('Revert', 'Restore the last saved state');
-    const undoButton = createButton('Undo', 'Undo (Ctrl+Z)');
-    const redoButton = createButton('Redo', 'Redo (Ctrl+Y)');
-    const copyButton = createButton('Copy', 'Copy selected keyframes (Ctrl+C)');
-    const pasteButton = createButton('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
-    const deleteButton = createButton('Delete', 'Delete selected keyframes (Delete)');
-    const frameButton = createButton('Frame', 'Center selected keyframes (F)');
-    toolbar.append(saveButton, reloadButton, revertButton, createSeparator(), undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton, createSeparator());
+    function closeToolbarMenus(except = null) {
+        toolbarMenus.forEach((entry) => {
+            if (entry !== except) entry.close();
+        });
+    }
+
+    function createToolbarMenu(label) {
+        const wrap = document.createElement('div');
+        wrap.className = 'action-editor-toolbar-menu-wrap';
+        const button = createButton(`${label} ▾`, `${label} actions`);
+        button.classList.add('action-editor-toolbar-menu-button');
+        button.setAttribute('aria-haspopup', 'menu');
+        button.setAttribute('aria-expanded', 'false');
+        const menu = document.createElement('div');
+        menu.className = 'action-editor-toolbar-menu';
+        menu.setAttribute('role', 'menu');
+        wrap.appendChild(button);
+        document.body.appendChild(menu);
+
+        const position = () => {
+            const rect = button.getBoundingClientRect();
+            const width = Math.max(180, menu.offsetWidth || 180);
+            const height = menu.offsetHeight || 120;
+            menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+            menu.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height - 8))}px`;
+        };
+        const close = () => {
+            menu.classList.remove('is-open');
+            button.setAttribute('aria-expanded', 'false');
+        };
+        const open = () => {
+            closeToolbarMenus(entry);
+            menu.classList.add('is-open');
+            button.setAttribute('aria-expanded', 'true');
+            position();
+        };
+        const entry = {
+            wrap,
+            button,
+            menu,
+            close,
+            addItem(item) {
+                item.setAttribute('role', 'menuitem');
+                item.addEventListener('click', close);
+                menu.appendChild(item);
+            },
+            destroy() {
+                document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+                window.removeEventListener('resize', close);
+                if (menu.isConnected) menu.remove();
+            }
+        };
+        const onDocumentPointerDown = (event) => {
+            if (wrap.contains(event.target) || menu.contains(event.target)) return;
+            close();
+        };
+        button.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (menu.classList.contains('is-open')) close();
+            else open();
+        });
+        document.addEventListener('pointerdown', onDocumentPointerDown, true);
+        window.addEventListener('resize', close);
+        toolbarMenus.push(entry);
+        return entry;
+    }
+
+    const fileMenu = createToolbarMenu('File');
+    const editMenu = createToolbarMenu('Edit');
+    const saveButton = createMenuItem('Save', 'Save action (Ctrl+S)');
+    const reloadButton = createMenuItem('Reload', 'Discard edits and reload the file');
+    const revertButton = createMenuItem('Revert', 'Restore the last saved state');
+    const undoButton = createMenuItem('Undo', 'Undo (Ctrl+Z)');
+    const redoButton = createMenuItem('Redo', 'Redo (Ctrl+Y)');
+    const copyButton = createMenuItem('Copy', 'Copy selected keyframes (Ctrl+C)');
+    const pasteButton = createMenuItem('Paste', 'Paste keyframes at the playhead (Ctrl+V)');
+    const deleteButton = createMenuItem('Delete', 'Delete selected keyframes (Delete)');
+    const frameButton = createMenuItem('Frame', 'Center selected keyframes (F)');
+    [saveButton, reloadButton, revertButton].forEach((item) => fileMenu.addItem(item));
+    [undoButton, redoButton, copyButton, pasteButton, deleteButton, frameButton].forEach((item) => editMenu.addItem(item));
+    const cleanRepeatedButton = createButton('Clean Repeated', 'Remove consecutive duplicate keyframes from selected channels');
+    toolbar.append(fileMenu.wrap, editMenu.wrap, cleanRepeatedButton, createSeparator());
+    const onToolbarMenuKeyDown = (event) => {
+        if (String(event.key || '').toLowerCase() === 'escape') closeToolbarMenus();
+    };
+    window.addEventListener('keydown', onToolbarMenuKeyDown, true);
 
     const fpsLabel = document.createElement('label');
     fpsLabel.className = 'action-editor-field';
@@ -157,7 +260,7 @@ export function createActionEditorPanelContent(panel) {
         interpolationSelect.appendChild(option);
     });
     interpolationLabel.appendChild(interpolationSelect);
-    toolbar.append(fpsLabel, frameLabel, snapLabel, interpolationLabel);
+    toolbar.append(fpsLabel, frameLabel, snapLabel, interpolationLabel, fileInfo);
 
     const tabs = document.createElement('div');
     tabs.className = 'action-editor-tabs';
@@ -221,6 +324,7 @@ export function createActionEditorPanelContent(panel) {
         pasteButton.disabled = !model.clipboard;
         deleteButton.disabled = !selectionCount;
         frameButton.disabled = !selectionCount;
+        cleanRepeatedButton.disabled = !hasDocument || selectedTrackIndices().length === 0;
         statusDirty.textContent = model.isDirty ? 'Unsaved changes' : (hasDocument ? 'Saved' : '');
         statusDirty.classList.toggle('is-dirty', model.isDirty);
         if (hasDocument) {
@@ -267,7 +371,10 @@ export function createActionEditorPanelContent(panel) {
         const normalizedPath = normalizePath(path);
         if (!normalizedPath) return false;
         if (!options.force && currentPath && currentPath !== normalizedPath && model.isDirty) {
-            const shouldDiscard = window.confirm(`Discard unsaved changes to ${getFilename(currentPath)}?`);
+            const shouldDiscard = await confirmAction(
+                'Discard Action Changes',
+                `Discard unsaved changes to ${getFilename(currentPath)}?`
+            );
             if (!shouldDiscard) return false;
         }
         const serial = ++loadingSerial;
@@ -326,13 +433,13 @@ export function createActionEditorPanelContent(panel) {
     }
 
     saveButton.addEventListener('click', saveAction);
-    reloadButton.addEventListener('click', () => {
+    reloadButton.addEventListener('click', async () => {
         if (!currentPath) return;
-        if (model.isDirty && !window.confirm('Discard unsaved edits and reload this action?')) return;
+        if (model.isDirty && !await confirmAction('Reload Action', 'Discard unsaved edits and reload this action?')) return;
         loadAction(currentPath, { force: true });
     });
-    revertButton.addEventListener('click', () => {
-        if (!model.isDirty || !window.confirm('Revert all unsaved edits?')) return;
+    revertButton.addEventListener('click', async () => {
+        if (!model.isDirty || !await confirmAction('Revert Action', 'Revert all unsaved edits?')) return;
         model.restoreOriginal();
         createTimeline();
         updateUi();
@@ -354,6 +461,17 @@ export function createActionEditorPanelContent(panel) {
         if (model.deleteKeys()) renderAfterMutation();
     });
     frameButton.addEventListener('click', () => timelineView?.frameSelection());
+    cleanRepeatedButton.addEventListener('click', () => {
+        const removedCount = model.removeConsecutiveDuplicateKeys(selectedTrackIndices());
+        if (removedCount > 0) {
+            renderAfterMutation();
+            if (typeof window.showToast === 'function') {
+                window.showToast(`${removedCount} repeated keyframe${removedCount === 1 ? '' : 's'} removed.`, 'success');
+            }
+        } else if (typeof window.showToast === 'function') {
+            window.showToast('No consecutive repeated keyframes found in the selected channels.', 'info');
+        }
+    });
 
     fpsInput.addEventListener('change', () => {
         const fps = Math.max(1, Math.min(240, Number(fpsInput.value) || 60));
@@ -389,7 +507,9 @@ export function createActionEditorPanelContent(panel) {
         const command = event.ctrlKey || event.metaKey;
         if (isTypingTarget(activeElement) && !(command && String(event.key).toLowerCase() === 's')) return;
         const key = String(event.key || '').toLowerCase();
-        if (command && key === 's') {
+        if (key === 'escape') {
+            closeToolbarMenus();
+        } else if (command && key === 's') {
             event.preventDefault();
             saveAction();
         } else if (command && key === 'z' && !event.shiftKey) {
@@ -435,6 +555,8 @@ export function createActionEditorPanelContent(panel) {
 
     root._panelCleanup = () => {
         window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('keydown', onToolbarMenuKeyDown, true);
+        toolbarMenus.forEach((entry) => entry.destroy());
         timelineView?.destroy();
         if (window.uiActionEditorLoad === loadHandler) delete window.uiActionEditorLoad;
         if (window.uiOpenActionEditor) delete window.uiOpenActionEditor;

@@ -219,7 +219,7 @@ export class ActionTimelineView {
             });
             if (search && !targetMatches && !visibleTracks.length) return;
             this.rows.push({ kind: 'target', id: target.id, label: target.name, depth: 0, target });
-            if (!search && !this.expandedTargets.has(target.id)) return;
+            if (!this.expandedTargets.has(target.id)) return;
             visibleTracks.forEach((track) => {
                 this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track });
                 const sourceName = String(this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
@@ -227,8 +227,7 @@ export class ActionTimelineView {
                 const matchingComponents = search && !trackMatches
                     ? track.components.filter((component) => component.name.toLowerCase().includes(search))
                     : track.components;
-                const shouldShowComponents = this.expandedTracks.has(track.id) || (search && matchingComponents.length > 0);
-                if (!shouldShowComponents) return;
+                if (!this.expandedTracks.has(track.id)) return;
                 matchingComponents.forEach((component) => {
                     this.rows.push({
                         kind: 'component',
@@ -256,8 +255,8 @@ export class ActionTimelineView {
 
             if (row.kind === 'target' || row.kind === 'track') {
                 const expanded = row.kind === 'target'
-                    ? (!!this.channelSearch || this.expandedTargets.has(row.id))
-                    : (this.expandedTracks.has(row.id) || (!!this.channelSearch && row.track.components.some((component) => component.name.toLowerCase().includes(this.channelSearch))));
+                    ? this.expandedTargets.has(row.id)
+                    : this.expandedTracks.has(row.id);
                 const disclosure = createElement('span', 'action-timeline-disclosure', expanded ? '\u25BE' : '\u25B8');
                 element.appendChild(disclosure);
             } else {
@@ -296,6 +295,7 @@ export class ActionTimelineView {
                 if (row.kind === 'track') {
                     if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
                     row.track.components.forEach((component) => this.activeChannels.add(channelKey(component.trackIndex, component.componentIndex)));
+                    this.onSelectionChange(this.model.selection);
                     this.render();
                     return;
                 }
@@ -304,6 +304,7 @@ export class ActionTimelineView {
                     if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
                     if (this.activeChannels.has(key) && (event.ctrlKey || event.metaKey)) this.activeChannels.delete(key);
                     else this.activeChannels.add(key);
+                    this.onSelectionChange(this.model.selection);
                     this.render();
                 }
             });

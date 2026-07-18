@@ -188,6 +188,26 @@ function sortTrackKeys(track) {
     track.values = entries.flatMap((entry) => entry.values);
 }
 
+function areTrackKeyValuesEqual(track, leftKeyIndex, rightKeyIndex, tolerance = 1e-6) {
+    const stride = getTrackStride(track);
+    const leftOffset = leftKeyIndex * stride;
+    const rightOffset = rightKeyIndex * stride;
+    for (let componentIndex = 0; componentIndex < stride; componentIndex += 1) {
+        const leftValue = track.values[leftOffset + componentIndex];
+        const rightValue = track.values[rightOffset + componentIndex];
+        if (typeof leftValue === 'number' && typeof rightValue === 'number') {
+            if (!Number.isFinite(leftValue) || !Number.isFinite(rightValue)) {
+                if (!Object.is(leftValue, rightValue)) return false;
+            } else if (Math.abs(leftValue - rightValue) > tolerance) {
+                return false;
+            }
+        } else if (leftValue !== rightValue) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function updateClipDurationAfterEdit(clip) {
     const maximumKeyTime = calculateActionDuration(clip);
     clip.duration = Math.max(maximumKeyTime, finiteNumber(clip.duration));
@@ -409,6 +429,43 @@ export class ActionClipModel {
         });
         if (changed) this.selection = [];
         return changed;
+    }
+
+    removeConsecutiveDuplicateKeys(trackIndices, options = {}) {
+        const normalizedIndices = Array.from(new Set(
+            (trackIndices || [])
+                .map((value) => Math.trunc(finiteNumber(value, -1)))
+                .filter((value) => value >= 0)
+        ));
+        if (!normalizedIndices.length || !this.document) return 0;
+        const tolerance = Math.max(0, finiteNumber(options.tolerance, 1e-6));
+        let removedCount = 0;
+        const changed = this.mutate((clip) => {
+            normalizedIndices.forEach((trackIndex) => {
+                const track = clip.tracks[trackIndex];
+                if (!track || track.times.length < 2) return;
+                const stride = getTrackStride(track);
+                const remainingTimes = [track.times[0]];
+                const remainingValues = track.values.slice(0, stride);
+                let previousKeptIndex = 0;
+
+                for (let keyIndex = 1; keyIndex < track.times.length; keyIndex += 1) {
+                    if (areTrackKeyValuesEqual(track, previousKeptIndex, keyIndex, tolerance)) {
+                        removedCount += 1;
+                        continue;
+                    }
+                    remainingTimes.push(track.times[keyIndex]);
+                    remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                    previousKeptIndex = keyIndex;
+                }
+
+                track.times = remainingTimes;
+                track.values = remainingValues;
+            });
+            clip.duration = calculateActionDuration(clip);
+        });
+        if (changed) this.selection = [];
+        return changed ? removedCount : 0;
     }
 
     copyKeys(refs = this.selection) {

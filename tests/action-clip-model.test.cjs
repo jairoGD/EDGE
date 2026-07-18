@@ -63,6 +63,35 @@ test('ActionClipModel copies, pastes, and deletes complete key values', async ()
     assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
 });
 
+test('ActionClipModel removes consecutive duplicate keys from selected tracks with undo support', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel({
+        name: 'Duplicates',
+        duration: 1,
+        tracks: [
+            {
+                name: 'Arm.position',
+                type: 'vector',
+                times: [0, 0.25, 0.5, 1],
+                values: [0, 0, 0, 0, 0, 0, 1, 2, 3, 1, 2, 3]
+            },
+            {
+                name: 'Hand.scale',
+                type: 'vector',
+                times: [0, 1],
+                values: [1, 1, 1, 1, 1, 1]
+            }
+        ]
+    });
+
+    assert.equal(model.removeConsecutiveDuplicateKeys([0]), 2);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5]);
+    assert.deepEqual(model.document.tracks[0].values, [0, 0, 0, 1, 2, 3]);
+    assert.deepEqual(model.document.tracks[1].times, [0, 1]);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.25, 0.5, 1]);
+});
+
 test('ActionClipModel serializes supported Three.js interpolation modes', async () => {
     const { ActionClipModel, getTrackInterpolation, getSupportedTrackInterpolations } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
     const model = new ActionClipModel(makeClip());
