@@ -1,0 +1,125 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { test } = require('./harness.cjs');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+async function loadLogicRunnerWithStubbedServices() {
+    const absolutePath = path.join(REPO_ROOT, 'engine/core/LogicRunner.js');
+    const source = await fs.readFile(absolutePath, 'utf8');
+    const stubs = `
+const THREE = {};
+class TargetResolverService { constructor() {} }
+class ActionPlaybackService { constructor() {} }
+class LogicDiagnosticsService { constructor() {} }
+class GuiWidgetService { constructor() {} }
+class GuiNodeExecutionService { constructor() {} }
+class InputNodeExecutionService { constructor() {} }
+class EventNodeExecutionService { constructor() {} }
+class FlowNodeExecutionService { constructor() {} }
+class DataNodeExecutionService { constructor() {} }
+class ObjectQueryNodeExecutionService { constructor() {} }
+class ObjectStateNodeExecutionService { constructor() {} }
+class LookAtNodeExecutionService { constructor() {} }
+class RuntimeInteractionNodeExecutionService { constructor() {} }
+class MovementNodeExecutionService { constructor() {} }
+class ActionNodeExecutionService { constructor() {} }
+class AudioNodeExecutionService { constructor() {} }
+class SystemControlNodeExecutionService { constructor() {} }
+class ControllerCameraNodeExecutionService { constructor() {} }
+class Transform2DNodeExecutionService { constructor() {} }
+class SpawnStateNodeExecutionService { constructor() {} }
+class RaycastNodeExecutionService { constructor() {} }
+`;
+    const testSource = `${stubs}\n${source.replace(/^import[^\n]*\n/gm, '')}`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(testSource)}`);
+}
+
+test('LogicRunner caches graphs that require the interpreter', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+    const logicData = {};
+    const index = {
+        nodes: new Map([
+            ['input', { id: 'input', type: 'EDGE-on-input', data: {} }]
+        ])
+    };
+    let indexReads = 0;
+
+    runner._ensureIndex = () => {
+        indexReads += 1;
+        return { states: new Map([['main', index]]) };
+    };
+
+    assert.equal(runner.compile(logicData, 'update', 'main'), null);
+    assert.equal(runner.compile(logicData, 'update', 'main'), null);
+    assert.equal(indexReads, 1);
+});
+
+test('LogicRunner skips scene picking for mouse wheel sensors', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({
+        input: {
+            mouse: {
+                x: 0,
+                y: 0,
+                dx: 0,
+                dy: 0,
+                buttonsPressed: new Set(),
+                buttonsReleased: new Set(),
+                wheelUp: true,
+                wheelDown: false
+            }
+        }
+    });
+    let pickCount = 0;
+    runner.resolveData = (node, fieldId) => node.data[fieldId];
+    runner._pickGameObjectAtPointer = () => {
+        pickCount += 1;
+        return null;
+    };
+
+    const result = runner._calculateMouseResult({
+        type: 'EDGE-mouse',
+        data: { sensor: 'Wheel Up', filterType: 'Any' }
+    }, {}, {});
+
+    assert.equal(result.triggered, true);
+    assert.equal(result.value, 1);
+    assert.equal(pickCount, 0);
+});
+
+test('LogicRunner keeps scene picking for click sensors', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({
+        input: {
+            mouse: {
+                x: 0,
+                y: 0,
+                dx: 0,
+                dy: 0,
+                buttonsPressed: new Set([0]),
+                buttonsReleased: new Set(),
+                wheelUp: false,
+                wheelDown: false
+            }
+        }
+    });
+    const hitObject = { name: 'Target' };
+    let pickCount = 0;
+    runner.resolveData = (node, fieldId) => node.data[fieldId];
+    runner._pickGameObjectAtPointer = () => {
+        pickCount += 1;
+        return { object: hitObject, point: null, normal: null, distance: 1 };
+    };
+
+    const result = runner._calculateMouseResult({
+        type: 'EDGE-mouse',
+        data: { sensor: 'Left Click', filterType: 'Any' }
+    }, {}, {});
+
+    assert.equal(result.triggered, true);
+    assert.equal(result.object, hitObject);
+    assert.equal(pickCount, 1);
+});

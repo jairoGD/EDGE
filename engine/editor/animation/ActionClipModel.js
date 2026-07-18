@@ -1,0 +1,490 @@
+const INTERPOLATION_DISCRETE = 2300;
+const INTERPOLATION_LINEAR = 2301;
+const INTERPOLATION_SMOOTH = 2302;
+const DEFAULT_FPS = 60;
+const MIN_KEY_TIME = 0;
+const TIME_EPSILON = 1e-6;
+
+export const ACTION_INTERPOLATIONS = Object.freeze({
+    constant: INTERPOLATION_DISCRETE,
+    linear: INTERPOLATION_LINEAR,
+    smooth: INTERPOLATION_SMOOTH
+});
+
+export function cloneActionClipData(value) {
+    if (typeof structuredClone === 'function') return structuredClone(value);
+    return JSON.parse(JSON.stringify(value));
+}
+
+function finiteNumber(value, fallback = 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeTrack(track) {
+    const normalized = track && typeof track === 'object' ? track : {};
+    normalized.name = String(normalized.name || 'Track');
+    normalized.type = String(normalized.type || 'number').toLowerCase();
+    normalized.times = Array.from(normalized.times || [], (value) => finiteNumber(value));
+    normalized.values = Array.from(normalized.values || [], (value) => {
+        if (normalized.type === 'string') return String(value ?? '');
+        if (normalized.type === 'bool' || normalized.type === 'boolean') return value === true || value === 1;
+        return finiteNumber(value);
+    });
+
+    const stride = getTrackStride(normalized);
+    const keyCount = Math.min(normalized.times.length, Math.floor(normalized.values.length / stride));
+    normalized.times = normalized.times.slice(0, keyCount);
+    normalized.values = normalized.values.slice(0, keyCount * stride);
+    sortTrackKeys(normalized);
+    return normalized;
+}
+
+export function normalizeActionClipData(data) {
+    const clip = data && typeof data === 'object' ? data : {};
+    clip.name = String(clip.name || 'Action');
+    clip.tracks = Array.isArray(clip.tracks) ? clip.tracks.map(normalizeTrack).filter((track) => track.times.length > 0) : [];
+    clip.duration = Math.max(0, finiteNumber(clip.duration, calculateActionDuration(clip)));
+    if (clip.duration + TIME_EPSILON < calculateActionDuration(clip)) {
+        clip.duration = calculateActionDuration(clip);
+    }
+    return clip;
+}
+
+export function getTrackStride(track) {
+    const timesLength = Array.isArray(track?.times) || ArrayBuffer.isView(track?.times) ? track.times.length : 0;
+    const valuesLength = Array.isArray(track?.values) || ArrayBuffer.isView(track?.values) ? track.values.length : 0;
+    if (timesLength > 0 && valuesLength >= timesLength && valuesLength % timesLength === 0) {
+        return Math.max(1, valuesLength / timesLength);
+    }
+
+    switch (String(track?.type || '').toLowerCase()) {
+        case 'quaternion': return 4;
+        case 'vector': return 3;
+        case 'color': return 3;
+        default: return 1;
+    }
+}
+
+export function getTrackComponents(track) {
+    const stride = getTrackStride(track);
+    const type = String(track?.type || '').toLowerCase();
+    if (type === 'quaternion' && stride === 4) return ['X', 'Y', 'Z', 'W'];
+    if (type === 'color' && stride >= 3) return ['R', 'G', 'B', 'A'].slice(0, stride);
+    if (stride === 2) return ['X', 'Y'];
+    if (stride === 3) return ['X', 'Y', 'Z'];
+    if (stride === 4) return ['X', 'Y', 'Z', 'W'];
+    if (stride === 1) return ['Value'];
+    return Array.from({ length: stride }, (_entry, index) => `Value ${index + 1}`);
+}
+
+export function parseTrackBinding(trackName) {
+    const name = String(trackName || 'Track');
+    const propertySeparator = name.lastIndexOf('.');
+    let target = propertySeparator > 0 ? name.slice(0, propertySeparator) : 'Object';
+    const property = propertySeparator >= 0 ? name.slice(propertySeparator + 1) : name;
+    const boneMatch = target.match(/(?:^|\.)bones\[([^\]]+)\]$/i);
+    if (boneMatch) target = boneMatch[1];
+    target = target.replace(/^\./, '') || 'Object';
+    const propertyLabels = {
+        position: 'Position',
+        quaternion: 'Rotation',
+        rotation: 'Rotation',
+        scale: 'Scale',
+        color: 'Color',
+        opacity: 'Opacity',
+        visible: 'Visible',
+        morphTargetInfluences: 'Morph Targets'
+    };
+    return {
+        target,
+        property,
+        propertyLabel: propertyLabels[property] || property.replace(/(^|_)([a-z])/g, (_match, prefix, letter) => `${prefix ? ' ' : ''}${letter.toUpperCase()}`)
+    };
+}
+
+export function buildActionHierarchy(clip) {
+    const targets = [];
+    const targetMap = new Map();
+    (clip?.tracks || []).forEach((track, trackIndex) => {
+        const binding = parseTrackBinding(track.name);
+        let target = targetMap.get(binding.target);
+        if (!target) {
+            target = { id: `target:${binding.target}`, name: binding.target, tracks: [] };
+            targetMap.set(binding.target, target);
+            targets.push(target);
+        }
+        target.tracks.push({
+            id: `track:${trackIndex}`,
+            trackIndex,
+            name: binding.propertyLabel,
+            binding,
+            components: getTrackComponents(track).map((name, componentIndex) => ({
+                id: `component:${trackIndex}:${componentIndex}`,
+                trackIndex,
+                componentIndex,
+                name
+            }))
+        });
+    });
+    return targets;
+}
+
+export function calculateActionDuration(clip) {
+    let duration = 0;
+    (clip?.tracks || []).forEach((track) => {
+        (track.times || []).forEach((time) => {
+            duration = Math.max(duration, finiteNumber(time));
+        });
+    });
+    return duration;
+}
+
+export function estimateActionFrameRate(clip) {
+    const deltas = [];
+    (clip?.tracks || []).forEach((track) => {
+        for (let index = 1; index < (track.times || []).length; index += 1) {
+            const delta = finiteNumber(track.times[index]) - finiteNumber(track.times[index - 1]);
+            if (delta > TIME_EPSILON) deltas.push(delta);
+        }
+    });
+    if (!deltas.length) return DEFAULT_FPS;
+    deltas.sort((left, right) => left - right);
+    const median = deltas[Math.floor(deltas.length / 2)];
+    const estimated = Math.round(1 / median);
+    const commonRates = [12, 15, 20, 24, 25, 30, 48, 50, 60, 90, 120];
+    return commonRates.reduce((best, candidate) => (
+        Math.abs(candidate - estimated) < Math.abs(best - estimated) ? candidate : best
+    ), commonRates[0]);
+}
+
+export function getTrackInterpolation(track) {
+    const type = String(track?.type || '').toLowerCase();
+    const defaultInterpolation = type === 'bool' || type === 'boolean' || type === 'string'
+        ? INTERPOLATION_DISCRETE
+        : INTERPOLATION_LINEAR;
+    const value = finiteNumber(track?.interpolation, defaultInterpolation);
+    if (value === INTERPOLATION_DISCRETE) return 'constant';
+    if (value === INTERPOLATION_SMOOTH) return 'smooth';
+    return 'linear';
+}
+
+export function getSupportedTrackInterpolations(track) {
+    const type = String(track?.type || '').toLowerCase();
+    if (type === 'bool' || type === 'boolean' || type === 'string') return ['constant'];
+    if (type === 'quaternion') return ['constant', 'linear'];
+    return ['constant', 'linear', 'smooth'];
+}
+
+function sortTrackKeys(track) {
+    const stride = getTrackStride(track);
+    const entries = track.times.map((time, index) => ({
+        time: finiteNumber(time),
+        values: track.values.slice(index * stride, (index + 1) * stride),
+        order: index
+    }));
+    entries.sort((left, right) => left.time - right.time || left.order - right.order);
+    track.times = entries.map((entry) => entry.time);
+    track.values = entries.flatMap((entry) => entry.values);
+}
+
+function updateClipDurationAfterEdit(clip) {
+    const maximumKeyTime = calculateActionDuration(clip);
+    clip.duration = Math.max(maximumKeyTime, finiteNumber(clip.duration));
+}
+
+function normalizeKeyRefs(refs) {
+    const unique = new Map();
+    (refs || []).forEach((ref) => {
+        const trackIndex = Math.trunc(finiteNumber(ref?.trackIndex, -1));
+        const keyIndex = Math.trunc(finiteNumber(ref?.keyIndex, -1));
+        if (trackIndex < 0 || keyIndex < 0) return;
+        const componentIndex = ref?.componentIndex === null || ref?.componentIndex === undefined
+            ? null
+            : Math.trunc(finiteNumber(ref.componentIndex, -1));
+        unique.set(`${trackIndex}:${keyIndex}:${componentIndex ?? '*'}`, { trackIndex, keyIndex, componentIndex });
+    });
+    return Array.from(unique.values());
+}
+
+function documentSignature(document) {
+    return JSON.stringify(document);
+}
+
+export class ActionClipModel {
+    constructor(data = null) {
+        this.original = null;
+        this.document = null;
+        this.undoStack = [];
+        this.redoStack = [];
+        this.selection = [];
+        this.clipboard = null;
+        this.transaction = null;
+        this.savedSignature = '';
+        if (data) this.load(data);
+    }
+
+    load(data) {
+        const normalized = normalizeActionClipData(cloneActionClipData(data));
+        this.original = cloneActionClipData(normalized);
+        this.document = cloneActionClipData(normalized);
+        this.undoStack = [];
+        this.redoStack = [];
+        this.selection = [];
+        this.transaction = null;
+        this.savedSignature = documentSignature(this.document);
+        return this.document;
+    }
+
+    get isDirty() {
+        return !!this.document && documentSignature(this.document) !== this.savedSignature;
+    }
+
+    markSaved() {
+        this.original = cloneActionClipData(this.document);
+        this.savedSignature = documentSignature(this.document);
+    }
+
+    restoreOriginal() {
+        if (!this.original) return false;
+        this._pushUndo();
+        this.document = cloneActionClipData(this.original);
+        this.selection = [];
+        return true;
+    }
+
+    _pushUndo(snapshot = this.document) {
+        if (!snapshot) return;
+        this.undoStack.push(cloneActionClipData(snapshot));
+        if (this.undoStack.length > 100) this.undoStack.shift();
+        this.redoStack = [];
+    }
+
+    mutate(mutator) {
+        if (!this.document || typeof mutator !== 'function') return false;
+        const before = cloneActionClipData(this.document);
+        mutator(this.document);
+        normalizeActionClipData(this.document);
+        if (documentSignature(before) === documentSignature(this.document)) return false;
+        this._pushUndo(before);
+        return true;
+    }
+
+    undo() {
+        if (!this.undoStack.length || !this.document) return false;
+        this.redoStack.push(cloneActionClipData(this.document));
+        this.document = this.undoStack.pop();
+        this.selection = [];
+        this.transaction = null;
+        return true;
+    }
+
+    redo() {
+        if (!this.redoStack.length || !this.document) return false;
+        this.undoStack.push(cloneActionClipData(this.document));
+        this.document = this.redoStack.pop();
+        this.selection = [];
+        this.transaction = null;
+        return true;
+    }
+
+    beginTransaction() {
+        if (!this.document || this.transaction) return false;
+        this.transaction = {
+            before: cloneActionClipData(this.document),
+            signature: documentSignature(this.document)
+        };
+        return true;
+    }
+
+    previewTransaction(mutator) {
+        if (!this.transaction || typeof mutator !== 'function') return false;
+        this.document = cloneActionClipData(this.transaction.before);
+        mutator(this.document);
+        normalizeActionClipData(this.document);
+        return true;
+    }
+
+    commitTransaction() {
+        if (!this.transaction) return false;
+        const transaction = this.transaction;
+        this.transaction = null;
+        if (transaction.signature === documentSignature(this.document)) return false;
+        this._pushUndo(transaction.before);
+        return true;
+    }
+
+    cancelTransaction() {
+        if (!this.transaction) return false;
+        this.document = cloneActionClipData(this.transaction.before);
+        this.transaction = null;
+        return true;
+    }
+
+    setSelection(refs) {
+        this.selection = normalizeKeyRefs(refs);
+        return this.selection;
+    }
+
+    moveKeys(refs, deltaTime, options = {}, clip = this.document) {
+        if (!clip) return [];
+        const normalizedRefs = normalizeKeyRefs(refs);
+        const fps = Math.max(1, finiteNumber(options.fps, DEFAULT_FPS));
+        const shouldSnap = options.snap === true;
+        const valueDelta = finiteNumber(options.valueDelta);
+        const refsByTrack = new Map();
+        normalizedRefs.forEach((ref) => {
+            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, []);
+            refsByTrack.get(ref.trackIndex).push(ref);
+        });
+
+        const nextSelection = [];
+        refsByTrack.forEach((trackRefs, trackIndex) => {
+            const track = clip.tracks[trackIndex];
+            if (!track) return;
+            const stride = getTrackStride(track);
+            const selectedIndices = new Set(trackRefs.map((ref) => ref.keyIndex));
+            const entries = track.times.map((time, keyIndex) => {
+                const selected = selectedIndices.has(keyIndex);
+                let nextTime = finiteNumber(time);
+                if (selected) {
+                    nextTime = Math.max(MIN_KEY_TIME, nextTime + finiteNumber(deltaTime));
+                    if (shouldSnap) nextTime = Math.round(nextTime * fps) / fps;
+                }
+                const values = track.values.slice(keyIndex * stride, (keyIndex + 1) * stride);
+                if (selected && Math.abs(valueDelta) > 0) {
+                    trackRefs.filter((ref) => ref.keyIndex === keyIndex).forEach((ref) => {
+                        if (ref.componentIndex === null) return;
+                        if (ref.componentIndex >= 0 && ref.componentIndex < values.length && typeof values[ref.componentIndex] === 'number') {
+                            values[ref.componentIndex] += valueDelta;
+                        }
+                    });
+                }
+                return { time: nextTime, values, selected, originalIndex: keyIndex };
+            });
+            entries.sort((left, right) => left.time - right.time || left.originalIndex - right.originalIndex);
+            track.times = entries.map((entry) => entry.time);
+            track.values = entries.flatMap((entry) => entry.values);
+            entries.forEach((entry, keyIndex) => {
+                if (!entry.selected) return;
+                const matchingRefs = trackRefs.filter((ref) => ref.keyIndex === entry.originalIndex);
+                matchingRefs.forEach((ref) => nextSelection.push({
+                    trackIndex,
+                    keyIndex,
+                    componentIndex: ref.componentIndex
+                }));
+            });
+        });
+        updateClipDurationAfterEdit(clip);
+        return normalizeKeyRefs(nextSelection);
+    }
+
+    deleteKeys(refs = this.selection) {
+        const refsByTrack = new Map();
+        normalizeKeyRefs(refs).forEach((ref) => {
+            if (!refsByTrack.has(ref.trackIndex)) refsByTrack.set(ref.trackIndex, new Set());
+            refsByTrack.get(ref.trackIndex).add(ref.keyIndex);
+        });
+        const changed = this.mutate((clip) => {
+            Array.from(refsByTrack.keys()).sort((left, right) => right - left).forEach((trackIndex) => {
+                const track = clip.tracks[trackIndex];
+                if (!track) return;
+                const removed = refsByTrack.get(trackIndex);
+                const stride = getTrackStride(track);
+                const remainingTimes = [];
+                const remainingValues = [];
+                track.times.forEach((time, keyIndex) => {
+                    if (removed.has(keyIndex)) return;
+                    remainingTimes.push(time);
+                    remainingValues.push(...track.values.slice(keyIndex * stride, (keyIndex + 1) * stride));
+                });
+                if (!remainingTimes.length) {
+                    clip.tracks.splice(trackIndex, 1);
+                    return;
+                }
+                track.times = remainingTimes;
+                track.values = remainingValues;
+            });
+            clip.duration = calculateActionDuration(clip);
+        });
+        if (changed) this.selection = [];
+        return changed;
+    }
+
+    copyKeys(refs = this.selection) {
+        const normalizedRefs = normalizeKeyRefs(refs);
+        if (!normalizedRefs.length || !this.document) return null;
+        const uniqueKeys = new Map();
+        normalizedRefs.forEach((ref) => uniqueKeys.set(`${ref.trackIndex}:${ref.keyIndex}`, ref));
+        const entries = [];
+        uniqueKeys.forEach((ref) => {
+            const track = this.document.tracks[ref.trackIndex];
+            if (!track || ref.keyIndex >= track.times.length) return;
+            const stride = getTrackStride(track);
+            entries.push({
+                trackName: track.name,
+                trackType: track.type,
+                interpolation: track.interpolation,
+                time: track.times[ref.keyIndex],
+                values: track.values.slice(ref.keyIndex * stride, (ref.keyIndex + 1) * stride)
+            });
+        });
+        if (!entries.length) return null;
+        const startTime = Math.min(...entries.map((entry) => entry.time));
+        this.clipboard = {
+            entries: entries.map((entry) => ({ ...entry, offset: entry.time - startTime }))
+        };
+        return cloneActionClipData(this.clipboard);
+    }
+
+    pasteKeys(atTime = 0) {
+        if (!this.clipboard?.entries?.length || !this.document) return false;
+        const pastedRefs = [];
+        const changed = this.mutate((clip) => {
+            this.clipboard.entries.forEach((entry) => {
+                let trackIndex = clip.tracks.findIndex((track) => track.name === entry.trackName && track.type === entry.trackType);
+                if (trackIndex < 0) {
+                    clip.tracks.push({
+                        name: entry.trackName,
+                        type: entry.trackType,
+                        times: [],
+                        values: [],
+                        ...(entry.interpolation !== undefined ? { interpolation: entry.interpolation } : {})
+                    });
+                    trackIndex = clip.tracks.length - 1;
+                }
+                const track = clip.tracks[trackIndex];
+                const nextTime = Math.max(MIN_KEY_TIME, finiteNumber(atTime) + finiteNumber(entry.offset));
+                track.times.push(nextTime);
+                track.values.push(...entry.values);
+                sortTrackKeys(track);
+                const keyIndex = track.times.findIndex((time) => Math.abs(time - nextTime) <= TIME_EPSILON);
+                pastedRefs.push({ trackIndex, keyIndex, componentIndex: null });
+            });
+            updateClipDurationAfterEdit(clip);
+        });
+        if (changed) this.selection = normalizeKeyRefs(pastedRefs);
+        return changed;
+    }
+
+    setInterpolation(trackIndices, mode) {
+        const normalizedMode = String(mode || '').toLowerCase();
+        const interpolation = ACTION_INTERPOLATIONS[normalizedMode];
+        if (!interpolation) return false;
+        const normalizedIndices = Array.from(new Set((trackIndices || []).map((value) => Math.trunc(finiteNumber(value, -1))).filter((value) => value >= 0)));
+        return this.mutate((clip) => {
+            normalizedIndices.forEach((trackIndex) => {
+                const track = clip.tracks[trackIndex];
+                if (!track) return;
+                if (!getSupportedTrackInterpolations(track).includes(normalizedMode)) return;
+                if (interpolation === INTERPOLATION_LINEAR) delete track.interpolation;
+                else if (interpolation === INTERPOLATION_DISCRETE && (track.type === 'bool' || track.type === 'boolean' || track.type === 'string')) delete track.interpolation;
+                else track.interpolation = interpolation;
+            });
+        });
+    }
+
+    serialize() {
+        return `${JSON.stringify(this.document, null, 2)}\n`;
+    }
+}

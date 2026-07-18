@@ -1,0 +1,90 @@
+const assert = require('node:assert/strict');
+const { test } = require('./harness.cjs');
+const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
+
+function makeClip() {
+    return {
+        name: 'Test',
+        duration: 1,
+        tracks: [
+            {
+                name: 'Arm.position',
+                type: 'vector',
+                times: [0, 0.5, 1],
+                values: [0, 0, 0, 1, 2, 3, 4, 5, 6]
+            },
+            {
+                name: '.bones[Hand].quaternion',
+                type: 'quaternion',
+                times: [0, 1],
+                values: [0, 0, 0, 1, 0, 1, 0, 0]
+            }
+        ]
+    };
+}
+
+test('ActionClipModel builds bone, property, and component hierarchy', async () => {
+    const { buildActionHierarchy } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const hierarchy = buildActionHierarchy(makeClip());
+
+    assert.equal(hierarchy[0].name, 'Arm');
+    assert.equal(hierarchy[0].tracks[0].name, 'Position');
+    assert.deepEqual(hierarchy[0].tracks[0].components.map((entry) => entry.name), ['X', 'Y', 'Z']);
+    assert.equal(hierarchy[1].name, 'Hand');
+    assert.equal(hierarchy[1].tracks[0].name, 'Rotation');
+    assert.deepEqual(hierarchy[1].tracks[0].components.map((entry) => entry.name), ['X', 'Y', 'Z', 'W']);
+});
+
+test('ActionClipModel moves keys transactionally and supports undo', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    const refs = [{ trackIndex: 0, keyIndex: 1, componentIndex: null }];
+
+    model.beginTransaction();
+    model.previewTransaction((clip) => model.moveKeys(refs, 0.25, { fps: 60, snap: true }, clip));
+    model.commitTransaction();
+
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.75, 1]);
+    assert.equal(model.isDirty, true);
+    assert.equal(model.undo(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel copies, pastes, and deletes complete key values', async () => {
+    const { ActionClipModel } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+    model.setSelection([{ trackIndex: 0, keyIndex: 1, componentIndex: 0 }]);
+
+    model.copyKeys();
+    assert.equal(model.pasteKeys(1.5), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1, 1.5]);
+    assert.deepEqual(model.document.tracks[0].values.slice(-3), [1, 2, 3]);
+    assert.equal(model.deleteKeys(), true);
+    assert.deepEqual(model.document.tracks[0].times, [0, 0.5, 1]);
+});
+
+test('ActionClipModel serializes supported Three.js interpolation modes', async () => {
+    const { ActionClipModel, getTrackInterpolation, getSupportedTrackInterpolations } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const model = new ActionClipModel(makeClip());
+
+    assert.equal(model.setInterpolation([0], 'constant'), true);
+    assert.equal(model.document.tracks[0].interpolation, 2300);
+    assert.equal(getTrackInterpolation(model.document.tracks[0]), 'constant');
+    assert.equal(model.setInterpolation([0], 'linear'), true);
+    assert.equal(Object.hasOwn(model.document.tracks[0], 'interpolation'), false);
+    assert.deepEqual(getSupportedTrackInterpolations(model.document.tracks[1]), ['constant', 'linear']);
+    assert.equal(model.setInterpolation([1], 'smooth'), false);
+    assert.doesNotThrow(() => JSON.parse(model.serialize()));
+});
+
+test('ActionClipModel treats bool and string tracks as constant-only', async () => {
+    const { ActionClipModel, getTrackInterpolation, getSupportedTrackInterpolations } = await loadEsmModuleFromRepo('engine/editor/animation/ActionClipModel.js');
+    const clip = makeClip();
+    clip.tracks.push({ name: 'Arm.visible', type: 'bool', times: [0, 1], values: [true, false] });
+    const model = new ActionClipModel(clip);
+    const boolTrack = model.document.tracks[2];
+
+    assert.equal(getTrackInterpolation(boolTrack), 'constant');
+    assert.deepEqual(getSupportedTrackInterpolations(boolTrack), ['constant']);
+    assert.equal(model.setInterpolation([2], 'linear'), false);
+});

@@ -2222,7 +2222,10 @@ export class LogicRunner {
 
     compile(logicData, eventType = 'update', stateId) {
         const cacheKey = `${stateId}_${eventType}`;
-        if (logicData[_jitCache] && logicData[_jitCache][cacheKey]) {
+        if (
+            logicData[_jitCache]
+            && Object.prototype.hasOwnProperty.call(logicData[_jitCache], cacheKey)
+        ) {
             return logicData[_jitCache][cacheKey];
         }
 
@@ -2310,7 +2313,11 @@ export class LogicRunner {
             || String(node.type || '').startsWith('EDGE-array-')
             || String(node.type || '').startsWith('EDGE-dict-')
             || String(node.type || '') === 'EDGE-get-database'
-        ))) return null;
+        ))) {
+            if (!logicData[_jitCache]) logicData[_jitCache] = {};
+            logicData[_jitCache][cacheKey] = null;
+            return null;
+        }
 
         const entryNodes = index.entryNodesByEvent.get(eventType) || [];
 
@@ -4585,6 +4592,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             // console.log(`[JIT] Compiled ${eventType} logic for ${gameObject.name}`);
             return compiledFn;
         } catch (e) {
+            if (!logicData[_jitCache]) logicData[_jitCache] = {};
+            logicData[_jitCache][cacheKey] = null;
             this._emitLogicDiagnostic('error', 'logic.jit.compilationFailed', {}, {
                 details: `State: ${stateId} | Event: ${eventType}\n${this._stringifyDiagnosticValue(e)}`
             });
@@ -5668,7 +5677,13 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         let normal = { x: 0, y: 0, z: 0 };
         let distance = 0;
 
-        const hoverHit = this._pickGameObjectAtPointer(filterType, filterValue);
+        const needsPointerHit = sensor === 'Mouse Over'
+            || sensor === 'Left Click'
+            || sensor === 'Right Click'
+            || sensor === 'Middle Button Click';
+        const hoverHit = needsPointerHit
+            ? this._pickGameObjectAtPointer(filterType, filterValue)
+            : null;
         if (hoverHit) {
             object = hoverHit.object || null;
             if (hoverHit.point) {

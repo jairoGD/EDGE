@@ -1,0 +1,733 @@
+import {
+    buildActionHierarchy,
+    getTrackComponents,
+    getTrackInterpolation,
+    getTrackStride
+} from './ActionClipModel.js?v=2';
+
+const ROW_HEIGHT = 24;
+const RULER_HEIGHT = 28;
+const KEY_HIT_RADIUS = 8;
+const GRAPH_COLORS = ['#ff6b6b', '#67d47b', '#62a8ff', '#d78cff', '#f7c45c', '#52d4d8'];
+
+function clamp(value, minimum, maximum) {
+    return Math.max(minimum, Math.min(maximum, value));
+}
+
+function createElement(tagName, className = '', text = '') {
+    const element = document.createElement(tagName);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+}
+
+function selectionKey(ref) {
+    return `${ref.trackIndex}:${ref.keyIndex}:${ref.componentIndex ?? '*'}`;
+}
+
+function channelKey(trackIndex, componentIndex) {
+    return `${trackIndex}:${componentIndex}`;
+}
+
+function niceTimeStep(pixelsPerSecond) {
+    const candidates = [1 / 120, 1 / 60, 1 / 30, 1 / 15, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10];
+    return candidates.find((step) => step * pixelsPerSecond >= 65) || 10;
+}
+
+function formatNumber(value) {
+    const absolute = Math.abs(value);
+    if (absolute >= 1000 || (absolute > 0 && absolute < 0.001)) return value.toExponential(2);
+    return Number(value.toFixed(4)).toString();
+}
+
+export class ActionTimelineView {
+    constructor(container, model, options = {}) {
+        this.container = container;
+        this.model = model;
+        this.mode = options.mode === 'graph' ? 'graph' : 'dope';
+        this.fps = Math.max(1, Number(options.fps) || 60);
+        this.snap = options.snap !== false;
+        this.currentTime = 0;
+        this.pixelsPerSecond = 180;
+        this.expandedTargets = new Set();
+        this.expandedTracks = new Set();
+        this.activeChannels = new Set();
+        this.channelSearch = '';
+        this.rows = [];
+        this.drag = null;
+        this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
+        this.onSelectionChange = options.onSelectionChange || (() => {});
+        this.onChange = options.onChange || (() => {});
+        this.onCurrentTimeChange = options.onCurrentTimeChange || (() => {});
+        this._build();
+        this.resetHierarchyState();
+        this.render();
+    }
+
+    _build() {
+        this.root = createElement('div', 'action-timeline-view');
+        this.treePane = createElement('div', 'action-timeline-tree-pane');
+        this.treeHeader = createElement('div', 'action-timeline-tree-header');
+        this.channelSearchInput = document.createElement('input');
+        this.channelSearchInput.type = 'search';
+        this.channelSearchInput.className = 'action-timeline-channel-search';
+        this.channelSearchInput.placeholder = 'Search bones or channels...';
+        this.channelSearchInput.setAttribute('aria-label', 'Search animation channels');
+        this.treeHeader.appendChild(this.channelSearchInput);
+        this.treeScroll = createElement('div', 'action-timeline-tree-scroll');
+        this.treeRows = createElement('div', 'action-timeline-tree-rows');
+        this.treeScroll.appendChild(this.treeRows);
+        this.treePane.append(this.treeHeader, this.treeScroll);
+
+        this.timelinePane = createElement('div', 'action-timeline-canvas-pane');
+        this.ruler = document.createElement('canvas');
+        this.ruler.className = 'action-timeline-ruler';
+        this.ruler.height = RULER_HEIGHT;
+        this.canvasScroll = createElement('div', 'action-timeline-canvas-scroll');
+        this.canvas = document.createElement('canvas');
+        this.canvas.className = 'action-timeline-canvas';
+        this.canvasScroll.appendChild(this.canvas);
+        this.timelinePane.append(this.ruler, this.canvasScroll);
+        this.root.append(this.treePane, this.timelinePane);
+        this.container.replaceChildren(this.root);
+
+        this.canvasScroll.addEventListener('scroll', () => {
+            if (this.mode === 'dope') this.treeScroll.scrollTop = this.canvasScroll.scrollTop;
+            this._drawRuler();
+        });
+        this.treeScroll.addEventListener('scroll', () => {
+            if (this.mode === 'dope') this.canvasScroll.scrollTop = this.treeScroll.scrollTop;
+        });
+        this.channelSearchInput.addEventListener('input', () => {
+            this.channelSearch = String(this.channelSearchInput.value || '').trim().toLowerCase();
+            this.treeScroll.scrollTop = 0;
+            this.canvasScroll.scrollTop = 0;
+            this.render();
+        });
+        this.channelSearchInput.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape' || !this.channelSearchInput.value) return;
+            event.preventDefault();
+            this.channelSearchInput.value = '';
+            this.channelSearch = '';
+            this.render();
+        });
+        this.ruler.addEventListener('pointerdown', (event) => this._onRulerPointerDown(event));
+        this.ruler.addEventListener('pointermove', (event) => this._onRulerPointerMove(event));
+        this.ruler.addEventListener('pointerup', (event) => this._onPointerUp(event));
+        this.ruler.addEventListener('pointercancel', () => this._cancelDrag());
+        this.canvas.addEventListener('pointerdown', (event) => this._onPointerDown(event));
+        this.canvas.addEventListener('pointermove', (event) => this._onPointerMove(event));
+        this.canvas.addEventListener('pointerup', (event) => this._onPointerUp(event));
+        this.canvas.addEventListener('pointercancel', () => this._cancelDrag());
+        this.canvas.addEventListener('wheel', (event) => {
+            if (!event.ctrlKey && !event.metaKey) return;
+            event.preventDefault();
+            const oldPixelsPerSecond = this.pixelsPerSecond;
+            const pointerTime = (this.canvasScroll.scrollLeft + event.offsetX) / oldPixelsPerSecond;
+            this.pixelsPerSecond = clamp(oldPixelsPerSecond * (event.deltaY < 0 ? 1.15 : 0.87), 35, 900);
+            this.render();
+            this.canvasScroll.scrollLeft = Math.max(0, pointerTime * this.pixelsPerSecond - event.offsetX);
+        }, { passive: false });
+
+        if (typeof ResizeObserver === 'function') {
+            this.resizeObserver = new ResizeObserver(() => this.renderCanvas());
+            this.resizeObserver.observe(this.timelinePane);
+        }
+    }
+
+    resetHierarchyState() {
+        const hierarchy = buildActionHierarchy(this.model.document);
+        this.expandedTargets = new Set(hierarchy[0] ? [hierarchy[0].id] : []);
+        this.expandedTracks = new Set();
+        this.activeChannels = new Set();
+        const firstTrack = hierarchy[0]?.tracks?.[0];
+        if (firstTrack) {
+            firstTrack.components.forEach((component) => this.activeChannels.add(channelKey(component.trackIndex, component.componentIndex)));
+        }
+    }
+
+    setMode(mode) {
+        this.mode = mode === 'graph' ? 'graph' : 'dope';
+        this.treeScroll.scrollTop = 0;
+        this.canvasScroll.scrollTop = 0;
+        this.render();
+    }
+
+    setFps(fps) {
+        this.fps = Math.max(1, Number(fps) || 60);
+        this.renderCanvas();
+    }
+
+    setSnap(enabled) {
+        this.snap = enabled === true;
+        if (this.snap) this.setCurrentTime(this.currentTime);
+    }
+
+    _snapTime(time) {
+        const value = Number(time) || 0;
+        return this.snap ? Math.round(value * this.fps) / this.fps : value;
+    }
+
+    setCurrentTime(time) {
+        const duration = Math.max(0, Number(this.model.document?.duration) || 0);
+        this.currentTime = clamp(this._snapTime(time), 0, duration);
+        this.renderCanvas();
+        this.onCurrentTimeChange(this.currentTime);
+    }
+
+    moveCurrentTimeByFrames(frameDelta) {
+        const frames = Number(frameDelta) || 0;
+        if (!frames) return;
+        this.setCurrentTime(this.currentTime + frames / this.fps);
+    }
+
+    frameSelection() {
+        const selected = this.model.selection || [];
+        if (!selected.length) return;
+        const times = selected.map((ref) => this.model.document?.tracks?.[ref.trackIndex]?.times?.[ref.keyIndex]).filter(Number.isFinite);
+        if (!times.length) return;
+        const center = (Math.min(...times) + Math.max(...times)) / 2;
+        this.canvasScroll.scrollLeft = Math.max(0, center * this.pixelsPerSecond - this.canvasScroll.clientWidth / 2);
+        this._drawRuler();
+    }
+
+    getSelectedTrackIndices() {
+        const selectedTracks = new Set((this.model.selection || []).map((ref) => ref.trackIndex));
+        if (!selectedTracks.size) {
+            this.activeChannels.forEach((key) => selectedTracks.add(Number(key.split(':')[0])));
+        }
+        return Array.from(selectedTracks).filter(Number.isFinite);
+    }
+
+    render() {
+        this._buildRows();
+        this._renderTree();
+        this.renderCanvas();
+    }
+
+    _buildRows() {
+        this.rows = [];
+        const search = this.channelSearch;
+        buildActionHierarchy(this.model.document).forEach((target) => {
+            const targetMatches = !!search && target.name.toLowerCase().includes(search);
+            const visibleTracks = !search ? target.tracks : target.tracks.filter((track) => {
+                const sourceName = String(this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
+                return targetMatches
+                    || track.name.toLowerCase().includes(search)
+                    || sourceName.includes(search)
+                    || track.components.some((component) => component.name.toLowerCase().includes(search));
+            });
+            if (search && !targetMatches && !visibleTracks.length) return;
+            this.rows.push({ kind: 'target', id: target.id, label: target.name, depth: 0, target });
+            if (!search && !this.expandedTargets.has(target.id)) return;
+            visibleTracks.forEach((track) => {
+                this.rows.push({ kind: 'track', id: track.id, label: track.name, depth: 1, trackIndex: track.trackIndex, track });
+                const sourceName = String(this.model.document?.tracks?.[track.trackIndex]?.name || '').toLowerCase();
+                const trackMatches = !!search && (targetMatches || track.name.toLowerCase().includes(search) || sourceName.includes(search));
+                const matchingComponents = search && !trackMatches
+                    ? track.components.filter((component) => component.name.toLowerCase().includes(search))
+                    : track.components;
+                const shouldShowComponents = this.expandedTracks.has(track.id) || (search && matchingComponents.length > 0);
+                if (!shouldShowComponents) return;
+                matchingComponents.forEach((component) => {
+                    this.rows.push({
+                        kind: 'component',
+                        id: component.id,
+                        label: component.name,
+                        depth: 2,
+                        trackIndex: component.trackIndex,
+                        componentIndex: component.componentIndex,
+                        component
+                    });
+                });
+            });
+        });
+    }
+
+    _renderTree() {
+        this.treeRows.replaceChildren();
+        this.treeRows.style.height = `${Math.max(this.rows.length * ROW_HEIGHT, this.treeScroll.clientHeight)}px`;
+        this.rows.forEach((row) => {
+            const element = createElement('button', `action-timeline-tree-row is-${row.kind}`);
+            element.type = 'button';
+            element.style.height = `${ROW_HEIGHT}px`;
+            element.style.paddingLeft = `${8 + row.depth * 16}px`;
+            element.dataset.rowId = row.id;
+
+            if (row.kind === 'target' || row.kind === 'track') {
+                const expanded = row.kind === 'target'
+                    ? (!!this.channelSearch || this.expandedTargets.has(row.id))
+                    : (this.expandedTracks.has(row.id) || (!!this.channelSearch && row.track.components.some((component) => component.name.toLowerCase().includes(this.channelSearch))));
+                const disclosure = createElement('span', 'action-timeline-disclosure', expanded ? '\u25BE' : '\u25B8');
+                element.appendChild(disclosure);
+            } else {
+                element.appendChild(createElement('span', 'action-timeline-channel-dot'));
+            }
+
+            const label = createElement('span', 'action-timeline-row-label', row.label);
+            label.title = row.kind === 'track'
+                ? this.model.document.tracks[row.trackIndex]?.name || row.label
+                : row.label;
+            element.appendChild(label);
+
+            if (row.kind === 'track') {
+                const interpolation = getTrackInterpolation(this.model.document.tracks[row.trackIndex]);
+                const badge = createElement('span', 'action-timeline-interpolation-badge', interpolation === 'constant' ? 'STEP' : (interpolation === 'smooth' ? 'SMOOTH' : 'LINEAR'));
+                element.appendChild(badge);
+            }
+
+            if (row.kind === 'component' && this.activeChannels.has(channelKey(row.trackIndex, row.componentIndex))) {
+                element.classList.add('is-active-channel');
+            }
+
+            element.addEventListener('click', (event) => {
+                if (row.kind === 'target') {
+                    if (this.expandedTargets.has(row.id)) this.expandedTargets.delete(row.id);
+                    else this.expandedTargets.add(row.id);
+                    this.render();
+                    return;
+                }
+                if (row.kind === 'track' && event.target.closest('.action-timeline-disclosure')) {
+                    if (this.expandedTracks.has(row.id)) this.expandedTracks.delete(row.id);
+                    else this.expandedTracks.add(row.id);
+                    this.render();
+                    return;
+                }
+                if (row.kind === 'track') {
+                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
+                    row.track.components.forEach((component) => this.activeChannels.add(channelKey(component.trackIndex, component.componentIndex)));
+                    this.render();
+                    return;
+                }
+                if (row.kind === 'component') {
+                    const key = channelKey(row.trackIndex, row.componentIndex);
+                    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) this.activeChannels.clear();
+                    if (this.activeChannels.has(key) && (event.ctrlKey || event.metaKey)) this.activeChannels.delete(key);
+                    else this.activeChannels.add(key);
+                    this.render();
+                }
+            });
+            this.treeRows.appendChild(element);
+        });
+    }
+
+    renderCanvas() {
+        if (!this.model.document) return;
+        const duration = Math.max(Number(this.model.document.duration) || 0, 1 / this.fps);
+        const minimumWidth = Math.max(1, this.canvasScroll.clientWidth - 2);
+        const width = Math.max(minimumWidth, Math.ceil(duration * this.pixelsPerSecond + 90));
+        const height = this.mode === 'dope'
+            ? Math.max(this.rows.length * ROW_HEIGHT, this.canvasScroll.clientHeight - 2, ROW_HEIGHT)
+            : Math.max(this.canvasScroll.clientHeight - 2, 360);
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
+        this.canvas.style.width = `${width}px`;
+        this.canvas.style.height = `${height}px`;
+        if (this.mode === 'graph') this._drawGraph();
+        else this._drawDopeSheet();
+        this._drawRuler();
+    }
+
+    _drawBackground(context, width, height) {
+        context.fillStyle = '#17191d';
+        context.fillRect(0, 0, width, height);
+        const step = niceTimeStep(this.pixelsPerSecond);
+        const minorStep = step / 5;
+        for (let time = 0; time <= width / this.pixelsPerSecond + step; time += minorStep) {
+            const x = Math.round(time * this.pixelsPerSecond) + 0.5;
+            const isMajor = Math.abs((time / step) - Math.round(time / step)) < 0.001;
+            context.strokeStyle = isMajor ? '#363a42' : '#25282e';
+            context.beginPath();
+            context.moveTo(x, 0);
+            context.lineTo(x, height);
+            context.stroke();
+        }
+    }
+
+    _drawRuler() {
+        const width = Math.max(1, this.timelinePane.clientWidth);
+        const devicePixelRatio = window.devicePixelRatio || 1;
+        this.ruler.width = Math.round(width * devicePixelRatio);
+        this.ruler.height = Math.round(RULER_HEIGHT * devicePixelRatio);
+        this.ruler.style.width = `${width}px`;
+        this.ruler.style.height = `${RULER_HEIGHT}px`;
+        const context = this.ruler.getContext('2d');
+        context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        context.fillStyle = '#212329';
+        context.fillRect(0, 0, width, RULER_HEIGHT);
+        context.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
+        context.textBaseline = 'top';
+        const scrollLeft = this.canvasScroll.scrollLeft;
+        const step = niceTimeStep(this.pixelsPerSecond);
+        const start = Math.floor((scrollLeft / this.pixelsPerSecond) / step) * step;
+        const end = (scrollLeft + width) / this.pixelsPerSecond + step;
+        for (let time = start; time <= end; time += step) {
+            const x = Math.round(time * this.pixelsPerSecond - scrollLeft) + 0.5;
+            context.strokeStyle = '#606672';
+            context.beginPath();
+            context.moveTo(x, 17);
+            context.lineTo(x, RULER_HEIGHT);
+            context.stroke();
+            context.fillStyle = '#aeb4bf';
+            const frame = Math.round(time * this.fps);
+            context.fillText(`${frame}f`, x + 4, 3);
+        }
+        const currentX = this.currentTime * this.pixelsPerSecond - scrollLeft;
+        context.fillStyle = '#ffb84d';
+        context.beginPath();
+        context.moveTo(currentX - 5, 0);
+        context.lineTo(currentX + 5, 0);
+        context.lineTo(currentX, 8);
+        context.closePath();
+        context.fill();
+        context.strokeStyle = '#ffb84d';
+        context.beginPath();
+        context.moveTo(currentX + 0.5, 8);
+        context.lineTo(currentX + 0.5, RULER_HEIGHT);
+        context.stroke();
+    }
+
+    _drawDopeSheet() {
+        const context = this.canvas.getContext('2d');
+        const width = this.canvas.width;
+        const height = this.canvas.height;
+        this._drawBackground(context, width, height);
+        const selected = new Set((this.model.selection || []).map(selectionKey));
+        this.rows.forEach((row, rowIndex) => {
+            const y = rowIndex * ROW_HEIGHT;
+            if (rowIndex % 2) {
+                context.fillStyle = 'rgba(255,255,255,0.018)';
+                context.fillRect(0, y, width, ROW_HEIGHT);
+            }
+            context.strokeStyle = '#292c32';
+            context.beginPath();
+            context.moveTo(0, y + ROW_HEIGHT - 0.5);
+            context.lineTo(width, y + ROW_HEIGHT - 0.5);
+            context.stroke();
+            if (row.kind !== 'track' && row.kind !== 'component') return;
+            const track = this.model.document.tracks[row.trackIndex];
+            if (!track) return;
+            track.times.forEach((time, keyIndex) => {
+                const componentIndex = row.kind === 'component' ? row.componentIndex : null;
+                const ref = { trackIndex: row.trackIndex, keyIndex, componentIndex };
+                const isSelected = selected.has(selectionKey(ref))
+                    || selected.has(selectionKey({ ...ref, componentIndex: null }));
+                const x = time * this.pixelsPerSecond;
+                const centerY = y + ROW_HEIGHT / 2;
+                const radius = row.kind === 'track' ? 5 : 3.5;
+                context.save();
+                context.translate(x, centerY);
+                context.rotate(Math.PI / 4);
+                context.fillStyle = isSelected ? '#ffffff' : (row.kind === 'track' ? '#ffb84d' : '#8f98a8');
+                context.strokeStyle = isSelected ? '#ffb84d' : '#111318';
+                context.lineWidth = 1;
+                context.fillRect(-radius, -radius, radius * 2, radius * 2);
+                context.strokeRect(-radius, -radius, radius * 2, radius * 2);
+                context.restore();
+            });
+        });
+        this._drawPlayhead(context, height);
+    }
+
+    _getGraphChannels() {
+        const channels = [];
+        this.activeChannels.forEach((key) => {
+            const [trackIndexText, componentIndexText] = key.split(':');
+            const trackIndex = Number(trackIndexText);
+            const componentIndex = Number(componentIndexText);
+            const track = this.model.document.tracks[trackIndex];
+            if (!track || componentIndex < 0 || componentIndex >= getTrackStride(track)) return;
+            channels.push({ trackIndex, componentIndex, track, name: getTrackComponents(track)[componentIndex] });
+        });
+        return channels;
+    }
+
+    _calculateGraphRange(channels) {
+        const values = [];
+        channels.forEach(({ track, componentIndex }) => {
+            const stride = getTrackStride(track);
+            track.times.forEach((_time, keyIndex) => {
+                const value = Number(track.values[keyIndex * stride + componentIndex]);
+                if (Number.isFinite(value)) values.push(value);
+            });
+        });
+        if (!values.length) return { minimum: -1, maximum: 1, scale: this.canvas.height / 2 };
+        let minimum = Math.min(...values);
+        let maximum = Math.max(...values);
+        if (Math.abs(maximum - minimum) < 1e-5) {
+            const padding = Math.max(1, Math.abs(maximum) * 0.25);
+            minimum -= padding;
+            maximum += padding;
+        } else {
+            const padding = (maximum - minimum) * 0.12;
+            minimum -= padding;
+            maximum += padding;
+        }
+        return { minimum, maximum, scale: this.canvas.height / (maximum - minimum) };
+    }
+
+    _valueToY(value) {
+        const { minimum, maximum } = this.graphRange;
+        return this.canvas.height - ((value - minimum) / (maximum - minimum)) * this.canvas.height;
+    }
+
+    _yToValue(y) {
+        const { minimum, maximum } = this.graphRange;
+        return minimum + (1 - y / this.canvas.height) * (maximum - minimum);
+    }
+
+    _drawGraph() {
+        const context = this.canvas.getContext('2d');
+        const width = this.canvas.width;
+        const height = this.canvas.height;
+        this._drawBackground(context, width, height);
+        const channels = this._getGraphChannels();
+        this.graphRange = this._calculateGraphRange(channels);
+
+        context.font = '10px ui-monospace, SFMono-Regular, Consolas, monospace';
+        context.textBaseline = 'top';
+        const horizontalLines = 6;
+        for (let index = 0; index <= horizontalLines; index += 1) {
+            const y = Math.round((index / horizontalLines) * height) + 0.5;
+            const value = this._yToValue(y);
+            context.strokeStyle = Math.abs(value) < (this.graphRange.maximum - this.graphRange.minimum) / horizontalLines / 2 ? '#505661' : '#2d3037';
+            context.beginPath();
+            context.moveTo(0, y);
+            context.lineTo(width, y);
+            context.stroke();
+            context.fillStyle = '#7f8794';
+            context.fillText(formatNumber(value), 5, Math.max(2, y - 13));
+        }
+
+        const selected = new Set((this.model.selection || []).map(selectionKey));
+        channels.forEach((channel, channelIndex) => {
+            const color = GRAPH_COLORS[channelIndex % GRAPH_COLORS.length];
+            const stride = getTrackStride(channel.track);
+            const points = channel.track.times.map((time, keyIndex) => ({
+                x: time * this.pixelsPerSecond,
+                y: this._valueToY(Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0),
+                keyIndex
+            }));
+            if (!points.length) return;
+            context.strokeStyle = color;
+            context.lineWidth = 2;
+            context.beginPath();
+            context.moveTo(points[0].x, points[0].y);
+            const interpolation = getTrackInterpolation(channel.track);
+            for (let index = 1; index < points.length; index += 1) {
+                const previous = points[index - 1];
+                const point = points[index];
+                if (interpolation === 'constant') {
+                    context.lineTo(point.x, previous.y);
+                    context.lineTo(point.x, point.y);
+                } else if (interpolation === 'smooth') {
+                    const controlWidth = (point.x - previous.x) / 3;
+                    context.bezierCurveTo(previous.x + controlWidth, previous.y, point.x - controlWidth, point.y, point.x, point.y);
+                } else {
+                    context.lineTo(point.x, point.y);
+                }
+            }
+            context.stroke();
+
+            points.forEach((point) => {
+                const ref = { trackIndex: channel.trackIndex, keyIndex: point.keyIndex, componentIndex: channel.componentIndex };
+                const isSelected = selected.has(selectionKey(ref)) || selected.has(selectionKey({ ...ref, componentIndex: null }));
+                context.beginPath();
+                context.arc(point.x, point.y, isSelected ? 5 : 4, 0, Math.PI * 2);
+                context.fillStyle = isSelected ? '#ffffff' : color;
+                context.fill();
+                context.strokeStyle = '#111318';
+                context.lineWidth = 1;
+                context.stroke();
+            });
+        });
+        this._drawPlayhead(context, height);
+    }
+
+    _drawPlayhead(context, height) {
+        const x = Math.round(this.currentTime * this.pixelsPerSecond) + 0.5;
+        context.strokeStyle = '#ffb84d';
+        context.lineWidth = 1;
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+        context.stroke();
+    }
+
+    _eventCanvasPoint(event) {
+        const rect = this.canvas.getBoundingClientRect();
+        return {
+            x: (event.clientX - rect.left) * (this.canvas.width / Math.max(1, rect.width)),
+            y: (event.clientY - rect.top) * (this.canvas.height / Math.max(1, rect.height))
+        };
+    }
+
+    _findDopeHit(point) {
+        const rowIndex = Math.floor(point.y / ROW_HEIGHT);
+        const row = this.rows[rowIndex];
+        if (!row || (row.kind !== 'track' && row.kind !== 'component')) return null;
+        const track = this.model.document.tracks[row.trackIndex];
+        if (!track) return null;
+        let best = null;
+        track.times.forEach((time, keyIndex) => {
+            const distance = Math.abs(point.x - time * this.pixelsPerSecond);
+            if (distance <= KEY_HIT_RADIUS && (!best || distance < best.distance)) {
+                best = {
+                    distance,
+                    ref: {
+                        trackIndex: row.trackIndex,
+                        keyIndex,
+                        componentIndex: row.kind === 'component' ? row.componentIndex : null
+                    }
+                };
+            }
+        });
+        return best?.ref || null;
+    }
+
+    _findGraphHit(point) {
+        let best = null;
+        this._getGraphChannels().forEach((channel) => {
+            const stride = getTrackStride(channel.track);
+            channel.track.times.forEach((time, keyIndex) => {
+                const x = time * this.pixelsPerSecond;
+                const value = Number(channel.track.values[keyIndex * stride + channel.componentIndex]) || 0;
+                const y = this._valueToY(value);
+                const distance = Math.hypot(point.x - x, point.y - y);
+                if (distance <= KEY_HIT_RADIUS && (!best || distance < best.distance)) {
+                    best = { distance, ref: { trackIndex: channel.trackIndex, keyIndex, componentIndex: channel.componentIndex } };
+                }
+            });
+        });
+        return best?.ref || null;
+    }
+
+    _onPointerDown(event) {
+        if (event.button !== 0) return;
+        const point = this._eventCanvasPoint(event);
+        const hit = this.mode === 'graph' ? this._findGraphHit(point) : this._findDopeHit(point);
+        if (!hit) {
+            this.model.setSelection([]);
+            this.onSelectionChange(this.model.selection);
+            this._startScrub(event, point.x / this.pixelsPerSecond, this.canvas);
+            return;
+        }
+
+        const currentSelection = this.model.selection || [];
+        const hitKey = selectionKey(hit);
+        const isSelected = currentSelection.some((ref) => selectionKey(ref) === hitKey);
+        if (event.shiftKey || event.ctrlKey || event.metaKey) {
+            const next = isSelected
+                ? currentSelection.filter((ref) => selectionKey(ref) !== hitKey)
+                : [...currentSelection, hit];
+            this.model.setSelection(next);
+        } else if (!isSelected) {
+            this.model.setSelection([hit]);
+        }
+        this.onSelectionChange(this.model.selection);
+        if (!this.model.selection.length) {
+            this.renderCanvas();
+            return;
+        }
+        this.model.beginTransaction();
+        this.drag = {
+            kind: 'keys',
+            pointerId: event.pointerId,
+            startPoint: point,
+            refs: this.model.selection.map((ref) => ({ ...ref })),
+            graphScale: this.graphRange.scale,
+            moved: false
+        };
+        this.canvas.setPointerCapture(event.pointerId);
+        this.renderCanvas();
+        event.preventDefault();
+    }
+
+    _onPointerMove(event) {
+        if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        if (this.drag.kind === 'scrub') {
+            const point = this._eventCanvasPoint(event);
+            this.setCurrentTime(point.x / this.pixelsPerSecond);
+            event.preventDefault();
+            return;
+        }
+        const point = this._eventCanvasPoint(event);
+        const deltaX = point.x - this.drag.startPoint.x;
+        const deltaY = point.y - this.drag.startPoint.y;
+        if (!this.drag.moved && Math.hypot(deltaX, deltaY) < 2) return;
+        this.drag.moved = true;
+        const deltaTime = deltaX / this.pixelsPerSecond;
+        const valueDelta = this.mode === 'graph'
+            ? -(deltaY / Math.max(1, this.drag.graphScale))
+            : 0;
+        let nextSelection = [];
+        this.model.previewTransaction((clip) => {
+            nextSelection = this.model.moveKeys(this.drag.refs, deltaTime, {
+                fps: this.fps,
+                snap: this.snap,
+                valueDelta
+            }, clip);
+        });
+        this.model.setSelection(nextSelection);
+        this.render();
+        event.preventDefault();
+    }
+
+    _onPointerUp(event) {
+        if (!this.drag || this.drag.pointerId !== event.pointerId) return;
+        if (this.drag.kind === 'scrub') {
+            const captureElement = this.drag.captureElement;
+            this.drag = null;
+            if (captureElement?.hasPointerCapture?.(event.pointerId)) captureElement.releasePointerCapture(event.pointerId);
+            event.preventDefault();
+            return;
+        }
+        const changed = this.drag.moved ? this.model.commitTransaction() : this.model.cancelTransaction();
+        this.drag = null;
+        if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+        if (changed) this.onChange();
+        this.onSelectionChange(this.model.selection);
+        this.render();
+    }
+
+    _cancelDrag() {
+        if (!this.drag) return;
+        if (this.drag.kind === 'keys') this.model.cancelTransaction();
+        this.drag = null;
+        this.render();
+    }
+
+    _startScrub(event, time, captureElement) {
+        this.setCurrentTime(time);
+        this.drag = {
+            kind: 'scrub',
+            pointerId: event.pointerId,
+            captureElement
+        };
+        captureElement.setPointerCapture(event.pointerId);
+        event.preventDefault();
+    }
+
+    _rulerEventTime(event) {
+        const rect = this.ruler.getBoundingClientRect();
+        const localX = clamp(event.clientX - rect.left, 0, rect.width);
+        return (this.canvasScroll.scrollLeft + localX) / this.pixelsPerSecond;
+    }
+
+    _onRulerPointerDown(event) {
+        if (event.button !== 0) return;
+        this._startScrub(event, this._rulerEventTime(event), this.ruler);
+    }
+
+    _onRulerPointerMove(event) {
+        if (!this.drag || this.drag.kind !== 'scrub' || this.drag.pointerId !== event.pointerId) return;
+        this.setCurrentTime(this._rulerEventTime(event));
+        event.preventDefault();
+    }
+
+    destroy() {
+        this._cancelDrag();
+        if (this.resizeObserver) this.resizeObserver.disconnect();
+        this.container.replaceChildren();
+    }
+}

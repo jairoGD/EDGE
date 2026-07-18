@@ -2476,7 +2476,16 @@ export function createAssetDirectoryController(options = {}) {
                         }
                     }
 
-                    if (ext === 'scene') {
+                    if (ext === 'action') {
+                        if (windowRef.layoutMgr && typeof windowRef.layoutMgr.openPanel === 'function') {
+                            windowRef.layoutMgr.openPanel('actioneditor', {
+                                fixedTitle: 'Action Editor'
+                            });
+                        }
+                        if (typeof windowRef.uiActionEditorLoad === 'function') {
+                            windowRef.uiActionEditorLoad(filePath);
+                        }
+                    } else if (ext === 'scene') {
                         openScene(file.path);
                     } else if (ext === 'mat') {
                         if (typeof windowRef.uiOpenMaterialShaderEditor === 'function') {
