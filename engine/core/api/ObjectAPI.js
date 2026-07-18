@@ -360,8 +360,19 @@ export class ObjectAPI {
     }
 
     _resolveFocusPosition(options = {}) {
-        if (options.atObject !== undefined && options.atObject !== null && options.atObject !== '') {
-            const atObject = this._resolveGameObject(options.atObject);
+        const focusReference = options.atObject ?? options.target ?? options.focus;
+        if (focusReference !== undefined && focusReference !== null && focusReference !== '') {
+            if (
+                typeof focusReference === 'object'
+                && focusReference !== null
+                && !focusReference.mesh
+                && !focusReference.isObject3D
+                && !focusReference.isEdgeBone
+                && ('x' in focusReference || 'y' in focusReference || 'z' in focusReference)
+            ) {
+                return this._toVector3(focusReference);
+            }
+            const atObject = this._resolveGameObject(focusReference);
             if (!atObject) return null;
             return this._getWorldPositionVector(atObject);
         }
@@ -371,6 +382,42 @@ export class ObjectAPI {
         }
 
         return null;
+    }
+
+    _normalizeLookAtOptions(focusOrOptions = {}, options = {}) {
+        const extraOptions = options && typeof options === 'object' ? options : {};
+        const source = focusOrOptions && typeof focusOrOptions === 'object' ? focusOrOptions : null;
+        const optionKeys = [
+            'atObject', 'target', 'focus', 'position', 'front', 'frontAxis', 'rotAxis',
+            'rotationAxis', 'axis', 'weight', 'influence', 'turnSpeed', 'speed', 'mode'
+        ];
+        const isTargetObject = !!(source && (source.mesh || source.isObject3D || source.isEdgeBone));
+        const isOptionsObject = !!(
+            source
+            && !isTargetObject
+            && optionKeys.some((key) => Object.prototype.hasOwnProperty.call(source, key))
+        );
+        const normalized = isOptionsObject ? { ...source, ...extraOptions } : { ...extraOptions };
+
+        if (!isOptionsObject && focusOrOptions !== undefined && focusOrOptions !== null && focusOrOptions !== '') {
+            if (
+                source
+                && !source.mesh
+                && !source.isObject3D
+                && !source.isEdgeBone
+                && ('x' in source || 'y' in source || 'z' in source)
+            ) {
+                normalized.position = focusOrOptions;
+            } else {
+                normalized.atObject = focusOrOptions;
+            }
+        }
+
+        if (normalized.front === undefined && normalized.frontAxis !== undefined) normalized.front = normalized.frontAxis;
+        const rotationAxis = normalized.rotationAxis ?? normalized.axis;
+        if (normalized.rotAxis === undefined && rotationAxis !== undefined) normalized.rotAxis = rotationAxis;
+        if (normalized.turnSpeed === undefined && normalized.speed !== undefined) normalized.turnSpeed = normalized.speed;
+        return normalized;
     }
 
     _getWorldPositionVector(target) {
@@ -826,6 +873,8 @@ export class ObjectAPI {
     }
 
     getOwner() {
+        const activeOwner = this.engine?.logic?._activeScriptOwner;
+        if (activeOwner) return activeOwner;
         const runner = this._getLogicRunner();
         return runner && runner.gameObject ? runner.gameObject : null;
     }
@@ -1086,16 +1135,19 @@ export class ObjectAPI {
         return deg;
     }
 
-    lookAt(targetReference, options = {}) {
+    lookAt(targetReference, focusOrOptions = {}, options = {}) {
         const target = this._resolveGameObject(targetReference);
         const targetObject3D = this._getObject3D(target);
         if (!target || !targetObject3D) return false;
 
-        const opts = options && typeof options === 'object' ? options : {};
+        const opts = this._normalizeLookAtOptions(focusOrOptions, options);
+        if (String(opts.mode || '').trim().toLowerCase() === '2d') {
+            return this.faceTarget(targetReference, opts);
+        }
         const focus = this._resolveFocusPosition(opts);
         if (!focus) return false;
 
-        const weightRaw = Number(opts.weight);
+        const weightRaw = Number(opts.weight ?? opts.influence);
         const weight = THREE.MathUtils.clamp(Number.isFinite(weightRaw) ? weightRaw : 1, 0, 1);
         const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
         const rotAxis = String(opts.rotAxis || 'All Axis').trim();
@@ -1172,18 +1224,22 @@ export class ObjectAPI {
         return true;
     }
 
-    faceTarget(targetReference, options = {}) {
+    lookAt2D(targetReference, focusOrOptions = {}, options = {}) {
+        return this.faceTarget(targetReference, focusOrOptions, options);
+    }
+
+    faceTarget(targetReference, focusOrOptions = {}, options = {}) {
         const target = this._resolveGameObject(targetReference);
         if (!target) return false;
 
-        const opts = options && typeof options === 'object' ? options : {};
+        const opts = this._normalizeLookAtOptions(focusOrOptions, options);
         const focus = this._resolveFocusPosition(opts);
         if (!focus) return false;
 
         const runner = this._getLogicRunner();
         if (runner && typeof runner._faceTarget2D === 'function') {
             return !!runner._faceTarget2D(target, focus, {
-                influence: opts.influence,
+                influence: opts.influence ?? opts.weight,
                 turnSpeed: opts.turnSpeed,
                 frontAxis: opts.front
             });
@@ -1201,7 +1257,7 @@ export class ObjectAPI {
         const planarFront = this._resolvePlanarFrontAxis(opts.front);
         const desiredYaw = Math.atan2(flatDirection.x, flatDirection.z) - Math.atan2(planarFront.x, planarFront.z);
 
-        const influenceRaw = Number(opts.influence);
+        const influenceRaw = Number(opts.influence ?? opts.weight);
         const influence = THREE.MathUtils.clamp(Number.isFinite(influenceRaw) ? influenceRaw : 1, 0, 1);
         const turnSpeed = Math.max(0, Number(opts.turnSpeed) || 0);
         const dt = this.engine && this.engine.time ? Math.max(0, Number(this.engine.time.deltaTime) || 0) : 0;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { ObjectAPI } from './ObjectAPI.js?v=10';
+import { ObjectAPI } from './ObjectAPI.js?v=11';
 import { AudioAPI } from './AudioAPI.js?v=1';
-import { CameraAPI } from './CameraAPI.js?v=4';
+import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=5';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
@@ -88,6 +88,14 @@ export class LogicAPI {
 
     getOwner() {
         return this._objects.getOwner();
+    }
+
+    getSelf() {
+        return this.getOwner();
+    }
+
+    getActiveCamera() {
+        return this.Camera.getActive();
     }
 
     getObject(reference) {

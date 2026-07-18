@@ -8,6 +8,8 @@ Inside script execution (`start()`, `update()`, `fixedUpdate()`), the engine pro
 
 - `logic`
 - `gameObject` (current script owner/host)
+- `owner` and `getSelf()` (explicit owner aliases, including directly selected functions)
+- `getActiveCamera()` (active camera GameObject or `null`)
 - `Input`
 - `Time`
 - `State`
@@ -60,7 +62,7 @@ function update() {
   const target = logic.getObject('Enemy');
   if (!target) return;
 
-  gameObject.lookAt({ atObject: target, turnSpeed: 360 });
+  gameObject.lookAt(target, { turnSpeed: 360, front: '-Z Axis' });
 }
 ```
 

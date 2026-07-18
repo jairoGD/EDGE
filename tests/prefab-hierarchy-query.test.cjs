@@ -399,6 +399,16 @@ test('set camera node can activate a camera from unresolved string/tag input', a
     assert.deepEqual(diagnostics, []);
 });
 
+test('CameraAPI exposes an explicit getActiveCamera alias', async () => {
+    const { CameraAPI } = await loadEsmModuleFromRepo('engine/core/api/CameraAPI.js');
+    const cameraObject = { name: 'Main Camera' };
+    const cameraComponent = { isCamera: true, userData: { gameObject: cameraObject } };
+    const cameraAPI = new CameraAPI({ camera: cameraComponent });
+
+    assert.equal(cameraAPI.getActive(), cameraObject);
+    assert.equal(cameraAPI.getActiveCamera(), cameraObject);
+});
+
 test('set camera node keeps control after third person camera was active', async () => {
     const { CameraAPI } = await loadEsmModuleFromRepo('engine/core/api/CameraAPI.js');
     const { ControllerCameraNodeExecutionService } = await loadEsmModuleFromRepo('engine/core/services/ControllerCameraNodeExecutionService.js');

@@ -1,4 +1,9 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    extractScriptFunctionNames,
+    normalizeScriptExecutionMode,
+    normalizeScriptFunctionName
+} from '../../shared/ScriptAttachment.js?v=1';
 
 export function createLogicScriptAttachmentController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -112,6 +117,85 @@ export function createLogicScriptAttachmentController(options = {}) {
         if (!script) return;
         script.enabled = !script.enabled;
         markSceneDirty();
+    }
+
+    function updateScriptAttachment(uuid, path, patch = {}) {
+        const engine = getEngine();
+        const gameObject = engine && Array.isArray(engine.gameObjects)
+            ? engine.gameObjects.find((entry) => entry.uuid === uuid)
+            : null;
+        if (!gameObject || !Array.isArray(gameObject.scripts)) return false;
+        const normalizedPath = normalizePath(path).toLowerCase();
+        const script = gameObject.scripts.find((entry) => normalizePath(entry && entry.path).toLowerCase() === normalizedPath);
+        if (!script) return false;
+
+        Object.assign(script, patch);
+        script._started = false;
+        markSceneDirty();
+        return true;
+    }
+
+    function uiSetScriptFunction(uuid, path, functionName) {
+        return updateScriptAttachment(uuid, path, {
+            functionName: normalizeScriptFunctionName(functionName)
+        });
+    }
+
+    function uiSetScriptExecutionMode(uuid, path, executionMode) {
+        return updateScriptAttachment(uuid, path, {
+            executionMode: normalizeScriptExecutionMode(executionMode, false)
+        });
+    }
+
+    async function loadScriptFunctionNames(path) {
+        const normalizedPath = normalizePath(path);
+        const extension = normalizedPath.toLowerCase().split('.').pop();
+        if (extension !== 'js' && extension !== 'py') return [];
+        const response = await windowRef.fetch(
+            `/fs/read?path=${encodeURIComponent(absolutizePath(normalizedPath))}&t=${Date.now()}`,
+            { cache: 'no-store' }
+        );
+        if (!response.ok) throw new Error(`Unable to read ${normalizedPath}`);
+        return extractScriptFunctionNames(await response.text(), normalizedPath);
+    }
+
+    async function uiPopulateScriptFunctionPicker(selectOrId, path, selectedFunction = '') {
+        const select = typeof selectOrId === 'string'
+            ? documentRef.getElementById(selectOrId)
+            : selectOrId;
+        if (!select || select.dataset.loading === 'true') return;
+
+        select.dataset.loading = 'true';
+        const currentValue = normalizeScriptFunctionName(selectedFunction || select.value);
+        try {
+            const functionNames = await loadScriptFunctionNames(path);
+            select.innerHTML = '';
+            const entireScriptOption = documentRef.createElement('option');
+            entireScriptOption.value = '';
+            entireScriptOption.textContent = 'Entire script';
+            select.appendChild(entireScriptOption);
+
+            functionNames.forEach((functionName) => {
+                const option = documentRef.createElement('option');
+                option.value = functionName;
+                option.textContent = functionName;
+                select.appendChild(option);
+            });
+
+            if (currentValue && !functionNames.includes(currentValue)) {
+                const missingOption = documentRef.createElement('option');
+                missingOption.value = currentValue;
+                missingOption.textContent = `${currentValue} (missing)`;
+                select.appendChild(missingOption);
+            }
+            select.value = currentValue;
+            select.dataset.loaded = 'true';
+        } catch (error) {
+            console.error('[EDGE] Failed to list script functions:', error);
+            select.title = error.message || 'Failed to list script functions';
+        } finally {
+            select.dataset.loading = 'false';
+        }
     }
 
     async function uiEditScript(path, assetId = '') {
@@ -611,6 +695,10 @@ def update():
         uiAddScript,
         uiRemoveScript,
         uiToggleScript,
+        uiSetScriptFunction,
+        uiSetScriptExecutionMode,
+        uiPopulateScriptFunctionPicker,
+        loadScriptFunctionNames,
         uiEditScript,
         createNewScript,
         createNewPythonScript,
@@ -622,6 +710,9 @@ def update():
             windowRef.uiAddScript = uiAddScript;
             windowRef.uiRemoveScript = uiRemoveScript;
             windowRef.uiToggleScript = uiToggleScript;
+            windowRef.uiSetScriptFunction = uiSetScriptFunction;
+            windowRef.uiSetScriptExecutionMode = uiSetScriptExecutionMode;
+            windowRef.uiPopulateScriptFunctionPicker = uiPopulateScriptFunctionPicker;
             windowRef.uiEditScript = uiEditScript;
             windowRef.createNewScript = createNewScript;
             windowRef.createNewPythonScript = createNewPythonScript;

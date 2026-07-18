@@ -1,3 +1,8 @@
+import {
+    normalizeScriptExecutionMode,
+    normalizeScriptFunctionName
+} from './ScriptAttachment.js?v=1';
+
 export const PROJECT_GUI_FILENAME = '.project.gui';
 export const PROJECT_GUI_LABEL = 'Project GUI';
 export const GUI_ASSET_TYPE = 'EDGEProjectGUI';
@@ -642,10 +647,13 @@ function normalizeWidgetScriptEntry(rawEntry = {}) {
     );
     if (!path) return null;
     const extension = path.toLowerCase().split('.').pop();
-    if (extension !== 'logic' && extension !== 'js') return null;
+    if (extension !== 'logic' && extension !== 'js' && extension !== 'py') return null;
     return {
         path,
-        enabled: normalizeBoolean(source.enabled, true)
+        enabled: normalizeBoolean(source.enabled, true),
+        assetId: normalizeString(source.assetId, ''),
+        functionName: extension === 'logic' ? '' : normalizeScriptFunctionName(source.functionName),
+        executionMode: normalizeScriptExecutionMode(source.executionMode, true)
     };
 }
 

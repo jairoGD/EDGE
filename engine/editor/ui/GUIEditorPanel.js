@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=38';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=39';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -15,10 +15,16 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=42';
+} from '../../shared/GUIAsset.js?v=43';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
+import {
+    extractScriptFunctionNames,
+    normalizeScriptExecutionMode,
+    normalizeScriptFunctionName,
+    SCRIPT_EXECUTION_MODES
+} from '../../shared/ScriptAttachment.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v70';
+const GUI_EDITOR_VERSION = 'v71';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -9733,13 +9739,16 @@ class GUIEditorPanelController {
             const safePath = relativePath || normalizedPath.replace(/^\/+/, '');
             if (!safePath) return;
             const extension = safePath.toLowerCase().split('.').pop();
-            if (extension !== 'logic' && extension !== 'js') return;
+            if (extension !== 'logic' && extension !== 'js' && extension !== 'py') return;
             const key = safePath.toLowerCase();
             if (seen.has(key)) return;
             seen.add(key);
             output.push({
                 path: safePath,
-                enabled: source.enabled !== false
+                enabled: source.enabled !== false,
+                assetId: String(source.assetId || '').trim(),
+                functionName: extension === 'logic' ? '' : normalizeScriptFunctionName(source.functionName),
+                executionMode: normalizeScriptExecutionMode(source.executionMode, true)
             });
         });
         return output;
@@ -9749,6 +9758,14 @@ class GUIEditorPanelController {
         const safeExt = String(extension || '').trim().toLowerCase().replace(/^\./, '');
         return this.normalizeWidgetScriptEntriesForInspector(widget?.scripts || [])
             .filter((entry) => entry.path.toLowerCase().endsWith(`.${safeExt}`));
+    }
+
+    getWidgetScriptEntriesByExtensions(widget, extensions) {
+        const allowed = new Set((Array.isArray(extensions) ? extensions : [extensions])
+            .map((extension) => String(extension || '').trim().toLowerCase().replace(/^\./, ''))
+            .filter(Boolean));
+        return this.normalizeWidgetScriptEntriesForInspector(widget?.scripts || [])
+            .filter((entry) => allowed.has(entry.path.toLowerCase().split('.').pop()));
     }
 
     getWidgetPickerProjectRoot() {
@@ -9821,12 +9838,18 @@ class GUIEditorPanelController {
         const normalizedPath = this.relativizeProjectPath(String(rawPath || '').trim()).replace(/^\/+/, '');
         if (!normalizedPath) return false;
         const extension = normalizedPath.toLowerCase().split('.').pop();
-        if (extension !== 'logic' && extension !== 'js') return false;
+        if (extension !== 'logic' && extension !== 'js' && extension !== 'py') return false;
 
         const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
         if (scripts.some((entry) => entry.path.toLowerCase() === normalizedPath.toLowerCase())) return false;
 
-        scripts.push({ path: normalizedPath, enabled: true });
+        scripts.push({
+            path: normalizedPath,
+            enabled: true,
+            assetId: '',
+            functionName: '',
+            executionMode: SCRIPT_EXECUTION_MODES.START
+        });
         this.recordEditorMutation(historyLabel, () => {
             this.editor.updateWidget(interfaceId, widgetId, { scripts });
         });
@@ -9863,7 +9886,7 @@ class GUIEditorPanelController {
             if (entry.path.toLowerCase() !== targetPath) return entry;
             changed = true;
             return {
-                path: entry.path,
+                ...entry,
                 enabled: entry.enabled === false
             };
         });
@@ -9874,6 +9897,70 @@ class GUIEditorPanelController {
         });
         this.renderInspector();
         return true;
+    }
+
+    updateWidgetScriptAttachment(widgetId, scriptPath, patch = {}, historyLabel = 'GUI: Update Widget Script') {
+        const interfaceId = this.editor.selectedInterfaceId;
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return false;
+
+        const targetPath = String(scriptPath || '').trim().replace(/\\/g, '/').toLowerCase();
+        const scripts = this.normalizeWidgetScriptEntriesForInspector(widget.scripts || []);
+        let changed = false;
+        const nextScripts = scripts.map((entry) => {
+            if (entry.path.toLowerCase() !== targetPath) return entry;
+            changed = true;
+            return { ...entry, ...patch };
+        });
+        if (!changed) return false;
+
+        this.recordEditorMutation(historyLabel, () => {
+            this.editor.updateWidget(interfaceId, widgetId, { scripts: nextScripts });
+        });
+        return true;
+    }
+
+    async loadWidgetScriptFunctionNames(path) {
+        const normalizedPath = String(path || '').trim().replace(/\\/g, '/');
+        const extension = normalizedPath.toLowerCase().split('.').pop();
+        if (extension !== 'js' && extension !== 'py') return [];
+        const absolutePath = this.resolveAssetPath(normalizedPath);
+        if (!absolutePath) return [];
+        const response = await fetch(`/fs/read?path=${encodeURIComponent(absolutePath)}&t=${Date.now()}`, {
+            cache: 'no-store'
+        });
+        if (!response.ok) throw new Error(`Unable to read ${normalizedPath}`);
+        return extractScriptFunctionNames(await response.text(), normalizedPath);
+    }
+
+    async populateWidgetScriptFunctionPicker(select, entry) {
+        if (!select || !entry || select.dataset.loading === 'true') return;
+        select.dataset.loading = 'true';
+        const currentValue = normalizeScriptFunctionName(entry.functionName || select.value);
+        try {
+            const functionNames = await this.loadWidgetScriptFunctionNames(entry.path);
+            select.innerHTML = '';
+            const entireScriptOption = createElement('option', {}, 'Entire script');
+            entireScriptOption.value = '';
+            select.appendChild(entireScriptOption);
+            functionNames.forEach((functionName) => {
+                const option = createElement('option', {}, functionName);
+                option.value = functionName;
+                select.appendChild(option);
+            });
+            if (currentValue && !functionNames.includes(currentValue)) {
+                const missingOption = createElement('option', {}, `${currentValue} (missing)`);
+                missingOption.value = currentValue;
+                select.appendChild(missingOption);
+            }
+            select.value = currentValue;
+            select.dataset.loaded = 'true';
+        } catch (error) {
+            select.title = error.message || 'Failed to list script functions';
+            console.error('[EDGE] Failed to list widget script functions:', error);
+        } finally {
+            select.dataset.loading = 'false';
+        }
     }
 
     openWidgetScriptAttachment(path) {
@@ -9890,7 +9977,7 @@ class GUIEditorPanelController {
             return;
         }
 
-        if (extension === 'js') {
+        if (extension === 'js' || extension === 'py') {
             if (window.layoutMgr) window.layoutMgr.openPanel('scripteditor');
             if (typeof window.uiScriptEditorLoad === 'function') window.uiScriptEditorLoad(absolutePath);
         }
@@ -10212,6 +10299,31 @@ class GUIEditorPanelController {
 export function update(ctx) {
     // Runs every frame.
 }
+`
+        });
+    }
+
+    openWidgetPythonScriptPickerForWidget(widget) {
+        this.showWidgetScriptAttachmentPicker(widget, {
+            mode: 'python-script',
+            title: 'Select Python Script',
+            newButtonLabel: '+ New Python Script',
+            nameLabel: 'Python Script Name',
+            placeholder: 'MyScript',
+            extension: '.py',
+            defaultFolder: 'scripts',
+            searchPlaceholder: 'Search Python scripts...',
+            emptyMessage: 'No Python script files found.',
+            attachHistoryLabel: 'GUI: Attach Widget Python Script',
+            createTemplate: () => `from edge import gui, logic, Input, Time, State, object
+
+
+def start():
+    pass
+
+
+def update():
+    pass
 `
         });
     }
@@ -10620,7 +10732,12 @@ export function update(ctx) {
         targetContainer.appendChild(section.section);
         this.renderWidgetVariablesInspector(widget, body);
 
-        const createAttachmentBlock = (title, extension, onAdd) => {
+        const createAttachmentBlock = (title, extensions, addActions) => {
+            const extensionList = Array.isArray(extensions) ? extensions : [extensions];
+            const actions = Array.isArray(addActions)
+                ? addActions
+                : [typeof addActions === 'function' ? { label: '+ Add', run: addActions } : addActions];
+            const attachmentKind = extensionList.includes('logic') ? 'Logic' : 'Script';
             const block = this.createInspectorSubgroup(title, { marginBottom: '10px' });
             const header = createElement('div', {
                 display: 'flex',
@@ -10635,21 +10752,25 @@ export function update(ctx) {
                 color: 'var(--editor-accent)'
             }, `Attached ${title}`));
 
-            const addButton = createElement('button', {
-                fontSize: '10px',
-                padding: '2px 8px',
-                background: 'var(--editor-border-strong)',
-                color: 'var(--editor-text)',
-                border: '1px solid var(--editor-border-strong)',
-                borderRadius: '3px',
-                cursor: 'pointer'
-            }, '+ Add');
-            addButton.type = 'button';
-            addButton.addEventListener('click', () => onAdd());
-            header.appendChild(addButton);
+            const addButtons = createElement('div', { display: 'flex', gap: '4px' });
+            actions.forEach((action) => {
+                const addButton = createElement('button', {
+                    fontSize: '10px',
+                    padding: '2px 8px',
+                    background: 'var(--editor-border-strong)',
+                    color: 'var(--editor-text)',
+                    border: '1px solid var(--editor-border-strong)',
+                    borderRadius: '3px',
+                    cursor: 'pointer'
+                }, action.label || '+ Add');
+                addButton.type = 'button';
+                addButton.addEventListener('click', () => action.run());
+                addButtons.appendChild(addButton);
+            });
+            header.appendChild(addButtons);
             block.body.appendChild(header);
 
-            const entries = this.getWidgetScriptEntriesByExtension(widget, extension);
+            const entries = this.getWidgetScriptEntriesByExtensions(widget, extensionList);
             if (entries.length === 0) {
                 block.body.appendChild(createElement('div', {
                     color: 'var(--editor-border-strong)',
@@ -10676,7 +10797,7 @@ export function update(ctx) {
                 toggle.type = 'checkbox';
                 toggle.checked = entry.enabled !== false;
                 toggle.addEventListener('change', () => {
-                    this.toggleWidgetScriptAttachment(widget.id, entry.path, `GUI: Toggle Widget ${extension.toUpperCase()} Enabled`);
+                    this.toggleWidgetScriptAttachment(widget.id, entry.path, `GUI: Toggle Widget ${attachmentKind} Enabled`);
                 });
                 row.appendChild(toggle);
 
@@ -10717,7 +10838,7 @@ export function update(ctx) {
                 }, 'Unlink');
                 unlinkButton.type = 'button';
                 unlinkButton.addEventListener('click', () => {
-                    this.removeWidgetScriptAttachment(widget.id, entry.path, `GUI: Unlink Widget ${extension.toUpperCase()}`);
+                    this.removeWidgetScriptAttachment(widget.id, entry.path, `GUI: Unlink Widget ${attachmentKind}`);
                 });
                 row.appendChild(unlinkButton);
 
@@ -10737,17 +10858,82 @@ export function update(ctx) {
                 row.appendChild(editButton);
 
                 block.body.appendChild(row);
+
+                if (!entry.path.toLowerCase().endsWith('.logic')) {
+                    const controls = createElement('div', {
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1fr) 96px',
+                        gap: '5px',
+                        margin: '-1px 0 5px 27px'
+                    });
+                    const functionPicker = createElement('select', {
+                        minWidth: '0',
+                        width: '100%'
+                    });
+                    functionPicker.title = 'Function to execute. Leave empty to run the entire script.';
+                    const entireScriptOption = createElement('option', {}, 'Entire script');
+                    entireScriptOption.value = '';
+                    functionPicker.appendChild(entireScriptOption);
+                    if (entry.functionName) {
+                        const selectedOption = createElement('option', {}, entry.functionName);
+                        selectedOption.value = entry.functionName;
+                        selectedOption.selected = true;
+                        functionPicker.appendChild(selectedOption);
+                    }
+
+                    const executionPicker = createElement('select', { width: '100%' });
+                    executionPicker.title = 'When the selected function runs';
+                    [SCRIPT_EXECUTION_MODES.START, SCRIPT_EXECUTION_MODES.UPDATE, SCRIPT_EXECUTION_MODES.ON_CLICK]
+                        .forEach((mode) => {
+                            const option = createElement('option', {}, mode);
+                            option.value = mode;
+                            option.selected = normalizeScriptExecutionMode(entry.executionMode, true) === mode;
+                            executionPicker.appendChild(option);
+                        });
+                    executionPicker.disabled = !entry.functionName;
+
+                    functionPicker.addEventListener('focus', () => {
+                        if (functionPicker.dataset.loaded !== 'true') {
+                            this.populateWidgetScriptFunctionPicker(functionPicker, entry);
+                        }
+                    });
+                    functionPicker.addEventListener('change', () => {
+                        const functionName = normalizeScriptFunctionName(functionPicker.value);
+                        executionPicker.disabled = !functionName;
+                        this.updateWidgetScriptAttachment(
+                            widget.id,
+                            entry.path,
+                            { functionName },
+                            'GUI: Set Widget Script Function'
+                        );
+                    });
+                    executionPicker.addEventListener('change', () => {
+                        this.updateWidgetScriptAttachment(
+                            widget.id,
+                            entry.path,
+                            { executionMode: normalizeScriptExecutionMode(executionPicker.value, true) },
+                            'GUI: Set Widget Script Execution Mode'
+                        );
+                    });
+
+                    controls.appendChild(functionPicker);
+                    controls.appendChild(executionPicker);
+                    block.body.appendChild(controls);
+                    this.populateWidgetScriptFunctionPicker(functionPicker, entry);
+                }
             });
 
             return block.container;
         };
 
-        body.appendChild(createAttachmentBlock('Logics', 'logic', () => {
-            this.openWidgetLogicPickerForWidget(widget);
+        body.appendChild(createAttachmentBlock('Logics', 'logic', {
+            label: '+ Add',
+            run: () => this.openWidgetLogicPickerForWidget(widget)
         }));
-        body.appendChild(createAttachmentBlock('Scripts', 'js', () => {
-            this.openWidgetScriptPickerForWidget(widget);
-        }));
+        body.appendChild(createAttachmentBlock('Scripts', ['js', 'py'], [
+            { label: '+ JS', run: () => this.openWidgetScriptPickerForWidget(widget) },
+            { label: '+ Python', run: () => this.openWidgetPythonScriptPickerForWidget(widget) }
+        ]));
     }
 
     createInspectorTitle(text) {

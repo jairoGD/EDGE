@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=2';
+import { SceneObject } from './SceneObject.js?v=5';
 
 export class DirectionalLight extends SceneObject {
     constructor(name = 'Directional Light', uuid = null) {
@@ -74,6 +74,8 @@ export class DirectionalLight extends SceneObject {
             path: path,
             assetId: assetId || '',
             enabled: true,
+            functionName: '',
+            executionMode: 'Start',
             instance: null,
             state: {},
             _started: false
@@ -84,7 +86,7 @@ export class DirectionalLight extends SceneObject {
         const index = this.scripts.findIndex(s => s.path === path);
         if (index > -1) {
             const script = this.scripts[index];
-            if (script.instance && script.instance.onDestroy) {
+            if (!script.functionName && script.instance && script.instance.onDestroy) {
                 try {
                     script.instance.onDestroy({ gameObject: this, state: script.state });
                 } catch (e) {
@@ -190,7 +192,7 @@ export class DirectionalLight extends SceneObject {
             shadowStaticCache: this.shadowStaticCache,
             shadowCasterCulling: this.shadowCasterCulling,
             tags: Array.isArray(this.tags) ? [...this.tags] : [],
-            scripts: this.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled, state: s.state })),
+            scripts: this.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled, functionName: s.functionName || '', executionMode: s.executionMode || 'Start', state: s.state })),
             vars: this.vars.map(v => ({
                 name: v.name,
                 type: v.type,
@@ -264,7 +266,7 @@ export class DirectionalLight extends SceneObject {
         this.sunComponent.castShadow = this.useCSM ? false : this._castShadowEnabled;
         if (data.tags) this.tags = Array.isArray(data.tags) ? [...data.tags] : [];
         if (data.scripts) {
-            this.scripts = data.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled !== undefined ? s.enabled : true, instance: null, state: s.state || {}, _started: false }));
+            this.scripts = data.scripts.map(s => ({ path: s.path, assetId: s.assetId || '', enabled: s.enabled !== undefined ? s.enabled : true, functionName: s.functionName || '', executionMode: s.executionMode || 'Start', instance: null, state: s.state || {}, _started: false }));
         }
         if (data.vars) {
             this.vars = data.vars.map(v => ({

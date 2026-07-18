@@ -57,4 +57,8 @@ export class CameraAPI {
         return objects.find((go) => go && (go.mesh === activeCamera || go.cameraComponent === activeCamera)) || null;
 
     }
+
+    getActiveCamera() {
+        return this.getActive();
+    }
 }

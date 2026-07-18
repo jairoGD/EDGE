@@ -10,6 +10,18 @@ async function loadSceneObject() {
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
 }
 
+async function loadObjectAPIForLookAtTest() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/ObjectAPI.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
+    const stubs = `
+const THREE = {};
+class SceneQueryService { constructor() {} }
+class TransformOpsService { constructor() {} }
+class BoneObject {}
+`;
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
 test('SceneObject delegates object effects to the bound engine API', async () => {
     const { SceneObject } = await loadSceneObject();
     const calls = [];
@@ -49,6 +61,117 @@ test('SceneObject delegates object effects to the bound engine API', async () =>
     assert.deepEqual(calls[2], { target: sceneObject, name: 'Head' });
     assert.deepEqual(calls[3], { target: sceneObject, recursive: true });
     assert.deepEqual(calls[4], { target: sceneObject });
+});
+
+test('SceneObject look-at helpers accept a direct focus and preserve options', async () => {
+    const { SceneObject } = await loadSceneObject();
+    const calls = [];
+    const objectAPI = {
+        lookAt(target, focus, options) {
+            calls.push({ method: 'lookAt', target, focus, options });
+            return true;
+        },
+        lookAt2D(target, focus, options) {
+            calls.push({ method: 'lookAt2D', target, focus, options });
+            return true;
+        }
+    };
+    const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
+    const enemy = { name: 'Enemy', mesh: {} };
+
+    assert.equal(sceneObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 }), true);
+    assert.equal(sceneObject.lookAt2D('Enemy', { front: '+X Axis', influence: 0.5 }), true);
+    assert.equal(sceneObject.faceTarget({ x: 4, y: 0, z: 2 }), true);
+    assert.deepEqual(calls, [
+        {
+            method: 'lookAt',
+            target: sceneObject,
+            focus: enemy,
+            options: { front: '-Z Axis', turnSpeed: 180 }
+        },
+        {
+            method: 'lookAt2D',
+            target: sceneObject,
+            focus: 'Enemy',
+            options: { front: '+X Axis', influence: 0.5 }
+        },
+        {
+            method: 'lookAt2D',
+            target: sceneObject,
+            focus: { x: 4, y: 0, z: 2 },
+            options: {}
+        }
+    ]);
+});
+
+test('ObjectAPI normalizes look-at targets, aliases, and 2D mode', async () => {
+    const { ObjectAPI } = await loadObjectAPIForLookAtTest();
+    const objectAPI = new ObjectAPI({});
+    const enemy = { name: 'Enemy', mesh: {} };
+
+    assert.deepEqual(objectAPI._normalizeLookAtOptions(enemy, {
+        frontAxis: '+X Axis',
+        rotationAxis: 'Y Axis',
+        speed: 90
+    }), {
+        atObject: enemy,
+        frontAxis: '+X Axis',
+        rotationAxis: 'Y Axis',
+        speed: 90,
+        front: '+X Axis',
+        rotAxis: 'Y Axis',
+        turnSpeed: 90
+    });
+    assert.deepEqual(objectAPI._normalizeLookAtOptions({ x: 1, y: 2, z: 3 }), {
+        position: { x: 1, y: 2, z: 3 }
+    });
+    assert.deepEqual(objectAPI._normalizeLookAtOptions({
+        target: 'Enemy',
+        influence: 0.75
+    }), {
+        target: 'Enemy',
+        influence: 0.75
+    });
+
+    objectAPI._resolveGameObject = () => enemy;
+    objectAPI._getObject3D = () => ({});
+    let dispatchedOptions = null;
+    objectAPI.faceTarget = (_target, options) => {
+        dispatchedOptions = options;
+        return true;
+    };
+    assert.equal(objectAPI.lookAt(enemy, 'Player', { mode: '2D', front: '-Z Axis' }), true);
+    assert.equal(dispatchedOptions.atObject, 'Player');
+    assert.equal(dispatchedOptions.mode, '2D');
+
+    let runnerOptions = null;
+    objectAPI.faceTarget = ObjectAPI.prototype.faceTarget;
+    objectAPI._resolveFocusPosition = () => ({ x: 0, y: 0, z: 1 });
+    objectAPI._getLogicRunner = () => ({
+        _faceTarget2D(_target, _focus, options) {
+            runnerOptions = options;
+            return true;
+        }
+    });
+    assert.equal(objectAPI.lookAt2D(enemy, 'Player', { weight: 0.25 }), true);
+    assert.equal(runnerOptions.influence, 0.25);
+});
+
+test('look-at and script-context contracts are explicit in JavaScript and Python stubs', async () => {
+    const javascriptStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8');
+    const pythonStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8');
+
+    for (const source of [javascriptStub, pythonStub]) {
+        assert.match(source, /lookAt2D/);
+        assert.match(source, /getSelf/);
+        assert.match(source, /getActiveCamera/);
+        assert.match(source, /turnSpeed/);
+        assert.match(source, /rotationAxis/);
+    }
+    assert.match(javascriptStub, /type EdgeLookAtRotationAxis = 'All Axis' \| 'X Axis' \| 'Y Axis' \| 'Z Axis'/);
+    assert.match(javascriptStub, /type EdgeLookAt2DFrontAxis = '\+X Axis' \| '-X Axis' \| '\+Z Axis' \| '-Z Axis'/);
+    assert.match(pythonStub, /EdgeLookAtMode = Literal\["3D", "2D"\]/);
+    assert.match(pythonStub, /class EdgeLookAt2DOptions\(TypedDict, total=False\):/);
 });
 
 test('LogicAPI does not expose object mutators at top level', async () => {

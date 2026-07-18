@@ -59,6 +59,12 @@ if (activeCam) {
 }
 ```
 
+Aliases available in script scope:
+
+- `logic.Camera.getActiveCamera()`
+- `logic.getActiveCamera()`
+- `getActiveCamera()`
+
 ## 2. Third-Person Camera Helper (Gameplay)
 
 In practice, third-person camera behavior is exposed by `Character API` and called from `logic` as:

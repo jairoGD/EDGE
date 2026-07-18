@@ -13,24 +13,29 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=123';
-import { Camera } from './Camera.js?v=107';
-import { DirectionalLight } from './DirectionalLight.js?v=106';
+import { GameObject } from './GameObject.js?v=125';
+import { Camera } from './Camera.js?v=109';
+import { DirectionalLight } from './DirectionalLight.js?v=108';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=105';
-import { SpotLight } from './SpotLight.js?v=106';
+import { PointLight } from './PointLight.js?v=107';
+import { SpotLight } from './SpotLight.js?v=108';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=10';
+import { LogicAPI } from './api/LogicAPI.js?v=11';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=226';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=100';
+import { GUIManager } from './GUIManager.js?v=101';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
+import {
+    normalizeScriptExecutionMode,
+    normalizeScriptFunctionName,
+    resolveScriptAttachmentMethod
+} from '../shared/ScriptAttachment.js?v=1';
 import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.js';
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
@@ -1613,7 +1618,7 @@ export class Engine {
             gameObject.scripts.forEach((script) => {
                 if (!script || !script.enabled || !script.instance) return;
                 this._enqueueLogicMessageForScript(script, payload);
-                if (typeof script.instance.onMessage === 'function') {
+                if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onMessage === 'function') {
                     try {
                         script.instance.onMessage(payload);
                     } catch (error) {
@@ -3195,16 +3200,40 @@ export class Engine {
         this._updateShrinkwrapFaceOrientationInScene();
     }
 
+    _hasSelectedScriptFunction(script) {
+        return !!normalizeScriptFunctionName(script && script.functionName);
+    }
+
     executeScript(gameObject, script, methodName, extraContext = {}) {
-        if (!script.instance || typeof script.instance[methodName] !== 'function') return;
+        if (!script || !script.instance) return;
+        const selectedFunctionName = normalizeScriptFunctionName(script.functionName);
+        const resolvedMethodName = resolveScriptAttachmentMethod(script, methodName, script._isWidgetLogic === true);
+        if (!resolvedMethodName) return;
+        const handler = script.instance[resolvedMethodName]
+            || (script._scope && script._scope[resolvedMethodName]);
+        if (typeof handler !== 'function') {
+            if (selectedFunctionName && script._missingSelectedFunctionWarning !== selectedFunctionName) {
+                script._missingSelectedFunctionWarning = selectedFunctionName;
+                console.warn(`[EDGE] Function "${selectedFunctionName}" was not found in ${script.path}.`);
+            }
+            return;
+        }
 
         // BGE Style: call with gameObject as 'this'
+        const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+        if (this.logic) this.logic._activeScriptOwner = gameObject;
         try {
             // Provide some basics still as arguments if they want them, 
             // but the goal is to use 'this' or globals injected in runScriptSource
-            script.instance[methodName].call(gameObject, gameObject, extraContext);
+            if (selectedFunctionName) {
+                handler.call(gameObject);
+            } else {
+                handler.call(gameObject, gameObject, extraContext);
+            }
         } catch (e) {
-            console.error(`[EDGE Error] script: ${script.path} [${methodName}]\nObject: ${gameObject.name}\nError:`, e);
+            console.error(`[EDGE Error] script: ${script.path} [${resolvedMethodName}]\nObject: ${gameObject.name}\nError:`, e);
+        } finally {
+            if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
         }
     }
 
@@ -3830,7 +3859,7 @@ export class Engine {
             go.scripts.forEach(script => {
                 if (script.enabled && script.instance) {
                     // Script: onCollision(other)
-                    if (script.instance.onCollision) {
+                    if (!this._hasSelectedScriptFunction(script) && script.instance.onCollision) {
                         try {
                             script.instance.onCollision(other);
                         } catch (e) {
@@ -3850,7 +3879,7 @@ export class Engine {
         if (!go || go.enabled === false || !go.scripts) return;
         go.scripts.forEach((script) => {
             if (!script.enabled || !script.instance) return;
-            if (typeof script.instance.onCollisionEnter === 'function') {
+            if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onCollisionEnter === 'function') {
                 try {
                     script.instance.onCollisionEnter(other);
                 } catch (e) {
@@ -3867,7 +3896,7 @@ export class Engine {
         if (!go || go.enabled === false || !go.scripts) return;
         go.scripts.forEach((script) => {
             if (!script.enabled || !script.instance) return;
-            if (typeof script.instance.onCollisionExit === 'function') {
+            if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onCollisionExit === 'function') {
                 try {
                     script.instance.onCollisionExit(other);
                 } catch (e) {
@@ -3884,7 +3913,7 @@ export class Engine {
         if (!go || go.enabled === false || !go.scripts) return;
         go.scripts.forEach((script) => {
             if (!script.enabled || !script.instance) return;
-            if (typeof script.instance.onTrigger === 'function') {
+            if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onTrigger === 'function') {
                 try {
                     script.instance.onTrigger(other);
                 } catch (e) {
@@ -3901,7 +3930,7 @@ export class Engine {
         if (!go || go.enabled === false || !go.scripts) return;
         go.scripts.forEach((script) => {
             if (!script.enabled || !script.instance) return;
-            if (typeof script.instance.onTriggerEnter === 'function') {
+            if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onTriggerEnter === 'function') {
                 try {
                     script.instance.onTriggerEnter(other);
                 } catch (e) {
@@ -3918,7 +3947,7 @@ export class Engine {
         if (!go || go.enabled === false || !go.scripts) return;
         go.scripts.forEach((script) => {
             if (!script.enabled || !script.instance) return;
-            if (typeof script.instance.onTriggerExit === 'function') {
+            if (!this._hasSelectedScriptFunction(script) && typeof script.instance.onTriggerExit === 'function') {
                 try {
                     script.instance.onTriggerExit(other);
                 } catch (e) {
@@ -3936,7 +3965,7 @@ export class Engine {
             if (!go.scripts) return;
             go.scripts.forEach((script) => {
                 if (!script.enabled || !script.instance) return;
-                if (!guiEvent.logicOnly && typeof script.instance.onGUIClick === 'function') {
+                if (!guiEvent.logicOnly && !this._hasSelectedScriptFunction(script) && typeof script.instance.onGUIClick === 'function') {
                     try {
                         script.instance.onGUIClick(guiEvent);
                     } catch (e) {
@@ -3956,7 +3985,14 @@ export class Engine {
                 const script = runtimeEntry && runtimeEntry.script ? runtimeEntry.script : null;
                 if (!host || !script || !script.enabled || !script.instance) return;
 
-                if (!guiEvent.logicOnly && typeof script.instance.onGUIClick === 'function') {
+                if (!guiEvent.logicOnly && this._hasSelectedScriptFunction(script)) {
+                    const matchesWidget = String(guiEvent.widgetId || '') === String(runtimeEntry.widgetId || '')
+                        && (!guiEvent.interfaceId || String(guiEvent.interfaceId) === String(runtimeEntry.interfaceId || ''));
+                    if (matchesWidget) {
+                        const runtimeContext = this._buildWidgetLogicExecutionContext(runtimeEntry, { guiEvent });
+                        this.executeScript(host, script, 'onGUIClick', runtimeContext);
+                    }
+                } else if (!guiEvent.logicOnly && typeof script.instance.onGUIClick === 'function') {
                     try {
                         script.instance.onGUIClick(guiEvent);
                     } catch (e) {
@@ -16066,7 +16102,10 @@ export class Engine {
                         widgetId,
                         widget,
                         path: scriptPath,
-                        enabled: scriptEntry.enabled !== false
+                        enabled: scriptEntry.enabled !== false,
+                        assetId: String(scriptEntry.assetId || '').trim(),
+                        functionName: normalizeScriptFunctionName(scriptEntry.functionName),
+                        executionMode: normalizeScriptExecutionMode(scriptEntry.executionMode, true)
                     });
                 });
             });
@@ -16127,6 +16166,9 @@ export class Engine {
                 const script = {
                     path: descriptor.path,
                     enabled: descriptor.enabled !== false,
+                    assetId: descriptor.assetId,
+                    functionName: descriptor.functionName,
+                    executionMode: descriptor.executionMode,
                     instance: null,
                     _started: false,
                     _loading: false,
@@ -16156,6 +16198,9 @@ export class Engine {
                 runtimeEntry.script = {
                     path: descriptor.path,
                     enabled: descriptor.enabled !== false,
+                    assetId: descriptor.assetId,
+                    functionName: descriptor.functionName,
+                    executionMode: descriptor.executionMode,
                     instance: null,
                     _started: false,
                     _loading: false,
@@ -16163,8 +16208,14 @@ export class Engine {
                 };
             }
 
+            const bindingChanged = runtimeEntry.script.functionName !== descriptor.functionName
+                || runtimeEntry.script.executionMode !== descriptor.executionMode;
             runtimeEntry.script.path = descriptor.path;
             runtimeEntry.script.enabled = descriptor.enabled !== false;
+            runtimeEntry.script.assetId = descriptor.assetId;
+            runtimeEntry.script.functionName = descriptor.functionName;
+            runtimeEntry.script.executionMode = descriptor.executionMode;
+            if (bindingChanged) runtimeEntry.script._started = false;
             runtimeEntry.host.scripts = [runtimeEntry.script];
         });
 
@@ -17396,6 +17447,10 @@ export class Engine {
 
     _createScriptScopeHelpers(gameObject, script) {
         return {
+            self: gameObject,
+            owner: gameObject,
+            getSelf: () => gameObject,
+            getActiveCamera: () => this.logic.getActiveCamera(),
             sendMessage: (...args) => this.logic.System.sendMessage(...args),
             receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
             DoOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),

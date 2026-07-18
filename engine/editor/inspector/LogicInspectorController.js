@@ -1,4 +1,9 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    normalizeScriptExecutionMode,
+    normalizeScriptFunctionName,
+    SCRIPT_EXECUTION_MODES
+} from '../../shared/ScriptAttachment.js?v=1';
 
 export function createLogicInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -146,7 +151,7 @@ export function createLogicInspectorController(options = {}) {
                     </div>
                     <div id="inspector-scripts-list" style="display: flex; flex-direction: column; gap: 4px;">
                         ${scripts.length > 0 ? scripts.map((script) => `
-                            <div style="display: flex; align-items: center; background: var(--editor-bg-elevated); padding: 4px 6px; border:1px solid var(--editor-border); border-radius: 3px;">
+                            <div style="display:flex; align-items:center; flex-wrap:wrap; gap:5px; background:var(--editor-bg-elevated); padding:5px 6px; border:1px solid var(--editor-border); border-radius:3px;">
                                 ${editorUI.checkbox('', script.enabled)}
                                 <span style="font-size: 11px; color: #bbb; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 6px;" title="${script.path}">
                                     ${script.path.split('/').pop()}${script.path.toLowerCase().endsWith('.py') ? ' · Python' : ''}
@@ -154,6 +159,19 @@ export function createLogicInspectorController(options = {}) {
                                 <div style="display:flex; align-items:center; gap:4px; margin-left:6px;">
                                     <button class="gc-btn-small" onclick="uiRemoveScript('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 6px; background:var(--editor-danger); border:1px solid var(--editor-danger-strong); color:var(--editor-text);">Unlink</button>
                                     <button class="gc-btn-small" onclick="uiEditScript('${script.path.replace(/'/g, "\\'")}', '${String(script.assetId || '').replace(/'/g, "\\'")}')" style="font-size: 10px; padding: 1px 8px;">Edit</button>
+                                </div>
+                                <div style="display:grid; grid-template-columns:minmax(0, 1fr) 92px; gap:5px; flex-basis:100%;">
+                                    <select class="go-script-function-picker" title="Function to execute. Leave empty to run the entire script." data-loaded="false"
+                                        onpointerenter="if(this.dataset.loaded!=='true') uiPopulateScriptFunctionPicker(this, '${script.path.replace(/'/g, "\\'")}', '${normalizeScriptFunctionName(script.functionName)}')"
+                                        onfocus="if(this.dataset.loaded!=='true') uiPopulateScriptFunctionPicker(this, '${script.path.replace(/'/g, "\\'")}', '${normalizeScriptFunctionName(script.functionName)}')"
+                                        onchange="uiSetScriptFunction('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}', this.value); this.nextElementSibling.disabled=!this.value;">
+                                        <option value="">Entire script</option>
+                                        ${normalizeScriptFunctionName(script.functionName) ? `<option value="${normalizeScriptFunctionName(script.functionName)}" selected>${normalizeScriptFunctionName(script.functionName)}</option>` : ''}
+                                    </select>
+                                    <select class="go-script-execution-picker" title="When the selected function runs" onchange="uiSetScriptExecutionMode('${obj.uuid}', '${script.path.replace(/'/g, "\\'")}', this.value)" ${normalizeScriptFunctionName(script.functionName) ? '' : 'disabled'}>
+                                        <option value="${SCRIPT_EXECUTION_MODES.START}" ${normalizeScriptExecutionMode(script.executionMode, false) === SCRIPT_EXECUTION_MODES.START ? 'selected' : ''}>Start</option>
+                                        <option value="${SCRIPT_EXECUTION_MODES.UPDATE}" ${normalizeScriptExecutionMode(script.executionMode, false) === SCRIPT_EXECUTION_MODES.UPDATE ? 'selected' : ''}>Update</option>
+                                    </select>
                                 </div>
                             </div>
                         `).join('') : '<div style="color: var(--editor-border-strong); font-size: 11px; font-style: italic; padding:4px;">None</div>'}

@@ -35,6 +35,12 @@ type EdgeAxisName =
 /** Axes that a look-at operation can rotate. */
 type EdgeLookAtRotationAxis = 'All Axis' | 'X Axis' | 'Y Axis' | 'Z Axis';
 
+/** Look-at behavior: full 3D rotation or horizontal-plane-only 2D rotation. */
+type EdgeLookAtMode = '3D' | '2D';
+
+/** Front axes supported by horizontal 2D look-at. */
+type EdgeLookAt2DFrontAxis = '+X Axis' | '-X Axis' | '+Z Axis' | '-Z Axis' | '+X' | '-X' | '+Z' | '-Z';
+
 /** Euler rotation orders supported by bone transform methods. */
 type EdgeRotationOrder = 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
 
@@ -108,6 +114,9 @@ declare global {
   /** The object that owns the current script. Global scripts use a virtual global host object. */
   const gameObject: EdgeGameObject;
 
+  /** Alias of gameObject. Prefer gameObject or getSelf() when DOM typings redefine the name `self`. */
+  const owner: EdgeGameObject;
+
   /** Input manager exposed to scripts. */
   const Input: EdgeInputAPI;
 
@@ -125,6 +134,12 @@ declare global {
    * Useful for shared helpers, similar to a lightweight import.
    */
   function call(scriptPath: string): void;
+
+  /** Returns the object/widget host that owns the currently executing script. */
+  function getSelf(): EdgeGameObject;
+
+  /** Returns the currently active scene camera object, or null. */
+  function getActiveCamera(): EdgeGameObject | null;
 
   /**
    * Sends a logic message.
@@ -266,6 +281,12 @@ interface LogicAPI {
 
   /** Returns the object that owns the current script. */
   getOwner(): EdgeGameObject | null;
+
+  /** Explicit alias for getOwner(), useful inside directly selected script functions. */
+  getSelf(): EdgeGameObject | null;
+
+  /** Returns the currently active scene camera object, or null. */
+  getActiveCamera(): EdgeGameObject | null;
 
   /** Finds one object by name, uuid, or object reference. */
   getObject(reference: EdgeTargetRef): EdgeGameObject | null;
@@ -711,8 +732,12 @@ interface EdgeObjectAPI {
   getChildList(target: EdgeTargetRef): EdgeGameObject[];
   getDistance(a: EdgeTargetRef | EdgeVector3, b: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   getAngleBy(reference: EdgeTargetRef, target: EdgeTargetRef, options?: Record<string, any>): number;
-  lookAt(target: EdgeTargetRef, options?: EdgeLookAtOptions): any;
-  faceTarget(target: EdgeTargetRef, options?: EdgeLookAtOptions): any;
+  /** Rotates target toward an object/name/world position. Supports the same options as the LOOK AT node. */
+  lookAt(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  /** Horizontal-plane-only look-at, equivalent to the 2D LOOK AT node. */
+  lookAt2D(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  /** Alias for lookAt2D(). */
+  faceTarget(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
   replaceMesh(target: EdgeTargetRef, srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
   setParent(target: EdgeTargetRef, parent?: EdgeTargetRef | null, options?: EdgeParentOptions): any;
   clearParent(target: EdgeTargetRef, options?: EdgeParentOptions): any;
@@ -735,6 +760,9 @@ interface EdgeCameraAPI {
 
   /** Gets the active camera object when available. */
   getActive(): EdgeGameObject | null;
+
+  /** Explicit alias for getActive(). */
+  getActiveCamera(): EdgeGameObject | null;
 }
 
 interface EdgeCharacterAPI {
@@ -847,8 +875,15 @@ interface EdgeGameObject {
   getVariableNames(): string[];
   setParent(parent: EdgeGameObject | null, options?: EdgeParentOptions): any;
   clearParent(options?: EdgeParentOptions): boolean;
-  lookAt(options?: EdgeLookAtOptions): boolean;
-  faceTarget(options?: EdgeLookAtOptions): boolean;
+  /**
+   * Rotates this object toward another object/name/world position.
+   * Example: `gameObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 })`.
+   */
+  lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
+  lookAt2D(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  /** Alias for lookAt2D(). */
+  faceTarget(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
   setMaterial(slotIndex: number, materialRef: string): boolean;
   setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
@@ -1037,6 +1072,8 @@ interface EdgeColorObject {
 
 type EdgeColor = string | number | EdgeColorObject | [number, number, number] | [number, number, number, number];
 type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
+/** Object/name reference or explicit world-space position accepted as a look-at focus. */
+type EdgeLookAtTarget = EdgeTargetRef | EdgeVector3;
 type EdgeWidgetRef = string | EdgeWidget;
 type EdgeFocusDirection = 'up' | 'down' | 'left' | 'right' | 'next' | 'previous' | string;
 
@@ -1150,12 +1187,55 @@ interface EdgeParentOptions {
 }
 
 interface EdgeLookAtOptions {
-  target?: EdgeTargetRef | EdgeVector3;
+  /** Object, object name, bone, or world position to look toward. */
+  target?: EdgeLookAtTarget;
+  /** Alias for target, matching the LOOK AT node's `At Object` input. */
+  atObject?: EdgeTargetRef;
+  /** Alias for target. */
+  focus?: EdgeLookAtTarget;
+  /** Explicit world-space focus position. */
   position?: EdgeVector3;
+  /** Local axis on the rotating object that should point toward the focus. Defaults to `-Z Axis`. */
   front?: EdgeAxisName;
-  up?: EdgeAxisName;
+  /** Alias for front. */
+  frontAxis?: EdgeAxisName;
+  /** 3D rotation axes allowed to change. Defaults to `All Axis`. */
   rotAxis?: EdgeLookAtRotationAxis;
+  /** Alias for rotAxis. */
+  rotationAxis?: EdgeLookAtRotationAxis;
+  /** 3D blend strength from current rotation to look-at rotation, from 0 to 1. Defaults to 1. */
+  weight?: number;
+  /** 2D blend strength from 0 to 1; also accepted as an alias for 3D weight. */
   influence?: number;
+  /** Maximum rotation speed in degrees per second. 0 rotates instantly. */
+  turnSpeed?: number;
+  /** Selects full 3D or horizontal-plane-only behavior. Defaults to `3D`. */
+  mode?: EdgeLookAtMode;
+  [key: string]: any;
+}
+
+/** Options accepted by lookAt2D()/faceTarget(). Rotation is restricted to the horizontal plane. */
+interface EdgeLookAt2DOptions {
+  /** Object, object name, bone, or world position to look toward. */
+  target?: EdgeLookAtTarget;
+  /** Alias for target, matching the 2D LOOK AT node's `At Object` input. */
+  atObject?: EdgeTargetRef;
+  /** Alias for target. */
+  focus?: EdgeLookAtTarget;
+  /** Explicit world-space focus position. Only X/Z affect the resulting yaw. */
+  position?: EdgeVector3;
+  /** Planar local axis that should point toward the focus. Defaults to `-Z Axis`. */
+  front?: EdgeLookAt2DFrontAxis;
+  /** Alias for front. */
+  frontAxis?: EdgeLookAt2DFrontAxis;
+  /** Blend strength from 0 to 1. Defaults to 1. */
+  influence?: number;
+  /** Alias for influence. */
+  weight?: number;
+  /** Maximum yaw speed in degrees per second. 0 rotates instantly. */
+  turnSpeed?: number;
+  /** Accepted for parity with lookAt(); lookAt2D() always uses 2D behavior. */
+  mode?: '2D';
   [key: string]: any;
 }
 

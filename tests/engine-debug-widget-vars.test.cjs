@@ -13,6 +13,24 @@ const stubs = `
 const THREE = {};
 function createDefaultPostProcessConfig() { return {}; }
 function getRuntimeConsoleBridge() { return null; }
+function normalizeScriptFunctionName(value) {
+    const name = String(value || '').trim();
+    return /^[A-Za-z_$][\w$]*$/.test(name) ? name : '';
+}
+function normalizeScriptExecutionMode(value, allowOnClick = false) {
+    const normalized = String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (normalized === 'update') return 'Update';
+    if (allowOnClick && (normalized === 'onclick' || normalized === 'click')) return 'On Click';
+    return 'Start';
+}
+function resolveScriptAttachmentMethod(script, lifecycleMethod, allowOnClick = false) {
+    const functionName = normalizeScriptFunctionName(script && script.functionName);
+    if (!functionName) return String(lifecycleMethod || '');
+    const mode = normalizeScriptExecutionMode(script && script.executionMode, allowOnClick);
+    const expected = mode === 'Update' ? 'update' : (mode === 'On Click' ? 'onGUIClick' : 'start');
+    return lifecycleMethod === expected ? functionName : '';
+}
+const SCRIPT_EXECUTION_MODES = { START: 'Start', UPDATE: 'Update', ON_CLICK: 'On Click' };
 `;
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }

@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=2';
+import { SceneObject } from './SceneObject.js?v=5';
 
 export class Camera extends SceneObject {
     constructor(name = 'Camera', uuid = null) {
@@ -326,6 +326,8 @@ export class Camera extends SceneObject {
             path: path,
             assetId: assetId || '',
             enabled: true,
+            functionName: '',
+            executionMode: 'Start',
             instance: null,
             state: {},
             _started: false
@@ -336,7 +338,7 @@ export class Camera extends SceneObject {
         const index = this.scripts.findIndex(s => s.path === path);
         if (index > -1) {
             const script = this.scripts[index];
-            if (script.instance && script.instance.onDestroy) {
+            if (!script.functionName && script.instance && script.instance.onDestroy) {
                 try {
                     script.instance.onDestroy({ gameObject: this, state: script.state });
                 } catch (e) {
@@ -526,6 +528,8 @@ export class Camera extends SceneObject {
                 path: s.path,
                 assetId: s.assetId || '',
                 enabled: s.enabled,
+                functionName: s.functionName || '',
+                executionMode: s.executionMode || 'Start',
                 state: s.state
             })),
             vars: this.vars.map(v => ({
@@ -597,6 +601,8 @@ export class Camera extends SceneObject {
                 path: s.path,
                 assetId: s.assetId || '',
                 enabled: s.enabled !== undefined ? s.enabled : true,
+                functionName: s.functionName || '',
+                executionMode: s.executionMode || 'Start',
                 instance: null,
                 state: s.state || {},
                 _started: false

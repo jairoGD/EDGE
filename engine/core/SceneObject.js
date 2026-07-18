@@ -64,12 +64,16 @@ export class SceneObject {
         return this._getObjectAPI()?.clearParent(this, options) ?? false;
     }
 
-    lookAt(options = {}) {
-        return this._getObjectAPI()?.lookAt(this, options) ?? false;
+    lookAt(targetOrOptions = {}, options = {}) {
+        return this._getObjectAPI()?.lookAt(this, targetOrOptions, options) ?? false;
     }
 
-    faceTarget(options = {}) {
-        return this._getObjectAPI()?.faceTarget(this, options) ?? false;
+    lookAt2D(targetOrOptions = {}, options = {}) {
+        return this._getObjectAPI()?.lookAt2D(this, targetOrOptions, options) ?? false;
+    }
+
+    faceTarget(targetOrOptions = {}, options = {}) {
+        return this.lookAt2D(targetOrOptions, options);
     }
 
     getBone(name) {

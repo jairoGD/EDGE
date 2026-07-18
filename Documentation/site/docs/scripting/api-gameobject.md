@@ -5,12 +5,12 @@ This page documents the GameObject-related JavaScript API exposed by `logic`, fo
 ## Quick Start
 
 ```js
-// In script scope you can use logic and gameObject
-const self = logic.getOwner();
+// getSelf() always returns the current script owner.
+const self = getSelf();
 const player = logic.getObject('Player');
 
 if (player && self) {
-  self.lookAt({ atObject: player, turnSpeed: 360 });
+  self.lookAt(player, { turnSpeed: 360 });
   self.moveTo(logic.getValue(player, 'World Position'), { speed: 4 });
 }
 ```
@@ -32,6 +32,9 @@ In runtime scripts (`start()`, `update()`), the engine injects:
 
 - `logic`
 - `gameObject` (current script owner)
+- `owner` (alias of `gameObject`)
+- `getSelf()` (explicit helper that returns the current script owner)
+- `getActiveCamera()` (returns the active camera GameObject or `null`)
 
 ### Return behavior
 
@@ -149,9 +152,16 @@ Moves target toward world destination.
 
 Returns `true` when destination condition is reached; otherwise `false`.
 
-### `object.lookAt(options = {})`
+### `object.lookAt(targetOrOptions, options = {})`
 
 3D aiming/orientation to point at world position or object.
+
+Accepted forms:
+
+- `object.lookAt(otherObject, options)`
+- `object.lookAt('Object Name', options)`
+- `object.lookAt({ x, y, z }, options)`
+- `object.lookAt({ atObject, position, ...options })`
 
 `options`:
 
@@ -161,10 +171,11 @@ Returns `true` when destination condition is reached; otherwise `false`.
 - `turnSpeed`: degrees per second (0 means immediate by weight result)
 - `rotAxis`: `All Axis`, `X Axis`, `Y Axis`, `Z Axis`
 - `front`: axis considered "forward" (`-Z Axis`, `+X Axis`, etc.)
+- `mode`: `3D` (default) or `2D`
 
-### `object.faceTarget(options = {})`
+### `object.lookAt2D(targetOrOptions, options = {})`
 
-Planar facing helper (commonly character yaw facing).
+Planar facing helper (commonly character yaw facing). It changes yaw without pitching up/down.
 
 `options`:
 
@@ -172,6 +183,8 @@ Planar facing helper (commonly character yaw facing).
 - `influence` (`0..1`)
 - `turnSpeed` (degrees/s)
 - `front` (planar forward axis)
+
+`object.faceTarget(...)` remains an alias of `object.lookAt2D(...)`.
 
 ### `logic.getAxisVector(targetOrAxis, axisName = '+X Axis')`
 
