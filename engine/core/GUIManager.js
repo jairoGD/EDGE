@@ -502,11 +502,6 @@ export class GUIManager {
         this.syncWindowState();
         this.syncSystemCursorVisibility();
         this.handleResize();
-        try {
-            console.info(`[GUIManager] Runtime anchor build v${this.runtimeVersion} loaded.`);
-        } catch (_error) {
-            // ignore console failures
-        }
     }
 
     destroy() {

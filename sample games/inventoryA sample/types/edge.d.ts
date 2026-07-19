@@ -5,12 +5,127 @@
  * and basic JavaScript IntelliSense. It does not change runtime behavior.
  */
 
+/** Animation transition policy: `Smooth`, `Responsive`, or `Instant`. */
+type EdgeActionInterruptMode = 'Smooth' | 'Responsive' | 'Instant';
+
+/** Animation layer policy: `Replace`, `Overlay`, or `Additive`. */
+type EdgeActionPlaybackMode = 'Replace' | 'Overlay' | 'Additive';
+
+/** States emitted by GUI widgets and accepted by GUI event polling methods. */
+type EdgeGUIEventState =
+  | 'click' | 'hold' | 'released' | 'focus' | 'blur' | 'input' | 'change'
+  | 'submit' | 'cancel' | 'focus-changed' | 'navigate' | 'widget-created' | 'widget-destroyed';
+
+/** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
+type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
+
+/** Named channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`. */
+type EdgeWidgetValueType =
+  | 'position x' | 'position y' | 'width' | 'height' | 'rotation' | 'scale x' | 'scale y'
+  | 'opacity' | 'pivot x' | 'pivot y' | 'text' | 'value' | 'checked' | 'active tab' | 'active option';
+
+/** Window presentation mode accepted by `logic.System.setDisplayMode()`. */
+type EdgeDisplayMode = 'windowed' | 'borderless' | 'fullscreen';
+
+/** Object-local axis accepted by axis, look-at, and angle helpers. */
+type EdgeAxisName =
+  | '+X Axis' | '-X Axis' | '+Y Axis' | '-Y Axis' | '+Z Axis' | '-Z Axis'
+  | '+X' | '-X' | '+Y' | '-Y' | '+Z' | '-Z';
+
+/** Axes that a look-at operation can rotate. */
+type EdgeLookAtRotationAxis = 'All Axis' | 'X Axis' | 'Y Axis' | 'Z Axis';
+
+/** Look-at behavior: full 3D rotation or horizontal-plane-only 2D rotation. */
+type EdgeLookAtMode = '3D' | '2D';
+
+/** Front axes supported by horizontal 2D look-at. */
+type EdgeLookAt2DFrontAxis = '+X Axis' | '-X Axis' | '+Z Axis' | '-Z Axis' | '+X' | '-X' | '+Z' | '-Z';
+
+/** Variable types supported by runtime and Inspector variables. */
+type EdgeVariableType = 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Dictionary' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab';
+
+interface EdgeGlobalVariableOptions {
+  /** Includes the variable in the engine save-game data. */
+  saveEnabled?: boolean;
+  /** Shows the variable in runtime debug information. */
+  debugEnabled?: boolean;
+}
+
+/** Euler rotation orders supported by bone transform methods. */
+type EdgeRotationOrder = 'XYZ' | 'YXZ' | 'ZXY' | 'ZYX' | 'YZX' | 'XZY';
+
+/** Transform channels accepted by `setValue()` and `getValue()`. */
+type EdgeTransformValueType =
+  | 'Local Position' | 'World Position' | 'Local Angle' | 'World Angle'
+  | 'Scale' | 'Local Transform' | 'World Transform';
+
+/** Axis masks accepted by position and rotation transform operations. */
+type EdgeTransformAxisMode = 'XYZ' | 'X' | 'Y' | 'Z';
+
+/**
+ * Selects one renderable model mesh.
+ * Use the exact `name` or `uuid` returned by `getMeshes()` / `getMeshNames()`,
+ * or a zero-based numeric index. Scene-object names and parent Group names are not valid.
+ */
+type EdgeMeshReference = string | number;
+
+/** Coordinate space used when reading or writing mesh vertices. */
+type EdgeMeshSpace = 'local' | 'world';
+
+interface EdgeMeshAttributeInfo {
+  name: string;
+  itemSize: number;
+  count: number;
+  normalized: boolean;
+}
+
+/** Safe description of one renderable mesh in a `.model` object. */
+interface EdgeMeshInfo {
+  index: number;
+  name: string;
+  uuid: string;
+  type: 'mesh' | 'skinned-mesh';
+  visible: boolean;
+  vertexCount: number;
+  triangleCount: number;
+  indexed: boolean;
+  attributes: EdgeMeshAttributeInfo[];
+  materialNames: string[];
+}
+
+interface EdgeMeshVertexReadOptions {
+  /** Defaults to `local`. World uses the current object transform. */
+  space?: EdgeMeshSpace;
+  /** Zero-based first vertex. Defaults to `0`. */
+  start?: number;
+  /** Maximum vertices to return. Defaults to all remaining vertices. */
+  count?: number;
+}
+
+interface EdgeMeshVertexWriteOptions {
+  /** Defaults to `local`. World values are converted back to local geometry space. */
+  space?: EdgeMeshSpace;
+  /** Zero-based first vertex to replace. Defaults to `0`. */
+  start?: number;
+  /** Defaults to `true`; set false when doing several edits before recalculating normals yourself. */
+  recomputeNormals?: boolean;
+}
+
 declare global {
   /** Main scripting API available inside game scripts. */
   const logic: LogicAPI;
 
+  /**
+   * GUI and widget API. Prefer this namespace for all runtime interface work.
+   * Python equivalent: `from edge import gui`.
+   */
+  const gui: GuiAPI;
+
   /** The object that owns the current script. Global scripts use a virtual global host object. */
   const gameObject: EdgeGameObject;
+
+  /** Alias of gameObject. Prefer gameObject or getSelf() when DOM typings redefine the name `self`. */
+  const owner: EdgeGameObject;
 
   /** Input manager exposed to scripts. */
   const Input: EdgeInputAPI;
@@ -29,6 +144,12 @@ declare global {
    * Useful for shared helpers, similar to a lightweight import.
    */
   function call(scriptPath: string): void;
+
+  /** Returns the object/widget host that owns the currently executing script. */
+  function getSelf(): EdgeGameObject;
+
+  /** Returns the currently active scene camera object, or null. */
+  function getActiveCamera(): EdgeGameObject | null;
 
   /**
    * Sends a logic message.
@@ -125,6 +246,8 @@ declare global {
 }
 
 interface LogicAPI {
+  /** GUI namespace. Prefer `gui` in scripts; this property exists for code that needs an explicit reference. */
+  readonly gui: GuiAPI;
   /** Raw input API. Same object as the global Input. */
   Input: EdgeInputAPI;
 
@@ -147,7 +270,7 @@ interface LogicAPI {
   getScale(obj: EdgeGameObject | string): EdgeVector3;
 
   /** Returns a local/world axis vector from an object or axis name. */
-  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: string): EdgeVector3;
+  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
 
   /** Casts a ray and returns hit information. */
   raycast(targetOrOptions: EdgeTargetRef | EdgeRaycastOptions, options?: EdgeRaycastOptions): EdgeRaycastResult | null;
@@ -169,6 +292,12 @@ interface LogicAPI {
   /** Returns the object that owns the current script. */
   getOwner(): EdgeGameObject | null;
 
+  /** Explicit alias for getOwner(), useful inside directly selected script functions. */
+  getSelf(): EdgeGameObject | null;
+
+  /** Returns the currently active scene camera object, or null. */
+  getActiveCamera(): EdgeGameObject | null;
+
   /** Finds one object by name, uuid, or object reference. */
   getObject(reference: EdgeTargetRef): EdgeGameObject | null;
 
@@ -180,6 +309,48 @@ interface LogicAPI {
 
   /** Returns all objects with the given tag. */
   getObjectsByTag(tag: string): EdgeGameObject[];
+
+  /** Returns a Game Controller variable value, or fallback when it does not exist. */
+  getGlobalVariable(variableName: string, fallback?: any): any;
+
+  /** Creates a runtime global variable. Omit variableType or use `Auto` to infer it from initialValue. */
+  createGlobalVariable(variableName: string, initialValue?: any, variableType?: EdgeVariableType | 'Auto', options?: EdgeGlobalVariableOptions): boolean;
+
+  /** Updates an existing Game Controller variable, preserving its configured type. */
+  setGlobalVariable(variableName: string, value: any): boolean;
+
+  /** Returns true when the Game Controller defines the variable. */
+  hasGlobalVariable(variableName: string): boolean;
+
+  /** Returns the names of all Game Controller variables. */
+  getGlobalVariableNames(): string[];
+
+  /** Returns an object variable value, or fallback when it does not exist. */
+  getObjectVariable(target: EdgeTargetRef, variableName: string, fallback?: any): any;
+
+  /** Updates an existing object variable, preserving its configured type. */
+  setObjectVariable(target: EdgeTargetRef, variableName: string, value: any): boolean;
+
+  /** Returns true when the target object defines the variable. */
+  hasObjectVariable(target: EdgeTargetRef, variableName: string): boolean;
+
+  /** Returns the names of all variables defined by the target object. */
+  getObjectVariableNames(target: EdgeTargetRef): string[];
+
+  /** Returns safe metadata for every renderable mesh in a model object. */
+  getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
+
+  /** Returns safe metadata for one mesh selected by name, UUID, or index. */
+  getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+
+  /** Returns mesh names in render traversal order. */
+  getMeshNames(target: EdgeTargetRef): string[];
+
+  /** Returns geometry vertices in local space by default. */
+  getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+
+  /** Returns the geometry index buffer, or an empty array for non-indexed meshes. */
+  getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
 
   /**
    * Sends a logic message.
@@ -265,7 +436,7 @@ interface LogicAPI {
   getGlobalLogicState(): string;
 
   /** Reads a named value such as World Position, Rotation, Scale, or custom supported values. */
-  getValue(target: EdgeTargetRef, valueType?: string): any;
+  getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
 
   // Materials and colors
 
@@ -307,6 +478,14 @@ interface LogicAPI {
 
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
+  /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
+  getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
+  /** Updates an existing widget Inspector variable while preserving its configured type. */
+  setWidgetVariable(ref: EdgeWidgetRef, variableName: string, value: any): boolean;
+  /** Returns true when the widget defines the Inspector variable. */
+  hasWidgetVariable(ref: EdgeWidgetRef, variableName: string): boolean;
+  /** Returns all Inspector variable names defined by the widget. */
+  getWidgetVariableNames(ref: EdgeWidgetRef): string[];
   getWidgetParent(ref: EdgeWidgetRef): EdgeWidget | null;
   getWidgetChildCount(ref: EdgeWidgetRef): number;
   getWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
@@ -349,7 +528,7 @@ interface LogicAPI {
   clearWidgetData(ref: EdgeWidgetRef, key?: string): any;
   bindWidgetField(ref: EdgeWidgetRef, sourceKey: string, targetField: string): any;
   applyDataToWidget(ref: EdgeWidgetRef, data: Record<string, any>): any;
-  setWidgetStyleState(ref: EdgeWidgetRef, state: string): any;
+  setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): any;
   setWidgetColor(ref: EdgeWidgetRef, field: string, color: EdgeColor): any;
   setWidgetOpacity(ref: EdgeWidgetRef, opacity: number): any;
   setSpriteWidgetTint(ref: EdgeWidgetRef, color: EdgeColor): any;
@@ -363,9 +542,23 @@ interface LogicAPI {
   setFocusScope(ref?: EdgeWidgetRef | null): any;
   getFocusScope(): EdgeWidget | null;
   isWidgetFocused(ref: EdgeWidgetRef): boolean;
+  /** Returns true during the script frame in which the widget emitted the requested state. */
+  widgetEvent(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
+  /** Returns true during the script frame in which the widget emitted `state` (default: `click`). */
+  widgetClicked(ref: EdgeWidgetRef, state?: EdgeGUIEventState): boolean;
+  /** Returns true during the script frame in which the widget was released. */
+  widgetReleased(ref: EdgeWidgetRef): boolean;
+  /** Returns true during frames while a widget is held. */
+  widgetHeld(ref: EdgeWidgetRef): boolean;
+  /** Returns true while a button widget has an active pointer press. */
+  isWidgetPressed(ref: EdgeWidgetRef): boolean;
+  /** Returns true while the pointer is over an enabled widget. */
+  isWidgetHovered(ref: EdgeWidgetRef): boolean;
+  /** Returns the latest event for a widget in the current script frame. */
+  getLastWidgetEvent(ref?: EdgeWidgetRef | null): EdgeGUIEvent | null;
   getFocusNeighbor(direction: EdgeFocusDirection, options?: Record<string, any>): EdgeWidget | null;
   moveGuiFocus(direction: EdgeFocusDirection, options?: Record<string, any>): any;
-  activateFocusedWidget(state?: string): any;
+  activateFocusedWidget(state?: EdgeGUIEventState): any;
   setInputContext(name?: string): any;
   getInputContext(): string;
   pushUiContext(name: string): any;
@@ -374,8 +567,8 @@ interface LogicAPI {
   lockWidgetGroup(ref?: EdgeWidgetRef | null): any;
   setWidgetText(ref: EdgeWidgetRef, text: string): any;
   getWidgetText(ref: EdgeWidgetRef): string;
-  getWidgetValue(ref: EdgeWidgetRef, valueType: string): any;
-  setWidgetValue(ref: EdgeWidgetRef, valueType: string, value: any): any;
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): any;
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any): any;
   setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): any;
   setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): any;
   setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
@@ -423,6 +616,32 @@ interface LogicAPI {
   /** Gets current mouse position. */
   getMousePosition(): EdgeVector2;
 }
+
+/**
+ * Dedicated runtime GUI namespace. It contains all widget, layout, focus,
+ * interface, cursor, and widget-event methods; it deliberately excludes world
+ * object APIs from `logic`.
+ */
+type GuiAPI = Pick<LogicAPI,
+  | 'getWidget' | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
+  | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
+  | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
+  | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
+  | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
+  | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
+  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget' | 'setWidgetStyleState' | 'setWidgetColor' | 'setWidgetOpacity' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
+  | 'setFocusedWidget' | 'getFocusedWidget' | 'clearGuiFocus' | 'setDefaultFocus' | 'setFocusNavigation' | 'setFocusScope' | 'getFocusScope' | 'isWidgetFocused' | 'getFocusNeighbor' | 'moveGuiFocus' | 'activateFocusedWidget'
+  | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
+  | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
+  | 'setWidgetText' | 'getWidgetText' | 'getWidgetValue' | 'setWidgetValue' | 'setWidgetVisible' | 'setWidgetEnabled' | 'setWidgetInteractive'
+  | 'getSwitchWidgetValue' | 'setSwitchWidgetValue' | 'getSliderWidgetPercent' | 'setSliderWidgetPercent' | 'getGridLayoutWidgetChildCount' | 'getGridLayoutWidgetChildByIndex' | 'getGridLayoutWidgetChildByName'
+  | 'setSpriteWidgetAnimation' | 'setSpriteWidgetTexture' | 'setSpriteWidgetFrameRange' | 'setSpriteWidgetAnimationFps' | 'setSpriteWidgetLoop' | 'setSpriteWidgetFlip' | 'getSpriteWidgetCurrentFrame' | 'setSpriteWidgetFrame' | 'stopSpriteWidgetAnimation' | 'setSpriteWidgetPlayback'
+  | 'getProgressBarWidgetPercent' | 'setProgressBarWidgetPercent' | 'getProgressBarWidgetFillEnd' | 'setProgressBarWidgetMin' | 'setProgressBarWidgetMax'
+  | 'setInterface' | 'addInterface' | 'removeInterface' | 'setCursorVisible' | 'setCursor' | 'setMousePosition' | 'getMousePosition'
+> & {
+  /** Sends a message only to scripts attached to the target widget. */
+  sendWidgetMessage(widget: EdgeWidgetRef, messageName: string, content?: any, options?: EdgeMessageOptions): EdgeWidgetMessageResult;
+};
 
 interface EdgeSystemAPI {
   /**
@@ -479,7 +698,7 @@ interface EdgeSystemAPI {
   getDeltaTime(): number;
 
   /** Changes display mode, such as windowed/fullscreen when supported. */
-  setDisplayMode(mode: string): Promise<{ success: boolean; mode: string; reason?: string }>;
+  setDisplayMode(mode: EdgeDisplayMode): Promise<{ success: boolean; mode: EdgeDisplayMode; reason?: string }>;
 }
 
 interface EdgeObjectAPI {
@@ -488,7 +707,16 @@ interface EdgeObjectAPI {
   getObjects(): EdgeGameObject[];
   getObjectByTag(tag: string): EdgeGameObject | null;
   getObjectsByTag(tag: string): EdgeGameObject[];
-  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: string): EdgeVector3;
+  getVariable(target: EdgeTargetRef, variableName: string, fallback?: any): any;
+  setVariable(target: EdgeTargetRef, variableName: string, value: any): boolean;
+  hasVariable(target: EdgeTargetRef, variableName: string): boolean;
+  getVariableNames(target: EdgeTargetRef): string[];
+  getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
+  getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+  getMeshNames(target: EdgeTargetRef): string[];
+  getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
+  getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   moveTo(target: EdgeTargetRef, destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
@@ -502,8 +730,8 @@ interface EdgeObjectAPI {
   setEnabled(target: EdgeTargetRef, enabled: boolean, options?: Record<string, any>): any;
   destroy(target: EdgeTargetRef, options?: Record<string, any>): any;
   setDynamics(target: EdgeTargetRef, options?: Record<string, any>): any;
-  setValue(target: EdgeTargetRef, valueType: string, value: any, influence?: number): any;
-  getValue(target: EdgeTargetRef, valueType?: string): any;
+  setValue(target: EdgeTargetRef, valueType: EdgeTransformValueType, value: any, influence?: number): any;
+  getValue(target: EdgeTargetRef, valueType?: EdgeTransformValueType): any;
   setMaterial(target: EdgeTargetRef, slotIndex: number, materialRef: string): any;
   setColor(target: EdgeTargetRef, slotIndex: number, color: EdgeColor, influence?: number): any;
   getColor(target: EdgeTargetRef, slotIndex?: number): EdgeColor | null;
@@ -526,8 +754,12 @@ interface EdgeObjectAPI {
   getChildList(target: EdgeTargetRef): EdgeGameObject[];
   getDistance(a: EdgeTargetRef | EdgeVector3, b: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
   getAngleBy(reference: EdgeTargetRef, target: EdgeTargetRef, options?: Record<string, any>): number;
-  lookAt(target: EdgeTargetRef, options?: EdgeLookAtOptions): any;
-  faceTarget(target: EdgeTargetRef, options?: EdgeLookAtOptions): any;
+  /** Rotates target toward an object/name/world position. Supports the same options as the LOOK AT node. */
+  lookAt(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  /** Horizontal-plane-only look-at, equivalent to the 2D LOOK AT node. */
+  lookAt2D(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  /** Alias for lookAt2D(). */
+  faceTarget(target: EdgeTargetRef, focusOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
   replaceMesh(target: EdgeTargetRef, srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
   setParent(target: EdgeTargetRef, parent?: EdgeTargetRef | null, options?: EdgeParentOptions): any;
   clearParent(target: EdgeTargetRef, options?: EdgeParentOptions): any;
@@ -550,6 +782,9 @@ interface EdgeCameraAPI {
 
   /** Gets the active camera object when available. */
   getActive(): EdgeGameObject | null;
+
+  /** Explicit alias for getActive(). */
+  getActiveCamera(): EdgeGameObject | null;
 }
 
 interface EdgeCharacterAPI {
@@ -651,17 +886,40 @@ interface EdgeGameObject {
   setActive(active?: boolean, options?: Record<string, any>): boolean;
   destroy(options?: Record<string, any>): boolean;
   setDynamics(options?: Record<string, any>): boolean;
-  setValue(valueType: string, value: any, influence?: number): boolean;
+  setValue(valueType: EdgeTransformValueType, value: any, influence?: number): boolean;
+  /** Returns this object's variable value, or fallback when it does not exist. */
+  getVariable(variableName: string, fallback?: any): any;
+  /** Updates an existing object variable, preserving its configured type. */
+  setVariable(variableName: string, value: any): boolean;
+  /** Returns true when this object defines the variable. */
+  hasVariable(variableName: string): boolean;
+  /** Returns the names of all variables defined by this object. */
+  getVariableNames(): string[];
   setParent(parent: EdgeGameObject | null, options?: EdgeParentOptions): any;
   clearParent(options?: EdgeParentOptions): boolean;
-  lookAt(options?: EdgeLookAtOptions): boolean;
-  faceTarget(options?: EdgeLookAtOptions): boolean;
+  /**
+   * Rotates this object toward another object/name/world position.
+   * Example: `gameObject.lookAt(enemy, { front: '-Z Axis', turnSpeed: 180 })`.
+   */
+  lookAt(targetOrOptions: EdgeLookAtTarget | EdgeLookAtOptions, options?: EdgeLookAtOptions): boolean;
+  /** Horizontal-plane-only look-at; changes yaw without pitching up/down. */
+  lookAt2D(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
+  /** Alias for lookAt2D(). */
+  faceTarget(targetOrOptions: EdgeLookAtTarget | EdgeLookAt2DOptions, options?: EdgeLookAt2DOptions): boolean;
   setMaterial(slotIndex: number, materialRef: string): boolean;
   setMaterialSlot(slotIndex: number, materialRef: string): boolean;
   setColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
   setMaterialColor(slotIndex: number, color: EdgeColor, influence?: number): boolean;
+  getMeshes(): EdgeMeshInfo[];
+  getMesh(meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
+  getMeshNames(): string[];
+  getMeshVertices(meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshIndices(meshReference?: EdgeMeshReference): number[];
+  setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
+  setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
+  setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
   replaceMesh(srcModelRef: string, srcMeshName: string, targetMeshName?: string, options?: Record<string, any>): any;
-  playAction(actionName: string, speed?: number, loop?: boolean, blendIn?: number, blendOut?: number, influence?: number, mode?: string, interruptMode?: string): any;
+  playAction(actionName: string, speed?: number, loop?: boolean, interruptMode?: EdgeActionInterruptMode, blendIn?: number, blendOut?: number, influence?: number, mode?: EdgeActionPlaybackMode): any;
   stopAction(actionName?: string, fadeTime?: number): boolean;
   setActionSpeed(actionName?: string, speed?: number): boolean;
   setActionLoop(actionName?: string, loop?: boolean): boolean;
@@ -706,6 +964,7 @@ interface EdgeBone {
   readonly rootPosition: EdgeVector3;
   readonly headPosition: EdgeVector3;
 
+  setMeshVisible(target: EdgeTargetRef, meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   getOwner(): EdgeGameObject | null;
   getIndex(): number;
   getSkeletonIndex(): number;
@@ -721,15 +980,15 @@ interface EdgeBone {
   setWorldPosition(x: number, y: number, z: number): boolean;
   setWorldPosition(value: Partial<EdgeVector3>): boolean;
 
-  getRotation(world?: boolean, order?: string): EdgeVector3;
-  setRotation(x: number, y: number, z: number, world?: boolean, order?: string): boolean;
-  setRotation(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean; order?: string }): boolean;
-  getLocalRotation(order?: string): EdgeVector3;
-  setLocalRotation(x: number, y: number, z: number, order?: string): boolean;
-  setLocalRotation(value: Partial<EdgeVector3>, order?: string): boolean;
-  getWorldRotation(order?: string): EdgeVector3;
-  setWorldRotation(x: number, y: number, z: number, order?: string): boolean;
-  setWorldRotation(value: Partial<EdgeVector3>, order?: string): boolean;
+  getRotation(world?: boolean, order?: EdgeRotationOrder): EdgeVector3;
+  setRotation(x: number, y: number, z: number, world?: boolean, order?: EdgeRotationOrder): boolean;
+  setRotation(value: Partial<EdgeVector3>, options?: { world?: boolean; global?: boolean; order?: EdgeRotationOrder }): boolean;
+  getLocalRotation(order?: EdgeRotationOrder): EdgeVector3;
+  setLocalRotation(x: number, y: number, z: number, order?: EdgeRotationOrder): boolean;
+  setLocalRotation(value: Partial<EdgeVector3>, order?: EdgeRotationOrder): boolean;
+  getWorldRotation(order?: EdgeRotationOrder): EdgeVector3;
+  setWorldRotation(x: number, y: number, z: number, order?: EdgeRotationOrder): boolean;
+  setWorldRotation(value: Partial<EdgeVector3>, order?: EdgeRotationOrder): boolean;
   getLocalQuaternion(): EdgeQuaternion;
   setLocalQuaternion(x: number, y: number, z: number, w: number): boolean;
   setLocalQuaternion(value: Partial<EdgeQuaternion>): boolean;
@@ -798,7 +1057,7 @@ interface EdgeWidget {
 
 interface EdgeVariable {
   name: string;
-  type?: 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab' | string;
+  type?: EdgeVariableType | string;
   value?: any;
   saveEnabled?: boolean;
   debugEnabled?: boolean;
@@ -835,6 +1094,8 @@ interface EdgeColorObject {
 
 type EdgeColor = string | number | EdgeColorObject | [number, number, number] | [number, number, number, number];
 type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
+/** Object/name reference or explicit world-space position accepted as a look-at focus. */
+type EdgeLookAtTarget = EdgeTargetRef | EdgeVector3;
 type EdgeWidgetRef = string | EdgeWidget;
 type EdgeFocusDirection = 'up' | 'down' | 'left' | 'right' | 'next' | 'previous' | string;
 
@@ -847,12 +1108,17 @@ interface EdgeScriptContext {
 }
 
 interface EdgeGUIEvent {
+  type?: EdgeGUIEventState;
+  state?: EdgeGUIEventState;
   widget?: EdgeWidget | null;
   widgetId?: string;
   interfaceId?: string;
   button?: number;
   x?: number;
   y?: number;
+  logicName?: string;
+  action?: string;
+  direction?: EdgeFocusDirection;
   logicOnly?: boolean;
   [key: string]: any;
 }
@@ -923,6 +1189,7 @@ interface EdgeSceneLoadResult {
 interface EdgeSetTransformOptions {
   local?: boolean;
   global?: boolean;
+  axisMode?: EdgeTransformAxisMode;
   influence?: number;
   syncPhysics?: boolean;
   [key: string]: any;
@@ -942,10 +1209,55 @@ interface EdgeParentOptions {
 }
 
 interface EdgeLookAtOptions {
-  target?: EdgeTargetRef | EdgeVector3;
+  /** Object, object name, bone, or world position to look toward. */
+  target?: EdgeLookAtTarget;
+  /** Alias for target, matching the LOOK AT node's `At Object` input. */
+  atObject?: EdgeTargetRef;
+  /** Alias for target. */
+  focus?: EdgeLookAtTarget;
+  /** Explicit world-space focus position. */
   position?: EdgeVector3;
-  axis?: string;
+  /** Local axis on the rotating object that should point toward the focus. Defaults to `-Z Axis`. */
+  front?: EdgeAxisName;
+  /** Alias for front. */
+  frontAxis?: EdgeAxisName;
+  /** 3D rotation axes allowed to change. Defaults to `All Axis`. */
+  rotAxis?: EdgeLookAtRotationAxis;
+  /** Alias for rotAxis. */
+  rotationAxis?: EdgeLookAtRotationAxis;
+  /** 3D blend strength from current rotation to look-at rotation, from 0 to 1. Defaults to 1. */
+  weight?: number;
+  /** 2D blend strength from 0 to 1; also accepted as an alias for 3D weight. */
   influence?: number;
+  /** Maximum rotation speed in degrees per second. 0 rotates instantly. */
+  turnSpeed?: number;
+  /** Selects full 3D or horizontal-plane-only behavior. Defaults to `3D`. */
+  mode?: EdgeLookAtMode;
+  [key: string]: any;
+}
+
+/** Options accepted by lookAt2D()/faceTarget(). Rotation is restricted to the horizontal plane. */
+interface EdgeLookAt2DOptions {
+  /** Object, object name, bone, or world position to look toward. */
+  target?: EdgeLookAtTarget;
+  /** Alias for target, matching the 2D LOOK AT node's `At Object` input. */
+  atObject?: EdgeTargetRef;
+  /** Alias for target. */
+  focus?: EdgeLookAtTarget;
+  /** Explicit world-space focus position. Only X/Z affect the resulting yaw. */
+  position?: EdgeVector3;
+  /** Planar local axis that should point toward the focus. Defaults to `-Z Axis`. */
+  front?: EdgeLookAt2DFrontAxis;
+  /** Alias for front. */
+  frontAxis?: EdgeLookAt2DFrontAxis;
+  /** Blend strength from 0 to 1. Defaults to 1. */
+  influence?: number;
+  /** Alias for influence. */
+  weight?: number;
+  /** Maximum yaw speed in degrees per second. 0 rotates instantly. */
+  turnSpeed?: number;
+  /** Accepted for parity with lookAt(); lookAt2D() always uses 2D behavior. */
+  mode?: '2D';
   [key: string]: any;
 }
 
@@ -1016,6 +1328,19 @@ interface EdgeThirdPersonCameraOptions {
   height?: number;
   sensitivity?: number;
   smooth?: number;
+  axisX?: string | number;
+  axisY?: string | number;
+  minDist?: number;
+  maxDist?: number;
+  baseDist?: number;
+  sensX?: number;
+  sensY?: number;
+  yOffset?: number;
+  camOffset?: EdgeVec2;
+  invX?: boolean;
+  invY?: boolean;
+  colTag?: string;
+  collisionDistance?: number;
   [key: string]: any;
 }
 

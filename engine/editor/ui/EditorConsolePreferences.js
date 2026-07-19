@@ -1,4 +1,47 @@
 export const EDITOR_CONSOLE_AUTO_CLEAR_STORAGE_KEY = 'EDGE-editor-console:auto-clear-on-play';
+export const EDITOR_CONSOLE_FILTER_STORAGE_KEY = 'EDGE-editor-console:filter';
+export const EDITOR_CONSOLE_FILTER_OPTIONS = Object.freeze(['all', 'print', 'warning', 'error']);
+
+export function normalizeEditorConsoleFilter(filter) {
+    const normalized = String(filter || '').trim().toLowerCase();
+    return EDITOR_CONSOLE_FILTER_OPTIONS.includes(normalized) ? normalized : 'all';
+}
+
+export function getEditorConsoleFilter(windowRef = globalThis.window) {
+    if (!windowRef) return 'all';
+    if (typeof windowRef.__editorConsoleFilter === 'string') {
+        return normalizeEditorConsoleFilter(windowRef.__editorConsoleFilter);
+    }
+    let filter = 'all';
+    try {
+        filter = normalizeEditorConsoleFilter(windowRef.localStorage?.getItem(EDITOR_CONSOLE_FILTER_STORAGE_KEY));
+    } catch (_error) {
+        filter = 'all';
+    }
+    windowRef.__editorConsoleFilter = filter;
+    return filter;
+}
+
+export function setEditorConsoleFilter(filter, windowRef = globalThis.window) {
+    if (!windowRef) return 'all';
+    const nextFilter = normalizeEditorConsoleFilter(filter);
+    windowRef.__editorConsoleFilter = nextFilter;
+    try {
+        windowRef.localStorage?.setItem(EDITOR_CONSOLE_FILTER_STORAGE_KEY, nextFilter);
+    } catch (_error) {
+        // Keep the in-memory preference when storage is unavailable.
+    }
+    return nextFilter;
+}
+
+export function editorConsoleEntryMatchesFilter(entry, filter) {
+    const normalizedFilter = normalizeEditorConsoleFilter(filter);
+    if (normalizedFilter === 'all') return true;
+    const level = String(entry && entry.level || '').trim().toLowerCase();
+    if (normalizedFilter === 'error') return level === 'error';
+    if (normalizedFilter === 'warning') return level === 'warn' || level === 'warning';
+    return level === 'info' || level === 'log' || level === 'print' || level === 'debug';
+}
 
 export function getEditorConsoleAutoClearOnPlay(windowRef = globalThis.window) {
     if (!windowRef) return false;

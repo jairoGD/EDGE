@@ -5,9 +5,12 @@ import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=5';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=6';
 import {
+    editorConsoleEntryMatchesFilter,
     getEditorConsoleAutoClearOnPlay,
+    getEditorConsoleFilter,
+    setEditorConsoleFilter,
     setEditorConsoleAutoClearOnPlay
-} from './EditorConsolePreferences.js?v=1';
+} from './EditorConsolePreferences.js?v=2';
 import {
     cloneMaterialShaderGraph,
     compileMaterialShaderGraph,
@@ -421,6 +424,29 @@ function createConsolePanel(panel) {
     const toolbarActions = document.createElement('div');
     toolbarActions.className = 'editor-console-toolbar-actions';
 
+    const filterLabel = document.createElement('label');
+    filterLabel.className = 'editor-console-filter';
+    filterLabel.title = 'Choose which Runtime Console messages are visible';
+    const filterText = document.createElement('span');
+    filterText.textContent = 'Filter';
+    const filterSelect = document.createElement('select');
+    filterSelect.id = 'select-console-filter';
+    [
+        ['all', 'All'],
+        ['print', 'Print'],
+        ['warning', 'Warnings'],
+        ['error', 'Errors']
+    ].forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        filterSelect.appendChild(option);
+    });
+    filterSelect.value = getEditorConsoleFilter(window);
+    filterLabel.appendChild(filterText);
+    filterLabel.appendChild(filterSelect);
+    toolbarActions.appendChild(filterLabel);
+
     const count = document.createElement('span');
     count.className = 'editor-console-count';
     toolbarActions.appendChild(count);
@@ -453,23 +479,32 @@ function createConsolePanel(panel) {
     const list = document.createElement('div');
     list.className = 'editor-console-list';
     container.appendChild(list);
+    let followNewestEntries = true;
+    list.addEventListener('scroll', () => {
+        followNewestEntries = list.scrollTop <= 24;
+    });
 
     const renderEntries = () => {
         const store = ensureEditorConsoleStore();
         const entries = Array.isArray(store && store.entries) ? store.entries : [];
-        count.textContent = `${entries.length} item${entries.length === 1 ? '' : 's'}`;
-        const nearBottom = (list.scrollHeight - list.scrollTop - list.clientHeight) < 24;
+        const activeFilter = getEditorConsoleFilter(window);
+        const visibleEntries = entries.filter((entry) => editorConsoleEntryMatchesFilter(entry, activeFilter));
+        count.textContent = activeFilter === 'all'
+            ? `${entries.length} item${entries.length === 1 ? '' : 's'}`
+            : `${visibleEntries.length} / ${entries.length}`;
+        const shouldFollowNewestEntries = followNewestEntries;
         list.innerHTML = '';
 
-        if (!entries.length) {
+        if (!visibleEntries.length) {
+            followNewestEntries = true;
             const empty = document.createElement('div');
-            empty.textContent = 'No runtime messages yet.';
+            empty.textContent = entries.length ? 'No messages match this filter.' : 'No runtime messages yet.';
             empty.className = 'editor-console-empty';
             list.appendChild(empty);
             return;
         }
 
-        entries.slice().reverse().forEach((entry) => {
+        visibleEntries.slice().reverse().forEach((entry) => {
             const entryLevel = normalizeEditorConsoleLevel(entry && entry.level, entry && entry.source);
             const row = document.createElement('div');
             row.className = `editor-console-row ${entryLevel === 'error' ? 'is-error' : (entryLevel === 'warn' ? 'is-warn' : 'is-info')}`;
@@ -551,12 +586,19 @@ function createConsolePanel(panel) {
             list.appendChild(row);
         });
 
-        if (nearBottom) {
+        if (shouldFollowNewestEntries) {
             requestAnimationFrame(() => {
-                list.scrollTop = list.scrollHeight;
+                list.scrollTop = 0;
+                followNewestEntries = true;
             });
         }
     };
+
+    filterSelect.addEventListener('change', () => {
+        filterSelect.value = setEditorConsoleFilter(filterSelect.value, window);
+        followNewestEntries = true;
+        renderEntries();
+    });
 
     const handleUpdate = () => renderEntries();
     window.addEventListener('editor-console-updated', handleUpdate);

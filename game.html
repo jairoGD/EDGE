@@ -122,7 +122,7 @@
         })();
 
         // Dynamic import of Engine after THREE is available
-        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=189&cv=${encodeURIComponent(cacheVersion)}`);
+        const { Engine, getRuntimeConsoleBridge } = await import(`./engine/core/Engine.js?v=190&cv=${encodeURIComponent(cacheVersion)}`);
 
         const scenePath = params.get('scene');
         const projectRoot = params.get('project');
@@ -139,11 +139,7 @@
             projectRoot
         })?.activate();
 
-        console.log("URL Params:", Array.from(params.entries()));
-        console.log("Project Root from URL:", projectRoot);
-
         window.absolutizePath = function (path) {
-            console.log("absolutizePath input:", path, "projectRoot:", window.projectRoot);
             if (!path || !window.projectRoot) return path;
             const p = path.replace(/\\/g, '/');
             // Check if already absolute (Drive letter or UNC)
@@ -152,9 +148,7 @@
             const root = window.projectRoot.replace(/\\/g, '/').replace(/\/$/, '');
             let rel = p;
             if (!rel.startsWith('/')) rel = '/' + rel;
-            const result = root + rel;
-            console.log("absolutizePath result:", result);
-            return result;
+            return root + rel;
         };
 
         // Load Rapier.js locally
@@ -162,8 +156,6 @@
             window.RAPIER = RAPIER;
             return RAPIER.init();
         }).then(() => {
-            console.log("Rapier.js loaded in runtime!");
-
             const canvas = document.getElementById('game-canvas');
             const useAA = params.get('aa') !== 'false';
             const useMip = params.get('mip') !== 'false';
@@ -228,7 +220,6 @@
                     if (engine.applyInterfaceMipmapSetting) {
                         engine.applyInterfaceMipmapSetting(gcData?.useInterfaceMipmaps !== false);
                     }
-                    console.log('Loaded GameController data');
                 }
 
                 // 2. Load Scene data
@@ -253,7 +244,6 @@
                     if (initialCam && initialCam.cameraComponent) {
                         // Set the engine's active camera to the initial camera
                         engine.camera = initialCam.cameraComponent;
-                        console.log('Activated initial camera:', sceneData.initialCamera);
                     } else {
                         console.warn('Initial camera not found:', sceneData.initialCamera);
                     }
@@ -266,7 +256,6 @@
                 // Hide loading
                 document.getElementById('loading').style.display = 'none';
 
-                console.log('?? Game started! All assets loaded, physics initialized.');
             } catch (e) {
                 console.error('Error loading game scene:', e);
                 document.getElementById('loading').textContent = 'Error loading scene: ' + e.message;

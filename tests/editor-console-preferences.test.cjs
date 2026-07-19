@@ -28,6 +28,22 @@ test('Runtime Console auto-clear preference persists and clears on Play', async 
     assert.equal(clearCount, 1);
 });
 
+test('Runtime Console filter persists and matches message categories', async () => {
+    const preferences = await loadEsmModuleFromRepo('engine/editor/ui/EditorConsolePreferences.js');
+    const windowRef = createWindowStub();
+
+    assert.equal(preferences.getEditorConsoleFilter(windowRef), 'all');
+    assert.equal(preferences.setEditorConsoleFilter('warning', windowRef), 'warning');
+    delete windowRef.__editorConsoleFilter;
+    assert.equal(preferences.getEditorConsoleFilter(windowRef), 'warning');
+    assert.equal(preferences.editorConsoleEntryMatchesFilter({ level: 'warn' }, 'warning'), true);
+    assert.equal(preferences.editorConsoleEntryMatchesFilter({ level: 'error' }, 'warning'), false);
+    assert.equal(preferences.editorConsoleEntryMatchesFilter({ level: 'info' }, 'print'), true);
+    assert.equal(preferences.editorConsoleEntryMatchesFilter({ level: 'warn' }, 'print'), false);
+    assert.equal(preferences.editorConsoleEntryMatchesFilter({ level: 'error' }, 'error'), true);
+    assert.equal(preferences.setEditorConsoleFilter('invalid', windowRef), 'all');
+});
+
 test('Play paths invoke Runtime Console auto-clear', async () => {
     const [debugSource, playSource, panelsSource] = await Promise.all([
         fs.readFile(path.join(__dirname, '..', 'engine/editor/ui/DebugDisplayController.js'), 'utf8'),
@@ -39,4 +55,27 @@ test('Play paths invoke Runtime Console auto-clear', async () => {
     assert.match(playSource, /async function playGameExternal\(\)[\s\S]*clearEditorConsoleOnPlay\(windowRef\)/);
     assert.match(panelsSource, /chk-console-auto-clear-on-play/);
     assert.match(panelsSource, /Clear on Play/);
+    assert.match(panelsSource, /select-console-filter/);
+    assert.match(panelsSource, /\['print', 'Print'\]/);
+    assert.match(panelsSource, /editorConsoleEntryMatchesFilter/);
+    assert.match(panelsSource, /followNewestEntries = list\.scrollTop <= 24/);
+    assert.match(panelsSource, /list\.scrollTop = 0/);
+    assert.doesNotMatch(panelsSource, /list\.scrollTop = list\.scrollHeight/);
+});
+
+test('Standalone runtime omits routine path and startup console logs', async () => {
+    const [gameSource, guiManagerSource, engineSource] = await Promise.all([
+        fs.readFile(path.join(__dirname, '..', 'game.html'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/core/GUIManager.js'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/core/Engine.js'), 'utf8')
+    ]);
+
+    assert.doesNotMatch(gameSource, /absolutizePath (?:input|result):/);
+    assert.doesNotMatch(gameSource, /URL Params:/);
+    assert.doesNotMatch(gameSource, /Project Root from URL:/);
+    assert.doesNotMatch(gameSource, /Rapier\.js loaded in runtime!/);
+    assert.doesNotMatch(gameSource, /Loaded GameController data/);
+    assert.doesNotMatch(gameSource, /Game started! All assets loaded/);
+    assert.doesNotMatch(guiManagerSource, /Runtime anchor build/);
+    assert.doesNotMatch(engineSource, /Physics World Initialized \(Rapier\)/);
 });
