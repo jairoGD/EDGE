@@ -5977,11 +5977,66 @@ export class Engine {
 
         if (!this.postProcessNormalOverrideMaterial) {
             this.postProcessNormalOverrideMaterial = new THREE.MeshNormalMaterial();
-            this.postProcessNormalOverrideMaterial.side = THREE.DoubleSide;
+            this.postProcessNormalOverrideMaterial.side = THREE.FrontSide;
             this.postProcessNormalOverrideMaterial.blending = THREE.NoBlending;
         }
+        if (!this.postProcessNormalOverrideMaterialsBySide) {
+            this.postProcessNormalOverrideMaterialsBySide = new Map();
+        }
+        this.postProcessNormalOverrideMaterialsBySide.set(
+            `${THREE.FrontSide}:0`,
+            this.postProcessNormalOverrideMaterial
+        );
 
         return this.postProcessNormalTarget;
+    }
+
+    _getPostProcessNormalMaterialForSource(sourceMaterial) {
+        const sourceSide = sourceMaterial && sourceMaterial.side;
+        const side = sourceSide === THREE.BackSide || sourceSide === THREE.DoubleSide
+            ? sourceSide
+            : THREE.FrontSide;
+        const flatShading = !!(sourceMaterial && sourceMaterial.flatShading);
+        const cacheKey = `${side}:${flatShading ? 1 : 0}`;
+        if (!this.postProcessNormalOverrideMaterialsBySide) {
+            this.postProcessNormalOverrideMaterialsBySide = new Map();
+        }
+
+        let normalMaterial = this.postProcessNormalOverrideMaterialsBySide.get(cacheKey) || null;
+        if (!normalMaterial) {
+            normalMaterial = new THREE.MeshNormalMaterial({
+                side,
+                flatShading,
+                blending: THREE.NoBlending,
+                depthTest: true,
+                depthWrite: true
+            });
+            normalMaterial.name = `EDGE Post Normal ${cacheKey}`;
+            this.postProcessNormalOverrideMaterialsBySide.set(cacheKey, normalMaterial);
+        }
+        return normalMaterial;
+    }
+
+    _preparePostProcessOpaqueNormalOverrides() {
+        if (!this.scene || typeof this.scene.traverse !== 'function') return [];
+        const records = [];
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true || !node.isMesh || !node.material) return;
+            const sourceMaterial = node.material;
+            const normalMaterial = Array.isArray(sourceMaterial)
+                ? sourceMaterial.map((material) => this._getPostProcessNormalMaterialForSource(material))
+                : this._getPostProcessNormalMaterialForSource(sourceMaterial);
+            records.push({ node, material: sourceMaterial });
+            node.material = normalMaterial;
+        });
+        return records;
+    }
+
+    _restorePostProcessOpaqueNormalOverrides(records = []) {
+        records.forEach((record) => {
+            if (!record || !record.node) return;
+            record.node.material = record.material;
+        });
     }
 
     _renderPostProcessNormalTexture(options = {}) {
@@ -6006,12 +6061,13 @@ export class Engine {
             ignoreAlphaMaskedMaterials: useTransparentAlphaMask || options.ignoreAlphaMaskedMaterials === true,
             onlyAlphaCoverageMaterials: false
         });
+        let opaqueNormalOverrides = [];
         let alphaCoverageHiddenNodes = [];
         let alphaNormalOverrides = [];
 
         try {
             this.scene.background = null;
-            this.scene.overrideMaterial = this.postProcessNormalOverrideMaterial || null;
+            this.scene.overrideMaterial = null;
             this.renderer.autoClear = true;
             if (this.renderer && this.renderer.shadowMap) {
                 this.renderer.shadowMap.autoUpdate = false;
@@ -6019,9 +6075,12 @@ export class Engine {
             }
             this.renderer.setRenderTarget(normalTarget);
             this.renderer.clear(true, true, true);
+            opaqueNormalOverrides = this._preparePostProcessOpaqueNormalOverrides();
             this.renderer.render(this.scene, this.camera);
 
             if (useTransparentAlphaMask) {
+                this._restorePostProcessOpaqueNormalOverrides(opaqueNormalOverrides);
+                opaqueNormalOverrides = [];
                 this._restorePostProcessHiddenNodes(opaqueHiddenNodes);
                 alphaCoverageHiddenNodes = this._collectPostProcessHiddenNodes({
                     ...options,
@@ -6043,6 +6102,7 @@ export class Engine {
                 if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
                 if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
             }
+            this._restorePostProcessOpaqueNormalOverrides(opaqueNormalOverrides);
             this._restorePostProcessAlphaNormalOverrides(alphaNormalOverrides);
             this._restorePostProcessHiddenNodes(alphaCoverageHiddenNodes);
             this._restorePostProcessHiddenNodes(opaqueHiddenNodes);

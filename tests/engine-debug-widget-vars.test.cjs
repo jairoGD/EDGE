@@ -177,6 +177,33 @@ test('post-process capture filters translucent and alpha-masked materials indepe
     engine._restorePostProcessHiddenNodes(nonAlphaCoverageHidden);
 });
 
+test('post-process normal capture preserves source material face orientation', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const frontMaterial = { side: 0, flatShading: false };
+    const backMaterial = { side: 1, flatShading: false };
+    const doubleMaterial = { side: 2, flatShading: true };
+    const frontMesh = { isMesh: true, visible: true, material: frontMaterial };
+    const backMesh = { isMesh: true, visible: true, material: backMaterial };
+    const groupedMesh = { isMesh: true, visible: true, material: [frontMaterial, doubleMaterial] };
+    const nodes = [frontMesh, backMesh, groupedMesh];
+    engine.scene = { traverse(callback) { nodes.forEach(callback); } };
+
+    const records = engine._preparePostProcessOpaqueNormalOverrides();
+    assert.equal(records.length, 3);
+    assert.equal(frontMesh.material.side, 0);
+    assert.equal(backMesh.material.side, 1);
+    assert.ok(Array.isArray(groupedMesh.material));
+    assert.equal(groupedMesh.material[0].side, 0);
+    assert.equal(groupedMesh.material[1].side, 2);
+    assert.equal(groupedMesh.material[1].flatShading, true);
+
+    engine._restorePostProcessOpaqueNormalOverrides(records);
+    assert.equal(frontMesh.material, frontMaterial);
+    assert.equal(backMesh.material, backMaterial);
+    assert.deepEqual(groupedMesh.material, [frontMaterial, doubleMaterial]);
+});
+
 test('Toon Line depth capture uses opaque alpha as occlusion and discards transparent pixels', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
