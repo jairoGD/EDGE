@@ -116,7 +116,9 @@ export const toonLinePostProcessEffect = {
             excludeHelpers: true,
             materialNames,
             onlyMeshes: true,
-            renderScale: bufferScale
+            renderScale: bufferScale,
+            useTransparentAlphaMask: true,
+            transparentAlphaThreshold: 0.5
         };
 
         if (typeof engine._renderPostProcessNormalTexture === 'function' && pass.uniforms.tNormals) {
@@ -132,6 +134,8 @@ export const toonLinePostProcessEffect = {
             pass.uniforms.tSceneDepth.value = engine._renderPostProcessAODepthTexture({
                 excludeHelpers: true,
                 onlyMeshes: true,
+                useTransparentAlphaMask: true,
+                transparentAlphaThreshold: 0.5,
                 depthSlot: 'toon-line-scene',
                 renderScale: bufferScale
             });

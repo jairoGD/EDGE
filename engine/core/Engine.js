@@ -5623,6 +5623,47 @@ export class Engine {
         return false;
     }
 
+    _postProcessMaterialUsesAlphaMask(material) {
+        if (!material) return false;
+        return !!(
+            (Number(material.alphaTest) || 0) > 0
+            || material.alphaHash === true
+            || material.alphaToCoverage === true
+        );
+    }
+
+    _postProcessMaterialIsTranslucent(material) {
+        if (!material || this._postProcessMaterialUsesAlphaMask(material)) return false;
+        const opacity = Number(material.opacity);
+        if (Number.isFinite(opacity) && opacity < 0.999) return true;
+        if (material.transparent === true) return true;
+        if (THREE.NormalBlending !== undefined && material.blending !== undefined && material.blending !== THREE.NormalBlending) {
+            return true;
+        }
+        return false;
+    }
+
+    _postProcessMaterialNeedsAlphaCoverage(material) {
+        return this._postProcessMaterialIsTranslucent(material)
+            || this._postProcessMaterialUsesAlphaMask(material);
+    }
+
+    _postProcessMeshMatchesTransparencyFilter(mesh, options = {}) {
+        if (!mesh || !mesh.isMesh) return true;
+        const ignoreTransparentMaterials = options.ignoreTransparentMaterials === true;
+        const ignoreAlphaMaskedMaterials = options.ignoreAlphaMaskedMaterials === true;
+        const onlyAlphaCoverageMaterials = options.onlyAlphaCoverageMaterials === true;
+        if (!ignoreTransparentMaterials && !ignoreAlphaMaskedMaterials && !onlyAlphaCoverageMaterials) return true;
+        const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        if (onlyAlphaCoverageMaterials) {
+            return materialList.some((material) => this._postProcessMaterialNeedsAlphaCoverage(material));
+        }
+        return !materialList.some((material) => (
+            (ignoreTransparentMaterials && this._postProcessMaterialIsTranslucent(material))
+            || (ignoreAlphaMaskedMaterials && this._postProcessMaterialUsesAlphaMask(material))
+        ));
+    }
+
     _collectPostProcessHiddenNodes(options = {}) {
         const hiddenNodes = [];
         const excludeHelpers = options.excludeHelpers !== false;
@@ -5654,6 +5695,11 @@ export class Engine {
                 }
                 return;
             }
+            if (node.isMesh && !this._postProcessMeshMatchesTransparencyFilter(node, options)) {
+                hiddenNodes.push(node);
+                node.visible = false;
+                return;
+            }
             if (materialNameSet && node.isMesh) {
                 if (!this._postProcessMeshMatchesMaterialFilter(node, materialNameSet)) {
                     hiddenNodes.push(node);
@@ -5673,6 +5719,200 @@ export class Engine {
         }
     }
 
+    _preparePostProcessTransparentDepthOverrides(options = {}) {
+        if (options.useTransparentAlphaMask !== true || !this.scene || typeof this.scene.traverse !== 'function') return [];
+        const threshold = Math.min(0.999, Math.max(0.001, Number(options.transparentAlphaThreshold) || 0.5));
+        const thresholdLiteral = threshold.toFixed(6);
+        const records = [];
+        const visitedMaterials = new Set();
+
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true || !node.isMesh) return;
+            const materialList = Array.isArray(node.material) ? node.material : [node.material];
+            materialList.forEach((material) => {
+                if (!material || visitedMaterials.has(material) || !this._postProcessMaterialIsTranslucent(material)) return;
+                visitedMaterials.add(material);
+
+                const baseOnBeforeCompile = material.onBeforeCompile;
+                const baseCustomProgramCacheKey = typeof material.customProgramCacheKey === 'function'
+                    ? material.customProgramCacheKey
+                    : null;
+                let cache = material._edgePostProcessAlphaDepthOverride || null;
+                if (
+                    !cache
+                    || cache.baseOnBeforeCompile !== baseOnBeforeCompile
+                    || cache.baseCustomProgramCacheKey !== baseCustomProgramCacheKey
+                    || cache.threshold !== threshold
+                ) {
+                    const onBeforeCompile = (shader, renderer) => {
+                        if (typeof baseOnBeforeCompile === 'function') baseOnBeforeCompile.call(material, shader, renderer);
+                        const alphaDiscard = `if (diffuseColor.a <= ${thresholdLiteral}) discard;`;
+                        if (shader.fragmentShader.includes('#include <alphatest_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <alphatest_fragment>',
+                                `#include <alphatest_fragment>\n${alphaDiscard}`
+                            );
+                        } else if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <opaque_fragment>',
+                                `${alphaDiscard}\n#include <opaque_fragment>`
+                            );
+                        }
+                    };
+                    const customProgramCacheKey = () => {
+                        const baseKey = typeof baseCustomProgramCacheKey === 'function'
+                            ? String(baseCustomProgramCacheKey.call(material))
+                            : String(material.uuid || 'material');
+                        return `${baseKey}_post_alpha_depth_${thresholdLiteral}`;
+                    };
+                    cache = {
+                        baseOnBeforeCompile,
+                        baseCustomProgramCacheKey,
+                        threshold,
+                        onBeforeCompile,
+                        customProgramCacheKey
+                    };
+                    material._edgePostProcessAlphaDepthOverride = cache;
+                }
+
+                records.push({
+                    material,
+                    onBeforeCompile: material.onBeforeCompile,
+                    customProgramCacheKey: material.customProgramCacheKey,
+                    depthWrite: material.depthWrite
+                });
+                material.onBeforeCompile = cache.onBeforeCompile;
+                material.customProgramCacheKey = cache.customProgramCacheKey;
+                material.depthWrite = true;
+                material.needsUpdate = true;
+            });
+        });
+
+        return records;
+    }
+
+    _restorePostProcessTransparentDepthOverrides(records = []) {
+        records.forEach((record) => {
+            const material = record && record.material;
+            if (!material) return;
+            material.onBeforeCompile = record.onBeforeCompile;
+            material.customProgramCacheKey = record.customProgramCacheKey;
+            material.depthWrite = record.depthWrite;
+            material.needsUpdate = true;
+        });
+    }
+
+    _preparePostProcessAlphaNormalOverrides(options = {}) {
+        if (options.useTransparentAlphaMask !== true || !this.scene || typeof this.scene.traverse !== 'function') return [];
+        const fallbackThreshold = Math.min(0.999, Math.max(0.001, Number(options.transparentAlphaThreshold) || 0.5));
+        const records = [];
+        const visitedMaterials = new Set();
+
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true || !node.isMesh) return;
+            const materialList = Array.isArray(node.material) ? node.material : [node.material];
+            materialList.forEach((material) => {
+                if (!material || visitedMaterials.has(material) || !this._postProcessMaterialNeedsAlphaCoverage(material)) return;
+                visitedMaterials.add(material);
+
+                const materialThreshold = this._postProcessMaterialUsesAlphaMask(material)
+                    ? Math.max(0.001, Math.min(0.999, Number(material.alphaTest) || fallbackThreshold))
+                    : fallbackThreshold;
+                const thresholdLiteral = materialThreshold.toFixed(6);
+                const baseOnBeforeCompile = material.onBeforeCompile;
+                const baseCustomProgramCacheKey = typeof material.customProgramCacheKey === 'function'
+                    ? material.customProgramCacheKey
+                    : null;
+                let cache = material._edgePostProcessAlphaNormalOverride || null;
+                if (
+                    !cache
+                    || cache.baseOnBeforeCompile !== baseOnBeforeCompile
+                    || cache.baseCustomProgramCacheKey !== baseCustomProgramCacheKey
+                    || cache.threshold !== materialThreshold
+                ) {
+                    const onBeforeCompile = (shader, renderer) => {
+                        if (typeof baseOnBeforeCompile === 'function') baseOnBeforeCompile.call(material, shader, renderer);
+                        const alphaDiscard = `if (diffuseColor.a <= ${thresholdLiteral}) discard;`;
+                        if (shader.fragmentShader.includes('#include <alphatest_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <alphatest_fragment>',
+                                `#include <alphatest_fragment>\n${alphaDiscard}`
+                            );
+                        } else if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <opaque_fragment>',
+                                `${alphaDiscard}\n#include <opaque_fragment>`
+                            );
+                        }
+
+                        const encodedNormal = shader.fragmentShader.includes('#include <normal_fragment_begin>')
+                            ? 'vec4( normalize( normal ) * 0.5 + 0.5, 1.0 )'
+                            : 'vec4( 0.5, 0.5, 1.0, 1.0 )';
+                        const normalOutput = `gl_FragColor = ${encodedNormal};`;
+                        if (shader.fragmentShader.includes('#include <dithering_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <dithering_fragment>',
+                                `#include <dithering_fragment>\n${normalOutput}`
+                            );
+                        } else if (shader.fragmentShader.includes('#include <colorspace_fragment>')) {
+                            shader.fragmentShader = shader.fragmentShader.replace(
+                                '#include <colorspace_fragment>',
+                                `#include <colorspace_fragment>\n${normalOutput}`
+                            );
+                        }
+                    };
+                    const customProgramCacheKey = () => {
+                        const baseKey = typeof baseCustomProgramCacheKey === 'function'
+                            ? String(baseCustomProgramCacheKey.call(material))
+                            : String(material.uuid || 'material');
+                        return `${baseKey}_post_alpha_normal_${thresholdLiteral}`;
+                    };
+                    cache = {
+                        baseOnBeforeCompile,
+                        baseCustomProgramCacheKey,
+                        threshold: materialThreshold,
+                        onBeforeCompile,
+                        customProgramCacheKey
+                    };
+                    material._edgePostProcessAlphaNormalOverride = cache;
+                }
+
+                records.push({
+                    material,
+                    onBeforeCompile: material.onBeforeCompile,
+                    customProgramCacheKey: material.customProgramCacheKey,
+                    depthWrite: material.depthWrite,
+                    transparent: material.transparent,
+                    blending: material.blending,
+                    toneMapped: material.toneMapped
+                });
+                material.onBeforeCompile = cache.onBeforeCompile;
+                material.customProgramCacheKey = cache.customProgramCacheKey;
+                material.depthWrite = true;
+                material.transparent = false;
+                if (THREE.NoBlending !== undefined) material.blending = THREE.NoBlending;
+                material.toneMapped = false;
+                material.needsUpdate = true;
+            });
+        });
+
+        return records;
+    }
+
+    _restorePostProcessAlphaNormalOverrides(records = []) {
+        records.forEach((record) => {
+            const material = record && record.material;
+            if (!material) return;
+            material.onBeforeCompile = record.onBeforeCompile;
+            material.customProgramCacheKey = record.customProgramCacheKey;
+            material.depthWrite = record.depthWrite;
+            material.transparent = record.transparent;
+            material.blending = record.blending;
+            material.toneMapped = record.toneMapped;
+            material.needsUpdate = true;
+        });
+    }
+
     _renderPostProcessAODepthTexture(options = {}) {
         if (!this.renderer || !this.scene || !this.camera) return null;
 
@@ -5689,6 +5929,7 @@ export class Engine {
         const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
         const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
         const hiddenNodes = this._collectPostProcessHiddenNodes(options);
+        const transparentDepthOverrides = this._preparePostProcessTransparentDepthOverrides(options);
 
         try {
             this.scene.background = null;
@@ -5708,6 +5949,7 @@ export class Engine {
                 if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
                 if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
             }
+            this._restorePostProcessTransparentDepthOverrides(transparentDepthOverrides);
             this._restorePostProcessHiddenNodes(hiddenNodes);
         }
 
@@ -5757,7 +5999,15 @@ export class Engine {
         const previousOverrideMaterial = this.scene.overrideMaterial;
         const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
         const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
-        const hiddenNodes = this._collectPostProcessHiddenNodes(options);
+        const useTransparentAlphaMask = options.useTransparentAlphaMask === true;
+        const opaqueHiddenNodes = this._collectPostProcessHiddenNodes({
+            ...options,
+            ignoreTransparentMaterials: useTransparentAlphaMask || options.ignoreTransparentMaterials === true,
+            ignoreAlphaMaskedMaterials: useTransparentAlphaMask || options.ignoreAlphaMaskedMaterials === true,
+            onlyAlphaCoverageMaterials: false
+        });
+        let alphaCoverageHiddenNodes = [];
+        let alphaNormalOverrides = [];
 
         try {
             this.scene.background = null;
@@ -5770,6 +6020,20 @@ export class Engine {
             this.renderer.setRenderTarget(normalTarget);
             this.renderer.clear(true, true, true);
             this.renderer.render(this.scene, this.camera);
+
+            if (useTransparentAlphaMask) {
+                this._restorePostProcessHiddenNodes(opaqueHiddenNodes);
+                alphaCoverageHiddenNodes = this._collectPostProcessHiddenNodes({
+                    ...options,
+                    ignoreTransparentMaterials: false,
+                    ignoreAlphaMaskedMaterials: false,
+                    onlyAlphaCoverageMaterials: true
+                });
+                alphaNormalOverrides = this._preparePostProcessAlphaNormalOverrides(options);
+                this.scene.overrideMaterial = null;
+                this.renderer.autoClear = false;
+                this.renderer.render(this.scene, this.camera);
+            }
         } finally {
             this.renderer.setRenderTarget(previousTarget || null);
             this.renderer.autoClear = previousAutoClear;
@@ -5779,7 +6043,9 @@ export class Engine {
                 if (typeof previousShadowAutoUpdate === 'boolean') this.renderer.shadowMap.autoUpdate = previousShadowAutoUpdate;
                 if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
             }
-            this._restorePostProcessHiddenNodes(hiddenNodes);
+            this._restorePostProcessAlphaNormalOverrides(alphaNormalOverrides);
+            this._restorePostProcessHiddenNodes(alphaCoverageHiddenNodes);
+            this._restorePostProcessHiddenNodes(opaqueHiddenNodes);
         }
 
         return normalTarget.texture;

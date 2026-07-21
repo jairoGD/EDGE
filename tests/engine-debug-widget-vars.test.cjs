@@ -131,6 +131,165 @@ test('MaterialGraphRuntime reapplies the scene lighting override after graph upd
     assert.match(source, /this\.material\._edgeReapplyLightingOverride\(\)/);
 });
 
+test('post-process capture filters translucent and alpha-masked materials independently', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const opaqueMesh = {
+        isMesh: true,
+        visible: true,
+        userData: {},
+        material: { transparent: false, opacity: 1, alphaTest: 0 }
+    };
+    const translucentMesh = {
+        isMesh: true,
+        visible: true,
+        userData: {},
+        material: { transparent: true, opacity: 0.5, alphaTest: 0 }
+    };
+    const cutoutMesh = {
+        isMesh: true,
+        visible: true,
+        userData: {},
+        material: { transparent: true, opacity: 1, alphaTest: 0.5 }
+    };
+    const nodes = [opaqueMesh, translucentMesh, cutoutMesh];
+    engine.scene = { traverse(callback) { nodes.forEach(callback); } };
+
+    const translucentHidden = engine._collectPostProcessHiddenNodes({ ignoreTransparentMaterials: true });
+    assert.deepEqual(translucentHidden, [translucentMesh]);
+    assert.equal(opaqueMesh.visible, true);
+    assert.equal(translucentMesh.visible, false);
+    assert.equal(cutoutMesh.visible, true);
+    engine._restorePostProcessHiddenNodes(translucentHidden);
+
+    const alphaHidden = engine._collectPostProcessHiddenNodes({ ignoreAlphaMaskedMaterials: true });
+    assert.deepEqual(alphaHidden, [cutoutMesh]);
+    assert.equal(opaqueMesh.visible, true);
+    assert.equal(translucentMesh.visible, true);
+    assert.equal(cutoutMesh.visible, false);
+    engine._restorePostProcessHiddenNodes(alphaHidden);
+
+    const nonAlphaCoverageHidden = engine._collectPostProcessHiddenNodes({ onlyAlphaCoverageMaterials: true });
+    assert.deepEqual(nonAlphaCoverageHidden, [opaqueMesh]);
+    assert.equal(opaqueMesh.visible, false);
+    assert.equal(translucentMesh.visible, true);
+    assert.equal(cutoutMesh.visible, true);
+    engine._restorePostProcessHiddenNodes(nonAlphaCoverageHidden);
+});
+
+test('Toon Line depth capture uses opaque alpha as occlusion and discards transparent pixels', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    let basePipelineCalled = false;
+    const baseOnBeforeCompile = (shader) => {
+        basePipelineCalled = true;
+        shader.fragmentShader = `// shader-graph-alpha\n${shader.fragmentShader}`;
+    };
+    const baseCacheKey = () => 'shader-graph';
+    const material = {
+        uuid: 'mouth-material',
+        transparent: true,
+        opacity: 1,
+        alphaTest: 0,
+        depthWrite: false,
+        onBeforeCompile: baseOnBeforeCompile,
+        customProgramCacheKey: baseCacheKey
+    };
+    const mesh = { isMesh: true, visible: true, material };
+    engine.scene = { traverse(callback) { callback(mesh); } };
+
+    const records = engine._preparePostProcessTransparentDepthOverrides({
+        useTransparentAlphaMask: true,
+        transparentAlphaThreshold: 0.5
+    });
+    assert.equal(records.length, 1);
+    assert.equal(material.depthWrite, true);
+    assert.notEqual(material.onBeforeCompile, baseOnBeforeCompile);
+    assert.match(material.customProgramCacheKey(), /post_alpha_depth_0\.500000/);
+
+    const shader = {
+        fragmentShader: '#include <alphatest_fragment>\n#include <opaque_fragment>'
+    };
+    material.onBeforeCompile(shader, {});
+    assert.equal(basePipelineCalled, true);
+    assert.match(shader.fragmentShader, /shader-graph-alpha/);
+    assert.match(shader.fragmentShader, /if \(diffuseColor\.a <= 0\.500000\) discard/);
+
+    engine._restorePostProcessTransparentDepthOverrides(records);
+    assert.equal(material.depthWrite, false);
+    assert.equal(material.onBeforeCompile, baseOnBeforeCompile);
+    assert.equal(material.customProgramCacheKey, baseCacheKey);
+});
+
+test('Toon Line normal capture preserves shader graph alpha coverage', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const baseOnBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <alphatest_fragment>',
+            'diffuseColor.a = clamp( texture2D( mouthTexture, vUv ).a, 0.0, 1.0 );\n#include <alphatest_fragment>'
+        );
+    };
+    const baseCacheKey = () => 'shader-graph-mouth';
+    const material = {
+        uuid: 'mouth-normal-material',
+        transparent: true,
+        opacity: 1,
+        alphaTest: 0,
+        depthWrite: false,
+        blending: 1,
+        toneMapped: true,
+        onBeforeCompile: baseOnBeforeCompile,
+        customProgramCacheKey: baseCacheKey
+    };
+    engine.scene = {
+        traverse(callback) {
+            callback({ isMesh: true, visible: true, material });
+        }
+    };
+
+    const records = engine._preparePostProcessAlphaNormalOverrides({
+        useTransparentAlphaMask: true,
+        transparentAlphaThreshold: 0.5
+    });
+    assert.equal(records.length, 1);
+    assert.equal(material.transparent, false);
+    assert.equal(material.depthWrite, true);
+    assert.equal(material.toneMapped, false);
+    assert.match(material.customProgramCacheKey(), /post_alpha_normal_0\.500000/);
+
+    const shader = {
+        fragmentShader: [
+            '#include <normal_fragment_begin>',
+            '#include <alphatest_fragment>',
+            '#include <opaque_fragment>',
+            '#include <dithering_fragment>'
+        ].join('\n')
+    };
+    material.onBeforeCompile(shader, {});
+    assert.match(shader.fragmentShader, /texture2D\( mouthTexture, vUv \)\.a/);
+    assert.match(shader.fragmentShader, /if \(diffuseColor\.a <= 0\.500000\) discard/);
+    assert.match(shader.fragmentShader, /gl_FragColor = vec4\( normalize\( normal \) \* 0\.5 \+ 0\.5, 1\.0 \);/);
+
+    engine._restorePostProcessAlphaNormalOverrides(records);
+    assert.equal(material.transparent, true);
+    assert.equal(material.depthWrite, false);
+    assert.equal(material.blending, 1);
+    assert.equal(material.toneMapped, true);
+    assert.equal(material.onBeforeCompile, baseOnBeforeCompile);
+    assert.equal(material.customProgramCacheKey, baseCacheKey);
+});
+
+test('Toon Line requests transparency-aware normal and depth captures', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/postprocess/effects/toonLineEffect.js'), 'utf8');
+
+    assert.match(source, /_renderPostProcessNormalTexture\(captureOptions\)/);
+    assert.match(source, /_renderPostProcessAODepthTexture\(\{\s*\.\.\.captureOptions,\s*depthSlot:\s*'toon-line-selected'/);
+    assert.match(source, /useTransparentAlphaMask:\s*true/);
+    assert.match(source, /transparentAlphaThreshold:\s*0\.5/);
+    assert.match(source, /depthSlot:\s*'toon-line-scene'/);
+});
+
 test('widget script owner exposes the widget Inspector variable API', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
