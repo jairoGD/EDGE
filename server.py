@@ -22,6 +22,7 @@ from engine.editor.python_compiler import (
     get_asset_status,
     rename_python_asset,
 )
+from engine.editor.web_build_packager import build_edgepack
 
 PORT = 8080
 ENGINE_ROOT = Path(__file__).resolve().parent
@@ -322,6 +323,109 @@ def convert_icon_source_to_ico(icon_source_path):
         raise
 
     return temp_icon_path, temp_icon_path
+
+
+def find_windows_csharp_compiler():
+    windows_root = Path(os.environ.get('WINDIR') or 'C:/Windows')
+    candidates = [
+        windows_root / 'Microsoft.NET' / 'Framework64' / 'v4.0.30319' / 'csc.exe',
+        windows_root / 'Microsoft.NET' / 'Framework' / 'v4.0.30319' / 'csc.exe',
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def create_web_build_launcher_executable(build_root, game_name, icon_source_path):
+    root = Path(build_root).resolve()
+    if not root.is_dir():
+        raise FileNotFoundError('Web build folder does not exist.')
+
+    batch_path = root / 'run.bat'
+    if not batch_path.is_file():
+        raise FileNotFoundError('run.bat was not found in the web build folder.')
+
+    compiler_path = find_windows_csharp_compiler()
+    if not compiler_path:
+        raise FileNotFoundError('Windows C# compiler was not found.')
+
+    converted_icon_path, temporary_icon_path = convert_icon_source_to_ico(icon_source_path)
+    if not converted_icon_path:
+        raise ValueError('A launcher icon is required.')
+
+    executable_name = sanitize_windows_file_name(game_name, 'EDGE Web Game') + '.exe'
+    executable_path = root / executable_name
+    source_file = tempfile.NamedTemporaryFile(delete=False, suffix='.cs', mode='w', encoding='utf-8')
+    source_path = Path(source_file.name)
+    source_file.write(r'''using System;
+using System.Diagnostics;
+using System.IO;
+
+internal static class EdgeWebLauncher
+{
+    [STAThread]
+    private static int Main()
+    {
+        try
+        {
+            string root = AppDomain.CurrentDomain.BaseDirectory;
+            string batchPath = Path.Combine(root, "run.bat");
+            if (!File.Exists(batchPath)) return 2;
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = batchPath,
+                WorkingDirectory = root,
+                UseShellExecute = true
+            });
+            return 0;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
+}
+''')
+    source_file.close()
+
+    try:
+        result = subprocess.run(
+            [
+                str(compiler_path),
+                '/nologo',
+                '/target:winexe',
+                '/optimize+',
+                f'/win32icon:{converted_icon_path}',
+                f'/out:{executable_path}',
+                str(source_path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=60,
+            shell=False,
+        )
+        if result.returncode != 0 or not executable_path.is_file():
+            raise RuntimeError('Web launcher compilation failed:\n' + (result.stdout or '').strip())
+    finally:
+        try:
+            source_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        if temporary_icon_path:
+            try:
+                Path(temporary_icon_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    notify_windows_shell_item_changed(executable_path)
+    return {
+        'status': 'success',
+        'executablePath': normalize_fs_path(executable_path),
+        'executableName': executable_name,
+        'target': 'run.bat'
+    }
 
 
 def read_ico_resources(ico_path):
@@ -806,6 +910,10 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.handle_rename()
         elif parsed_path == '/api/copy':
             self.handle_copy()
+        elif parsed_path == '/api/build_edgepack':
+            self.handle_build_edgepack()
+        elif parsed_path == '/api/create_web_build_launcher':
+            self.handle_create_web_build_launcher()
         elif parsed_path == '/api/delete':
             self.handle_delete()
         elif parsed_path == '/api/show_in_explorer':
@@ -1434,6 +1542,56 @@ class ProjectRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(500)
             self.end_headers()
             self.wfile.write(str(e).encode())
+
+    def handle_build_edgepack(self):
+        try:
+            data = self.read_json_body()
+            project_root = data.get('projectRoot')
+            destination_path = data.get('destinationPath')
+            xor_key = data.get('xorKey')
+
+            if not project_root or not destination_path or not xor_key:
+                self.send_json({
+                    'status': 'error',
+                    'error': 'projectRoot, destinationPath, and xorKey are required.'
+                }, 400)
+                return
+
+            result = build_edgepack(project_root, destination_path, xor_key)
+            self.send_json(result)
+            print(
+                f"Built EDGE pack: {result['path']} "
+                f"({result['fileCount']} files, {result['packageBytes']} bytes)"
+            )
+        except Exception as e:
+            self.send_json({'status': 'error', 'error': str(e)}, 500)
+
+    def handle_create_web_build_launcher(self):
+        try:
+            data = self.read_json_body()
+            build_root = data.get('buildRoot')
+            game_name = data.get('gameName')
+            icon_path = data.get('iconPath')
+
+            if not build_root or not game_name or not icon_path:
+                self.send_json({
+                    'status': 'error',
+                    'error': 'buildRoot, gameName, and iconPath are required.'
+                }, 400)
+                return
+
+            icon_full_path = Path(icon_path).resolve()
+            if not icon_full_path.is_file():
+                self.send_json({'status': 'error', 'error': 'Icon file does not exist.'}, 400)
+                return
+            if icon_full_path.suffix.lower() not in {'.ico', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.svg'}:
+                self.send_json({'status': 'error', 'error': 'Unsupported icon file type.'}, 400)
+                return
+
+            result = create_web_build_launcher_executable(build_root, game_name, icon_full_path)
+            self.send_json(result)
+        except Exception as e:
+            self.send_json({'status': 'error', 'error': str(e)}, 500)
 
     def handle_rename(self):
         try:

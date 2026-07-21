@@ -197,14 +197,20 @@ declare global {
   function resetDoOnce(key?: string | number): boolean;
 
   /**
-   * Frame-based wait helper.
+   * Delays the current script event without requiring manual timer updates.
    *
-   * Use inside update():
-   * if (wait(1000, "delay")){console.log("after 1 second");}
+   * In start(), On Click, and other one-shot events, the function containing wait() receives one delayed pulse.
+   * That function resumes from the beginning, so place its side effects after the wait() condition.
+   * In update() or fixedUpdate(), it returns false during the delay and true on every later call.
+   * Use a unique key when the same script contains multiple waits.
+   *
+   * @example
+   * function start() { if (wait(200, "intro")) console.log("once after 200 ms"); }
+   * function update() { if (wait(200, "ready")) movePlayer(); }
    */
   function wait(timeMs?: number, key?: string, options?: EdgeWaitOptions): boolean;
 
-  /** Overload for wait(1000, { repeat: true }), ex: if (wait(1000, "delay")){console.log("after 1 second");} */
+  /** Options overload. repeat produces interval pulses in continuous events. */
   function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
 
   /** Resets a wait key. */
@@ -1173,7 +1179,7 @@ interface EdgeDoOnceOptions {
 }
 
 interface EdgeWaitOptions {
-  /** If true, the timer repeats instead of locking after the first pulse. */
+  /** In update/fixedUpdate, returns one pulse per interval instead of remaining true after the initial delay. */
   repeat?: boolean;
 
   /** If true, resets the timer and returns false. */

@@ -22,6 +22,13 @@ class BoneObject {}
     return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
 }
 
+async function loadSceneQueryService() {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/services/SceneQueryService.js'), 'utf8');
+    const sourceWithoutImports = source.replace(/^import .*?;\s*/gm, '');
+    const stubs = 'const THREE = {};';
+    return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(`${stubs}\n${sourceWithoutImports}`)}`);
+}
+
 test('SceneObject delegates object effects to the bound engine API', async () => {
     const { SceneObject } = await loadSceneObject();
     const calls = [];
@@ -188,6 +195,16 @@ test('LogicAPI does not expose object mutators at top level', async () => {
     forbiddenMethods.forEach((methodName) => {
         assert.doesNotMatch(source, new RegExp(`^\\s{4}${methodName}\\(`, 'm'));
     });
+});
+
+test('tag queries include runtime-invisible objects', async () => {
+    const { SceneQueryService } = await loadSceneQueryService();
+    const visible = { name: 'Visible', tags: ['target'], invisible: false };
+    const hidden = { name: 'Hidden', tags: ['censor'], invisible: true };
+    const service = new SceneQueryService({ gameObjects: [visible, hidden] });
+
+    assert.equal(service.getObjectByTag('censor'), hidden);
+    assert.deepEqual(service.getObjectsByTag('censor'), [hidden]);
 });
 
 test('Bone API exposes transforms, hierarchy, dimensions, and attachments', async () => {

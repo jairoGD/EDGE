@@ -375,6 +375,7 @@ class EdgeDoOnceOptions(TypedDict, total=False):
 
 
 class EdgeWaitOptions(TypedDict, total=False):
+    """Options for wait(). repeat creates interval pulses in continuous events."""
     repeat: bool
     reset: bool
 
@@ -1095,11 +1096,15 @@ def resetDoOnce(key: Optional[Union[str, float]] = ...) -> bool: ...
 
 
 @overload
-def wait(timeMs: float = ..., key: str = ..., options: Optional[EdgeWaitOptions] = ...) -> bool: ...
+def wait(timeMs: float = ..., key: str = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
+    """Delay an event. The one-shot function containing wait restarts once; update/fixedUpdate stay true after the delay."""
+    ...
 
 
 @overload
-def wait(timeMs: float = ..., options: Optional[EdgeWaitOptions] = ...) -> bool: ...
+def wait(timeMs: float = ..., options: Optional[EdgeWaitOptions] = ...) -> bool:
+    """Delay an event using options; repeat creates interval pulses in continuous events."""
+    ...
 
 
 def resetWait(key: str = ...) -> bool: ...

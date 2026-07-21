@@ -8543,6 +8543,9 @@ export class MaterialGraphRuntime {
         this.textureSignature = this.compiledGraph.textureSignature;
         this.valueSignature = this.compiledGraph.valueSignature;
         this.uniformLayoutSignature = this.compiledGraph.uniformLayoutSignature;
+        if (typeof this.material._edgeReapplyLightingOverride === 'function') {
+            this.material._edgeReapplyLightingOverride();
+        }
         return applied;
     }
 

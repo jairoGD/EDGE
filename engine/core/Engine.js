@@ -1633,8 +1633,10 @@ export class Engine {
 
     _resetScriptRuntimeStateForPlay(script) {
         if (!script || typeof script !== 'object') return;
+        this._clearScriptWaitTimers(script);
         script.instance = null;
         script._scope = null;
+        delete script._activeExecutionContext;
         script._started = false;
         script._loading = false;
         script.state = {};
@@ -2332,7 +2334,7 @@ export class Engine {
                 fpsEl.style.maxWidth = 'calc(100vw - 20px)';
                 fpsEl.style.overflowY = 'auto';
                 fpsEl.style.overflowX = 'hidden';
-                fpsEl.style.pointerEvents = 'auto';
+                fpsEl.style.pointerEvents = 'none';
                 fpsEl.style.boxSizing = 'border-box';
                 const debugRows = this._collectDebugStatsVariableRows();
                 const debugRowsHtml = debugRows
@@ -3221,6 +3223,14 @@ export class Engine {
 
         // BGE Style: call with gameObject as 'this'
         const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+        const previousExecutionContext = script._activeExecutionContext;
+        script._activeExecutionContext = {
+            gameObject,
+            methodName,
+            resolvedMethodName,
+            extraContext,
+            continuous: methodName === 'update' || methodName === 'fixedUpdate'
+        };
         if (this.logic) this.logic._activeScriptOwner = gameObject;
         try {
             // Provide some basics still as arguments if they want them, 
@@ -3234,6 +3244,8 @@ export class Engine {
             console.error(`[EDGE Error] script: ${script.path} [${resolvedMethodName}]\nObject: ${gameObject.name}\nError:`, e);
         } finally {
             if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+            if (previousExecutionContext === undefined) delete script._activeExecutionContext;
+            else script._activeExecutionContext = previousExecutionContext;
         }
     }
 
@@ -5177,6 +5189,78 @@ export class Engine {
         this.updateLighting();
     }
 
+    ensureMaterialLightingOverride(material) {
+        if (!material) return false;
+        if (!(material.isMeshStandardMaterial || material.isMeshPhongMaterial || material.isMeshLambertMaterial)) return false;
+        material.userData = material.userData || {};
+        const usesLayerPipeline = !!(
+            material.userData.layerUniforms
+            || material.userData._textureLayerTreeInitialized === true
+            || material.userData._layerVersion !== undefined
+        );
+        if (usesLayerPipeline) {
+            material._isLitPatched = true;
+            return false;
+        }
+
+        const currentOnBeforeCompile = material.onBeforeCompile;
+        if (currentOnBeforeCompile && currentOnBeforeCompile._edgeLightingOverrideEngine === this) {
+            material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material);
+            material._isLitPatched = true;
+            return false;
+        }
+
+        const baseOnBeforeCompile = currentOnBeforeCompile && currentOnBeforeCompile._edgeLightingOverride === true
+            ? currentOnBeforeCompile._edgeLightingOverrideBase
+            : currentOnBeforeCompile;
+        const currentCacheKey = typeof material.customProgramCacheKey === 'function'
+            ? material.customProgramCacheKey
+            : null;
+        const baseCacheKey = currentCacheKey && currentCacheKey._edgeLightingOverride === true
+            ? currentCacheKey._edgeLightingOverrideBase
+            : currentCacheKey;
+        const globalUniforms = this.globalUniforms;
+        const lightingOverride = (shader, renderer) => {
+            if (typeof baseOnBeforeCompile === 'function') baseOnBeforeCompile.call(material, shader, renderer);
+            shader.uniforms.uIsLit = globalUniforms.uIsLit;
+            if (!shader.fragmentShader.includes('uniform bool uIsLit')) {
+                shader.fragmentShader = `uniform bool uIsLit;\n` + shader.fragmentShader;
+            }
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'vec4 diffuseColor = vec4( diffuse, opacity );',
+                `#ifdef USE_COLOR
+                vec4 diffuseColor = vec4( uIsLit ? diffuse : vec3(1.0), opacity );
+                #else
+                vec4 diffuseColor = vec4( diffuse, opacity );
+                #endif`
+            );
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `if (!uIsLit) {
+                    outgoingLight = diffuseColor.rgb + totalEmissiveRadiance;
+                }
+                #include <opaque_fragment>`
+            );
+        };
+        lightingOverride._edgeLightingOverride = true;
+        lightingOverride._edgeLightingOverrideBase = baseOnBeforeCompile;
+        lightingOverride._edgeLightingOverrideEngine = this;
+        material.onBeforeCompile = lightingOverride;
+
+        const lightingCacheKey = () => {
+            const baseKey = typeof baseCacheKey === 'function' ? String(baseCacheKey.call(material)) : material.uuid;
+            return `${baseKey}_lit_patched`;
+        };
+        lightingCacheKey._edgeLightingOverride = true;
+        lightingCacheKey._edgeLightingOverrideBase = baseCacheKey;
+        lightingCacheKey._edgeLightingOverrideEngine = this;
+        material.customProgramCacheKey = lightingCacheKey;
+        material._edgeReapplyLightingOverride = () => this.ensureMaterialLightingOverride(material);
+        material._isLitPatched = true;
+        material.needsUpdate = true;
+        return true;
+    }
+
     updateLighting() {
         this.migrateLegacyDirectionalLightsInScene();
 
@@ -5202,63 +5286,9 @@ export class Engine {
                 if (!node.isMesh && !node.isSkinnedMesh) return;
                 const mats = Array.isArray(node.material) ? node.material : [node.material];
                 mats.forEach(mat => {
-                    if (!mat || seenMats.has(mat) || mat._isLitPatched) return;
+                    if (!mat || seenMats.has(mat)) return;
                     seenMats.add(mat);
-                    // Only patch materials with lighting calculations
-                    if (!(mat.isMeshStandardMaterial || mat.isMeshPhongMaterial || mat.isMeshLambertMaterial)) return;
-                    const usesLayerPipeline = !!(
-                        mat.userData &&
-                        (
-                            mat.userData.layerUniforms ||
-                            mat.userData._textureLayerTreeInitialized === true ||
-                            mat.userData._layerVersion !== undefined
-                        )
-                    );
-                    // Layer pipeline already injects uIsLit logic and maintains its own shader cache key.
-                    if (usesLayerPipeline) {
-                        mat._isLitPatched = true;
-                        return;
-                    }
-
-                    const globalUniforms = this.globalUniforms;
-                    const prev = mat.onBeforeCompile;
-                    const prevCacheKey = (typeof mat.customProgramCacheKey === 'function')
-                        ? mat.customProgramCacheKey.bind(mat)
-                        : null;
-                    mat.onBeforeCompile = (shader, renderer) => {
-                        if (prev) prev(shader, renderer);
-                        shader.uniforms.uIsLit = globalUniforms.uIsLit;
-                        if (!shader.fragmentShader.includes('uniform bool uIsLit')) {
-                            shader.fragmentShader = `uniform bool uIsLit;\n` + shader.fragmentShader;
-                        }
-                        // When unlit: override diffuse to white ONLY if vertex colors are present,
-                        // so vColor shows at full brightness. If no vertex colors, keep the actual
-                        // base color so material color is visible in unlit mode.
-                        shader.fragmentShader = shader.fragmentShader.replace(
-                            'vec4 diffuseColor = vec4( diffuse, opacity );',
-                            `#ifdef USE_COLOR
-                            vec4 diffuseColor = vec4( uIsLit ? diffuse : vec3(1.0), opacity );
-                            #else
-                            vec4 diffuseColor = vec4( diffuse, opacity );
-                            #endif`
-                        );
-                        // Override outgoingLight before tone mapping/colorspace, matching MeshBasicMaterial exactly
-                        shader.fragmentShader = shader.fragmentShader.replace(
-                            '#include <opaque_fragment>',
-                            `if (!uIsLit) {
-                                outgoingLight = diffuseColor.rgb + totalEmissiveRadiance;
-                            }
-                            #include <opaque_fragment>`
-                        );
-                    };
-                    // Preserve any existing program key component to avoid colliding
-                    // with specialized pipelines (e.g. layer-versioned shaders).
-                    mat.customProgramCacheKey = () => {
-                        const baseKey = prevCacheKey ? String(prevCacheKey()) : mat.uuid;
-                        return `${baseKey}_lit_patched`;
-                    };
-                    mat._isLitPatched = true;
-                    mat.needsUpdate = true;
+                    this.ensureMaterialLightingOverride(mat);
                 });
             });
         }
@@ -15203,6 +15233,7 @@ export class Engine {
             clearMaterialShaderGraphRuntimeUserData(material.userData);
         }
 
+        this.ensureMaterialLightingOverride(material);
         this.applyMaterialRenderPriority(material);
         material.uniformsNeedUpdate = true;
         return true;
@@ -15276,6 +15307,7 @@ export class Engine {
                 });
             }
 
+            this.ensureMaterialLightingOverride(liveMaterial);
             this.applyMaterialRenderPriority(liveMaterial);
             liveMaterial.uniformsNeedUpdate = true;
             return true;
@@ -17382,6 +17414,21 @@ export class Engine {
         return lines[2] || lines[1] || fallback;
     }
 
+    _getScriptWaitCallerName(script, stack = '') {
+        const lines = String(stack || '')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line.startsWith('at '));
+        for (const line of lines) {
+            const match = line.match(/^at\s+(?:Object\.)?([A-Za-z_$][\w$]*)\s*(?:\(|$)/);
+            const functionName = match ? match[1] : '';
+            if (!functionName || functionName === 'wait' || functionName === '_scriptWait') continue;
+            const handler = script?.instance?.[functionName] || script?._scope?.[functionName];
+            if (typeof handler === 'function') return functionName;
+        }
+        return '';
+    }
+
     _getScriptAutoDoOnceKey(script, callsiteStack = '') {
         const flow = this._getScriptFlowStore(script);
         const callsite = this._getScriptUtilityCallsite(callsiteStack, 'doOnce:anonymous');
@@ -17439,7 +17486,76 @@ export class Engine {
         return true;
     }
 
-    _scriptWait(script, timeMs = 0, key = 'default', options = {}) {
+    _getScriptWaitTimeMs() {
+        const performanceRef = typeof globalThis !== 'undefined' ? globalThis.performance : null;
+        if (performanceRef && typeof performanceRef.now === 'function') return performanceRef.now();
+        return Date.now();
+    }
+
+    _clearScriptWaitTimer(timer) {
+        if (!timer || timer.timeoutId === undefined || timer.timeoutId === null) return;
+        clearTimeout(timer.timeoutId);
+        timer.timeoutId = null;
+    }
+
+    _clearScriptWaitTimers(script) {
+        const waits = script?.state?.__EDGE_flow?.waits;
+        if (!waits || typeof waits !== 'object') return;
+        Object.values(waits).forEach((timer) => this._clearScriptWaitTimer(timer));
+    }
+
+    _scheduleSingleEventWaitResume(script, normalizedKey, timer, delayMs) {
+        const executionContext = timer.executionContext;
+        if (!executionContext || !executionContext.gameObject || !executionContext.methodName) return;
+
+        timer.timeoutId = setTimeout(() => {
+            timer.timeoutId = null;
+            const waits = script?.state?.__EDGE_flow?.waits;
+            if (!waits || waits[normalizedKey] !== timer) return;
+            if (!this.isPlaying || !script.instance) {
+                delete waits[normalizedKey];
+                return;
+            }
+
+            timer.resumeActive = true;
+            try {
+                const resumeFunctionName = String(timer.resumeFunctionName || '').trim();
+                const resumeHandler = resumeFunctionName
+                    ? (script.instance?.[resumeFunctionName] || script._scope?.[resumeFunctionName])
+                    : null;
+                if (typeof resumeHandler === 'function') {
+                    const previousScriptOwner = this.logic ? this.logic._activeScriptOwner : null;
+                    const previousExecutionContext = script._activeExecutionContext;
+                    script._activeExecutionContext = {
+                        ...executionContext,
+                        resolvedMethodName: resumeFunctionName
+                    };
+                    if (this.logic) this.logic._activeScriptOwner = executionContext.gameObject;
+                    try {
+                        resumeHandler.call(executionContext.gameObject);
+                    } catch (error) {
+                        console.error(`[EDGE Error] script: ${script.path} [${resumeFunctionName}]\nObject: ${executionContext.gameObject.name}\nError:`, error);
+                    } finally {
+                        if (this.logic) this.logic._activeScriptOwner = previousScriptOwner;
+                        if (previousExecutionContext === undefined) delete script._activeExecutionContext;
+                        else script._activeExecutionContext = previousExecutionContext;
+                    }
+                } else {
+                    this.executeScript(
+                        executionContext.gameObject,
+                        script,
+                        executionContext.methodName,
+                        executionContext.extraContext
+                    );
+                }
+            } finally {
+                timer.resumeActive = false;
+                if (waits[normalizedKey] === timer) delete waits[normalizedKey];
+            }
+        }, Math.max(0, delayMs));
+    }
+
+    _scriptWait(script, timeMs = 0, key = 'default', options = {}, callsiteStack = '') {
         let safeKey = key;
         let opts = options;
         if (safeKey && typeof safeKey === 'object' && !Array.isArray(safeKey)) {
@@ -17450,35 +17566,58 @@ export class Engine {
         const safeOptions = (opts && typeof opts === 'object') ? opts : {};
         const flow = this._getScriptFlowStore(script);
         if (safeOptions.reset === true) {
+            this._clearScriptWaitTimer(flow.waits[normalizedKey]);
             delete flow.waits[normalizedKey];
             return false;
         }
 
         const durationMs = Math.max(0, Number(timeMs) || 0);
+        const executionContext = script?._activeExecutionContext || null;
+        const isContinuousEvent = executionContext?.continuous === true;
+        const timerMode = isContinuousEvent ? 'continuous' : 'single';
+        const now = this._getScriptWaitTimeMs();
         let timer = flow.waits[normalizedKey];
-        if (!timer || typeof timer !== 'object') {
-            timer = { acc: 0, done: false };
+        if (timer?.resumeActive === true) return true;
+
+        if (!timer || typeof timer !== 'object' || timer.mode !== timerMode || timer.durationMs !== durationMs) {
+            this._clearScriptWaitTimer(timer);
+            timer = {
+                mode: timerMode,
+                durationMs,
+                readyAt: now + durationMs,
+                timeoutId: null,
+                resumeActive: false,
+                fallbackPulseConsumed: false,
+                executionContext: isContinuousEvent ? null : executionContext,
+                resumeFunctionName: isContinuousEvent ? '' : this._getScriptWaitCallerName(script, callsiteStack)
+            };
             flow.waits[normalizedKey] = timer;
+            if (!isContinuousEvent && executionContext) {
+                this._scheduleSingleEventWaitResume(script, normalizedKey, timer, durationMs);
+            }
         }
 
-        if (timer.done && safeOptions.repeat !== true) return false;
+        if (timer.mode === 'single' && timer.executionContext) return false;
+        if (now < timer.readyAt) return false;
 
-        const dtMs = this.time ? ((Number(this.time.deltaTime) || 0) * 1000) : 0;
-        timer.acc += Math.max(0, dtMs);
-        if (timer.acc < durationMs) return false;
-
-        if (safeOptions.repeat === true) {
-            timer.acc = durationMs > 0 ? (timer.acc % durationMs) : 0;
-        } else {
-            timer.acc = durationMs;
-            timer.done = true;
+        if (timer.mode === 'continuous') {
+            if (safeOptions.repeat === true && durationMs > 0) {
+                do {
+                    timer.readyAt += durationMs;
+                } while (timer.readyAt <= now);
+            }
+            return true;
         }
+
+        if (timer.fallbackPulseConsumed) return false;
+        timer.fallbackPulseConsumed = true;
         return true;
     }
 
     _scriptResetWait(script, key = 'default') {
         const safeKey = String(key == null ? 'default' : key || 'default');
         const flow = this._getScriptFlowStore(script);
+        this._clearScriptWaitTimer(flow.waits[safeKey]);
         delete flow.waits[safeKey];
         return true;
     }
@@ -17494,7 +17633,7 @@ export class Engine {
             DoOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
             doOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),
             resetDoOnce: (key) => this._scriptResetDoOnce(script, key),
-            wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options),
+            wait: (timeMs = 0, key = 'default', options = {}) => this._scriptWait(script, timeMs, key, options, new Error().stack),
             resetWait: (key = 'default') => this._scriptResetWait(script, key),
             setLogicState: (stateName, target = gameObject, logicPath = '') => this.logic.setLogicState(target, stateName, logicPath),
             getLogicState: (target = gameObject, logicPath = '') => this.logic.getLogicState(target, logicPath),

@@ -475,13 +475,13 @@ export class SceneQueryService {
     getObjectByTag(tag) {
         const tagText = String(tag || '').trim();
         if (!tagText) return null;
-        return this.getObjects().find((go) => this._isRuntimeVisibleGameObject(go) && Array.isArray(go.tags) && go.tags.includes(tagText)) || null;
+        return this.getObjects().find((go) => Array.isArray(go.tags) && go.tags.includes(tagText)) || null;
     }
 
     getObjectsByTag(tag) {
         const tagText = String(tag || '').trim();
         if (!tagText) return [];
-        return this.getObjects().filter((go) => this._isRuntimeVisibleGameObject(go) && Array.isArray(go.tags) && go.tags.includes(tagText));
+        return this.getObjects().filter((go) => Array.isArray(go.tags) && go.tags.includes(tagText));
     }
 
     getAxisVector(targetOrAxis, axisName = '+X Axis') {

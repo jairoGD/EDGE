@@ -72,6 +72,65 @@ test('Engine debug stats include GUI widget variables marked for debug', async (
     ]);
 });
 
+test('Engine debug info overlay never captures pointer input', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8');
+
+    assert.match(source, /fpsEl\.style\.pointerEvents\s*=\s*['"]none['"]/);
+    assert.doesNotMatch(source, /fpsEl\.style\.pointerEvents\s*=\s*['"]auto['"]/);
+});
+
+test('scene unlit override is reapplied after a shader graph replaces the material pipeline', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    engine.globalUniforms = { uIsLit: { value: false } };
+    const material = {
+        uuid: 'material-1',
+        userData: {},
+        isMeshStandardMaterial: true,
+        needsUpdate: false,
+        onBeforeCompile(shader) {
+            shader.fragmentShader = `// graph-v1\n${shader.fragmentShader}`;
+        },
+        customProgramCacheKey() {
+            return 'graph-v1';
+        }
+    };
+
+    assert.equal(engine.ensureMaterialLightingOverride(material), true);
+    const firstShader = {
+        uniforms: {},
+        fragmentShader: 'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <opaque_fragment>'
+    };
+    material.onBeforeCompile(firstShader, {});
+    assert.equal(firstShader.uniforms.uIsLit, engine.globalUniforms.uIsLit);
+    assert.match(firstShader.fragmentShader, /graph-v1/);
+    assert.match(firstShader.fragmentShader, /if \(!uIsLit\)/);
+
+    const graphV2Pipeline = (shader) => {
+        shader.fragmentShader = `// graph-v2\n${shader.fragmentShader}`;
+    };
+    material.onBeforeCompile = graphV2Pipeline;
+    material.customProgramCacheKey = () => 'graph-v2';
+    material._edgeReapplyLightingOverride();
+
+    assert.notEqual(material.onBeforeCompile, graphV2Pipeline);
+    const secondShader = {
+        uniforms: {},
+        fragmentShader: 'vec4 diffuseColor = vec4( diffuse, opacity );\n#include <opaque_fragment>'
+    };
+    material.onBeforeCompile(secondShader, {});
+    assert.equal(secondShader.uniforms.uIsLit.value, false);
+    assert.match(secondShader.fragmentShader, /graph-v2/);
+    assert.match(secondShader.fragmentShader, /if \(!uIsLit\)/);
+    assert.match(material.customProgramCacheKey(), /graph-v2_lit_patched/);
+});
+
+test('MaterialGraphRuntime reapplies the scene lighting override after graph updates', async () => {
+    const source = await fs.readFile(path.join(REPO_ROOT, 'engine/shared/MaterialShaderGraph.js'), 'utf8');
+
+    assert.match(source, /this\.material\._edgeReapplyLightingOverride\(\)/);
+});
+
 test('widget script owner exposes the widget Inspector variable API', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
@@ -315,6 +374,129 @@ test('Engine gives each keyless doOnce callsite a stable unique random float', a
     assert.notEqual(autoKeys[0], autoKeys[1]);
 });
 
+test('wait stays true after its delay in continuous script events', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    let now = 1000;
+    engine._getScriptWaitTimeMs = () => now;
+    const script = {
+        state: {},
+        _activeExecutionContext: { continuous: true }
+    };
+
+    assert.equal(engine._scriptWait(script, 200, 'gate'), false);
+    now = 1199;
+    assert.equal(engine._scriptWait(script, 200, 'gate'), false);
+    now = 1200;
+    assert.equal(engine._scriptWait(script, 200, 'gate'), true);
+    now = 1400;
+    assert.equal(engine._scriptWait(script, 200, 'gate'), true);
+});
+
+test('wait resumes a one-shot script event exactly once after its delay', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const owner = { name: 'Player' };
+    const pulses = [];
+    const scheduledCallbacks = [];
+    const originalSetTimeout = globalThis.setTimeout;
+    engine.isPlaying = true;
+    engine.logic = { _activeScriptOwner: null };
+    engine._getScriptWaitTimeMs = () => 1000;
+    const script = {
+        path: 'scripts/Player.py',
+        state: {},
+        instance: {
+            start() {
+                pulses.push(engine._scriptWait(script, 200, 'intro'));
+            }
+        }
+    };
+
+    globalThis.setTimeout = (callback, delay) => {
+        scheduledCallbacks.push({ callback, delay });
+        return 42;
+    };
+    try {
+        engine.executeScript(owner, script, 'start');
+        assert.deepEqual(pulses, [false]);
+        assert.equal(scheduledCallbacks.length, 1);
+        assert.equal(scheduledCallbacks[0].delay, 200);
+
+        scheduledCallbacks[0].callback();
+        assert.deepEqual(pulses, [false, true]);
+        assert.equal(script.state.__EDGE_flow.waits.intro, undefined);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
+
+test('wait inside a helper resumes only that helper, not its outer click function', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const engine = Object.create(Engine.prototype);
+    const owner = { name: 'Add Button' };
+    const scheduledCallbacks = [];
+    const focusPulses = [];
+    const originalSetTimeout = globalThis.setTimeout;
+    let actionCount = 0;
+    engine.isPlaying = true;
+    engine.logic = {
+        _activeScriptOwner: null,
+        System: {}
+    };
+    engine._getScriptWaitTimeMs = () => 1000;
+    const script = {
+        path: 'scripts/main.py',
+        state: {},
+        instance: null
+    };
+    const helpers = engine._createScriptScopeHelpers(owner, script);
+    script.instance = {
+        cameraFocus() {
+            focusPulses.push(helpers.wait(40, 'camera-focus'));
+        },
+        addActionStage() {
+            script.instance.cameraFocus();
+            actionCount += 1;
+        }
+    };
+
+    globalThis.setTimeout = (callback, delay) => {
+        scheduledCallbacks.push({ callback, delay });
+        return 84;
+    };
+    try {
+        script._activeExecutionContext = {
+            gameObject: owner,
+            methodName: 'onGUIClick',
+            resolvedMethodName: 'addActionStage',
+            extraContext: {},
+            continuous: false
+        };
+        script.instance.addActionStage();
+        delete script._activeExecutionContext;
+        assert.equal(actionCount, 1);
+        assert.deepEqual(focusPulses, [false]);
+        assert.equal(scheduledCallbacks.length, 1);
+        assert.equal(scheduledCallbacks[0].delay, 40);
+
+        scheduledCallbacks[0].callback();
+        assert.equal(actionCount, 1);
+        assert.deepEqual(focusPulses, [false, true]);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
+
+test('JavaScript and Python stubs explain lifecycle-aware wait behavior', async () => {
+    const javascriptStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8');
+    const pythonStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8');
+
+    assert.match(javascriptStub, /one-shot events, the function containing wait\(\) receives one delayed pulse/);
+    assert.match(javascriptStub, /true on every later call/);
+    assert.match(pythonStub, /one-shot function containing wait restarts once.*update\/fixedUpdate stay true/i);
+});
+
 test('Engine debug stats keep long collection values and wrap them', async () => {
     const { Engine } = await loadEngineForDebugTest();
     const engine = Object.create(Engine.prototype);
@@ -344,6 +526,7 @@ test('Engine play reset clears stale logic wait timers and script instances', as
         path: 'logics/player.logic',
         enabled: true,
         instance: { _json: { states: [] } },
+        _activeExecutionContext: { methodName: 'update' },
         _started: true,
         _loading: true,
         state: { activeStateId: 'runtime-state' },
@@ -382,6 +565,7 @@ test('Engine play reset clears stale logic wait timers and script instances', as
     assert.equal(root._EDGE_node_data.size, 0);
     assert.equal(child._EDGE_timers.size, 0);
     assert.equal(script.instance, null);
+    assert.equal(script._activeExecutionContext, undefined);
     assert.equal(script._started, false);
     assert.equal(script._loading, false);
     assert.deepEqual(script.state, {});

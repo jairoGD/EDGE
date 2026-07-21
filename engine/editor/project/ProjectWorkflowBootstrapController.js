@@ -318,7 +318,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
             else fileNames.add(name);
         });
 
-        const isBuildDir = dirNames.has('project')
+        const isBuildDir = (dirNames.has('project') || fileNames.has('project.edgepack'))
             && dirNames.has('engine')
             && fileNames.has('build-config.json')
             && fileNames.has('index.html');
@@ -462,6 +462,37 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         await apiPostJson('/api/save', { path, content });
     }
 
+    function createLightweightXorKey() {
+        const bytes = new Uint8Array(24);
+        const cryptoRef = windowRef.crypto || globalThis.crypto;
+        if (cryptoRef && typeof cryptoRef.getRandomValues === 'function') {
+            cryptoRef.getRandomValues(bytes);
+        } else {
+            for (let index = 0; index < bytes.length; index++) {
+                bytes[index] = Math.floor(Math.random() * 256);
+            }
+        }
+        return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function buildProjectEdgePack(projectRoot, destinationPath, xorKey) {
+        const response = await apiPostJson('/api/build_edgepack', {
+            projectRoot,
+            destinationPath,
+            xorKey
+        });
+        return response.json();
+    }
+
+    async function createWebBuildLauncher(buildRoot, gameName, iconPath) {
+        const response = await apiPostJson('/api/create_web_build_launcher', {
+            buildRoot,
+            gameName,
+            iconPath
+        });
+        return response.json();
+    }
+
     function normalizeRelativePath(value) {
         const raw = String(value || '').replace(/\\/g, '/').split('?')[0].split('#')[0];
         if (!raw) return '';
@@ -575,6 +606,7 @@ export function createProjectWorkflowBootstrapController(options = {}) {
         const runtimeEntryFiles = [
             'engine/Runtime.js',
             'engine/core/Engine.js',
+            'engine/core/EdgePackRuntime.js',
             'engine/libs/rapier.js'
         ];
 
@@ -1363,6 +1395,21 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                                 </div>
                             </label>
                             <label class="web-build-field web-build-span-2">
+                                <span>ICON <small style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--editor-text-soft,#9a9a9a);">Recommended: 256 x 256 px PNG or ICO</small></span>
+                                <div class="web-build-folder-row">
+                                    <input id="web-build-icon-path" class="web-build-input" type="text" placeholder="Optional image file">
+                                    <button id="web-build-browse-icon" class="web-build-btn" type="button">Choose...</button>
+                                    <button id="web-build-clear-icon" class="web-build-btn" type="button">Clear</button>
+                                </div>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
+                                <span>Project Packaging</span>
+                                <label class="web-build-check">
+                                    <input id="web-build-package-project" type="checkbox">
+                                    Pack project files
+                                </label>
+                            </label>
+                            <label class="web-build-field web-build-span-2">
                                 <span>Extras</span>
                                 <label class="web-build-check">
                                     <input id="web-build-open-folder" type="checkbox" checked>
@@ -1394,6 +1441,10 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             const descriptionInput = overlay.querySelector('#web-build-description');
             const outputFolderInput = overlay.querySelector('#web-build-output-folder');
             const browseBtn = overlay.querySelector('#web-build-browse');
+            const iconPathInput = overlay.querySelector('#web-build-icon-path');
+            const browseIconBtn = overlay.querySelector('#web-build-browse-icon');
+            const clearIconBtn = overlay.querySelector('#web-build-clear-icon');
+            const packageProjectCheckbox = overlay.querySelector('#web-build-package-project');
             const openFolderCheckbox = overlay.querySelector('#web-build-open-folder');
             const cancelBtn = overlay.querySelector('#web-build-cancel');
             const submitBtn = overlay.querySelector('#web-build-submit');
@@ -1410,10 +1461,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             folderInput.value = defaultBuildFolder;
             descriptionInput.value = sanitizeText(initialData.description, '');
             outputFolderInput.value = defaultOutputFolder;
+            iconPathInput.value = normalizeFsPath(initialData.iconPath || '');
+            packageProjectCheckbox.checked = initialData.packageProject === true;
 
             if (!canUsePicker) {
                 browseBtn.disabled = true;
+                browseIconBtn.disabled = true;
                 browseBtn.title = 'Picker unavailable';
+                browseIconBtn.title = 'Picker unavailable';
             }
 
             let folderManuallyEdited = false;
@@ -1440,6 +1495,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 const author = sanitizeText(authorInput.value, '');
                 const description = sanitizeText(descriptionInput.value, '');
                 const outputFolder = normalizeFsPath(outputFolderInput.value);
+                const iconPath = normalizeFsPath(iconPathInput.value);
                 const buildFolderName = sanitizeFolderName(folderInput.value, sanitizeFolderName(gameName, 'web-build'));
 
                 if (!gameName) {
@@ -1452,6 +1508,11 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                     outputFolderInput.focus();
                     return;
                 }
+                if (iconPath && !/\.(ico|png|jpe?g|webp|bmp|gif|svg)$/i.test(iconPath)) {
+                    showDialogError('Icon must be an ICO, PNG, JPG, WEBP, BMP, GIF, or SVG image.');
+                    iconPathInput.focus();
+                    return;
+                }
 
                 const projectRoot = normalizeFsPath(initialData.projectRoot || '');
                 const requestedBuildRoot = joinPath(outputFolder, buildFolderName);
@@ -1462,6 +1523,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 }
 
                 showDialogError('');
+                try {
+                    windowRef.localStorage.setItem('edge.webBuild.packageProject', packageProjectCheckbox.checked ? '1' : '0');
+                } catch (_error) {}
                 cleanup({
                     gameName,
                     version,
@@ -1469,6 +1533,8 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                     description,
                     outputFolder,
                     requestedFolderName: buildFolderName,
+                    iconPath,
+                    packageProject: !!packageProjectCheckbox.checked,
                     openFolderOnFinish: !!openFolderCheckbox.checked
                 });
             }
@@ -1502,6 +1568,22 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                     outputFolderInput.value = normalizeFsPath(pickedPath);
                     showDialogError('');
                 });
+            };
+
+            browseIconBtn.onclick = () => {
+                if (!canUsePicker) return;
+                const currentIconPath = normalizeFsPath(iconPathInput.value);
+                const startPath = normalizeFsPath((currentIconPath && getParentPath(currentIconPath)) || initialData.projectRoot || outputFolderInput.value || 'C:/');
+                showPicker('Select Web Build Icon', startPath, (pickedPath) => {
+                    if (!pickedPath) return;
+                    iconPathInput.value = normalizeFsPath(pickedPath);
+                    showDialogError('');
+                }, ['.ico', '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.svg'], { confirmLabel: 'Use Icon' });
+            };
+
+            clearIconBtn.onclick = () => {
+                iconPathInput.value = '';
+                showDialogError('');
             };
 
             cancelBtn.onclick = () => cleanup(null);
@@ -1804,6 +1886,12 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
     }
 
     function buildWebReadme(buildConfig) {
+        const projectContentLine = buildConfig.package && buildConfig.package.enabled
+            ? '- project.edgepack: packaged game project assets with lightweight XOR protection'
+            : '- project/: exported game project assets';
+        const launcherContentLine = buildConfig.launcher && buildConfig.launcher.executable
+            ? `- ${buildConfig.launcher.executable}: custom-icon launcher for run.bat`
+            : '';
         const lines = [
             `${buildConfig.gameName} - Web Build`,
             '',
@@ -1811,13 +1899,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             '',
             'Contents:',
             '- index.html: entry point to run the game in browser',
-            '- project/: exported game project assets',
+            projectContentLine,
             '- engine/: runtime engine files',
             '- build-config.json: build metadata and runtime settings',
-            '- Run-Web-Build.bat: starts a local test server on port 8081',
+            '- run.bat: starts a local test server on port 8081',
+            ...(launcherContentLine ? [launcherContentLine] : []),
             '',
             'Run locally with a static server:',
-            '1. Double-click Run-Web-Build.bat',
+            '1. Double-click run.bat',
             '2. Or run manually: python -m http.server 8081',
             '3. Open: http://localhost:8081',
             '',
@@ -1965,6 +2054,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
     <script type="module">
         import * as THREE from 'three';
         import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+        import { installWebBuildFsBridge } from './engine/core/EdgePackRuntime.js?v=${importCacheKey}';
 
         const buildConfig = JSON.parse(document.getElementById('EDGE-build-config').textContent || '{}');
         document.title = buildConfig.gameName || 'EDGE Web Game';
@@ -1979,7 +2069,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
         window.__EDGEBuildConfig = buildConfig;
         window.__EDGEBuildAssetCacheKey = buildAssetCacheKey;
 
-        installStaticFsBridge(buildConfig);
+        await installWebBuildFsBridge(buildConfig);
 
         const { Engine, getRuntimeConsoleBridge } = await import('./engine/core/Engine.js?v=' + buildAssetCacheKey);
         getRuntimeConsoleBridge({
@@ -2088,127 +2178,6 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             }
         }
 
-        function installStaticFsBridge(config) {
-            if (window.__EDGEStaticFsBridgeInstalled) return;
-            window.__EDGEStaticFsBridgeInstalled = true;
-
-            const root = normalizePath(config && config.projectRoot ? config.projectRoot : 'project').replace(/^\\/+/g, '').replace(/\\/+$/g, '');
-            const rootLower = root.toLowerCase();
-            const absoluteProjectRoot = normalizePath(config && config.projectAbsoluteRoot ? config.projectAbsoluteRoot : '').replace(/\\/+$/g, '');
-            const absoluteRootLower = absoluteProjectRoot.toLowerCase();
-
-            function normalizePath(value) {
-                let normalized = String(value || '').trim().replace(/\\\\/g, '/');
-                if (!normalized) return '';
-                if (/^[a-zA-Z]:$/.test(normalized)) normalized += '/';
-                normalized = normalized.replace(/^([a-zA-Z]):\\/+/, (_match, letter) => letter.toUpperCase() + ':/');
-                return normalized;
-            }
-
-            function encodePath(path) {
-                return path
-                    .split('/')
-                    .filter(Boolean)
-                    .map((segment) => encodeURIComponent(segment))
-                    .join('/');
-            }
-
-            function toBuildAssetPath(inputPath) {
-                let normalized = normalizePath(inputPath || '');
-                if (!normalized) return normalized;
-
-                const lower = normalized.toLowerCase();
-                if (absoluteRootLower && lower.startsWith(absoluteRootLower)) {
-                    normalized = normalized.substring(absoluteProjectRoot.length);
-                    if (!normalized.startsWith('/')) normalized = '/' + normalized;
-                    normalized = root + normalized;
-                }
-
-                const engineMarker = '/engine/';
-                const lowered = normalized.toLowerCase();
-                const engineMarkerIndex = lowered.indexOf(engineMarker);
-                if (engineMarkerIndex >= 0) {
-                    normalized = 'engine/' + normalized.substring(engineMarkerIndex + engineMarker.length);
-                } else if (lowered.startsWith('/engine/')) {
-                    normalized = normalized.substring(1);
-                } else if (lowered.startsWith('engine/')) {
-                    // Keep engine-relative path as-is.
-                } else if (lowered.startsWith('/' + rootLower + '/')) {
-                    normalized = normalized.substring(1);
-                } else if (rootLower && !lowered.startsWith(rootLower + '/')) {
-                    if (normalized.startsWith('/')) normalized = root + normalized;
-                    else normalized = root + '/' + normalized;
-                }
-
-                normalized = normalized.replace(/^\\/+/g, '');
-                if (!normalized) return '';
-                return './' + encodePath(normalized);
-            }
-
-            function appendCacheKey(url) {
-                const cacheKey = String(config && (config.assetCacheKey || config.generatedAt) || '').trim();
-                if (!cacheKey) return url;
-                return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(cacheKey);
-            }
-
-            function rewriteAssetUrl(rawUrl) {
-                if (typeof rawUrl !== 'string') return rawUrl;
-                if (/^(data:|blob:|about:|javascript:)/i.test(rawUrl)) return rawUrl;
-
-                let parsed;
-                try {
-                    parsed = new URL(rawUrl, window.location.href);
-                } catch (_error) {
-                    return rawUrl;
-                }
-
-                const pathName = normalizePath(parsed.pathname).toLowerCase();
-                const isFsRead = pathName === '/fs/read' || pathName.endsWith('/fs/read');
-                const isFsImport = pathName === '/fs/import' || pathName.endsWith('/fs/import');
-                if (!isFsRead && !isFsImport) return rawUrl;
-
-                const mapped = toBuildAssetPath(parsed.searchParams.get('path') || '');
-                return mapped ? appendCacheKey(mapped) : rawUrl;
-            }
-
-            const originalFetch = window.fetch.bind(window);
-            window.fetch = (input, init) => {
-                if (typeof input === 'string') {
-                    return originalFetch(rewriteAssetUrl(input), init);
-                }
-                if (typeof URL !== 'undefined' && input instanceof URL) {
-                    return originalFetch(rewriteAssetUrl(input.toString()), init);
-                }
-                if (typeof Request !== 'undefined' && input instanceof Request) {
-                    const rewritten = rewriteAssetUrl(input.url);
-                    if (rewritten !== input.url) {
-                        return originalFetch(new Request(rewritten, input), init);
-                    }
-                }
-                return originalFetch(input, init);
-            };
-
-            function patchElementSrc(ElementCtor) {
-                if (!ElementCtor || !ElementCtor.prototype) return;
-                const descriptor = Object.getOwnPropertyDescriptor(ElementCtor.prototype, 'src');
-                if (!descriptor || typeof descriptor.get !== 'function' || typeof descriptor.set !== 'function') return;
-
-                Object.defineProperty(ElementCtor.prototype, 'src', {
-                    configurable: true,
-                    enumerable: descriptor.enumerable,
-                    get() {
-                        return descriptor.get.call(this);
-                    },
-                    set(value) {
-                        const rewritten = rewriteAssetUrl(String(value || ''));
-                        descriptor.set.call(this, rewritten);
-                    }
-                });
-            }
-
-            patchElementSrc(window.HTMLImageElement);
-            patchElementSrc(window.HTMLAudioElement);
-        }
     </script>
 </body>
 </html>`;
@@ -2264,6 +2233,13 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             description: fallbackDescription,
             outputFolder: getParentPath(projectRoot) || projectRoot,
             buildFolderName: sanitizeFolderName(fallbackName, 'web-build'),
+            packageProject: (() => {
+                try {
+                    return windowRef.localStorage.getItem('edge.webBuild.packageProject') === '1';
+                } catch (_error) {
+                    return false;
+                }
+            })(),
             initialScene,
             ...renderInfo
         });
@@ -2301,31 +2277,57 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             updateBuildProgress(12, 'Output folder ready', finalBuildRoot);
             updateBuildProgress(16, 'Compiling Python scripts...', 'Transcrypt → JavaScript');
             await compilePythonAssetsForBuild(projectRoot);
-            notifyUser('Copying project files...');
-            const projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'), {
-                onProgress: (progress) => {
-                    if (progress && progress.phase === 'scan') {
-                        updateBuildProgress(22, 'Scanning project files...', 'Preparing copy plan');
-                        return;
+            let packageConfig = { enabled: false };
+            let projectCopyStats;
+            if (dialogData.packageProject) {
+                notifyUser('Packing project files...');
+                updateBuildProgress(24, 'Packing project files...', 'Creating project.edgepack');
+                const xorKey = createLightweightXorKey();
+                const packageResult = await buildProjectEdgePack(
+                    projectRoot,
+                    joinPath(finalBuildRoot, 'project.edgepack'),
+                    xorKey
+                );
+                packageConfig = {
+                    enabled: true,
+                    file: 'project.edgepack',
+                    formatVersion: Number(packageResult.formatVersion) || 1,
+                    protection: 'xor',
+                    xorKey
+                };
+                projectCopyStats = {
+                    fileCount: Number(packageResult.fileCount) || 0,
+                    directoryCount: 0,
+                    skippedBuildDirs: Number(packageResult.skippedBuildDirs) || 0,
+                    packageBytes: Number(packageResult.packageBytes) || 0
+                };
+                updateBuildProgress(76, 'Project package complete', `${projectCopyStats.fileCount} files | ${projectCopyStats.packageBytes} bytes`);
+            } else {
+                notifyUser('Copying project files...');
+                projectCopyStats = await copyProjectContentsForWebBuild(projectRoot, joinPath(finalBuildRoot, 'project'), {
+                    onProgress: (progress) => {
+                        if (progress && progress.phase === 'scan') {
+                            updateBuildProgress(22, 'Scanning project files...', 'Preparing copy plan');
+                            return;
+                        }
+                        const completed = progress && Number(progress.completed);
+                        const total = progress && Number(progress.total);
+                        const fileCount = progress && Number(progress.fileCount);
+                        const directoryCount = progress && Number(progress.directoryCount);
+                        const percent = mapRangeProgress(28, 74, completed, total);
+                        let detail = 'Copying project files...';
+                        if (Number.isFinite(total) && total > 0) {
+                            const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
+                            const safeTotal = Math.max(0, Math.trunc(total));
+                            const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
+                            const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
+                            detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
+                        }
+                        updateBuildProgress(percent, 'Copying project files...', detail);
                     }
-                    const completed = progress && Number(progress.completed);
-                    const total = progress && Number(progress.total);
-                    const fileCount = progress && Number(progress.fileCount);
-                    const directoryCount = progress && Number(progress.directoryCount);
-                    const percent = mapRangeProgress(28, 74, completed, total);
-                    let detail = 'Copying project files...';
-                    if (Number.isFinite(total) && total > 0) {
-                        const safeCompleted = Number.isFinite(completed) ? Math.max(0, Math.trunc(completed)) : 0;
-                        const safeTotal = Math.max(0, Math.trunc(total));
-                        const safeFileCount = Number.isFinite(fileCount) ? Math.max(0, Math.trunc(fileCount)) : 0;
-                        const safeDirectoryCount = Number.isFinite(directoryCount) ? Math.max(0, Math.trunc(directoryCount)) : 0;
-                        detail = `Items ${safeCompleted}/${safeTotal} | Files ${safeFileCount} | Folders ${safeDirectoryCount}`;
-                    }
-                    updateBuildProgress(percent, 'Copying project files...', detail);
-                }
-            });
-
-            updateBuildProgress(76, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
+                });
+                updateBuildProgress(76, 'Project copy complete', `Files ${projectCopyStats.fileCount} | Folders ${projectCopyStats.directoryCount}`);
+            }
             notifyUser('Packaging runtime files...');
             const runtimeCopyStats = await copyRuntimeEngineSubset(finalBuildRoot, {
                 onProgress: (progress) => {
@@ -2359,6 +2361,14 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 assetCacheKey: Date.now().toString(36),
                 projectRoot: 'project',
                 projectAbsoluteRoot: projectRoot,
+                package: packageConfig,
+                launcher: dialogData.iconPath
+                    ? {
+                        batch: 'run.bat',
+                        executable: sanitizeWindowsFileName(dialogData.gameName, 'EDGE Web Game') + '.exe',
+                        icon: 'embedded'
+                    }
+                    : { batch: 'run.bat', executable: '', icon: '' },
                 initialScene,
                 globalLogicPath,
                 globalScripts,
@@ -2369,7 +2379,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 { name: 'build-config.json', content: JSON.stringify(buildConfig, null, 2) },
                 { name: 'index.html', content: buildWebIndexHtml(buildConfig) },
                 { name: 'README.txt', content: buildWebReadme(buildConfig) },
-                { name: 'Run-Web-Build.bat', content: buildWebLauncherBat(buildConfig) }
+                { name: 'run.bat', content: buildWebLauncherBat(buildConfig) }
             ];
 
             for (let i = 0; i < generatedBuildFiles.length; i++) {
@@ -2377,6 +2387,11 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
                 await writeTextFile(joinPath(finalBuildRoot, fileDef.name), fileDef.content);
                 const percent = mapRangeProgress(94, 99, i + 1, generatedBuildFiles.length);
                 updateBuildProgress(percent, 'Writing build files...', `${fileDef.name} (${i + 1}/${generatedBuildFiles.length})`);
+            }
+
+            if (dialogData.iconPath) {
+                updateBuildProgress(99, 'Creating web launcher...', buildConfig.launcher.executable);
+                await createWebBuildLauncher(finalBuildRoot, dialogData.gameName, dialogData.iconPath);
             }
 
             if (finalBuildRoot !== requestedBuildRoot) {
@@ -2392,7 +2407,9 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             if (dialogData.openFolderOnFinish) {
                 windowRef.fetch('/api/show_in_explorer', {
                     method: 'POST',
-                    body: JSON.stringify({ path: joinPath(finalBuildRoot, 'index.html') })
+                    body: JSON.stringify({
+                        path: joinPath(finalBuildRoot, buildConfig.launcher.executable || 'index.html')
+                    })
                 }).catch(() => undefined);
             }
 
