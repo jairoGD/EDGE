@@ -594,7 +594,12 @@ interface LogicAPI {
 
   // Audio, prefabs, save/load
 
-  /** Plays a sound. */
+  /**
+   * Plays a sound from the project's `sounds` folder.
+   * Do not include `sounds/` in the recommended asset path.
+   * @example
+   * logic.playSound('voice/fellatio1.mp3', null, { spatial: false, loop: true });
+   */
   playSound(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
 
   /** Spawns a prefab. */
@@ -1471,6 +1476,8 @@ interface EdgeSoundOptions {
   loop?: boolean;
   spatial?: boolean;
   pitch?: number;
+  /** Silently returns null when the generated sound path does not exist. */
+  ignoreMissing?: boolean;
   [key: string]: any;
 }
 

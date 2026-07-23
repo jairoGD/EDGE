@@ -18723,9 +18723,12 @@ export class Engine {
         }
 
         const isAbsoluteFs = /^[a-zA-Z]:/.test(normalized) || normalized.startsWith('//');
-        let localPath = isAbsoluteFs ? normalized : normalized.replace(/^\.?\//, '');
-        if (!isAbsoluteFs && !localPath.toLowerCase().startsWith('sounds/')) {
-            localPath = `sounds/${localPath}`;
+        let localPath = normalized;
+        if (!isAbsoluteFs) {
+            const projectRelativePath = normalized.replace(/^\.?\//, '');
+            const soundRelativePath = projectRelativePath.replace(/^sounds\/+/i, '');
+            if (!soundRelativePath) return null;
+            localPath = `sounds/${soundRelativePath}`;
         }
 
         const absolutePath = isAbsoluteFs ? localPath : this.absolutizePath(localPath);
@@ -18813,7 +18816,7 @@ export class Engine {
         this.stopSounds();
     }
 
-    _loadSoundBuffer(soundPath) {
+    _loadSoundBuffer(soundPath, options = {}) {
         const normalized = this._normalizeSoundPath(soundPath);
         if (!normalized) return Promise.resolve(null);
 
@@ -18848,7 +18851,9 @@ export class Engine {
                 }
             );
         }).catch((error) => {
-            console.error('[Audio] Failed to load sound:', soundPath, error);
+            if (options.ignoreMissing !== true) {
+                console.error('[Audio] Failed to load sound:', soundPath, error);
+            }
             return null;
         });
 
@@ -18884,7 +18889,9 @@ export class Engine {
             }
         }
 
-        const buffer = await this._loadSoundBuffer(rawPath);
+        const buffer = await this._loadSoundBuffer(rawPath, {
+            ignoreMissing: opts.ignoreMissing === true
+        });
         if (!buffer) return null;
 
         const useSpatial = opts.spatial !== undefined ? !!opts.spatial : true;

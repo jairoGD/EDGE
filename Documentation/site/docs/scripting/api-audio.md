@@ -11,6 +11,21 @@ function start() {
 }
 ```
 
+```python
+def start():
+    logic.playSound("voice/fellatio1.mp3", None, {
+        "spatial": False,
+        "loop": True
+    })
+```
+
+Sound paths are relative to the project's `sounds` folder. For example, the
+asset `sounds/voice/fellatio1.mp3` is played with:
+
+```js
+logic.playSound('voice/fellatio1.mp3');
+```
+
 ## API Surface
 
 You can use audio through:
@@ -32,7 +47,7 @@ Plays a sound and returns a sound handle when successful.
 
 Parameters:
 
-- `soundPath`: sound file path.
+- `soundPath`: path relative to the project's `sounds` folder, such as `voice/fellatio1.mp3`.
 - `origin`: optional object reference (GameObject, mesh, object name, or UUID).
 - `options`: playback/spatial options.
 
@@ -76,6 +91,7 @@ Main options:
 - `loop` (`false` default): loop playback.
 - `playbackRate` (`1.0` default): minimum `0.01`.
 - `stopPrevious` (`false` default): stop previous same sound on same origin before playing.
+- `ignoreMissing` (`false` default): silently returns `null` when a dynamically generated sound path does not exist.
 
 Spatial-only options (`spatial: true`):
 
@@ -92,7 +108,7 @@ Notes:
 
 - When `spatial` is true and `origin` is omitted, sound can attach to camera/scene fallback.
 - Non-loop sounds are auto-disposed when they end.
-- Paths are normalized internally to the project `sounds` folder when needed.
+- Do not include the leading `sounds/` in normal code. It is accepted for convenience and normalized without duplication.
 
 ## 4. Common Examples
 
