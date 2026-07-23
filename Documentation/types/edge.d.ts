@@ -67,7 +67,7 @@ type EdgeTransformAxisMode = 'XYZ' | 'X' | 'Y' | 'Z';
  * Use the exact `name` or `uuid` returned by `getMeshes()` / `getMeshNames()`,
  * or a zero-based numeric index. Scene-object names and parent Group names are not valid.
  */
-type EdgeMeshReference = string | number;
+type EdgeMeshReference = string | number | EdgeMeshView;
 
 /** Coordinate space used when reading or writing mesh vertices. */
 type EdgeMeshSpace = 'local' | 'world';
@@ -79,6 +79,55 @@ interface EdgeMeshAttributeInfo {
   normalized: boolean;
 }
 
+interface EdgeMeshMaterialInfo {
+  readonly index: number;
+  readonly name: string;
+  readonly uuid: string;
+  readonly type: string;
+  readonly visible: boolean;
+  readonly transparent: boolean;
+  readonly opacity: number;
+  readonly alphaTest: number;
+  readonly side: number;
+  readonly sideName: 'front' | 'back' | 'double';
+  readonly depthTest: boolean;
+  readonly depthWrite: boolean;
+  readonly blending: number;
+  readonly wireframe: boolean;
+  readonly vertexColors: boolean;
+  readonly textureName: string;
+}
+
+interface EdgeBoundingBox {
+  readonly min: EdgeVector3;
+  readonly max: EdgeVector3;
+}
+
+interface EdgeBoundingSphere {
+  readonly center: EdgeVector3;
+  readonly radius: number;
+}
+
+interface EdgeMeshVertexInfo {
+  readonly index: number;
+  readonly position: EdgeVector3;
+  readonly normal: EdgeVector3 | null;
+  readonly tangent: EdgeQuaternion | null;
+  readonly uv: EdgeVector2 | null;
+  readonly uv2: EdgeVector2 | null;
+  readonly color: EdgeColor | null;
+  readonly skinIndex: number[] | null;
+  readonly skinWeight: number[] | null;
+}
+
+interface EdgeMeshPolygonInfo {
+  readonly index: number;
+  readonly vertexIndices: number[];
+  readonly materialIndex: number;
+  readonly materialName: string;
+  readonly visible: boolean;
+}
+
 /** Safe description of one renderable mesh in a `.model` object. */
 interface EdgeMeshInfo {
   index: number;
@@ -86,11 +135,87 @@ interface EdgeMeshInfo {
   uuid: string;
   type: 'mesh' | 'skinned-mesh';
   visible: boolean;
+  visibleInHierarchy: boolean;
   vertexCount: number;
   triangleCount: number;
   indexed: boolean;
   attributes: EdgeMeshAttributeInfo[];
+  attributeNames: string[];
+  materials: EdgeMeshMaterialInfo[];
   materialNames: string[];
+  materialCount: number;
+  parentName: string;
+  isSkinned: boolean;
+  hasNormals: boolean;
+  hasTangents: boolean;
+  hasUV: boolean;
+  hasUV2: boolean;
+  hasVertexColors: boolean;
+  hasSkinning: boolean;
+  hasMorphTargets: boolean;
+  morphTargetCount: number;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  frustumCulled: boolean;
+  renderOrder: number;
+  boundingBox: EdgeBoundingBox | null;
+  boundingSphere: EdgeBoundingSphere | null;
+}
+
+/** Live, read-only view of one renderable mesh. Values always reflect the current runtime state. */
+interface EdgeMeshView {
+  readonly invalid: boolean;
+  readonly index: number;
+  readonly name: string;
+  readonly uuid: string;
+  readonly type: 'mesh' | 'skinned-mesh';
+  readonly visible: boolean;
+  readonly visibleInHierarchy: boolean;
+  readonly vertexCount: number;
+  readonly triangleCount: number;
+  readonly numPolygons: number;
+  readonly indexed: boolean;
+  readonly attributes: EdgeMeshAttributeInfo[];
+  readonly attributeNames: string[];
+  readonly materials: EdgeMeshMaterialInfo[];
+  readonly materialNames: string[];
+  readonly materialCount: number;
+  readonly numMaterials: number;
+  readonly parentName: string;
+  readonly isSkinned: boolean;
+  readonly hasNormals: boolean;
+  readonly hasTangents: boolean;
+  readonly hasUV: boolean;
+  readonly hasUV2: boolean;
+  readonly hasVertexColors: boolean;
+  readonly hasSkinning: boolean;
+  readonly hasMorphTargets: boolean;
+  readonly morphTargetCount: number;
+  readonly castShadow: boolean;
+  readonly receiveShadow: boolean;
+  readonly frustumCulled: boolean;
+  readonly renderOrder: number;
+  readonly boundingBox: EdgeBoundingBox | null;
+  readonly boundingSphere: EdgeBoundingSphere | null;
+  hasAttribute(attributeName: string): boolean;
+  getMaterialName(materialIndex?: number): string;
+  getTextureName(materialIndex?: number): string;
+  getVertex(vertexIndex: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
+  getVertices(options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getIndices(): number[];
+  getPolygon(polygonIndex: number): EdgeMeshPolygonInfo | null;
+  toJSON(): EdgeMeshInfo | null;
+}
+
+/** Name/index-addressable collection returned by `object.meshes`. */
+interface EdgeMeshCollection extends Iterable<EdgeMeshView> {
+  readonly length: number;
+  readonly names: string[];
+  readonly [index: number]: EdgeMeshView | null;
+  [meshName: string]: any;
+  get(meshReference: EdgeMeshReference): EdgeMeshView | null;
+  has(meshReference: EdgeMeshReference): boolean;
+  toArray(): EdgeMeshView[];
 }
 
 interface EdgeMeshVertexReadOptions {
@@ -352,11 +477,23 @@ interface LogicAPI {
   /** Returns mesh names in render traversal order. */
   getMeshNames(target: EdgeTargetRef): string[];
 
+  /** Returns true when the target contains the requested render mesh. */
+  hasMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): boolean;
+
+  /** Returns a live read-only mesh view. */
+  getMeshView(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshView | null;
+
   /** Returns geometry vertices in local space by default. */
   getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
 
+  /** Returns position, normal, UV, color, tangent, and skin data for one vertex. */
+  getMeshVertex(target: EdgeTargetRef, meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
+
   /** Returns the geometry index buffer, or an empty array for non-indexed meshes. */
   getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
+
+  /** Returns one triangle and its material/vertex indices. */
+  getMeshPolygon(target: EdgeTargetRef, meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
 
   /**
    * Sends a logic message.
@@ -720,8 +857,12 @@ interface EdgeObjectAPI {
   getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
   getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(target: EdgeTargetRef): string[];
+  hasMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): boolean;
+  getMeshView(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshView | null;
   getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshVertex(target: EdgeTargetRef, meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
+  getMeshPolygon(target: EdgeTargetRef, meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
   getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
@@ -875,7 +1016,18 @@ interface EdgeGameObject {
   parent?: EdgeGameObject | null;
   children?: EdgeGameObject[];
   body?: any;
+  /** Internal Three.js root. Loaded mesh names are also exposed as read-only bracket shortcuts. */
   mesh?: any;
+  /** Canonical live mesh collection: `object.meshes['Body']`. */
+  readonly meshes: EdgeMeshCollection | null;
+  readonly meshCount: number;
+  readonly meshNames: string[];
+  /** Effective whole-object visibility, including enabled/invisible runtime flags. */
+  readonly visible: boolean;
+  /** True after the object has been removed from the engine. */
+  readonly invalid: boolean;
+  /** Flat read-only snapshot of all descendants. */
+  readonly childrenRecursive: EdgeGameObject[];
   position?: EdgeVector3;
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
@@ -919,8 +1071,12 @@ interface EdgeGameObject {
   getMeshes(): EdgeMeshInfo[];
   getMesh(meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(): string[];
+  hasMesh(meshReference?: EdgeMeshReference): boolean;
+  getMeshView(meshReference?: EdgeMeshReference): EdgeMeshView | null;
   getMeshVertices(meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshVertex(meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(meshReference?: EdgeMeshReference): number[];
+  getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
   setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;

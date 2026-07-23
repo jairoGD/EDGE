@@ -5,11 +5,53 @@ export class SceneObject {
 
     bindEngine(engine) {
         this._engine = engine || null;
+        this._getObjectAPI()?.refreshMeshAccessors?.(this);
         return this;
     }
 
     _getObjectAPI() {
         return this._engine && this._engine.logic ? this._engine.logic._objects : null;
+    }
+
+    get invalid() {
+        return this.__removedFromEngine === true;
+    }
+
+    get visible() {
+        if (this.invalid || this.enabled === false || this.invisible === true || this.runtimeInvisible === true) {
+            return false;
+        }
+        let cursor = this.mesh || null;
+        while (cursor) {
+            if (cursor.visible === false) return false;
+            cursor = cursor.parent || null;
+        }
+        return true;
+    }
+
+    get childrenRecursive() {
+        const result = [];
+        const visit = (target) => {
+            (Array.isArray(target?.children) ? target.children : []).forEach((child) => {
+                if (!child || result.includes(child)) return;
+                result.push(child);
+                visit(child);
+            });
+        };
+        visit(this);
+        return result;
+    }
+
+    get meshes() {
+        return this._getObjectAPI()?.getMeshCollection(this) ?? null;
+    }
+
+    get meshCount() {
+        return this.meshes?.length ?? 0;
+    }
+
+    get meshNames() {
+        return this.meshes?.names ?? [];
     }
 
     move(x, y, z, isGlobal = true) {
@@ -132,12 +174,28 @@ export class SceneObject {
         return this._getObjectAPI()?.getMeshNames(this) ?? [];
     }
 
+    hasMesh(meshReference = 0) {
+        return this._getObjectAPI()?.hasMesh(this, meshReference) ?? false;
+    }
+
+    getMeshView(meshReference = 0) {
+        return this._getObjectAPI()?.getMeshView(this, meshReference) ?? null;
+    }
+
     getMeshVertices(meshReference = 0, options = {}) {
         return this._getObjectAPI()?.getMeshVertices(this, meshReference, options) ?? [];
     }
 
+    getMeshVertex(meshReference = 0, vertexIndex = 0, options = {}) {
+        return this._getObjectAPI()?.getMeshVertex(this, meshReference, vertexIndex, options) ?? null;
+    }
+
     getMeshIndices(meshReference = 0) {
         return this._getObjectAPI()?.getMeshIndices(this, meshReference) ?? [];
+    }
+
+    getMeshPolygon(meshReference = 0, polygonIndex = 0) {
+        return this._getObjectAPI()?.getMeshPolygon(this, meshReference, polygonIndex) ?? null;
     }
 
     setMeshVisible(meshReference = 0, visible = true) {

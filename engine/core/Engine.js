@@ -13,16 +13,16 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=125';
-import { Camera } from './Camera.js?v=109';
-import { DirectionalLight } from './DirectionalLight.js?v=108';
+import { GameObject } from './GameObject.js?v=126';
+import { Camera } from './Camera.js?v=110';
+import { DirectionalLight } from './DirectionalLight.js?v=109';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
-import { PointLight } from './PointLight.js?v=107';
-import { SpotLight } from './SpotLight.js?v=108';
+import { PointLight } from './PointLight.js?v=108';
+import { SpotLight } from './SpotLight.js?v=109';
 import { ParticleEmitter } from './ParticleEmitter.js?v=10';
 import { EditorCamera } from '../editor/camera/EditorCamera.js?v=111';
 import { RapierDebugDrawer } from './RapierDebugDrawer.js?v=103';
-import { LogicAPI } from './api/LogicAPI.js?v=15';
+import { LogicAPI } from './api/LogicAPI.js?v=16';
 import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
@@ -16054,6 +16054,7 @@ export class Engine {
         });
 
         this.applyGameObjectMeshVisibilityOverrides(gameObject);
+        this.logic?._objects?.refreshMeshAccessors(gameObject);
 
         // 4. Re-attach to Parent
         if (gameObject.parent) {

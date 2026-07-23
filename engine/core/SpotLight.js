@@ -1,6 +1,6 @@
 
 import * as THREE from 'three';
-import { SceneObject } from './SceneObject.js?v=5';
+import { SceneObject } from './SceneObject.js?v=6';
 
 export class SpotLight extends SceneObject {
     constructor(name = 'Spot Light', uuid = null) {

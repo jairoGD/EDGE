@@ -3,10 +3,165 @@ import { SceneQueryService } from '../services/SceneQueryService.js?v=2';
 import { TransformOpsService } from '../services/TransformOpsService.js?v=1';
 import { BoneObject } from '../BoneObject.js?v=1';
 
+class EdgeMeshView {
+    constructor(api, target, reference) {
+        Object.defineProperties(this, {
+            _api: { value: api },
+            _target: { value: target },
+            _reference: { value: reference }
+        });
+        Object.freeze(this);
+    }
+
+    _snapshot() {
+        return this._api.getMesh(this._target, this._reference);
+    }
+
+    _entry() {
+        return this._api._resolveMeshEntry(this._target, this._reference);
+    }
+
+    _attribute(attributeName) {
+        return this._api._getMeshAttribute(this._entry(), attributeName);
+    }
+
+    get invalid() { return !this._entry(); }
+    get index() { return this._entry()?.index ?? -1; }
+    get name() {
+        const entry = this._entry();
+        return entry ? this._api._getMeshEntryName(entry) : '';
+    }
+    get uuid() { return String(this._entry()?.node?.uuid || ''); }
+    get type() { return this._entry()?.node?.isSkinnedMesh ? 'skinned-mesh' : 'mesh'; }
+    get visible() {
+        const node = this._entry()?.node;
+        return !!node && node.visible !== false;
+    }
+    get visibleInHierarchy() {
+        let cursor = this._entry()?.node || null;
+        if (!cursor) return false;
+        while (cursor) {
+            if (cursor.visible === false) return false;
+            cursor = cursor.parent || null;
+        }
+        return true;
+    }
+    get vertexCount() { return Number(this._attribute('position')?.count) || 0; }
+    get triangleCount() {
+        const entry = this._entry();
+        const indexCount = Number(entry?.node?.geometry?.index?.count) || 0;
+        return Math.floor((indexCount || this.vertexCount) / 3);
+    }
+    get numPolygons() { return this.triangleCount; }
+    get indexed() { return !!this._entry()?.node?.geometry?.index; }
+    get attributes() { return this._snapshot()?.attributes ?? []; }
+    get attributeNames() { return Object.keys(this._entry()?.node?.geometry?.attributes || {}); }
+    get materials() { return this._snapshot()?.materials ?? []; }
+    get materialNames() { return this.materials.map((material) => material.name); }
+    get materialCount() {
+        const material = this._entry()?.node?.material;
+        return Array.isArray(material) ? material.filter(Boolean).length : (material ? 1 : 0);
+    }
+    get numMaterials() { return this.materialCount; }
+    get parentName() { return String(this._entry()?.node?.parent?.name || ''); }
+    get isSkinned() { return !!this._entry()?.node?.isSkinnedMesh; }
+    get hasNormals() { return !!this._attribute('normal'); }
+    get hasTangents() { return !!this._attribute('tangent'); }
+    get hasUV() { return !!this._attribute('uv'); }
+    get hasUV2() { return !!(this._attribute('uv1') || this._attribute('uv2')); }
+    get hasVertexColors() { return !!this._attribute('color'); }
+    get hasSkinning() { return !!(this._attribute('skinIndex') && this._attribute('skinWeight')); }
+    get morphTargetCount() {
+        return Object.values(this._entry()?.node?.geometry?.morphAttributes || {}).reduce((maximum, list) => (
+            Math.max(maximum, Array.isArray(list) ? list.length : 0)
+        ), 0);
+    }
+    get hasMorphTargets() { return this.morphTargetCount > 0; }
+    get castShadow() { return !!this._entry()?.node?.castShadow; }
+    get receiveShadow() { return !!this._entry()?.node?.receiveShadow; }
+    get frustumCulled() {
+        const node = this._entry()?.node;
+        return !!node && node.frustumCulled !== false;
+    }
+    get renderOrder() { return Number(this._entry()?.node?.renderOrder) || 0; }
+    get boundingBox() { return this._snapshot()?.boundingBox ?? null; }
+    get boundingSphere() { return this._snapshot()?.boundingSphere ?? null; }
+
+    hasAttribute(attributeName) {
+        return !!this._attribute(String(attributeName || ''));
+    }
+
+    getMaterialName(materialIndex = 0) {
+        return this.materials[materialIndex]?.name ?? '';
+    }
+
+    getTextureName(materialIndex = 0) {
+        return this.materials[materialIndex]?.textureName ?? '';
+    }
+
+    getVertex(vertexIndex, options = {}) {
+        return this._api.getMeshVertex(this._target, this._reference, vertexIndex, options);
+    }
+
+    getVertices(options = {}) {
+        return this._api.getMeshVertices(this._target, this._reference, options);
+    }
+
+    getIndices() {
+        return this._api.getMeshIndices(this._target, this._reference);
+    }
+
+    getPolygon(polygonIndex) {
+        return this._api.getMeshPolygon(this._target, this._reference, polygonIndex);
+    }
+
+    toJSON() {
+        return this._snapshot();
+    }
+}
+
+class EdgeMeshCollection {
+    constructor(api, target) {
+        Object.defineProperties(this, {
+            _api: { value: api },
+            _target: { value: target }
+        });
+    }
+
+    get length() {
+        return this._api._getMeshEntries(this._target).length;
+    }
+
+    get names() {
+        return this._api.getMeshNames(this._target);
+    }
+
+    get(reference) {
+        return this._api.getMeshView(this._target, reference);
+    }
+
+    has(reference) {
+        return this._api.hasMesh(this._target, reference);
+    }
+
+    toArray() {
+        return this._api._getMeshEntries(this._target)
+            .map((entry) => this._api.getMeshView(this._target, entry.node.uuid))
+            .filter(Boolean);
+    }
+
+    [Symbol.iterator]() {
+        return this.toArray()[Symbol.iterator]();
+    }
+}
+
 export class ObjectAPI {
     constructor(engine) {
         this.engine = engine;
         this._boneObjects = new WeakMap();
+        this._meshViews = new WeakMap();
+        this._meshCollections = new WeakMap();
+        this._meshAccessorKeys = new WeakMap();
         this.sceneQuery = new SceneQueryService(engine, {
             resolveGameObject: (reference) => this._resolveGameObject(reference),
             getObject3D: (target) => this._getObject3D(target),
@@ -97,6 +252,16 @@ export class ObjectAPI {
         const entries = this._getMeshEntries(targetReference);
         if (entries.length === 0) return null;
 
+        if (meshReference && typeof meshReference === 'object') {
+            if (meshReference instanceof EdgeMeshView) {
+                meshReference = meshReference.uuid || meshReference.name || meshReference.index;
+            } else if (meshReference.uuid || meshReference.name) {
+                meshReference = meshReference.uuid || meshReference.name;
+            } else if (Number.isInteger(meshReference.index)) {
+                meshReference = meshReference.index;
+            }
+        }
+
         const index = Number(meshReference);
         if (typeof meshReference === 'number' && Number.isInteger(index)) {
             return entries[index] || null;
@@ -133,9 +298,71 @@ export class ObjectAPI {
             count: Number(attribute?.count) || 0,
             normalized: !!attribute?.normalized
         }));
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        const sourceMaterials = Array.isArray(node.material) ? node.material : [node.material];
+        const materials = sourceMaterials.filter(Boolean).map((material, materialIndex) => {
+            const side = Number(material.side) || 0;
+            return {
+                index: materialIndex,
+                name: String(material.name || 'DefaultMaterial'),
+                uuid: String(material.uuid || ''),
+                type: String(material.type || 'Material'),
+                visible: material.visible !== false,
+                transparent: !!material.transparent,
+                opacity: Number.isFinite(Number(material.opacity)) ? Number(material.opacity) : 1,
+                alphaTest: Number(material.alphaTest) || 0,
+                side,
+                sideName: side === THREE.BackSide ? 'back' : (side === THREE.DoubleSide ? 'double' : 'front'),
+                depthTest: material.depthTest !== false,
+                depthWrite: material.depthWrite !== false,
+                blending: Number(material.blending) || 0,
+                wireframe: !!material.wireframe,
+                vertexColors: !!material.vertexColors,
+                textureName: String(
+                    material.map?.name
+                    || material.map?.userData?.sourcePath
+                    || material.map?.userData?.path
+                    || ''
+                )
+            };
+        });
         const vertexCount = Number(position?.count) || 0;
         const indexCount = Number(indexAttribute?.count) || 0;
+        const attributeNames = attributes.map((attribute) => attribute.name);
+        if (!geometry.boundingBox && typeof geometry.computeBoundingBox === 'function') geometry.computeBoundingBox();
+        if (!geometry.boundingSphere && typeof geometry.computeBoundingSphere === 'function') geometry.computeBoundingSphere();
+        const boundingBox = geometry.boundingBox ? {
+            min: {
+                x: Number(geometry.boundingBox.min?.x) || 0,
+                y: Number(geometry.boundingBox.min?.y) || 0,
+                z: Number(geometry.boundingBox.min?.z) || 0
+            },
+            max: {
+                x: Number(geometry.boundingBox.max?.x) || 0,
+                y: Number(geometry.boundingBox.max?.y) || 0,
+                z: Number(geometry.boundingBox.max?.z) || 0
+            }
+        } : null;
+        const boundingSphere = geometry.boundingSphere ? {
+            center: {
+                x: Number(geometry.boundingSphere.center?.x) || 0,
+                y: Number(geometry.boundingSphere.center?.y) || 0,
+                z: Number(geometry.boundingSphere.center?.z) || 0
+            },
+            radius: Number(geometry.boundingSphere.radius) || 0
+        } : null;
+        let visibleInHierarchy = true;
+        let cursor = node;
+        while (cursor) {
+            if (cursor.visible === false) {
+                visibleInHierarchy = false;
+                break;
+            }
+            cursor = cursor.parent || null;
+        }
+        const morphAttributes = geometry.morphAttributes || {};
+        const morphTargetCount = Object.values(morphAttributes).reduce((maximum, list) => (
+            Math.max(maximum, Array.isArray(list) ? list.length : 0)
+        ), 0);
 
         return {
             index,
@@ -143,12 +370,52 @@ export class ObjectAPI {
             uuid: String(node.uuid || ''),
             type: node.isSkinnedMesh ? 'skinned-mesh' : 'mesh',
             visible: node.visible !== false,
+            visibleInHierarchy,
             vertexCount,
             triangleCount: Math.floor((indexAttribute ? indexCount : vertexCount) / 3),
             indexed: !!indexAttribute,
             attributes,
-            materialNames: materials.filter(Boolean).map((material) => String(material.name || 'DefaultMaterial'))
+            attributeNames,
+            materials,
+            materialNames: materials.map((material) => material.name),
+            materialCount: materials.length,
+            parentName: String(node.parent?.name || ''),
+            isSkinned: !!node.isSkinnedMesh,
+            hasNormals: attributeNames.includes('normal'),
+            hasTangents: attributeNames.includes('tangent'),
+            hasUV: attributeNames.includes('uv'),
+            hasUV2: attributeNames.includes('uv1') || attributeNames.includes('uv2'),
+            hasVertexColors: attributeNames.includes('color'),
+            hasSkinning: attributeNames.includes('skinIndex') && attributeNames.includes('skinWeight'),
+            hasMorphTargets: morphTargetCount > 0,
+            morphTargetCount,
+            castShadow: !!node.castShadow,
+            receiveShadow: !!node.receiveShadow,
+            frustumCulled: node.frustumCulled !== false,
+            renderOrder: Number(node.renderOrder) || 0,
+            boundingBox,
+            boundingSphere
         };
+    }
+
+    _getMeshAttribute(entry, attributeName) {
+        const geometry = entry?.node?.geometry;
+        if (!geometry) return null;
+        return typeof geometry.getAttribute === 'function'
+            ? geometry.getAttribute(attributeName)
+            : geometry.attributes?.[attributeName] || null;
+    }
+
+    _readMeshAttribute(attribute, index, size = attribute?.itemSize || 0) {
+        if (!attribute || index < 0 || index >= Number(attribute.count || 0)) return null;
+        const getters = ['getX', 'getY', 'getZ', 'getW'];
+        const values = [];
+        for (let component = 0; component < Math.min(4, size); component += 1) {
+            const getter = attribute[getters[component]];
+            if (typeof getter === 'function') values.push(Number(getter.call(attribute, index)) || 0);
+            else values.push(Number(attribute.array?.[(index * attribute.itemSize) + component]) || 0);
+        }
+        return values;
     }
 
     _getMeshPositionAttribute(entry) {
@@ -191,6 +458,90 @@ export class ObjectAPI {
         return this.getMeshes(targetReference).map((mesh) => mesh.name);
     }
 
+    hasMesh(targetReference, meshReference = 0) {
+        return !!this._resolveMeshEntry(targetReference, meshReference);
+    }
+
+    getMeshView(targetReference, meshReference = 0) {
+        const target = this._resolveGameObject(targetReference);
+        const entry = this._resolveMeshEntry(target, meshReference);
+        if (!target || !entry?.node) return null;
+        let views = this._meshViews.get(target);
+        if (!views) {
+            views = new Map();
+            this._meshViews.set(target, views);
+        }
+        const key = String(entry.node.uuid || this._getMeshEntryName(entry));
+        if (!views.has(key)) views.set(key, new EdgeMeshView(this, target, key));
+        return views.get(key);
+    }
+
+    getMeshCollection(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        if (!target || typeof target !== 'object') return null;
+        if (!this._meshCollections.has(target)) {
+            const collection = new EdgeMeshCollection(this, target);
+            const proxy = new Proxy(collection, {
+                get: (collectionTarget, property, receiver) => {
+                    if (typeof property === 'symbol' || Reflect.has(collectionTarget, property)) {
+                        return Reflect.get(collectionTarget, property, receiver);
+                    }
+                    if (property === 'then') return undefined;
+                    const text = String(property);
+                    const reference = /^\d+$/.test(text) ? Number(text) : text;
+                    return collectionTarget.get(reference);
+                },
+                has: (collectionTarget, property) => (
+                    Reflect.has(collectionTarget, property) || collectionTarget.has(property)
+                )
+            });
+            this._meshCollections.set(target, proxy);
+        }
+        return this._meshCollections.get(target);
+    }
+
+    refreshMeshAccessors(targetReference) {
+        const target = this._resolveGameObject(targetReference);
+        const root = this._getObject3D(target);
+        if (!target || !root) return false;
+
+        const previousKeys = this._meshAccessorKeys.get(root) || new Set();
+        previousKeys.forEach((key) => {
+            const descriptor = Object.getOwnPropertyDescriptor(root, key);
+            if (descriptor?.get?.__edgeMeshAccessor === true) delete root[key];
+        });
+
+        const nextKeys = new Set();
+        this._getMeshEntries(target).forEach((entry) => {
+            const reference = String(entry.node.uuid || this._getMeshEntryName(entry));
+            const candidates = new Set([
+                String(entry.index),
+                this._getMeshEntryName(entry),
+                String(entry.node.name || ''),
+                String(entry.node.uuid || '')
+            ]);
+            candidates.forEach((candidate) => {
+                const key = String(candidate || '').trim();
+                if (!key || key in root) return;
+                const getter = () => this.getMeshView(target, reference);
+                getter.__edgeMeshAccessor = true;
+                Object.defineProperty(root, key, {
+                    configurable: true,
+                    enumerable: false,
+                    get: getter
+                });
+                nextKeys.add(key);
+            });
+        });
+        this._meshAccessorKeys.set(root, nextKeys);
+        return true;
+    }
+
+    _prepareGameObject(target) {
+        if (target) this.refreshMeshAccessors(target);
+        return target || null;
+    }
+
     getMeshVertices(targetReference, meshReference = 0, options = {}) {
         const entry = this._resolveMeshEntry(targetReference, meshReference);
         const position = this._getMeshPositionAttribute(entry);
@@ -215,11 +566,96 @@ export class ObjectAPI {
         return vertices;
     }
 
+    getMeshVertex(targetReference, meshReference = 0, vertexIndex = 0, options = {}) {
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        const positionAttribute = this._getMeshPositionAttribute(entry);
+        const index = Math.floor(Number(vertexIndex));
+        if (!entry?.node || !positionAttribute || !Number.isInteger(index) || index < 0 || index >= positionAttribute.count) {
+            return null;
+        }
+
+        const opts = options && typeof options === 'object' ? options : {};
+        const worldSpace = String(opts.space || 'local').toLowerCase() === 'world';
+        const positionValues = this._readMeshAttribute(positionAttribute, index, 3);
+        const position = new THREE.Vector3(...positionValues);
+        const normalValues = this._readMeshAttribute(this._getMeshAttribute(entry, 'normal'), index, 3);
+        const tangentValues = this._readMeshAttribute(this._getMeshAttribute(entry, 'tangent'), index, 4);
+        let normal = normalValues ? new THREE.Vector3(...normalValues) : null;
+        let tangent = tangentValues ? new THREE.Vector3(...tangentValues.slice(0, 3)) : null;
+
+        if (worldSpace) {
+            entry.node.updateWorldMatrix(true, false);
+            position.applyMatrix4(entry.node.matrixWorld);
+            if (normal || tangent) {
+                const normalMatrix = new THREE.Matrix3().getNormalMatrix(entry.node.matrixWorld);
+                if (normal) normal.applyMatrix3(normalMatrix).normalize();
+                if (tangent) tangent.applyMatrix3(normalMatrix).normalize();
+            }
+        }
+
+        const uvValues = this._readMeshAttribute(this._getMeshAttribute(entry, 'uv'), index, 2);
+        const uv2Attribute = this._getMeshAttribute(entry, 'uv1') || this._getMeshAttribute(entry, 'uv2');
+        const uv2Values = this._readMeshAttribute(uv2Attribute, index, 2);
+        const colorAttribute = this._getMeshAttribute(entry, 'color');
+        const colorValues = this._readMeshAttribute(colorAttribute, index, colorAttribute?.itemSize || 0);
+        const skinIndexValues = this._readMeshAttribute(this._getMeshAttribute(entry, 'skinIndex'), index, 4);
+        const skinWeightValues = this._readMeshAttribute(this._getMeshAttribute(entry, 'skinWeight'), index, 4);
+
+        return {
+            index,
+            position: { x: position.x, y: position.y, z: position.z },
+            normal: normal ? { x: normal.x, y: normal.y, z: normal.z } : null,
+            tangent: tangent ? {
+                x: tangent.x,
+                y: tangent.y,
+                z: tangent.z,
+                w: tangentValues?.[3] ?? 1
+            } : null,
+            uv: uvValues ? { x: uvValues[0], y: uvValues[1] } : null,
+            uv2: uv2Values ? { x: uv2Values[0], y: uv2Values[1] } : null,
+            color: colorValues ? {
+                r: colorValues[0] ?? 0,
+                g: colorValues[1] ?? 0,
+                b: colorValues[2] ?? 0,
+                a: colorValues[3] ?? 1
+            } : null,
+            skinIndex: skinIndexValues,
+            skinWeight: skinWeightValues
+        };
+    }
+
     getMeshIndices(targetReference, meshReference = 0) {
         const entry = this._resolveMeshEntry(targetReference, meshReference);
         const indexAttribute = entry?.node?.geometry?.index || null;
         if (!indexAttribute) return [];
         return Array.from(indexAttribute.array || []);
+    }
+
+    getMeshPolygon(targetReference, meshReference = 0, polygonIndex = 0) {
+        const entry = this._resolveMeshEntry(targetReference, meshReference);
+        const geometry = entry?.node?.geometry;
+        const index = Math.floor(Number(polygonIndex));
+        if (!geometry || !Number.isInteger(index) || index < 0) return null;
+        const position = this._getMeshPositionAttribute(entry);
+        const indexAttribute = geometry.index || null;
+        const triangleCount = Math.floor((indexAttribute ? indexAttribute.count : position?.count || 0) / 3);
+        if (index >= triangleCount) return null;
+        const first = index * 3;
+        const vertexIndices = indexAttribute
+            ? [indexAttribute.getX(first), indexAttribute.getX(first + 1), indexAttribute.getX(first + 2)]
+            : [first, first + 1, first + 2];
+        const group = Array.isArray(geometry.groups)
+            ? geometry.groups.find((candidate) => first >= candidate.start && first < candidate.start + candidate.count)
+            : null;
+        const materialIndex = Number(group?.materialIndex) || 0;
+        const meshInfo = this._describeMesh(entry);
+        return {
+            index,
+            vertexIndices,
+            materialIndex,
+            materialName: meshInfo?.materials?.[materialIndex]?.name || '',
+            visible: meshInfo?.visible ?? false
+        };
     }
 
     setMeshVisible(targetReference, meshReference = 0, visible = true) {
@@ -515,19 +951,19 @@ export class ObjectAPI {
     }
 
     getObject(reference) {
-        return this.sceneQuery.getObject(reference);
+        return this._prepareGameObject(this.sceneQuery.getObject(reference));
     }
 
     getObjects() {
-        return this.sceneQuery.getObjects();
+        return this.sceneQuery.getObjects().map((target) => this._prepareGameObject(target));
     }
 
     getObjectByTag(tag) {
-        return this.sceneQuery.getObjectByTag(tag);
+        return this._prepareGameObject(this.sceneQuery.getObjectByTag(tag));
     }
 
     getObjectsByTag(tag) {
-        return this.sceneQuery.getObjectsByTag(tag);
+        return this.sceneQuery.getObjectsByTag(tag).map((target) => this._prepareGameObject(target));
     }
 
     _findVariable(targetReference, variableName) {

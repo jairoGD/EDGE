@@ -347,6 +347,47 @@ const firstTenWorldVertices = hero.getMeshVertices('Body', {
 const indices = hero.getMeshIndices('Body');
 ```
 
+For live, read-only state, use the mesh collection. It can be addressed by exact
+mesh name or zero-based index and updates immediately when visibility changes:
+
+```js
+const skirt = hero.meshes['skirt'];
+if (skirt && skirt.visible) {
+  console.log(skirt.vertexCount, skirt.materialNames);
+}
+
+// The internal Three.js root also receives convenient mesh-name shortcuts.
+if (hero.mesh['skirt']?.visible === true) {
+  console.log('skirt is locally visible');
+}
+```
+
+```python
+skirt = hero.meshes["skirt"]
+if skirt and skirt.visible:
+    print(skirt.vertexCount, skirt.materialNames)
+
+# This shorthand is also supported for model mesh names.
+if hero.mesh["skirt"].visible == True:
+    print("skirt is visible")
+```
+
+Prefer `object.meshes[name]` in reusable scripts. `object.mesh[name]` is a shorthand
+on the internal Three.js root and cannot replace native root property names such as
+`position`, `children`, or `visible`.
+
+`visible` is the mesh's own flag. `visibleInHierarchy` also checks hidden parents.
+Other read-only fields include material details, attribute availability, shadow flags,
+morph-target count, bounds, vertex/triangle counts, and whether the mesh is skinned.
+
+Use `mesh.getVertex(index)` to inspect position, normal, tangent, UV sets, vertex color,
+and skin data. `mesh.getPolygon(index)` returns the triangle's vertex and material indices.
+The equivalent direct methods are `object.getMeshVertex(...)` and
+`object.getMeshPolygon(...)`.
+
+Game objects also expose `meshCount`, `meshNames`, effective `visible`, `invalid`, and
+the flattened read-only `childrenRecursive` hierarchy.
+
 `getMeshes()` returns safe metadata: `index`, `name`, `uuid`, `type`, visibility,
 vertex/triangle counts, index usage, attributes, and material names. The same read
 functions are available through `logic`, for example `logic.getMeshes(hero)`.
