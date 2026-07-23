@@ -314,6 +314,21 @@ declare global {
     handler: (content: any, message: EdgeLogicMessage) => void
   ): boolean;
 
+  /** Linearly interpolates numbers. Values outside the 0-1 amount range extrapolate. */
+  function lerp(start: number, end: number, amount: number): number;
+
+  /** Linearly interpolates two Vector2 values and returns a new vector. */
+  function lerp(start: EdgeVector2, end: EdgeVector2, amount: number): EdgeVector2;
+
+  /**
+   * Linearly interpolates two Vector3 values and returns a new vector without changing either input.
+   *
+   * @example
+   * const target = player.getBone("head").getWorldPosition();
+   * cameraRoot.setPosition(lerp(cameraRoot.position, target, 0.1));
+   */
+  function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
+
   /**
    * Returns true only once for a key until resetDoOnce() is called.
    * Useful inside update() for one-shot code.

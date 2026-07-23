@@ -20,7 +20,7 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=46';
+} from '../../shared/MaterialShaderGraph.js?v=47';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
@@ -35,6 +35,7 @@ import {
     getMaterialShaderColorRampStopSocket,
     isMaterialShaderColorRampStopSocket
 } from '../../shared/MaterialShaderColorRamp.js?v=1';
+import { installScriptEditorAutocomplete } from '../script/ScriptEditorAutocomplete.js?v=2';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -3663,10 +3664,10 @@ function createShaderEditorPanelContent(container, panel) {
                 return texture;
             }
         };
-        const canPatchIncrementally = !fullGraph && Array.isArray(patches) && patches.length > 0;
-        if (canPatchIncrementally) {
+        const canApplyIncrementally = !fullGraph && Array.isArray(patches) && patches.length > 0;
+        if (canApplyIncrementally) {
             const runtime = getMaterialGraphRuntime(currentMaterial, applyOptions);
-            patches.forEach((entry) => runtime.patchNodeValue(entry.nodeId, entry.key, entry.value));
+            runtime.setGraph(graph);
             runtime.apply(applyOptions);
             currentMaterial.userData = currentMaterial.userData || {};
             currentMaterial.userData.shaderGraph = cloneGraph(graph);
@@ -3687,7 +3688,7 @@ function createShaderEditorPanelContent(container, panel) {
         if (autoSave) scheduleShaderGraphAutoSave();
         if (timingEnabled) {
             recordShaderGraphApplyTiming(fromPreviewQueue ? 'preview-frame' : 'immediate', applyStartTime, {
-                mode: canPatchIncrementally ? 'patch' : 'full',
+                mode: canApplyIncrementally ? 'sync' : 'full',
                 patchCount: Array.isArray(patches) ? patches.length : 0
             });
         }
@@ -5814,6 +5815,7 @@ export function createPanelContent(type, panel) {
                 const editor = ace.edit(editorDiv);
                 editor.setTheme("ace/theme/monokai");
                 editor.session.setMode(isPython ? "ace/mode/text" : "ace/mode/javascript");
+                installScriptEditorAutocomplete(editor, isPython);
                 editor.setValue(content, -1);
                 editor.on('change', () => {
                     if (panel && panel.state) panel.state.unsavedContent = editor.getValue();

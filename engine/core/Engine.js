@@ -65,7 +65,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=46';
+} from '../shared/MaterialShaderGraph.js?v=47';
 
 const GIZMO_LAYER = 1;
 
@@ -18086,12 +18086,68 @@ export class Engine {
         return true;
     }
 
+    _scriptLerp(start = 0, end = 1, amount = 0) {
+        const amountValue = Number(amount);
+        if (!Number.isFinite(amountValue)) {
+            return 0;
+        }
+
+        const interpolateNumber = (startValue, endValue) => {
+            const safeStart = Number(startValue);
+            const safeEnd = Number(endValue);
+            if (!Number.isFinite(safeStart) || !Number.isFinite(safeEnd)) return null;
+            return safeStart + (safeEnd - safeStart) * amountValue;
+        };
+
+        if (typeof start === 'number' || typeof end === 'number') {
+            return interpolateNumber(start, end) ?? 0;
+        }
+
+        if (Array.isArray(start) && Array.isArray(end)) {
+            const length = Math.min(start.length, end.length);
+            return Array.from({ length }, (_, index) => interpolateNumber(start[index], end[index]) ?? 0);
+        }
+
+        if (!start || !end || typeof start !== 'object' || typeof end !== 'object') {
+            return 0;
+        }
+
+        const componentGroups = [
+            ['x', 'y', 'z', 'w'],
+            ['r', 'g', 'b', 'a']
+        ];
+        const componentKeys = componentGroups.find((keys) => (
+            keys.slice(0, 2).every((key) => Number.isFinite(Number(start[key])) && Number.isFinite(Number(end[key])))
+        ));
+        if (!componentKeys) return 0;
+
+        let result;
+        if (typeof start.clone === 'function') {
+            try {
+                result = start.clone();
+            } catch (_error) {
+                result = null;
+            }
+        }
+        if (!result || typeof result !== 'object') {
+            result = { ...start };
+        }
+
+        componentKeys.forEach((key) => {
+            if (!(key in start) || !(key in end)) return;
+            const value = interpolateNumber(start[key], end[key]);
+            if (value !== null) result[key] = value;
+        });
+        return result;
+    }
+
     _createScriptScopeHelpers(gameObject, script) {
         return {
             self: gameObject,
             owner: gameObject,
             getSelf: () => gameObject,
             getActiveCamera: () => this.logic.getActiveCamera(),
+            lerp: (start, end, amount) => this._scriptLerp(start, end, amount),
             sendMessage: (...args) => this.logic.System.sendMessage(...args),
             receiveMessage: (...args) => this.logic.System.receiveMessage(...args),
             DoOnce: (key, options = {}) => this._scriptDoOnce(script, key, options, new Error().stack),

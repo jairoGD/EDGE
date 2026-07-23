@@ -4959,16 +4959,20 @@ function createColorRampGpuValueCode(rampValue, factorCode, outputSocket = 'Colo
 
 function createColorRampGpuStopColorExpressions(context, node) {
     const { stops, activeStopCount } = getGpuColorRampStops(node && node.colorRamp);
-    return stops.map((stop, index) => {
-        if (index < activeStopCount) {
-            const link = getShaderGraphInputLink(context, node, getMaterialShaderColorRampStopSocket(stop));
-            if (link) {
-                const linkedExpression = createShaderGraphGpuLinkedExpression(context, link, 'vec3');
-                if (linkedExpression) return linkedExpression;
-            }
+    const activeExpressions = stops.slice(0, activeStopCount).map((stop, index) => {
+        const link = getShaderGraphInputLink(context, node, getMaterialShaderColorRampStopSocket(stop));
+        if (link) {
+            const linkedExpression = createShaderGraphGpuLinkedExpression(context, link, 'vec3');
+            if (linkedExpression) return linkedExpression;
         }
         return createShaderGraphUniformExpression(context, node, `stop${index}Color`, 'vec3');
     });
+    const lastActiveExpression = activeExpressions[activeExpressions.length - 1] || null;
+    return stops.map((_stop, index) => (
+        index < activeStopCount
+            ? activeExpressions[index]
+            : lastActiveExpression
+    ));
 }
 
 function createColorRampGpuUniformValueCode(context, node, factorCode, outputSocket = 'Color', stopColorExpressions = []) {

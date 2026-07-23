@@ -1282,6 +1282,24 @@ def receiveMessage(
 def receiveMessage(message: EdgeLogicMessage, handler: MessageHandler) -> bool: ...
 
 
+@overload
+def lerp(start: float, end: float, amount: float) -> float:
+    """Linearly interpolate numbers. Values outside the 0-1 amount range extrapolate."""
+    ...
+
+
+@overload
+def lerp(start: EdgeVector2, end: EdgeVector2, amount: float) -> EdgeVector2:
+    """Linearly interpolate Vector2 values and return a new vector."""
+    ...
+
+
+@overload
+def lerp(start: EdgeVector3, end: EdgeVector3, amount: float) -> EdgeVector3:
+    """Linearly interpolate Vector3 values and return a new vector without changing either input."""
+    ...
+
+
 def DoOnce(key: Optional[Union[str, float]] = ..., options: Optional[EdgeDoOnceOptions] = ...) -> bool: ...
 def doOnce(key: Optional[Union[str, float]] = ..., options: Optional[EdgeDoOnceOptions] = ...) -> bool: ...
 def resetDoOnce(key: Optional[Union[str, float]] = ...) -> bool: ...

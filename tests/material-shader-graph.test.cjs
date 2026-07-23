@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
@@ -1694,6 +1695,91 @@ test('MaterialGraphRuntime updates GPU uniforms without changing shader program 
     assert.equal(Math.round(shader.uniforms.u_tint_color.value.r * 255), 0);
     assert.equal(Math.round(shader.uniforms.u_tint_color.value.g * 255), 255);
     assert.equal(Math.round(shader.uniforms.u_tint_color.value.b * 255), 0);
+});
+
+test('Shader editor synchronizes the complete live graph before an incremental preview apply', () => {
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'engine/editor/ui/Panels.js'), 'utf8');
+    const incrementalBranch = source.match(
+        /if \(canApplyIncrementally\) \{([\s\S]*?)\n        \} else \{/
+    );
+
+    assert.ok(incrementalBranch, 'expected the incremental shader preview branch');
+    assert.match(incrementalBranch[1], /runtime\.setGraph\(graph\);\s*runtime\.apply\(applyOptions\);/);
+    assert.doesNotMatch(incrementalBranch[1], /patches\.forEach/);
+});
+
+test('MaterialGraphRuntime synchronizes Mix Color and ColorRamp uniforms from one graph snapshot', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'noise', type: 'noiseTexture', scale: 5, detail: 4, roughness: 0.5, distortion: 0, outputs: ['Factor', 'Color'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0.5,
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#000000', alpha: 1 },
+                        { position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            },
+            { id: 'mix', type: 'mixColor', mode: 'Mix', factor: 0.5, colorA: '#ff0000', colorB: '#0000ff', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'noise', fromSocket: 'Factor', to: 'ramp', toSocket: 'Factor' },
+            { from: 'noise', fromSocket: 'Factor', to: 'mix', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: 'mix', toSocket: 'Color B' },
+            { from: 'mix', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Base Color' }
+        ]
+    };
+    const material = {
+        uuid: 'mat-mix-ramp-graph-sync',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false,
+        needsUpdate: false,
+        uniformsNeedUpdate: false
+    };
+    const runtime = new mod.MaterialGraphRuntime(material);
+
+    runtime.apply();
+    const shader = {
+        uniforms: {},
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\nvec3 totalEmissiveRadiance = emissive;\n#include <alphamap_fragment>\n}'
+    };
+    material.onBeforeCompile(shader, {});
+    const previousKey = material.customProgramCacheKey();
+    const nextGraph = JSON.parse(JSON.stringify(graph));
+    nextGraph.nodes.find((node) => node.id === 'mix').colorA = '#00ff00';
+    nextGraph.nodes.find((node) => node.id === 'ramp').colorRamp.stops[1] = {
+        position: 0.75,
+        color: '#ff00ff',
+        alpha: 1
+    };
+
+    runtime.setGraph(nextGraph);
+    runtime.apply();
+
+    assert.equal(material.customProgramCacheKey(), previousKey);
+    assert.equal(Math.round(shader.uniforms.u_mix_color_a.value.r * 255), 0);
+    assert.equal(Math.round(shader.uniforms.u_mix_color_a.value.g * 255), 255);
+    assert.equal(Math.round(shader.uniforms.u_ramp_stop1_color.value.r * 255), 255);
+    assert.equal(Math.round(shader.uniforms.u_ramp_stop1_color.value.g * 255), 0);
+    assert.equal(Math.round(shader.uniforms.u_ramp_stop1_color.value.b * 255), 255);
+    assert.equal(shader.uniforms.u_ramp_stop1_position.value, 0.75);
 });
 
 test('MaterialShaderGraph keeps CPU-evaluable Mix Color node native', async () => {
@@ -7638,6 +7724,57 @@ test('MaterialShaderGraph Get Var Value preserves global Color values on color i
     assert.ok(Math.abs(colorValue.r - 1) < 0.000001);
     assert.ok(Math.abs(colorValue.g - (128 / 255)) < 0.000001);
     assert.ok(Math.abs(colorValue.b - (64 / 255)) < 0.000001);
+});
+
+test('MaterialShaderGraph keeps a linked third Color Ramp pin above its stop position', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const rampSockets = await loadEsmModuleFromRepo('engine/shared/MaterialShaderColorRamp.js');
+    const firstSocket = rampSockets.getMaterialShaderColorRampStopSocket('first');
+    const secondSocket = rampSockets.getMaterialShaderColorRampStopSocket('second');
+    const thirdSocket = rampSockets.getMaterialShaderColorRampStopSocket('third');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'skin-color', type: 'getVar', scope: 'Global', varName: 'skinColor', defaultValue: 0, defaultColor: '#ffffff', defaultVector: [0, 0, 0], defaultAlpha: 1, outputs: ['Value', 'Color', 'Vector', 'Alpha'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 1,
+                inputs: ['Factor', firstSocket, secondSocket, thirdSocket],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { id: 'first', position: 0, color: '#000000', alpha: 1 },
+                        { id: 'second', position: 0.35, color: '#ffffff', alpha: 1 },
+                        { id: 'third', position: 0.7, color: '#ff00ff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'skin-color', fromSocket: 'Value', to: 'ramp', toSocket: thirdSocket },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const logicVarUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    const expressionCode = program.expressions.baseColor.code;
+    const linkedColorOccurrences = expressionCode.split(logicVarUniform.name).length - 1;
+
+    assert.equal(program.supported, true);
+    assert.equal(logicVarUniform.type, 'color3');
+    assert.ok(linkedColorOccurrences > 1);
+    assert.doesNotMatch(
+        expressionCode.slice(expressionCode.lastIndexOf(',') + 1),
+        /u_ramp_stop[3-7]Color/
+    );
 });
 
 test('MaterialShaderGraph Get Var keeps GPU runtime updates through scalar node chains', async () => {

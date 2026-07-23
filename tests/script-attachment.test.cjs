@@ -133,6 +133,32 @@ test('selected functions receive a stable current owner through script helpers',
     assert.equal(helpers.owner, gameObject);
     assert.equal(helpers.getSelf(), gameObject);
     assert.equal(helpers.getActiveCamera(), activeCamera);
+    assert.equal(helpers.lerp(10, 20, 0.25), 12.5);
+    assert.equal(helpers.lerp(10, 20, 1.5), 25);
+
+    const startPosition = { x: 0, y: 10, z: -2 };
+    const endPosition = { x: 10, y: 20, z: 2 };
+    assert.deepEqual(helpers.lerp(startPosition, endPosition, 0.25), {
+        x: 2.5,
+        y: 12.5,
+        z: -1
+    });
+    assert.deepEqual(startPosition, { x: 0, y: 10, z: -2 });
+
+    class Vector3Like {
+        constructor(x, y, z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        clone() {
+            return new Vector3Like(this.x, this.y, this.z);
+        }
+    }
+    const vectorResult = helpers.lerp(new Vector3Like(0, 0, 0), new Vector3Like(8, 4, -4), 0.5);
+    assert.ok(vectorResult instanceof Vector3Like);
+    assert.deepEqual({ x: vectorResult.x, y: vectorResult.y, z: vectorResult.z }, { x: 4, y: 2, z: -2 });
 
     let ownerDuringCall = null;
     const script = {
@@ -148,6 +174,71 @@ test('selected functions receive a stable current owner through script helpers',
     engine.executeScript(gameObject, script, 'update');
     assert.equal(ownerDuringCall, gameObject);
     assert.equal(engine.logic._activeScriptOwner, previousOwner);
+});
+
+test('JavaScript and compiled Python scripts receive global lerp', async () => {
+    const { Engine } = await loadEngineForScriptAttachmentTest();
+    const engine = Object.create(Engine.prototype);
+    const owner = { name: 'Player' };
+    engine.logic = {
+        gui: {},
+        getActiveCamera: () => null,
+        System: {
+            sendMessage: () => ({}),
+            receiveMessage: () => false
+        },
+        setLogicState: () => true,
+        getLogicState: () => '',
+        setGlobalLogicState: () => true,
+        getGlobalLogicState: () => ''
+    };
+    engine.input = {};
+    engine.time = { deltaTime: 1 / 60 };
+    engine.transformBGESource = (source) => source;
+    engine._getRuntimeGlobalScope = () => ({});
+
+    const javascriptScript = { path: 'scripts/player.js', state: {} };
+    engine.runScriptSource(owner, javascriptScript, '');
+    assert.equal(javascriptScript._scope.lerp(4, 8, 0.5), 6);
+
+    const pythonScript = { path: 'scripts/player.py', state: {} };
+    const pythonModule = engine.runCompiledPythonSource(
+        owner,
+        pythonScript,
+        'return { value: lerp(4, 8, 0.5) };'
+    );
+    assert.equal(pythonModule.value, 6);
+});
+
+test('script editor autocomplete reads global functions from both API stubs', async () => {
+    const {
+        parseJavaScriptApiCompletions,
+        parsePythonScriptApiCompletions
+    } = await loadEsmModuleFromRepo('engine/editor/script/ScriptEditorAutocomplete.js');
+
+    const javascript = parseJavaScriptApiCompletions(`
+declare global {
+  function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
+}
+`);
+    const python = parsePythonScriptApiCompletions(`
+def lerp(start: EdgeVector3, end: EdgeVector3, amount: float) -> EdgeVector3:
+    ...
+`);
+
+    assert.equal(javascript[0].value, 'lerp');
+    assert.match(javascript[0].caption, /EdgeVector3/);
+    assert.equal(python[0].value, 'lerp');
+    assert.equal(python[0].meta, 'EdgeVector3');
+});
+
+test('Python global builtins declare lerp without requiring an import', async () => {
+    const builtinsStub = await fs.readFile(
+        path.join(REPO_ROOT, 'Documentation/types/edge_builtins.pyi'),
+        'utf8'
+    );
+
+    assert.match(builtinsStub, /def lerp\(start: _EdgeLerpT, end: _EdgeLerpT, amount: float\) -> _EdgeLerpT:/);
 });
 
 test('Engine keeps widget function metadata in runtime descriptors', async () => {
