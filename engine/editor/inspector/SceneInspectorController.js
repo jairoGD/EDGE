@@ -717,9 +717,10 @@ export function createSceneInspectorController(options = {}) {
             return 0;
         };
 
-        const resolveMaterialNameFromHit = (hit) => {
+        const resolveMaterialSelectorFromHit = (hit) => {
             const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
             if (!meshNode || !meshNode.material) return '';
+            let material = null;
             if (Array.isArray(meshNode.material)) {
                 const materials = meshNode.material;
                 if (!materials.length) return '';
@@ -727,11 +728,15 @@ export function createSceneInspectorController(options = {}) {
                     Math.max(resolveMaterialIndexFromHit(hit, meshNode), 0),
                     Math.max(0, materials.length - 1)
                 );
-                const mat = materials[matIndex];
-                const name = String(mat && mat.name ? mat.name : '').trim();
-                return name;
+                material = materials[matIndex] || null;
+            } else {
+                material = meshNode.material;
             }
-            return String(meshNode.material && meshNode.material.name ? meshNode.material.name : '').trim();
+            if (!material) return '';
+            const name = String(material.name || 'Material').trim() || 'Material';
+            const assetUUID = String(material.userData && material.userData.assetUUID ? material.userData.assetUUID : '').trim();
+            const stableUUID = assetUUID || String(material.uuid || '').trim();
+            return stableUUID ? `${name} [uuid:${stableUUID}]` : name;
         };
 
         const pickMaterialNameFromViewport = (onPicked) => {
@@ -784,10 +789,10 @@ export function createSceneInspectorController(options = {}) {
                     const meshNode = hit && hit.object && hit.object.isMesh ? hit.object : null;
                     if (!meshNode || !meshNode.material) continue;
                     if (meshNode.userData && meshNode.userData.isHelper) continue;
-                    const materialName = resolveMaterialNameFromHit(hit);
-                    if (!materialName) continue;
+                    const materialSelector = resolveMaterialSelectorFromHit(hit);
+                    if (!materialSelector) continue;
                     cleanup();
-                    onPicked(materialName);
+                    onPicked(materialSelector);
                     return;
                 }
             };
@@ -803,7 +808,7 @@ export function createSceneInspectorController(options = {}) {
                 const field = String(button.dataset.ppField || '');
                 if (Number.isNaN(index) || !field) return;
 
-                pickMaterialNameFromViewport((materialName) => {
+                pickMaterialNameFromViewport((materialSelector) => {
                     const stack = getScenePostProcessStack();
                     if (index < 0 || index >= stack.length) return;
                     const entry = { ...stack[index] };
@@ -811,8 +816,8 @@ export function createSceneInspectorController(options = {}) {
                     const names = raw
                         ? raw.split(/[\n,;]+/).map((name) => name.trim()).filter(Boolean)
                         : [];
-                    if (!names.some((name) => String(name).toLowerCase() === materialName.toLowerCase())) {
-                        names.push(materialName);
+                    if (!names.some((name) => String(name).toLowerCase() === materialSelector.toLowerCase())) {
+                        names.push(materialSelector);
                     }
                     entry[field] = names.join(', ');
                     stack[index] = entry;

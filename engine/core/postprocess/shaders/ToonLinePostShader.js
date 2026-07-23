@@ -16,6 +16,7 @@ export const TOON_LINE_POST_SHADER = {
         depthSensitivity: { value: 1.5 },
         sampleQuality: { value: 2.0 },
         mixAmount: { value: 1.0 },
+        suppressFilteredBoundaries: { value: 1.0 },
         respectOcclusion: { value: 1.0 },
         occlusionBias: { value: 0.01 }
     },
@@ -35,19 +36,33 @@ export const TOON_LINE_POST_SHADER = {
         uniform float depthSensitivity;
         uniform float sampleQuality;
         uniform float mixAmount;
+        uniform float suppressFilteredBoundaries;
         uniform float respectOcclusion;
         uniform float occlusionBias;
 
         varying vec2 vUv;
 
-        float readSelectedDepthLinear(vec2 uv) {
-            float z = texture2D(tDepth, uv).x;
-            float ndc = z * 2.0 - 1.0;
-            return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - ndc * (farPlane - nearPlane));
+        float readSelectedDepthRaw(vec2 uv) {
+            return texture2D(tDepth, uv).x;
+        }
+
+        float readSceneDepthRaw(vec2 uv) {
+            return texture2D(tSceneDepth, uv).x;
+        }
+
+        float hasDepthSurface(float rawDepth) {
+            return 1.0 - step(0.999999, rawDepth);
+        }
+
+        float selectedSurfaceIsVisible(float selectedDepthRaw, float sceneDepthRaw) {
+            float hasSelectedSurface = hasDepthSurface(selectedDepthRaw);
+            float depthDifference = abs(selectedDepthRaw - sceneDepthRaw);
+            float sameSurface = 1.0 - step(max(occlusionBias, 0.0000001), depthDifference);
+            return hasSelectedSurface * sameSurface;
         }
 
         float readSceneDepthLinear(vec2 uv) {
-            float z = texture2D(tSceneDepth, uv).x;
+            float z = readSceneDepthRaw(uv);
             float ndc = z * 2.0 - 1.0;
             return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - ndc * (farPlane - nearPlane));
         }
@@ -58,11 +73,12 @@ export const TOON_LINE_POST_SHADER = {
 
         vec4 sampleEdge(vec2 uv, vec2 texel) {
             vec3 n0 = readNormal(uv);
-            float d0 = readSelectedDepthLinear(uv);
+            float d0 = readSceneDepthLinear(uv);
 
             vec3 nAccum = vec3(0.0);
             float dAccum = 0.0;
             float taps = 0.0;
+            float selectedNeighborCoverage = 0.0;
 
             vec2 offsets[8];
             offsets[0] = vec2(texel.x, 0.0);
@@ -85,16 +101,29 @@ export const TOON_LINE_POST_SHADER = {
                 if (i >= tapCount) break;
                 vec2 suv = uv + offsets[i];
                 vec3 nn = readNormal(suv);
-                float dd = readSelectedDepthLinear(suv);
-                nAccum += nn;
-                dAccum += abs(d0 - dd);
+                float dd = readSceneDepthLinear(suv);
+                float neighborSceneDepthRaw = readSceneDepthRaw(suv);
+                float neighborSelectedDepthRaw = readSelectedDepthRaw(suv);
+                float neighborHasSceneSurface = hasDepthSurface(neighborSceneDepthRaw);
+                float neighborIsSelected = selectedSurfaceIsVisible(
+                    neighborSelectedDepthRaw,
+                    neighborSceneDepthRaw
+                );
+                float neighborIsBackground = 1.0 - neighborHasSceneSurface;
+                float filteredSampleAllowed = max(neighborIsBackground, neighborIsSelected);
+                float sampleAllowed = suppressFilteredBoundaries > 0.5
+                    ? filteredSampleAllowed
+                    : 1.0;
+                selectedNeighborCoverage = max(selectedNeighborCoverage, neighborIsSelected);
+                nAccum += mix(n0, nn, sampleAllowed);
+                dAccum += abs(d0 - dd) * sampleAllowed;
                 taps += 1.0;
             }
 
             vec3 nBlur = nAccum / max(taps, 1.0);
             float normalEdge = length(n0 - nBlur) * normalSensitivity;
             float depthEdge = (dAccum / max(taps, 1.0)) * depthSensitivity;
-            return vec4(normalEdge, depthEdge, d0, 0.0);
+            return vec4(normalEdge, depthEdge, d0, selectedNeighborCoverage);
         }
 
         void main() {
@@ -106,18 +135,24 @@ export const TOON_LINE_POST_SHADER = {
             float normalEdge = edgeData.x;
             float depthEdge = edgeData.y;
             float d0 = edgeData.z;
+            float selectedNeighborCoverage = edgeData.w;
 
             float edgeRaw = normalEdge + depthEdge;
             float edgeMask = smoothstep(0.20, 0.95, edgeRaw);
             edgeMask = clamp(edgeMask * lineStrength, 0.0, 1.0);
 
+            float selectedDepthRaw = readSelectedDepthRaw(vUv);
+            float selectedCenterCoverage = hasDepthSurface(selectedDepthRaw);
             if (respectOcclusion > 0.5) {
-                float selectedDepth = d0;
-                float sceneDepth = readSceneDepthLinear(vUv);
-                float hasSelectedSurface = 1.0 - step(farPlane * 0.999, selectedDepth);
-                float visibleSelectedSurface = step(selectedDepth - occlusionBias, sceneDepth);
-                edgeMask *= (hasSelectedSurface * visibleSelectedSurface);
+                float sceneDepthRaw = readSceneDepthRaw(vUv);
+                selectedCenterCoverage = selectedSurfaceIsVisible(selectedDepthRaw, sceneDepthRaw);
             }
+
+            float selectedCoverage = selectedCenterCoverage;
+            if (suppressFilteredBoundaries < 0.5) {
+                selectedCoverage = max(selectedCoverage, selectedNeighborCoverage);
+            }
+            edgeMask *= selectedCoverage;
 
             float lineFactor = 1.0 - edgeMask;
             vec3 multiplied = base.rgb * lineFactor;

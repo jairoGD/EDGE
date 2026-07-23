@@ -16,6 +16,7 @@ export const toonLinePostProcessEffect = {
         toonLineSampleQuality: 2.0,
         toonLineMixAmount: 1.0,
         toonLineInvert: false,
+        toonLineSuppressFilteredBoundaries: true,
         toonLineRespectOcclusion: true,
         toonLineMaterialNames: '',
         toonLineMaterialNameList: []
@@ -30,6 +31,7 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineSampleQuality', label: 'Samples', type: 'number', min: 1, max: 3, step: 1, decimals: 0 },
         { key: 'toonLineMixAmount', label: 'Multiply Mix', type: 'number', min: 0, max: 1, step: 0.01, decimals: 2 },
         { key: 'toonLineInvert', label: 'Invert Materials', type: 'checkbox' },
+        { key: 'toonLineSuppressFilteredBoundaries', label: 'Suppress Filter Borders', type: 'checkbox' },
         { key: 'toonLineRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
         { key: 'toonLineMaterialNames', label: 'Material Names', type: 'textarea', rows: 2, placeholder: 'BodyMat, WeaponMat', eyedrop: 'material' }
     ],
@@ -61,6 +63,9 @@ export const toonLinePostProcessEffect = {
             toonLineSampleQuality: clampNumber(source.toonLineSampleQuality, 2.0, 1, 3),
             toonLineMixAmount: clampNumber(source.toonLineMixAmount, 1.0, 0, 1),
             toonLineInvert: !!source.toonLineInvert,
+            toonLineSuppressFilteredBoundaries: source.toonLineSuppressFilteredBoundaries === undefined
+                ? true
+                : !!source.toonLineSuppressFilteredBoundaries,
             toonLineRespectOcclusion: source.toonLineRespectOcclusion === undefined ? true : !!source.toonLineRespectOcclusion,
             toonLineMaterialNameList: materialNames,
             toonLineMaterialNames: materialNames.join(', ')
@@ -105,13 +110,16 @@ export const toonLinePostProcessEffect = {
         if (pass.uniforms.depthSensitivity) pass.uniforms.depthSensitivity.value = clampNumber(config.toonLineDepthSensitivity, 1.5, 0, 8);
         if (pass.uniforms.sampleQuality) pass.uniforms.sampleQuality.value = clampNumber(config.toonLineSampleQuality, 2.0, 1, 3);
         if (pass.uniforms.mixAmount) pass.uniforms.mixAmount.value = clampNumber(config.toonLineMixAmount, 1.0, 0, 1);
+        if (pass.uniforms.suppressFilteredBoundaries) {
+            pass.uniforms.suppressFilteredBoundaries.value = config.toonLineSuppressFilteredBoundaries === false ? 0.0 : 1.0;
+        }
         if (pass.uniforms.respectOcclusion) pass.uniforms.respectOcclusion.value = config.toonLineRespectOcclusion === false ? 0.0 : 1.0;
-        if (pass.uniforms.occlusionBias) pass.uniforms.occlusionBias.value = 0.01;
+        if (pass.uniforms.occlusionBias) pass.uniforms.occlusionBias.value = 0.0000001;
 
         const materialNames = Array.isArray(config.toonLineMaterialNameList)
             ? config.toonLineMaterialNameList
             : [];
-        const captureOptions = {
+        const selectedCaptureOptions = {
             excludeHelpers: true,
             materialNames,
             invertMaterialFilter: config.toonLineInvert === true && materialNames.length > 0,
@@ -120,24 +128,27 @@ export const toonLinePostProcessEffect = {
             useTransparentAlphaMask: true,
             transparentAlphaThreshold: 0.5
         };
+        const sceneCaptureOptions = {
+            excludeHelpers: true,
+            onlyMeshes: true,
+            renderScale: bufferScale,
+            useTransparentAlphaMask: true,
+            transparentAlphaThreshold: 0.5
+        };
 
         if (typeof engine._renderPostProcessNormalTexture === 'function' && pass.uniforms.tNormals) {
-            pass.uniforms.tNormals.value = engine._renderPostProcessNormalTexture(captureOptions);
+            pass.uniforms.tNormals.value = engine._renderPostProcessNormalTexture(sceneCaptureOptions);
         }
         if (typeof engine._renderPostProcessAODepthTexture === 'function' && pass.uniforms.tDepth) {
             pass.uniforms.tDepth.value = engine._renderPostProcessAODepthTexture({
-                ...captureOptions,
+                ...selectedCaptureOptions,
                 depthSlot: 'toon-line-selected'
             });
         }
         if (pass.uniforms.tSceneDepth && typeof engine._renderPostProcessAODepthTexture === 'function') {
             pass.uniforms.tSceneDepth.value = engine._renderPostProcessAODepthTexture({
-                excludeHelpers: true,
-                onlyMeshes: true,
-                useTransparentAlphaMask: true,
-                transparentAlphaThreshold: 0.5,
+                ...sceneCaptureOptions,
                 depthSlot: 'toon-line-scene',
-                renderScale: bufferScale
             });
         }
     },

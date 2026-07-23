@@ -40,7 +40,7 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
-import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=2';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=7';
 import {
     createDefaultPostProcessConfig,
     getPostProcessEffectCatalog,
@@ -48,7 +48,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=2';
+} from './postprocess/PostProcessRegistry.js?v=6';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -5654,6 +5654,36 @@ export class Engine {
         return false;
     }
 
+    _postProcessMaterialIncludedByFilter(material, materialNameSet, invertMaterialFilter = false) {
+        if (!material) return false;
+        if (!materialNameSet || materialNameSet.size === 0) return true;
+        const materialName = String(material.name || '').trim().toLowerCase();
+        const materialAssetUUID = String(material.userData && material.userData.assetUUID ? material.userData.assetUUID : '')
+            .trim()
+            .toLowerCase();
+        const materialUUID = String(material.uuid || '').trim().toLowerCase();
+        const matchesMaterialFilter = Array.from(materialNameSet).some((selector) => {
+            const normalizedSelector = String(selector || '').trim().toLowerCase();
+            const uuidMatch = normalizedSelector.match(/(?:^uuid:|\[uuid:)([a-f0-9-]+)\]?\s*$/i);
+            if (uuidMatch) {
+                const selectedUUID = String(uuidMatch[1] || '').toLowerCase();
+                return selectedUUID === materialAssetUUID || selectedUUID === materialUUID;
+            }
+            return !!materialName && normalizedSelector === materialName;
+        });
+        return invertMaterialFilter ? !matchesMaterialFilter : matchesMaterialFilter;
+    }
+
+    _postProcessMeshHasIncludedMaterial(mesh, materialNameSet, invertMaterialFilter = false) {
+        if (!mesh || !mesh.isMesh) return false;
+        const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        return materialList.some((material) => this._postProcessMaterialIncludedByFilter(
+            material,
+            materialNameSet,
+            invertMaterialFilter
+        ));
+    }
+
     _postProcessMaterialNeedsAlphaCoverage(material) {
         return this._postProcessMaterialIsTranslucent(material)
             || this._postProcessMaterialUsesAlphaMask(material);
@@ -5713,11 +5743,7 @@ export class Engine {
                 return;
             }
             if (materialNameSet && node.isMesh) {
-                const matchesMaterialFilter = this._postProcessMeshMatchesMaterialFilter(node, materialNameSet);
-                const shouldHideForMaterialFilter = invertMaterialFilter
-                    ? matchesMaterialFilter
-                    : !matchesMaterialFilter;
-                if (shouldHideForMaterialFilter) {
+                if (!this._postProcessMeshHasIncludedMaterial(node, materialNameSet, invertMaterialFilter)) {
                     hiddenNodes.push(node);
                     node.visible = false;
                 }
@@ -5733,6 +5759,46 @@ export class Engine {
             if (!node) continue;
             node.visible = true;
         }
+    }
+
+    _preparePostProcessMaterialFilterOverrides(options = {}) {
+        const materialNameList = this._normalizePostProcessMaterialFilterNames(options.materialNames);
+        if (materialNameList.length === 0 || !this.scene || typeof this.scene.traverse !== 'function') return [];
+
+        const materialNameSet = new Set(materialNameList);
+        const invertMaterialFilter = options.invertMaterialFilter === true;
+        const records = [];
+        const visitedMaterials = new Set();
+
+        this.scene.traverse((node) => {
+            if (!node || node.visible !== true || !node.isMesh) return;
+            const materialList = Array.isArray(node.material) ? node.material : [node.material];
+            materialList.forEach((material) => {
+                if (!material || visitedMaterials.has(material)) return;
+                visitedMaterials.add(material);
+                if (
+                    material.visible === false
+                    || this._postProcessMaterialIncludedByFilter(material, materialNameSet, invertMaterialFilter)
+                ) {
+                    return;
+                }
+                records.push({
+                    material,
+                    visible: material.visible
+                });
+                material.visible = false;
+            });
+        });
+
+        return records;
+    }
+
+    _restorePostProcessMaterialFilterOverrides(records = []) {
+        records.forEach((record) => {
+            const material = record && record.material;
+            if (!material) return;
+            material.visible = record.visible;
+        });
     }
 
     _preparePostProcessTransparentDepthOverrides(options = {}) {
@@ -5945,6 +6011,7 @@ export class Engine {
         const previousShadowAutoUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.autoUpdate : null;
         const previousShadowNeedsUpdate = this.renderer && this.renderer.shadowMap ? this.renderer.shadowMap.needsUpdate : null;
         const hiddenNodes = this._collectPostProcessHiddenNodes(options);
+        const materialFilterOverrides = this._preparePostProcessMaterialFilterOverrides(options);
         const transparentDepthOverrides = this._preparePostProcessTransparentDepthOverrides(options);
 
         try {
@@ -5966,6 +6033,7 @@ export class Engine {
                 if (typeof previousShadowNeedsUpdate === 'boolean') this.renderer.shadowMap.needsUpdate = previousShadowNeedsUpdate;
             }
             this._restorePostProcessTransparentDepthOverrides(transparentDepthOverrides);
+            this._restorePostProcessMaterialFilterOverrides(materialFilterOverrides);
             this._restorePostProcessHiddenNodes(hiddenNodes);
         }
 

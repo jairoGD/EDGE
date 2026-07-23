@@ -334,8 +334,8 @@ test('Toon Line normal capture preserves shader graph alpha coverage', async () 
 test('Toon Line requests transparency-aware normal and depth captures', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/postprocess/effects/toonLineEffect.js'), 'utf8');
 
-    assert.match(source, /_renderPostProcessNormalTexture\(captureOptions\)/);
-    assert.match(source, /_renderPostProcessAODepthTexture\(\{\s*\.\.\.captureOptions,\s*depthSlot:\s*'toon-line-selected'/);
+    assert.match(source, /_renderPostProcessNormalTexture\(sceneCaptureOptions\)/);
+    assert.match(source, /_renderPostProcessAODepthTexture\(\{\s*\.\.\.selectedCaptureOptions,\s*depthSlot:\s*'toon-line-selected'/);
     assert.match(source, /useTransparentAlphaMask:\s*true/);
     assert.match(source, /transparentAlphaThreshold:\s*0\.5/);
     assert.match(source, /depthSlot:\s*'toon-line-scene'/);
