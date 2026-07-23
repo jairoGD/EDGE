@@ -29,7 +29,7 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineBufferScale', label: 'Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
         { key: 'toonLineSampleQuality', label: 'Samples', type: 'number', min: 1, max: 3, step: 1, decimals: 0 },
         { key: 'toonLineMixAmount', label: 'Multiply Mix', type: 'number', min: 0, max: 1, step: 0.01, decimals: 2 },
-        { key: 'toonLineInvert', label: 'Invert', type: 'checkbox' },
+        { key: 'toonLineInvert', label: 'Invert Materials', type: 'checkbox' },
         { key: 'toonLineRespectOcclusion', label: 'Respect Occlusion', type: 'checkbox' },
         { key: 'toonLineMaterialNames', label: 'Material Names', type: 'textarea', rows: 2, placeholder: 'BodyMat, WeaponMat', eyedrop: 'material' }
     ],
@@ -105,7 +105,6 @@ export const toonLinePostProcessEffect = {
         if (pass.uniforms.depthSensitivity) pass.uniforms.depthSensitivity.value = clampNumber(config.toonLineDepthSensitivity, 1.5, 0, 8);
         if (pass.uniforms.sampleQuality) pass.uniforms.sampleQuality.value = clampNumber(config.toonLineSampleQuality, 2.0, 1, 3);
         if (pass.uniforms.mixAmount) pass.uniforms.mixAmount.value = clampNumber(config.toonLineMixAmount, 1.0, 0, 1);
-        if (pass.uniforms.invert) pass.uniforms.invert.value = config.toonLineInvert ? 1.0 : 0.0;
         if (pass.uniforms.respectOcclusion) pass.uniforms.respectOcclusion.value = config.toonLineRespectOcclusion === false ? 0.0 : 1.0;
         if (pass.uniforms.occlusionBias) pass.uniforms.occlusionBias.value = 0.01;
 
@@ -115,6 +114,7 @@ export const toonLinePostProcessEffect = {
         const captureOptions = {
             excludeHelpers: true,
             materialNames,
+            invertMaterialFilter: config.toonLineInvert === true && materialNames.length > 0,
             onlyMeshes: true,
             renderScale: bufferScale,
             useTransparentAlphaMask: true,

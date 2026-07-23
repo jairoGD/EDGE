@@ -40,7 +40,7 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
-import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=2';
 import {
     createDefaultPostProcessConfig,
     getPostProcessEffectCatalog,
@@ -48,7 +48,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js';
+} from './postprocess/PostProcessRegistry.js?v=2';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -5681,6 +5681,7 @@ export class Engine {
         const onlyMeshes = options.onlyMeshes === true;
         const materialNameList = this._normalizePostProcessMaterialFilterNames(options.materialNames);
         const materialNameSet = materialNameList.length > 0 ? new Set(materialNameList) : null;
+        const invertMaterialFilter = options.invertMaterialFilter === true;
 
         if (!this.scene || typeof this.scene.traverse !== 'function') return hiddenNodes;
 
@@ -5712,7 +5713,11 @@ export class Engine {
                 return;
             }
             if (materialNameSet && node.isMesh) {
-                if (!this._postProcessMeshMatchesMaterialFilter(node, materialNameSet)) {
+                const matchesMaterialFilter = this._postProcessMeshMatchesMaterialFilter(node, materialNameSet);
+                const shouldHideForMaterialFilter = invertMaterialFilter
+                    ? matchesMaterialFilter
+                    : !matchesMaterialFilter;
+                if (shouldHideForMaterialFilter) {
                     hiddenNodes.push(node);
                     node.visible = false;
                 }

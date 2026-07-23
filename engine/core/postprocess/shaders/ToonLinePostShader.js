@@ -16,7 +16,6 @@ export const TOON_LINE_POST_SHADER = {
         depthSensitivity: { value: 1.5 },
         sampleQuality: { value: 2.0 },
         mixAmount: { value: 1.0 },
-        invert: { value: 0.0 },
         respectOcclusion: { value: 1.0 },
         occlusionBias: { value: 0.01 }
     },
@@ -36,7 +35,6 @@ export const TOON_LINE_POST_SHADER = {
         uniform float depthSensitivity;
         uniform float sampleQuality;
         uniform float mixAmount;
-        uniform float invert;
         uniform float respectOcclusion;
         uniform float occlusionBias;
 
@@ -122,10 +120,6 @@ export const TOON_LINE_POST_SHADER = {
             }
 
             float lineFactor = 1.0 - edgeMask;
-            if (invert > 0.5) {
-                lineFactor = edgeMask;
-            }
-
             vec3 multiplied = base.rgb * lineFactor;
             vec3 inked = mix(multiplied, lineColor, edgeMask);
             vec3 finalColor = mix(base.rgb, inked, clamp(mixAmount, 0.0, 1.0));
