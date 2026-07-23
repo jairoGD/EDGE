@@ -222,16 +222,16 @@ export function createTransformGizmoController(options = {}) {
         const engine = getEngine();
         if (!engine) return;
 
-        const singleUUID = getSingleSelectedUUID();
-        if (singleUUID) {
-            const go = engine.gameObjects.find((gameObject) => gameObject.uuid === singleUUID);
-            if (go) {
-                updateGizmoWithTarget(go.mesh);
-                refreshTransformToolbarButtons();
-                return;
-            }
-        } else if (Array.isArray(getSelectedUUIDs()) && getSelectedUUIDs().length > 1) {
-            updateGizmoForMultiSelection(getSelectedObjects());
+        const selectedObjects = getSelectedObjects();
+        const editableObjects = selectedObjects.filter((object) => !(object.isVirtual && object.type !== 'Bone'));
+        if (editableObjects.length === 1) {
+            const target = editableObjects[0];
+            updateGizmoWithTarget(target.mesh || target);
+            refreshTransformToolbarButtons();
+            return;
+        }
+        if (editableObjects.length > 1) {
+            updateGizmoForMultiSelection(editableObjects);
             refreshTransformToolbarButtons();
             return;
         }

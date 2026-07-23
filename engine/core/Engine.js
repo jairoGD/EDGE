@@ -13,7 +13,7 @@ import { OutlinePass } from './postprocess/passes/OutlinePass.js?v=3';
 import { Time } from './Time.js';
 import { Loop } from './Loop.js';
 import { InputSystem } from './InputSystem.js?v=106'; // Mapping Input System
-import { GameObject } from './GameObject.js?v=126';
+import { GameObject } from './GameObject.js?v=127';
 import { Camera } from './Camera.js?v=110';
 import { DirectionalLight } from './DirectionalLight.js?v=109';
 import { DirectionalShadowOptimizer } from './DirectionalShadowOptimizer.js?v=104';
@@ -1666,6 +1666,9 @@ export class Engine {
             if (!gameObject || visited.has(gameObject)) return;
             visited.add(gameObject);
             this._resetLogicHostRuntimeStateForPlay(gameObject);
+            if (typeof gameObject.resetBonePhysicsRuntime === 'function') {
+                gameObject.resetBonePhysicsRuntime(true);
+            }
         });
     }
 
@@ -3010,6 +3013,11 @@ export class Engine {
             const deltaTime = this.time.deltaTime;
             this._animationIntentFrame = (Number(this._animationIntentFrame) || 0) + 1;
             const animationIntentFrame = this._animationIntentFrame;
+            this.gameObjects.forEach((gameObject) => {
+                if (gameObject && typeof gameObject.prepareBonePhysicsFrame === 'function') {
+                    gameObject.prepareBonePhysicsFrame();
+                }
+            });
             if (this.globalLogicRuntime && this.globalLogicRuntime.enabled && this.globalLogicRuntime.instance && this.globalLogicRuntime._started) {
                 const globalStart = performance.now();
                 this.executeScript(this.globalLogicHost, this.globalLogicRuntime, 'update', {
@@ -3067,6 +3075,9 @@ export class Engine {
 
                 if (typeof go.finalizeActionPlaybackFrame === 'function') {
                     go.finalizeActionPlaybackFrame(animationIntentFrame);
+                }
+                if (typeof go.updateBonePhysics === 'function') {
+                    go.updateBonePhysics(deltaTime);
                 }
             });
 
@@ -15995,6 +16006,9 @@ export class Engine {
 
     replaceGameObjectMesh(gameObject, newMesh) {
         if (!gameObject || !newMesh) return;
+        if (typeof gameObject.resetBonePhysicsRuntime === 'function') {
+            gameObject.resetBonePhysicsRuntime(true);
+        }
 
         // 1. Remove old mesh from parent
         if (gameObject.mesh && gameObject.mesh.parent) {

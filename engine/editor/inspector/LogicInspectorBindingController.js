@@ -1,4 +1,8 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
+import {
+    createBonePhysicsPresetSettings,
+    upsertBonePhysicsSettings
+} from '../../core/BonePhysicsRuntime.js?v=1';
 
 export function createLogicInspectorBindingController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -36,6 +40,52 @@ export function createLogicInspectorBindingController(options = {}) {
         }
         if (typeof windowRef.refreshInspector === 'function') windowRef.refreshInspector();
     };
+
+    function bindBonePhysicsControls(obj) {
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        const panel = document.getElementById('bone-physics-panel');
+        if (!owner || !boneName || !panel) return;
+
+        const commit = (patch, refresh = false) => {
+            if (typeof owner.setBonePhysicsSettings === 'function') {
+                owner.setBonePhysicsSettings(boneName, patch);
+            } else {
+                upsertBonePhysicsSettings(owner, boneName, patch);
+                if (typeof owner.resetBonePhysicsRuntime === 'function') owner.resetBonePhysicsRuntime(true);
+            }
+            markSceneDirty();
+            if (refresh) refreshInspector();
+        };
+
+        const enabledInput = panel.querySelector('#bone-physics-enabled');
+        if (enabledInput) {
+            enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true));
+        }
+
+        const presetInput = panel.querySelector('#bone-physics-preset');
+        if (presetInput) {
+            presetInput.addEventListener('change', () => {
+                const currentEnabled = enabledInput ? enabledInput.checked : false;
+                const childDepthInput = panel.querySelector('.bone-physics-field[data-key="childDepth"]');
+                const childDepth = childDepthInput ? Number(childDepthInput.value) || 0 : 0;
+                const presetSettings = createBonePhysicsPresetSettings(presetInput.value, {
+                    boneName,
+                    enabled: currentEnabled,
+                    childDepth
+                });
+                commit(presetSettings, true);
+            });
+        }
+
+        panel.querySelectorAll('.bone-physics-field').forEach((input) => {
+            input.addEventListener('change', () => {
+                const key = String(input.dataset.key || '');
+                if (!key) return;
+                commit({ [key]: Number(input.value) });
+            });
+        });
+    }
 
     function ensureAssetPickerHelper() {
         if (windowRef.uiShowAssetPicker) return;
@@ -108,6 +158,10 @@ export function createLogicInspectorBindingController(options = {}) {
 
     function bindLogicInspectorControls(obj) {
         if (!obj) return;
+        if (obj.isVirtual === true && obj.type === 'Bone') {
+            bindBonePhysicsControls(obj);
+            return;
+        }
         ensureAssetPickerHelper();
         const ensureVectorValue = (variable, dims = 2) => {
             if (!variable || typeof variable !== 'object') return;
@@ -292,6 +346,7 @@ export function createLogicInspectorBindingController(options = {}) {
 
     const controller = {
         ensureAssetPickerHelper,
+        bindBonePhysicsControls,
         bindLogicInspectorControls,
         installGlobals() {
             windowRef.bindLogicInspectorControls = bindLogicInspectorControls;

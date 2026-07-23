@@ -4,6 +4,10 @@ import {
     normalizeScriptFunctionName,
     SCRIPT_EXECUTION_MODES
 } from '../../shared/ScriptAttachment.js?v=1';
+import {
+    createBonePhysicsPresetSettings,
+    findBonePhysicsSettings
+} from '../../core/BonePhysicsRuntime.js?v=1';
 
 export function createLogicInspectorController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -14,8 +18,65 @@ export function createLogicInspectorController(options = {}) {
     const getCreateInspectorSection = () => (typeof options.createInspectorSection === 'function' ? options.createInspectorSection : windowRef.createInspectorSection);
     const getEditorUI = () => (typeof options.getEditorUI === 'function' ? options.getEditorUI() : windowRef.editorUI);
 
+    function escapeHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function buildBonePhysicsInspectorContent(obj) {
+        const createInspectorSection = getCreateInspectorSection();
+        const owner = obj && obj.parent;
+        const boneName = String(obj && obj.name || '').trim();
+        if (!owner || !boneName || typeof createInspectorSection !== 'function') return '';
+
+        const saved = findBonePhysicsSettings(owner, boneName);
+        const settings = saved || createBonePhysicsPresetSettings('hair', { boneName });
+        const numberField = (label, key, value, min, max, step, title = '') => `
+            <label title="${escapeHtml(title)}" style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">${escapeHtml(label)}</span>
+                <input type="number" class="bone-physics-field ins-input" data-key="${key}" value="${value}" min="${min}" max="${max}" step="${step}" style="width:100%; min-width:0; box-sizing:border-box; text-align:right;">
+            </label>`;
+        const content = `
+            <div id="bone-physics-panel" data-bone-name="${escapeHtml(boneName)}" style="display:flex; flex-direction:column; gap:8px; min-width:0;">
+                <div style="font-size:9px; font-weight:700; color:var(--editor-accent); text-transform:uppercase; letter-spacing:.06em;">Setup</div>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Enable Simulation</span>
+                    <span style="display:flex; justify-content:flex-end; min-width:0;">
+                        <input type="checkbox" id="bone-physics-enabled" ${settings.enabled ? 'checked' : ''} style="cursor:pointer;">
+                    </span>
+                </label>
+                <label style="display:grid; grid-template-columns:minmax(110px, 42%) minmax(0, 1fr); align-items:center; gap:10px; min-width:0;">
+                    <span style="font-size:11px; color:var(--editor-text-soft); white-space:nowrap;">Effect</span>
+                    <select id="bone-physics-preset" class="ins-input" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <option value="hair" ${settings.preset === 'hair' ? 'selected' : ''}>Hair</option>
+                        <option value="cloth" ${settings.preset === 'cloth' ? 'selected' : ''}>Cloth</option>
+                        <option value="spring" ${settings.preset === 'spring' ? 'selected' : ''}>Spring</option>
+                    </select>
+                </label>
+                ${numberField('Child Levels', 'childDepth', settings.childDepth, 0, 32, 1, 'Number of child-bone levels that inherit this effect. 0 affects only the selected bone.')}
+                <div style="height:1px; background:var(--editor-border); margin:3px 0 1px;"></div>
+                <div style="font-size:9px; font-weight:700; color:var(--editor-accent); text-transform:uppercase; letter-spacing:.06em;">Motion</div>
+                ${numberField('Intensity', 'intensity', settings.intensity, 0, 1, 0.01, 'How strongly the simulated rotation affects the animated pose.')}
+                ${numberField('Stiffness', 'stiffness', settings.stiffness, 0, 1, 0.01, 'How quickly bones return to their animated pose.')}
+                ${numberField('Damping', 'damping', settings.damping, 0, 1, 0.01, 'How quickly oscillation loses energy.')}
+                ${numberField('Weight', 'weight', settings.weight, 0, 2, 0.01, 'Downward weight applied to the simulated bone tips.')}
+                ${numberField('Max Angle', 'maxAngle', settings.maxAngle, 0, 180, 1, 'Maximum angular deviation from the animated pose.')}
+                <div style="margin-top:3px; padding:7px 8px; border:1px solid var(--editor-border); border-radius:4px; background:var(--editor-surface-1); color:var(--editor-text-muted); font-size:9px; line-height:1.45;">
+                    The selected bone and its configured child levels receive secondary motion after animation is evaluated.
+                </div>
+            </div>`;
+        return createInspectorSection('Bone Physics', content, 'bonePhysics');
+    }
+
     function buildLogicInspectorContent(obj) {
         if (!obj) return '';
+        if (obj.isVirtual === true && obj.type === 'Bone') {
+            return buildBonePhysicsInspectorContent(obj);
+        }
 
         const createInspectorSection = getCreateInspectorSection();
         const editorUI = getEditorUI();
@@ -190,6 +251,7 @@ export function createLogicInspectorController(options = {}) {
 
     const controller = {
         buildLogicInspectorContent,
+        buildBonePhysicsInspectorContent,
         installGlobals() {
             windowRef.buildLogicInspectorContent = buildLogicInspectorContent;
             return controller;

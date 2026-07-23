@@ -25,7 +25,7 @@ import {
     getSingleSelectedObjectUUID
 } from '../state/SelectionStore.js?v=1';
 import { createProjectTitleController } from '../project/ProjectTitleController.js?v=1';
-import { createTransformGizmoController } from '../gizmos/TransformGizmoController.js?v=6';
+import { createTransformGizmoController } from '../gizmos/TransformGizmoController.js?v=7';
 
 export function getEditorCoreBootstrapDependencies() {
     return {

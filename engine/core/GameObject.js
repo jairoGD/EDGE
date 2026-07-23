@@ -1,6 +1,13 @@
 
 import * as THREE from 'three';
 import { SceneObject } from './SceneObject.js?v=6';
+import {
+    BonePhysicsRuntime,
+    findBonePhysicsSettings,
+    normalizeBonePhysicsSettingsList,
+    removeBonePhysicsSettings,
+    upsertBonePhysicsSettings
+} from './BonePhysicsRuntime.js?v=1';
 
 export class GameObject extends SceneObject {
     constructor(name = 'GameObject', uuid = null) {
@@ -20,6 +27,8 @@ export class GameObject extends SceneObject {
         this.materialSlotNames = []; // Array of material names from the source model (parallel to materialSlots)
         this.materialUUIDs = []; // Array of material UUIDs (parallel to materialSlots, for rescue)
         this.meshVisibilityOverrides = [];
+        this.bonePhysics = [];
+        this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
         this.activeMaterialSlotIndex = 0; // For UI selection
         this.parentBoneName = null; // Name of the bone this object is parented to (if any)
 
@@ -198,6 +207,35 @@ export class GameObject extends SceneObject {
 
     getAnimationActions() {
         return Object.keys(this.actions);
+    }
+
+    getBonePhysicsSettings(boneName) {
+        return findBonePhysicsSettings(this, boneName);
+    }
+
+    setBonePhysicsSettings(boneName, settings = {}) {
+        const result = upsertBonePhysicsSettings(this, boneName, settings);
+        this.resetBonePhysicsRuntime(true);
+        return result;
+    }
+
+    removeBonePhysicsSettings(boneName) {
+        const removed = removeBonePhysicsSettings(this, boneName);
+        if (removed) this.resetBonePhysicsRuntime(true);
+        return removed;
+    }
+
+    prepareBonePhysicsFrame() {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.prepare();
+    }
+
+    updateBonePhysics(deltaTime) {
+        if (!this._bonePhysicsRuntime) this._bonePhysicsRuntime = new BonePhysicsRuntime(THREE);
+        return this._bonePhysicsRuntime.update(this, deltaTime, this.bonePhysics);
+    }
+
+    resetBonePhysicsRuntime(restore = true) {
+        if (this._bonePhysicsRuntime) this._bonePhysicsRuntime.reset(restore);
     }
 
     _resolveAnimationFrameSerial() {
@@ -1266,6 +1304,7 @@ export class GameObject extends SceneObject {
             meshVisibilityOverrides: Array.isArray(this.meshVisibilityOverrides)
                 ? this.meshVisibilityOverrides.map((entry) => ({ ...entry }))
                 : [],
+            bonePhysics: normalizeBonePhysicsSettingsList(this.bonePhysics),
             activeMaterialSlotIndex: this.activeMaterialSlotIndex,
             parentBoneName: this.parentBoneName,
             transform: {
@@ -1370,6 +1409,8 @@ export class GameObject extends SceneObject {
                     visible: entry.visible !== false
                 }))
             : [];
+        this.bonePhysics = normalizeBonePhysicsSettingsList(data.bonePhysics);
+        this.resetBonePhysicsRuntime(false);
         this.activeMaterialSlotIndex = data.activeMaterialSlotIndex || 0;
         this.parentBoneName = data.parentBoneName || null;
 

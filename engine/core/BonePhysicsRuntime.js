@@ -1,0 +1,297 @@
+const MAX_CHILD_DEPTH = 32;
+
+const PRESETS = {
+    hair: {
+        intensity: 0.9,
+        stiffness: 0.28,
+        damping: 0.55,
+        weight: 0.35,
+        maxAngle: 45
+    },
+    cloth: {
+        intensity: 0.8,
+        stiffness: 0.18,
+        damping: 0.68,
+        weight: 0.7,
+        maxAngle: 60
+    },
+    spring: {
+        intensity: 1,
+        stiffness: 0.5,
+        damping: 0.35,
+        weight: 0,
+        maxAngle: 30
+    }
+};
+
+export const BONE_PHYSICS_PRESETS = Object.freeze(Object.fromEntries(
+    Object.entries(PRESETS).map(([key, value]) => [key, Object.freeze({ ...value })])
+));
+
+function clampNumber(value, fallback, min, max) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.min(max, Math.max(min, numeric));
+}
+
+function normalizePreset(value) {
+    const token = String(value || 'hair').trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PRESETS, token) ? token : 'hair';
+}
+
+export function createBonePhysicsPresetSettings(preset = 'hair', overrides = {}) {
+    const normalizedPreset = normalizePreset(preset);
+    return normalizeBonePhysicsSettings({
+        ...PRESETS[normalizedPreset],
+        ...overrides,
+        preset: normalizedPreset
+    }, overrides.boneName || '');
+}
+
+export function normalizeBonePhysicsSettings(value = {}, fallbackBoneName = '') {
+    const source = value && typeof value === 'object' ? value : {};
+    const preset = normalizePreset(source.preset);
+    const defaults = PRESETS[preset];
+    return {
+        boneName: String(source.boneName || fallbackBoneName || '').trim(),
+        enabled: source.enabled === true,
+        preset,
+        childDepth: Math.round(clampNumber(source.childDepth, 0, 0, MAX_CHILD_DEPTH)),
+        intensity: clampNumber(source.intensity, defaults.intensity, 0, 1),
+        stiffness: clampNumber(source.stiffness, defaults.stiffness, 0, 1),
+        damping: clampNumber(source.damping, defaults.damping, 0, 1),
+        weight: clampNumber(source.weight, defaults.weight, 0, 2),
+        maxAngle: clampNumber(source.maxAngle, defaults.maxAngle, 0, 180)
+    };
+}
+
+export function normalizeBonePhysicsSettingsList(value) {
+    if (!Array.isArray(value)) return [];
+    const byName = new Map();
+    value.forEach((entry) => {
+        const normalized = normalizeBonePhysicsSettings(entry);
+        if (normalized.boneName) byName.set(normalized.boneName, normalized);
+    });
+    return [...byName.values()];
+}
+
+export function findBonePhysicsSettings(owner, boneName) {
+    const name = String(boneName || '').trim();
+    if (!owner || !name) return null;
+    const settings = normalizeBonePhysicsSettingsList(owner.bonePhysics);
+    return settings.find((entry) => entry.boneName === name) || null;
+}
+
+export function upsertBonePhysicsSettings(owner, boneName, patch = {}) {
+    const name = String(boneName || '').trim();
+    if (!owner || !name) return null;
+    const settings = normalizeBonePhysicsSettingsList(owner.bonePhysics);
+    const index = settings.findIndex((entry) => entry.boneName === name);
+    const current = index >= 0 ? settings[index] : createBonePhysicsPresetSettings(patch.preset || 'hair', { boneName: name });
+    const next = normalizeBonePhysicsSettings({ ...current, ...patch, boneName: name }, name);
+    if (index >= 0) settings[index] = next;
+    else settings.push(next);
+    owner.bonePhysics = settings;
+    return next;
+}
+
+export function removeBonePhysicsSettings(owner, boneName) {
+    const name = String(boneName || '').trim();
+    if (!owner || !name) return false;
+    const settings = normalizeBonePhysicsSettingsList(owner.bonePhysics);
+    const filtered = settings.filter((entry) => entry.boneName !== name);
+    if (filtered.length === settings.length) return false;
+    owner.bonePhysics = filtered;
+    return true;
+}
+
+export function collectBonePhysicsBones(rootBone, childDepth = 0) {
+    if (!rootBone || rootBone.isBone !== true) return [];
+    const maxDepth = Math.round(clampNumber(childDepth, 0, 0, MAX_CHILD_DEPTH));
+    const result = [];
+    const queue = [{ bone: rootBone, depth: 0 }];
+    while (queue.length > 0) {
+        const current = queue.shift();
+        result.push(current.bone);
+        if (current.depth >= maxDepth) continue;
+        const children = Array.isArray(current.bone.children)
+            ? current.bone.children.filter((child) => child && child.isBone === true)
+            : [];
+        children.forEach((bone) => queue.push({ bone, depth: current.depth + 1 }));
+    }
+    return result;
+}
+
+function resolveBoneByName(owner, boneName) {
+    if (!owner || !owner.mesh || !boneName) return null;
+    const direct = typeof owner.mesh.getObjectByName === 'function'
+        ? owner.mesh.getObjectByName(boneName)
+        : null;
+    if (direct && direct.isBone === true) return direct;
+    let result = null;
+    if (typeof owner.mesh.traverse === 'function') {
+        owner.mesh.traverse((node) => {
+            if (!result && node && node.isBone === true && String(node.name || '') === boneName) result = node;
+        });
+    }
+    return result;
+}
+
+function buildBoneAssignments(owner, settings) {
+    const assignments = new Map();
+    settings.forEach((entry) => {
+        if (!entry.enabled) return;
+        const root = resolveBoneByName(owner, entry.boneName);
+        if (!root) return;
+        const queue = [{ bone: root, depth: 0 }];
+        while (queue.length > 0) {
+            const current = queue.shift();
+            const assigned = assignments.get(current.bone);
+            if (!assigned || current.depth < assigned.depth) {
+                assignments.set(current.bone, { settings: entry, depth: current.depth });
+            }
+            if (current.depth >= entry.childDepth) continue;
+            const children = Array.isArray(current.bone.children)
+                ? current.bone.children.filter((child) => child && child.isBone === true)
+                : [];
+            children.forEach((bone) => queue.push({ bone, depth: current.depth + 1 }));
+        }
+    });
+
+    const ordered = [];
+    if (owner && owner.mesh && typeof owner.mesh.traverse === 'function') {
+        owner.mesh.traverse((node) => {
+            const assigned = assignments.get(node);
+            if (assigned) ordered.push({ bone: node, settings: assigned.settings });
+        });
+    }
+    return ordered;
+}
+
+export class BonePhysicsRuntime {
+    constructor(THREE) {
+        this.THREE = THREE;
+        this.states = new Map();
+        this.gravity = THREE ? new THREE.Vector3(0, -9.81, 0) : null;
+    }
+
+    _stateKey(bone) {
+        return String(bone && (bone.uuid || bone.name) || '');
+    }
+
+    _restoreState(state) {
+        if (!state || !state.bone || !state.sourceQuaternion) return;
+        state.bone.quaternion.copy(state.sourceQuaternion);
+        if (typeof state.bone.updateMatrix === 'function') state.bone.updateMatrix();
+        if (typeof state.bone.updateWorldMatrix === 'function') state.bone.updateWorldMatrix(true, true);
+    }
+
+    prepare() {
+        this.states.forEach((state) => this._restoreState(state));
+    }
+
+    reset(restore = true) {
+        if (restore) this.prepare();
+        this.states.clear();
+    }
+
+    _getLocalTipVector(bone) {
+        const THREE = this.THREE;
+        const child = Array.isArray(bone.children)
+            ? bone.children.find((entry) => entry && entry.isBone === true && entry.position && entry.position.lengthSq() > 1e-10)
+            : null;
+        if (child) return child.position.clone();
+        const fallbackLength = bone.position && typeof bone.position.length === 'function'
+            ? Math.max(0.05, bone.position.length())
+            : 0.1;
+        return new THREE.Vector3(0, fallbackLength, 0);
+    }
+
+    _limitDirection(animatedDirection, simulatedDirection, maxAngleRadians) {
+        const THREE = this.THREE;
+        const animatedNormal = animatedDirection.clone().normalize();
+        const simulatedNormal = simulatedDirection.clone().normalize();
+        const angle = animatedNormal.angleTo(simulatedNormal);
+        if (!Number.isFinite(angle) || angle <= maxAngleRadians || angle <= 1e-8) return simulatedNormal;
+        const rotation = new THREE.Quaternion().setFromUnitVectors(animatedNormal, simulatedNormal);
+        const limitedRotation = new THREE.Quaternion().identity().slerp(rotation, maxAngleRadians / angle);
+        return animatedNormal.applyQuaternion(limitedRotation).normalize();
+    }
+
+    update(owner, deltaTime, rawSettings) {
+        const THREE = this.THREE;
+        if (!THREE || !owner || !owner.mesh) return false;
+        const dt = Math.min(1 / 20, Math.max(1 / 240, Number(deltaTime) || (1 / 60)));
+        const settings = normalizeBonePhysicsSettingsList(rawSettings);
+        const assignments = buildBoneAssignments(owner, settings);
+        const activeKeys = new Set(assignments.map(({ bone }) => this._stateKey(bone)));
+
+        this.states.forEach((state, key) => {
+            if (activeKeys.has(key)) return;
+            this._restoreState(state);
+            this.states.delete(key);
+        });
+        if (assignments.length === 0) return false;
+
+        assignments.forEach(({ bone, settings: entry }) => {
+            if (!bone.quaternion || !bone.position) return;
+            const key = this._stateKey(bone);
+            const sourceQuaternion = bone.quaternion.clone();
+            if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(true, false);
+
+            const rootPosition = bone.getWorldPosition(new THREE.Vector3());
+            const parentWorldQuaternion = bone.parent && typeof bone.parent.getWorldQuaternion === 'function'
+                ? bone.parent.getWorldQuaternion(new THREE.Quaternion())
+                : new THREE.Quaternion();
+            const animatedWorldQuaternion = parentWorldQuaternion.clone().multiply(sourceQuaternion).normalize();
+            const worldScale = typeof bone.getWorldScale === 'function'
+                ? bone.getWorldScale(new THREE.Vector3(1, 1, 1))
+                : new THREE.Vector3(1, 1, 1);
+            const localTip = this._getLocalTipVector(bone).multiply(worldScale);
+            const animatedDirection = localTip.clone().applyQuaternion(animatedWorldQuaternion);
+            const boneLength = Math.max(0.001, animatedDirection.length());
+            const animatedTip = rootPosition.clone().add(animatedDirection);
+
+            let state = this.states.get(key);
+            if (!state || state.bone !== bone) {
+                state = {
+                    bone,
+                    tipPosition: animatedTip.clone(),
+                    velocity: new THREE.Vector3(),
+                    sourceQuaternion: sourceQuaternion.clone()
+                };
+                this.states.set(key, state);
+            }
+
+            const previousTip = state.tipPosition.clone();
+            const springForce = Math.max(0, entry.stiffness) * 60;
+            state.velocity.addScaledVector(animatedTip.clone().sub(state.tipPosition), springForce * dt);
+            state.velocity.addScaledVector(this.gravity, Math.max(0, entry.weight) * dt);
+            state.velocity.multiplyScalar(Math.exp(-Math.max(0, entry.damping) * 12 * dt));
+            state.tipPosition.addScaledVector(state.velocity, dt);
+
+            let simulatedDirection = state.tipPosition.clone().sub(rootPosition);
+            if (simulatedDirection.lengthSq() <= 1e-10) simulatedDirection.copy(animatedDirection);
+            simulatedDirection = this._limitDirection(
+                animatedDirection,
+                simulatedDirection,
+                THREE.MathUtils.degToRad(entry.maxAngle)
+            ).multiplyScalar(boneLength);
+            state.tipPosition.copy(rootPosition).add(simulatedDirection);
+            state.velocity.copy(state.tipPosition).sub(previousTip).divideScalar(dt);
+
+            const rotationDelta = new THREE.Quaternion().setFromUnitVectors(
+                animatedDirection.clone().normalize(),
+                simulatedDirection.clone().normalize()
+            );
+            const desiredWorldQuaternion = rotationDelta.multiply(animatedWorldQuaternion).normalize();
+            const desiredLocalQuaternion = parentWorldQuaternion.clone().invert().multiply(desiredWorldQuaternion).normalize();
+            bone.quaternion.copy(sourceQuaternion).slerp(desiredLocalQuaternion, entry.intensity);
+            state.sourceQuaternion.copy(sourceQuaternion);
+
+            if (typeof bone.updateMatrix === 'function') bone.updateMatrix();
+            if (typeof bone.updateWorldMatrix === 'function') bone.updateWorldMatrix(false, true);
+        });
+        return true;
+    }
+}
