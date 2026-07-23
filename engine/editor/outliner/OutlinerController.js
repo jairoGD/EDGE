@@ -1,5 +1,12 @@
 ﻿import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 
+import {
+    createOutlinerModelFilterContext,
+    isRenderableOutlinerModelNode,
+    OUTLINER_BONE_PHYSICS_FILTER,
+    outlinerModelSubtreeMatchesFilters
+} from './OutlinerModelFilter.js?v=2';
+
 export function createOutlinerController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || globalThis.document;
@@ -54,7 +61,8 @@ export function createOutlinerController(options = {}) {
         { value: 'PointLight', label: 'Point Light', iconFile: 'pointLght.svg' },
         { value: 'SpotLight', label: 'Spot Light', iconFile: 'spotlight.svg' },
         { value: 'ParticleEmitter', label: 'Particle Emitter', iconFile: 'particle.svg' },
-        { value: 'PrefabActor', label: 'Prefab', iconFile: 'prefab.svg' }
+        { value: 'PrefabActor', label: 'Prefab', iconFile: 'prefab.svg' },
+        { value: OUTLINER_BONE_PHYSICS_FILTER, label: 'Bone Physics', iconFile: 'physic.svg' }
     ]);
 
     function createOutlinerImageIcon(fileName) {
@@ -120,6 +128,7 @@ export function createOutlinerController(options = {}) {
 
     function gameObjectMatchesTypeFilter(go, typeFilter) {
         if (!go || !typeFilter || typeFilter === 'All') return true;
+        if (typeFilter === OUTLINER_BONE_PHYSICS_FILTER) return false;
         if (typeFilter === 'DirectionalLight') {
             return go.type === 'DirectionalLight' || go.type === 'GlobalLight';
         }
@@ -537,7 +546,7 @@ export function createOutlinerController(options = {}) {
         const input = documentRef.createElement('input');
         input.type = 'text';
         input.className = 'outliner-search-input';
-        input.placeholder = 'Search objects...';
+        input.placeholder = 'Search objects or bones...';
         input.value = windowRef.__outlinerSearchQuery || '';
         input.autocomplete = 'off';
         input.spellcheck = false;
@@ -600,6 +609,7 @@ export function createOutlinerController(options = {}) {
                 const typeFilter = getOutlinerTypeFilter();
                 const hasTypeFilter = typeFilter !== 'All';
                 const hasActiveFilter = hasSearchQuery || hasTypeFilter;
+                const modelFilterContexts = new Map();
                 let renderedObjectCount = 0;
                 const visibleObjectUUIDs = [];
 
@@ -659,15 +669,27 @@ export function createOutlinerController(options = {}) {
                 };
 
                 function checkNodeShouldRender(node, ownerGo) {
-                    if (node.userData.gameObject && node.userData.gameObject !== ownerGo) return false;
-                    const isBone = node.isBone;
-                    const isMesh = node.isMesh;
-                    const isArmature = node.name && node.name.toLowerCase().includes('armature');
-                    const nameLower = (node.name || "").toLowerCase();
-                    return (isBone || isMesh || isArmature) &&
-                        node.name !== "EmptyGizmo" &&
-                        node.name !== "ModelContainer" &&
-                        !(nameLower.includes("bone_end") || nameLower.endsWith("_end"));
+                    return isRenderableOutlinerModelNode(node, ownerGo);
+                }
+
+                function getModelFilterContext(ownerGo) {
+                    if (!modelFilterContexts.has(ownerGo)) {
+                        modelFilterContexts.set(ownerGo, createOutlinerModelFilterContext(ownerGo, searchQuery, typeFilter));
+                    }
+                    return modelFilterContexts.get(ownerGo);
+                }
+
+                function canModelNodesMatchActiveFilters() {
+                    return typeFilter === OUTLINER_BONE_PHYSICS_FILTER || (hasSearchQuery && !hasTypeFilter);
+                }
+
+                function modelNodeSubtreeMatchesFilters(node, ownerGo) {
+                    if (!canModelNodesMatchActiveFilters()) return false;
+                    return outlinerModelSubtreeMatchesFilters(node, getModelFilterContext(ownerGo));
+                }
+
+                function gameObjectModelSubtreeMatchesFilters(go) {
+                    return !!(go && go.type === 'GameObject' && go.mesh && modelNodeSubtreeMatchesFilters(go.mesh, go));
                 }
 
                 function hasRenderableModelChildren(node, ownerGo) {
@@ -713,6 +735,7 @@ export function createOutlinerController(options = {}) {
                 function gameObjectSubtreeMatchesFilters(go) {
                     if (!hasActiveFilter) return true;
                     if (gameObjectMatchesActiveFilters(go)) return true;
+                    if (gameObjectModelSubtreeMatchesFilters(go)) return true;
                     if (!go || !go.children || go.children.length === 0) return false;
                     return go.children.some(child => gameObjectSubtreeMatchesFilters(child));
                 }
@@ -721,7 +744,8 @@ export function createOutlinerController(options = {}) {
                     if (hasActiveFilter && !gameObjectSubtreeMatchesFilters(go)) return;
 
                     const selfMatchesActiveFilters = gameObjectMatchesActiveFilters(go);
-                    if (hasTypeFilter && !selfMatchesActiveFilters) {
+                    const modelSubtreeMatches = gameObjectModelSubtreeMatchesFilters(go);
+                    if (hasTypeFilter && !selfMatchesActiveFilters && !modelSubtreeMatches) {
                         const promotedChildren = go.children
                             ? go.children.filter(child => gameObjectSubtreeMatchesFilters(child))
                             : [];
@@ -747,7 +771,7 @@ export function createOutlinerController(options = {}) {
                         ? go.children.filter(child => gameObjectSubtreeMatchesFilters(child))
                         : [];
                     const hasChildren = hasActiveFilter
-                        ? filterVisibleChildren.length > 0
+                        ? filterVisibleChildren.length > 0 || modelSubtreeMatches
                         : (go.children && go.children.length > 0);
 
                     let expandBtn = '';
@@ -865,6 +889,7 @@ export function createOutlinerController(options = {}) {
                     visibleObjectUUIDs.push(go.uuid);
 
                     function renderModelNode(node, ownerGo, d) {
+                        if (hasActiveFilter && !modelNodeSubtreeMatchesFilters(node, ownerGo)) return;
                         const shouldRender = checkNodeShouldRender(node, ownerGo);
 
                         if (shouldRender) {
@@ -882,21 +907,33 @@ export function createOutlinerController(options = {}) {
                             const nodeIcon = isBone
                                 ? createOutlinerImageIcon('bone.svg')
                                 : (isArmature ? createOutlinerImageIcon('armature.svg') : createOutlinerImageIcon('mesh.svg'));
+                            const modelFilterContext = getModelFilterContext(ownerGo);
+                            const hasBonePhysics = isBone && modelFilterContext.enabledBoneNames.has(String(node.name || ''));
+                            const bonePhysicsIcon = hasBonePhysics
+                                ? createOutlinerStateIcon('physic.svg', 'Bone Physics enabled', 'var(--editor-accent)')
+                                : '';
                             // nodeId already defined above
 
                             let nodeExpandBtn = '';
-                            const hasModelChildren = hasRenderableModelChildren(node, ownerGo);
-                            const boneGameObjectChildren = isBone ? ownerGo.children.filter(c => c.parentBoneName === node.name) : [];
+                            const hasModelChildren = hasActiveFilter
+                                ? (node.children || []).some((child) => modelNodeSubtreeMatchesFilters(child, ownerGo))
+                                : hasRenderableModelChildren(node, ownerGo);
+                            const boneGameObjectChildren = isBone
+                                ? ownerGo.children.filter((child) => (
+                                    child.parentBoneName === node.name
+                                    && (!hasActiveFilter || gameObjectSubtreeMatchesFilters(child))
+                                ))
+                                : [];
                             const hasChildren = hasModelChildren || boneGameObjectChildren.length > 0;
 
                             if (hasChildren) {
-                                const isExpanded = windowRef.hierarchyExpandedState[nodeId] === true;
+                                const isExpanded = hasActiveFilter || windowRef.hierarchyExpandedState[nodeId] === true;
                                 nodeExpandBtn = `<span class="expand-btn" style="cursor:pointer; margin-right:5px; user-select:none;">${isExpanded ? '&#x25BE;' : '&#x25B8;'}</span>`;
                             } else {
                                 nodeExpandBtn = '<span style="display:inline-block; width:16px; margin-right:5px;"></span>';
                             }
 
-                            nodeEl.innerHTML = `${nodeExpandBtn}<span class="outliner-icon">${nodeIcon}</span>${node.name || 'Node'}`;
+                            nodeEl.innerHTML = `${nodeExpandBtn}<span class="outliner-icon">${nodeIcon}</span>${node.name || 'Node'}${bonePhysicsIcon}`;
 
                             // Click to select
                             nodeEl.onclick = (e) => {
@@ -943,7 +980,7 @@ export function createOutlinerController(options = {}) {
                             contentDiv.appendChild(nodeEl);
 
                             if (node.children && node.children.length > 0) {
-                                const isExpanded = windowRef.hierarchyExpandedState[nodeId] === true;
+                                const isExpanded = hasActiveFilter || windowRef.hierarchyExpandedState[nodeId] === true;
                                 if (isExpanded) {
                                     node.children.forEach(child => renderModelNode(child, ownerGo, d + 1));
                                 }
@@ -951,10 +988,9 @@ export function createOutlinerController(options = {}) {
 
                             // RENDER GAMEOBJECTS PARENTED TO THIS BONE
                             if (isBone) {
-                                const isExpanded = windowRef.hierarchyExpandedState[nodeId] === true;
+                                const isExpanded = hasActiveFilter || windowRef.hierarchyExpandedState[nodeId] === true;
                                 if (isExpanded) {
-                                    const boneChildren = ownerGo.children.filter(c => c.parentBoneName === node.name);
-                                    boneChildren.forEach(child => renderGameObject(child, d + 1));
+                                    boneGameObjectChildren.forEach(child => renderGameObject(child, d + 1));
                                 }
                             }
                         } else {
@@ -974,7 +1010,7 @@ export function createOutlinerController(options = {}) {
                                 : go.children.filter(c => !c.parentBoneName);
                             directChildren.forEach(child => renderGameObject(child, depth + 1));
                         }
-                        if (!hasActiveFilter && hasModel) {
+                        if (hasModel && (!hasActiveFilter || modelSubtreeMatches)) {
                             go.mesh.children.forEach(child => renderModelNode(child, go, depth + 1));
                         }
                     }

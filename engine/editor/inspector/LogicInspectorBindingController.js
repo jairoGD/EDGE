@@ -47,7 +47,7 @@ export function createLogicInspectorBindingController(options = {}) {
         const panel = document.getElementById('bone-physics-panel');
         if (!owner || !boneName || !panel) return;
 
-        const commit = (patch, refresh = false) => {
+        const commit = (patch, refresh = false, refreshTree = false) => {
             if (typeof owner.setBonePhysicsSettings === 'function') {
                 owner.setBonePhysicsSettings(boneName, patch);
             } else {
@@ -55,12 +55,13 @@ export function createLogicInspectorBindingController(options = {}) {
                 if (typeof owner.resetBonePhysicsRuntime === 'function') owner.resetBonePhysicsRuntime(true);
             }
             markSceneDirty();
+            if (refreshTree && typeof windowRef.refreshOutliner === 'function') windowRef.refreshOutliner();
             if (refresh) refreshInspector();
         };
 
         const enabledInput = panel.querySelector('#bone-physics-enabled');
         if (enabledInput) {
-            enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true));
+            enabledInput.addEventListener('change', () => commit({ enabled: enabledInput.checked }, true, true));
         }
 
         const presetInput = panel.querySelector('#bone-physics-preset');
