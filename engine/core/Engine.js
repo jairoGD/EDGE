@@ -16788,13 +16788,15 @@ export class Engine {
     }
 
     _getCurrentGlobalLogicVariables() {
-        if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars) && this.globalLogicHost.vars.length > 0) {
-            return this.globalLogicHost.vars;
-        }
         const gcData = (typeof window !== 'undefined' && window.gcData && typeof window.gcData === 'object')
             ? window.gcData
             : {};
-        return Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
+        const configuredVariables = Array.isArray(gcData.globalVars) ? gcData.globalVars : [];
+        if (!this.isPlaying) return configuredVariables;
+        if (this.globalLogicHost && Array.isArray(this.globalLogicHost.vars) && this.globalLogicHost.vars.length > 0) {
+            return this.globalLogicHost.vars;
+        }
+        return configuredVariables;
     }
 
     _escapeDebugStatsHtml(value) {

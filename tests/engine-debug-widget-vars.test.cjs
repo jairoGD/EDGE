@@ -72,6 +72,30 @@ test('Engine debug stats include GUI widget variables marked for debug', async (
     ]);
 });
 
+test('Engine uses configured global variables outside play mode', async () => {
+    const { Engine } = await loadEngineForDebugTest();
+    const previousWindow = global.window;
+    const configuredVariables = [{ name: 'mouthPose', type: 'Float', value: 0 }];
+    global.window = { gcData: { globalVars: configuredVariables } };
+
+    try {
+        const engine = Object.create(Engine.prototype);
+        engine.globalLogicHost = {
+            vars: [{ name: 'mouthPose', type: 'Float', value: 14 }]
+        };
+
+        engine.isPlaying = true;
+        assert.equal(engine._getCurrentGlobalLogicVariables()[0].value, 14);
+
+        engine.isPlaying = false;
+        assert.equal(engine._getCurrentGlobalLogicVariables(), configuredVariables);
+        assert.equal(engine._getCurrentGlobalLogicVariables()[0].value, 0);
+    } finally {
+        if (previousWindow === undefined) delete global.window;
+        else global.window = previousWindow;
+    }
+});
+
 test('Engine debug info overlay never captures pointer input', async () => {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/Engine.js'), 'utf8');
 
