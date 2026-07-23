@@ -1293,8 +1293,10 @@ function coerceShaderGraphResultToSurfaceValue(result) {
 }
 
 function mixSurfaceChannelResults(outputKey, mode, valueA, valueB, factor) {
-    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
-    if (normalizeShaderBlendMode(mode) === 'Mix') {
+    const blendMode = normalizeShaderBlendMode(mode);
+    const rawFactor = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    const t = blendMode === 'Add' ? clamp01(rawFactor, 0) : rawFactor;
+    if (blendMode === 'Mix' || blendMode === 'Add') {
         if (t <= 0) return valueA;
         if (t >= 1) return valueB;
     }
@@ -1305,12 +1307,17 @@ function mixSurfaceChannelResults(outputKey, mode, valueA, valueB, factor) {
     if (valueA.kind === 'color' && valueB.kind === 'color') {
         return {
             kind: 'color',
-            value: blendColorValues(mode, valueA.value, valueB.value, t)
+            value: blendMixShaderColorValues(blendMode, valueA.value, valueB.value, t)
         };
     }
     if (valueA.kind === 'float' && valueB.kind === 'float') {
         return makeFloatResult(
-            blendScalarValues(mode, getFloatResultValue(valueA, 0), getFloatResultValue(valueB, 0), t),
+            blendMixShaderScalarValues(
+                blendMode,
+                getFloatResultValue(valueA, 0),
+                getFloatResultValue(valueB, 0),
+                t
+            ),
             0
         );
     }
@@ -1323,7 +1330,9 @@ function mixSurfaceChannelResults(outputKey, mode, valueA, valueB, factor) {
 function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
     const surfaceValueA = surfaceA || {};
     const surfaceValueB = surfaceB || {};
-    const t = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    const blendMode = normalizeShaderBlendMode(mode);
+    const rawFactor = Number.isFinite(Number(factor)) ? Number(factor) : 0;
+    const t = blendMode === 'Add' ? clamp01(rawFactor, 0) : rawFactor;
     const modeA = String(surfaceValueA.mode || 'lit');
     const modeB = String(surfaceValueB.mode || 'lit');
     const mixed = {
@@ -1351,10 +1360,10 @@ function mixShaderSurfaceValues(surfaceA, surfaceB, factor, mode = 'Mix') {
     MATERIAL_SURFACE_OUTPUT_KEYS.forEach((outputKey) => {
         const mixedValue = mixSurfaceChannelResults(
             outputKey,
-            mode,
+            blendMode,
             surfaceValueA[outputKey] || createDefaultSurfaceOutputResult(outputKey),
             surfaceValueB[outputKey] || createDefaultSurfaceOutputResult(outputKey),
-            factor
+            t
         );
         if (mixedValue) mixed[outputKey] = mixedValue;
     });
@@ -1458,6 +1467,23 @@ function blendColorValues(mode, colorA, colorB, factor) {
         r: blendScalarValues(mode, colorA.r, colorB.r, factor),
         g: blendScalarValues(mode, colorA.g, colorB.g, factor),
         b: blendScalarValues(mode, colorA.b, colorB.b, factor)
+    };
+}
+
+function blendMixShaderScalarValues(mode, valueA, valueB, factor) {
+    const blendMode = normalizeShaderBlendMode(mode);
+    if (blendMode !== 'Add') return blendScalarValues(blendMode, valueA, valueB, factor);
+    const a = Number.isFinite(Number(valueA)) ? Number(valueA) : 0;
+    const b = Number.isFinite(Number(valueB)) ? Number(valueB) : 0;
+    const t = clamp01(factor, 0);
+    return (a * (1 - t)) + (b * t);
+}
+
+function blendMixShaderColorValues(mode, colorA, colorB, factor) {
+    return {
+        r: blendMixShaderScalarValues(mode, colorA.r, colorB.r, factor),
+        g: blendMixShaderScalarValues(mode, colorA.g, colorB.g, factor),
+        b: blendMixShaderScalarValues(mode, colorA.b, colorB.b, factor)
     };
 }
 
@@ -3766,7 +3792,7 @@ function createShaderGraphGpuSurfaceComponentExpression(context, nodeId, outputK
             if (glslType && shaderA && shaderB) {
                 expression = {
                     glslType,
-                    code: createShaderGraphBlendExpressionCode(
+                    code: createShaderGraphMixShaderBlendExpressionCode(
                         node.mode,
                         shaderA.code,
                         shaderB.code,
@@ -4988,6 +5014,14 @@ ${returnType} ${functionName}( ${['float factor', ...colorParameters].join(', ')
 
 function createShaderGraphMixColorExpressionCode(mode, colorA, colorB, factor) {
     return createShaderGraphBlendExpressionCode(mode, colorA.code, colorB.code, factor.code, 'vec3');
+}
+
+function createShaderGraphMixShaderBlendExpressionCode(mode, valueA, valueB, factorCode, glslType = 'vec3') {
+    if (normalizeShaderBlendMode(mode) !== 'Add') {
+        return createShaderGraphBlendExpressionCode(mode, valueA, valueB, factorCode, glslType);
+    }
+    const maskedFactor = `clamp( ${factorCode}, 0.0, 1.0 )`;
+    return `( ${valueA} * ( 1.0 - ${maskedFactor} ) + ${valueB} * ${maskedFactor} )`;
 }
 
 function createShaderGraphBlendExpressionCode(mode, valueA, valueB, factorCode, glslType = 'vec3') {

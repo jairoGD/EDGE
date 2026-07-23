@@ -534,7 +534,7 @@ test('MaterialShaderGraph mixes shader surfaces natively for scalar and color ou
     assert.equal(Math.abs(material.metalness - 0.3) < 0.0001, true);
 });
 
-test('MaterialShaderGraph applies Mix Shader blend modes and preserves external factor values above one', async () => {
+test('MaterialShaderGraph clamps Mix Shader Add factor as a branch mask', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const material = {
         userData: {
@@ -565,12 +565,12 @@ test('MaterialShaderGraph applies Mix Shader blend modes and preserves external 
 
     mod.applyMaterialShaderGraphToMaterial(material);
 
-    assert.equal(Math.round(material.color.r * 255), 192);
-    assert.equal(Math.round(material.color.g * 255), 192);
-    assert.equal(Math.round(material.color.b * 255), 256);
-    assert.equal(Math.abs(material.roughness - 0.4) < 0.0001, true);
-    assert.equal(Math.abs(material.metalness - 0.7) < 0.0001, true);
-    assert.equal(Math.abs(material.opacity - 0.8) < 0.0001, true);
+    assert.equal(Math.round(material.color.r * 255), 32);
+    assert.equal(Math.round(material.color.g * 255), 64);
+    assert.equal(Math.round(material.color.b * 255), 128);
+    assert.equal(Math.abs(material.roughness - 0.1) < 0.0001, true);
+    assert.equal(Math.abs(material.metalness - 0.3) < 0.0001, true);
+    assert.equal(Math.abs(material.opacity - 0.2) < 0.0001, true);
 });
 
 test('MaterialShaderGraph evaluates ColorRamp node for color and alpha', async () => {
@@ -4728,6 +4728,34 @@ test('MaterialShaderGraph compiles Mix Shader with textured shader branches', as
     assert.match(shader.fragmentShader, /u_mix_factor/);
     assert.match(shader.fragmentShader, /texture2D/);
     assert.match(shader.fragmentShader, /\* u_mix_factor/);
+});
+
+test('MaterialShaderGraph compiles Mix Shader Add with a complementary texture mask', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'mix', type: 'mixShader', mode: 'Add', factor: 0.5, inputs: ['Factor', 'Shader A', 'Shader B'], outputs: ['Shader'] },
+            { id: 'mask', type: 'imageTexture', inputs: ['Vector', 'Tiling', 'Offset'], outputs: ['Color', 'Alpha', 'R', 'G', 'B'], path: '/textures/mask.png', tiling: [1, 1], offset: [0, 0] },
+            { id: 'shaderA', type: 'principledBsdf', baseColor: '#ff0000', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'shaderB', type: 'principledBsdf', baseColor: '#0000ff', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] }
+        ],
+        links: [
+            { from: 'mask', fromSocket: 'Alpha', to: 'mix', toSocket: 'Factor' },
+            { from: 'shaderA', fromSocket: 'BSDF', to: 'mix', toSocket: 'Shader A' },
+            { from: 'shaderB', fromSocket: 'BSDF', to: 'mix', toSocket: 'Shader B' },
+            { from: 'mix', fromSocket: 'Shader', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /1\.0 - clamp\(/);
+    assert.match(program.expressions.baseColor.code, /texture2D/);
+    assert.doesNotMatch(program.expressions.baseColor.code, /\+ \( [^)]* \+ [^)]* \)/);
 });
 
 test('MaterialShaderGraph compiles Mix Shader overlay mode into GPU expressions', async () => {
