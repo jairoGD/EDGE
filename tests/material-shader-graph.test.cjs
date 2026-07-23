@@ -2332,6 +2332,154 @@ test('MaterialShaderGraph converts shader surfaces through Shader to RGB', async
     assert.equal(compiled.outputValues.baseColor.value.hex, '#336699');
 });
 
+test('MaterialShaderGraph applies Shader to RGB color processing after scene lighting', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'shader', type: 'principledBsdf', baseColor: '#336699', metallic: 0, roughness: 1, ior: 1.5, emission: '#000000', alpha: 1, ao: 1, inputs: ['Base Color', 'Metallic', 'Roughness', 'Normal', 'Emission', 'Alpha', 'AO'], outputs: ['BSDF'] },
+            { id: 'toRgb', type: 'shaderToRgb', inputs: ['Shader'], outputs: ['Color', 'Value'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0.5,
+                inputs: ['Factor'],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Constant',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { position: 0, color: '#112233', alpha: 1 },
+                        { position: 0.5, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'shader', fromSocket: 'BSDF', to: 'toRgb', toSocket: 'Shader' },
+            { from: 'toRgb', fromSocket: 'Color', to: 'ramp', toSocket: 'Factor' },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-shader-to-rgb-lighting',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\nvec3 outgoingLight = vec3( 0.25 );\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(compiled.surfaceInfo.mode, 'lit');
+    assert.equal(compiled.materialPatch.renderState.surfaceMode, 'lit');
+    assert.equal(program.surfaceMode, 'lit');
+    assert.ok(program.postLightingColor);
+    assert.match(program.postLightingColor.code, /shaderGraphShadedColor/);
+    assert.match(program.postLightingColor.code, /shaderGraphRamp_ramp_color/);
+
+    mod.applyMaterialShaderGraphToMaterial(material, { compiledGraph: compiled });
+    material.onBeforeCompile(shader, {});
+
+    const outgoingLightIndex = shader.fragmentShader.indexOf('vec3 outgoingLight = vec3( 0.25 )');
+    const shadedColorIndex = shader.fragmentShader.indexOf('vec3 shaderGraphShadedColor = outgoingLight');
+    const outputIndex = shader.fragmentShader.indexOf('#include <opaque_fragment>');
+    assert.ok(outgoingLightIndex >= 0);
+    assert.ok(shadedColorIndex > outgoingLightIndex);
+    assert.ok(outputIndex > shadedColorIndex);
+    assert.match(shader.fragmentShader, /outgoingLight = shaderGraphRamp_ramp_color/);
+    assert.doesNotMatch(shader.fragmentShader, /gl_FragColor = vec4\( diffuseColor\.rgb \+ totalEmissiveRadiance/);
+});
+
+test('MaterialShaderNodeRegistry keeps one stable Color Ramp input per pin', async () => {
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const rampSockets = await loadEsmModuleFromRepo('engine/shared/MaterialShaderColorRamp.js');
+    const node = registry.createMaterialShaderNodeFromDefinition('colorRamp', { id: 'ramp' });
+    const originalStopIds = node.colorRamp.stops.map((stop) => stop.id);
+
+    assert.equal(node.inputs.length, 3);
+    assert.deepEqual(
+        node.inputs.slice(1),
+        originalStopIds.map((stopId) => rampSockets.getMaterialShaderColorRampStopSocket(stopId))
+    );
+
+    node.colorRamp.stops.push({
+        id: 'custom-stop',
+        position: 0.5,
+        color: '#ff0000',
+        alpha: 1
+    });
+    registry.normalizeMaterialShaderNode(node);
+    assert.equal(node.inputs.length, 4);
+    assert.equal(node.inputs[3], rampSockets.getMaterialShaderColorRampStopSocket('custom-stop'));
+
+    node.colorRamp.stops = node.colorRamp.stops.filter((stop) => stop.id !== originalStopIds[0]);
+    registry.normalizeMaterialShaderNode(node);
+    assert.equal(node.inputs.length, 3);
+    assert.equal(node.inputs.includes(rampSockets.getMaterialShaderColorRampStopSocket(originalStopIds[0])), false);
+    assert.equal(node.inputs.includes(rampSockets.getMaterialShaderColorRampStopSocket('custom-stop')), true);
+});
+
+test('MaterialShaderGraph lets nodes drive individual Color Ramp pin colors', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const rampSockets = await loadEsmModuleFromRepo('engine/shared/MaterialShaderColorRamp.js');
+    const firstSocket = rampSockets.getMaterialShaderColorRampStopSocket('first');
+    const secondSocket = rampSockets.getMaterialShaderColorRampStopSocket('second');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0.25,
+                inputs: ['Factor', firstSocket, secondSocket],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Linear',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { id: 'first', position: 0, color: '#000000', alpha: 1 },
+                        { id: 'second', position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            },
+            { id: 'firstColor', type: 'rgb', color: '#ff0000', outputs: ['Color'] },
+            { id: 'secondColor', type: 'rgb', color: '#0000ff', outputs: ['Color'] }
+        ],
+        links: [
+            { from: 'firstColor', fromSocket: 'Color', to: 'ramp', toSocket: firstSocket },
+            { from: 'secondColor', fromSocket: 'Color', to: 'ramp', toSocket: secondSocket },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.r - 0.75) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.g) < 0.000001);
+    assert.ok(Math.abs(compiled.outputValues.baseColor.value.b - 0.25) < 0.000001);
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /u_first_color_color/);
+    assert.match(program.expressions.baseColor.code, /u_second_color_color/);
+    assert.match(program.helperDeclarations.join('\n'), /vec3 stopColor0/);
+});
+
 test('MaterialShaderGraph exposes shader mask through Shader to RGB Value output', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -3247,7 +3395,7 @@ test('MaterialShaderGraph composes procedural Texture nodes through ColorRamp on
     assert.match(program.expressions.baseColor.code, /shaderGraphFbmNoise/);
     assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color\( shaderGraphFbmNoise/);
     assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'ramp' && uniform.key === 'stop0Color'), true);
-    assert.equal(program.helperDeclarations.some((declaration) => /mix\( u_ramp_stop0_color, u_ramp_stop1_color/.test(declaration)), true);
+    assert.equal(program.helperDeclarations.some((declaration) => /mix\( stopColor0, stopColor1/.test(declaration)), true);
 });
 
 test('MaterialGraphRuntime patches procedural ColorRamp stops as uniforms without shader recompile', async () => {
@@ -3556,7 +3704,7 @@ test('MaterialShaderGraph composes every Texture node output through ColorRamp o
         assert.equal(program.usesUv, true, `${testCase.name} should keep UV dependency`);
         assert.match(program.expressions.baseColor.code, /shaderGraphRamp_ramp_color\(/, `${testCase.name} should call ramp helper`);
         assert.equal(program.uniforms.some((uniform) => uniform.nodeId === 'ramp' && uniform.key === 'stop1Color'), true, `${testCase.name} should expose ramp uniforms`);
-        assert.equal(program.helperDeclarations.some((declaration) => /mix\( u_ramp_stop0_color, u_ramp_stop1_color/.test(declaration)), true, `${testCase.name} should include ramp helper declaration`);
+        assert.equal(program.helperDeclarations.some((declaration) => /mix\( stopColor0, stopColor1/.test(declaration)), true, `${testCase.name} should include ramp helper declaration`);
         if (testCase.helper) assert.equal(program.helpers.includes(testCase.helper), true, `${testCase.name} should keep helper ${testCase.helper}`);
     }
 });
@@ -4459,7 +4607,7 @@ test('MaterialShaderGraph compiles Mapping presets for geometry-driven projectio
     };
     const shader = {
         uniforms: {},
-        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <defaultnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',
         fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
     };
 
@@ -4474,6 +4622,11 @@ test('MaterialShaderGraph compiles Mapping presets for geometry-driven projectio
     material.onBeforeCompile(shader, {});
 
     assert.match(shader.vertexShader, /vShaderGraphLocalNormal/);
+    assert.match(shader.vertexShader, /vShaderGraphViewNormal = normalize\( transformedNormal \)/);
+    assert.match(shader.vertexShader, /vShaderGraphViewPosition = mvPosition\.xyz/);
+    assert.match(shader.vertexShader, /vShaderGraphClipPosition = gl_Position/);
+    assert.ok(shader.vertexShader.indexOf('vShaderGraphViewNormal = normalize( transformedNormal )') > shader.vertexShader.indexOf('#include <defaultnormal_vertex>'));
+    assert.ok(shader.vertexShader.indexOf('vShaderGraphViewPosition = mvPosition.xyz') > shader.vertexShader.indexOf('#include <project_vertex>'));
     assert.match(shader.fragmentShader, /vShaderGraphViewNormal/);
     assert.match(shader.fragmentShader, /shaderGraphMatcapUv/);
 });

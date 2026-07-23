@@ -1,3 +1,9 @@
+import {
+    ensureMaterialShaderColorRampStopIds,
+    getMaterialShaderColorRampStopSocket,
+    isMaterialShaderColorRampStopSocket
+} from "./MaterialShaderColorRamp.js?v=1";
+
 export const MATERIAL_OUTPUT_NODE_ID = 'material-output';
 export const PRINCIPLED_BSDF_NODE_ID = 'principled-bsdf';
 
@@ -710,8 +716,11 @@ function getMaterialShaderGraphOutputKeyForMapProp(mapProp) {
 }
 
 function resolveMaterialShaderGraphNativeTexturePaths(compiledGraph) {
-    const outputValues = compiledGraph && compiledGraph.outputValues;
-    if (!compiledGraph || !compiledGraph.graph || !outputValues) return {};
+    const sourceCompiledGraph = compiledGraph && compiledGraph.shaderToRgb && compiledGraph.shaderToRgb.sourceCompiledGraph
+        ? compiledGraph.shaderToRgb.sourceCompiledGraph
+        : compiledGraph;
+    const outputValues = sourceCompiledGraph && sourceCompiledGraph.outputValues;
+    if (!sourceCompiledGraph || !sourceCompiledGraph.graph || !outputValues) return {};
 
     const texturePaths = {};
     Object.keys(MATERIAL_MAP_NODE_SPECS).forEach((mapProp) => {
@@ -719,7 +728,7 @@ function resolveMaterialShaderGraphNativeTexturePaths(compiledGraph) {
         if (!outputKey) return;
         const outputValue = getMaterialShaderGraphOutputValueForMapProp(outputValues, mapProp);
         if (!isTextureOutputValue(outputValue)) return;
-        if (!canMaterialShaderGraphOutputUseNativeTexturePath(compiledGraph, outputKey)) return;
+        if (!canMaterialShaderGraphOutputUseNativeTexturePath(sourceCompiledGraph, outputKey)) return;
         const path = normalizeTexturePath(outputValue.value);
         if (path) texturePaths[mapProp] = path;
     });
@@ -919,14 +928,22 @@ function normalizeColorRampData(value) {
             { position: 0, color: '#000000', alpha: 1 },
             { position: 1, color: '#ffffff', alpha: 1 }
         ];
-    const normalizedStops = stops
+    const normalizedStops = ensureMaterialShaderColorRampStopIds(stops)
         .map((stop) => ({
+            id: stop.id,
             position: clamp01(stop && stop.position, 0),
             color: parseColorValue(stop && stop.color, '#ffffff') || parseColorValue('#ffffff'),
             alpha: clamp01(stop && stop.alpha, 1)
         }))
         .sort((a, b) => a.position - b.position);
-    while (normalizedStops.length < 2) normalizedStops.push({ position: normalizedStops.length, color: parseColorValue('#ffffff'), alpha: 1 });
+    while (normalizedStops.length < 2) {
+        normalizedStops.push({
+            id: `stop-${normalizedStops.length}`,
+            position: normalizedStops.length,
+            color: parseColorValue('#ffffff'),
+            alpha: 1
+        });
+    }
     return {
         colorMode: ['RGB', 'HSV', 'HSL'].includes(source.colorMode) ? source.colorMode : 'RGB',
         interpolation: ['Ease', 'Cardinal', 'Linear', 'B-Spline', 'Constant'].includes(source.interpolation) ? source.interpolation : 'Linear',
@@ -937,24 +954,32 @@ function normalizeColorRampData(value) {
     };
 }
 
-function createGpuColorRampUniformSpecs(node) {
-    const ramp = normalizeColorRampData(node && node.colorRamp);
+function getGpuColorRampStops(rampValue) {
+    const ramp = normalizeColorRampData(rampValue);
     const sourceStops = ramp.stops.length > MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS
         ? [
             ...ramp.stops.slice(0, MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS - 1),
             ramp.stops[ramp.stops.length - 1]
         ]
         : [...ramp.stops];
+    const activeStopCount = sourceStops.length;
     const lastStop = sourceStops[sourceStops.length - 1] || { position: 1, color: parseColorValue('#ffffff'), alpha: 1 };
     while (sourceStops.length < MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS) {
         sourceStops.push({
+            id: lastStop.id,
             position: lastStop.position,
             color: lastStop.color,
             alpha: lastStop.alpha
         });
     }
+    return { ramp, stops: sourceStops, activeStopCount };
+}
+
+function createGpuColorRampUniformSpecs(node) {
+    const { ramp, stops: sourceStops } = getGpuColorRampStops(node && node.colorRamp);
     const range = Math.abs(ramp.max - ramp.min) < 0.000001 ? 1 : ramp.max - ramp.min;
     const specs = [
+        { key: 'factor', type: 'float', value: clamp01(node && node.factor, 0.5) },
         { key: 'rampMin', type: 'float', value: ramp.min },
         { key: 'rampRange', type: 'float', value: range }
     ];
@@ -1033,6 +1058,25 @@ export function evaluateNormalizedColorRamp(ramp, factorValue) {
 export function evaluateColorRamp(rampValue, factorValue) {
     const ramp = normalizeColorRampData(rampValue);
     return evaluateNormalizedColorRamp(ramp, factorValue);
+}
+
+function resolveShaderGraphColorRampStopColors(context, node) {
+    const ramp = normalizeColorRampData(node && node.colorRamp);
+    const stops = ramp.stops.map((stop) => {
+        const socketName = getMaterialShaderColorRampStopSocket(stop);
+        const colorState = getLinkedInputState(context, node, socketName, {
+            kind: 'color',
+            value: stop.color
+        });
+        const colorResult = coerceShaderGraphResult(getResolvedInputStateValue(colorState), 'color');
+        return {
+            ...stop,
+            color: colorResult && colorResult.kind === 'color'
+                ? colorResult.value
+                : stop.color
+        };
+    });
+    return { ...ramp, stops };
 }
 
 function getTextureImageSize(image) {
@@ -2649,15 +2693,16 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
             const factorState = getLinkedInputState(context, node, 'Factor', makeFloatResult(node.factor, 0.5));
             const rawFactor = getResolvedInputStateValue(factorState);
             const factor = coerceShaderGraphResult(rawFactor, 'float');
+            const resolvedRamp = resolveShaderGraphColorRampStopColors(context, node);
             if (rawFactor && rawFactor.kind === 'texture' && socket === 'Color') {
                 result = {
                     kind: 'colorRampTexture',
                     value: rawFactor.value,
                     channel: rawFactor.channel || 'Color',
-                    ramp: node.colorRamp
+                    ramp: resolvedRamp
                 };
             } else if (factor && factor.kind === 'float') {
-                const evaluated = evaluateColorRamp(node.colorRamp, factor && factor.kind === 'float' ? factor.value : 0.5);
+                const evaluated = evaluateColorRamp(resolvedRamp, factor.value);
                 result = socket === 'Alpha'
                     ? makeFloatResult(evaluated.alpha, 1)
                     : { kind: 'color', value: evaluated.color };
@@ -3557,7 +3602,7 @@ function getShaderGraphUniformCodeByNodeKey(context, node, key) {
     return uniform ? uniform.name : null;
 }
 
-function createShaderGraphGpuExpressionContext(compiledGraph) {
+function createShaderGraphGpuExpressionContext(compiledGraph, options = {}) {
     const graph = compiledGraph && compiledGraph.graph ? compiledGraph.graph : createDefaultMaterialShaderGraph();
     return {
         graph,
@@ -3567,7 +3612,12 @@ function createShaderGraphGpuExpressionContext(compiledGraph) {
         cache: new Map(),
         stack: [],
         surfaceCache: new Map(),
-        surfaceStack: []
+        surfaceStack: [],
+        postLightingShaderToRgbNodeIds: new Set(
+            Array.isArray(options.postLightingShaderToRgbNodeIds)
+                ? options.postLightingShaderToRgbNodeIds.map((nodeId) => String(nodeId || ''))
+                : []
+        )
     };
 }
 
@@ -4860,10 +4910,30 @@ function createColorRampGpuValueCode(rampValue, factorCode, outputSocket = 'Colo
     return `( ${positionCode} <= ${formatGlslFloat(stops[0].position)} ? ${valueForStop(stops[0])} : ${code} )`;
 }
 
-function createColorRampGpuUniformValueCode(context, node, factorCode, outputSocket = 'Color') {
+function createColorRampGpuStopColorExpressions(context, node) {
+    const { stops, activeStopCount } = getGpuColorRampStops(node && node.colorRamp);
+    return stops.map((stop, index) => {
+        if (index < activeStopCount) {
+            const link = getShaderGraphInputLink(context, node, getMaterialShaderColorRampStopSocket(stop));
+            if (link) {
+                const linkedExpression = coerceShaderGraphGpuExpression(
+                    createShaderGraphGpuNodeExpression(context, link.from, link.fromSocket),
+                    'vec3'
+                );
+                if (linkedExpression) return linkedExpression;
+            }
+        }
+        return createShaderGraphUniformExpression(context, node, `stop${index}Color`, 'vec3');
+    });
+}
+
+function createColorRampGpuUniformValueCode(context, node, factorCode, outputSocket = 'Color', stopColorExpressions = []) {
     const functionName = createColorRampGpuUniformFunctionName(node, outputSocket);
     if (!functionName) return null;
-    return `${functionName}( ${factorCode} )`;
+    const colorArguments = outputSocket === 'Color'
+        ? stopColorExpressions.map((expression) => expression && expression.code).filter(Boolean)
+        : [];
+    return `${functionName}( ${[factorCode, ...colorArguments].join(', ')} )`;
 }
 
 function createColorRampGpuUniformFunctionName(node, outputSocket = 'Color') {
@@ -4879,11 +4949,14 @@ function createColorRampGpuUniformFunctionDeclaration(context, node, outputSocke
     if (!minCode || !rangeCode) return null;
     const functionName = createColorRampGpuUniformFunctionName(node, outputSocket);
     const returnType = outputSocket === 'Alpha' ? 'float' : 'vec3';
+    const colorParameters = outputSocket === 'Color'
+        ? Array.from({ length: MAX_SHADER_GRAPH_GPU_COLOR_RAMP_STOPS }, (_entry, index) => `vec3 stopColor${index}`)
+        : [];
     const positionCode = 'position';
     const stopCode = (index, field) => getShaderGraphUniformCodeByNodeKey(context, node, `stop${index}${field}`);
     const valueForStop = (index) => outputSocket === 'Alpha'
         ? stopCode(index, 'Alpha')
-        : stopCode(index, 'Color');
+        : `stopColor${index}`;
     const mixValue = (leftIndex, rightIndex, tCode) => {
         const leftValue = valueForStop(leftIndex);
         if (ramp.interpolation === 'Constant') return leftValue;
@@ -4907,7 +4980,7 @@ function createColorRampGpuUniformFunctionDeclaration(context, node, outputSocke
     }
     const returnCode = `( ${positionCode} <= ${stopCode(0, 'Position')} ? ${valueForStop(0)} : ${code} )`;
     return `
-${returnType} ${functionName}( float factor ) {
+${returnType} ${functionName}( ${['float factor', ...colorParameters].join(', ')} ) {
     float position = clamp( ( factor - ${minCode} ) / ${rangeCode}, 0.0, 1.0 );
     return ${returnCode};
 }`;
@@ -5656,19 +5729,22 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
         } else if (type === 'colorRamp' && (socket === 'Color' || socket === 'Alpha')) {
             const factor = getShaderGraphGpuInputExpression(context, node, 'Factor', 'factor', 'float');
             if (factor) {
+                const stopColorExpressions = socket === 'Color'
+                    ? createColorRampGpuStopColorExpressions(context, node)
+                    : [];
                 const rampUniforms = createGpuColorRampUniformSpecs(node)
                     .map((spec) => getShaderGraphUniformByNodeKey(context.uniformLayout, node.id, spec.key))
                     .filter(Boolean);
-                const code = createColorRampGpuUniformValueCode(context, node, factor.code, socket);
+                const code = createColorRampGpuUniformValueCode(context, node, factor.code, socket, stopColorExpressions);
                 const helperDeclaration = createColorRampGpuUniformFunctionDeclaration(context, node, socket);
                 if (code && helperDeclaration) {
                     expression = {
                         glslType: socket === 'Alpha' ? 'float' : 'vec3',
                         code,
-                        uniforms: mergeShaderGraphGpuUniforms(factor, { uniforms: rampUniforms }),
-                        helpers: mergeShaderGraphGpuHelpers(factor),
-                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(factor, { helperDeclarations: [helperDeclaration] }),
-                        usesUv: mergeShaderGraphGpuUsesUv(factor)
+                        uniforms: mergeShaderGraphGpuUniforms(factor, ...stopColorExpressions, { uniforms: rampUniforms }),
+                        helpers: mergeShaderGraphGpuHelpers(factor, ...stopColorExpressions),
+                        helperDeclarations: mergeShaderGraphGpuHelperDeclarations(factor, ...stopColorExpressions, { helperDeclarations: [helperDeclaration] }),
+                        usesUv: mergeShaderGraphGpuUsesUv(factor, ...stopColorExpressions)
                     };
                 }
             }
@@ -5740,8 +5816,15 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                 usesUv: mergeShaderGraphGpuUsesUv(color)
             };
         } else if (type === 'shaderToRgb' && (socket === 'Color' || socket === 'Value')) {
+            if (socket === 'Color' && context.postLightingShaderToRgbNodeIds.has(String(node.id || ''))) {
+                expression = {
+                    glslType: 'vec3',
+                    code: 'shaderGraphShadedColor',
+                    uniforms: []
+                };
+            }
             const link = getShaderGraphInputLink(context, node, 'Shader');
-            if (link) {
+            if (!expression && link) {
                 const sourceNode = context.nodesById.get(link.from);
                 const sourceType = normalizeShaderNodeType(sourceNode && sourceNode.type);
                 if (sourceNode && isShaderGraphSurfaceNodeType(sourceType)) {
@@ -6009,6 +6092,11 @@ function getImageTextureDrivenColorRampSourceNode(graph, link) {
     if (!graph || !link) return null;
     const rampNode = getShaderGraphLinkSourceNode(graph, link);
     if (!rampNode || normalizeShaderNodeType(rampNode.type) !== 'colorRamp') return null;
+    if ((Array.isArray(graph.links) ? graph.links : []).some((entry) => (
+        entry
+        && entry.to === rampNode.id
+        && isMaterialShaderColorRampStopSocket(entry.toSocket)
+    ))) return null;
     const factorLink = findShaderGraphInputLinkInGraph(graph, rampNode.id, 'Factor');
     if (!factorLink) return null;
     const factorNode = getShaderGraphLinkSourceNode(graph, factorLink);
@@ -6084,6 +6172,11 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
     }
 
     if (type === 'colorRamp' && (socket === 'Color' || socket === 'Alpha')) {
+        if ((Array.isArray(graph.links) ? graph.links : []).some((entry) => (
+            entry
+            && entry.to === node.id
+            && isMaterialShaderColorRampStopSocket(entry.toSocket)
+        ))) return false;
         const factorLink = findShaderGraphInputLinkInGraph(graph, node.id, 'Factor');
         const factorNode = getShaderGraphLinkSourceNode(graph, factorLink);
         return !!(
@@ -6114,6 +6207,79 @@ function isShaderGraphSocketNativelyRepresentable(graph, nodeId, socketName, vis
     }
 
     return false;
+}
+
+function findShaderGraphUpstreamShaderToRgb(graph, link, visitedNodeIds = null) {
+    if (!graph || !link) return null;
+    const visited = visitedNodeIds || new Set();
+    const nodeId = String(link.from || '');
+    if (!nodeId || visited.has(nodeId)) return null;
+    visited.add(nodeId);
+
+    const node = getShaderGraphNodeById(graph, nodeId);
+    if (!node) return null;
+    if (normalizeShaderNodeType(node.type) === 'shaderToRgb') {
+        const shaderLink = findShaderGraphInputLinkInGraph(graph, node.id, 'Shader');
+        const shaderNode = getShaderGraphLinkSourceNode(graph, shaderLink);
+        if (shaderLink && shaderNode && isShaderGraphSurfaceNodeType(shaderNode.type)) {
+            return {
+                nodeId: node.id,
+                sourceNodeId: shaderNode.id,
+                sourceSocket: shaderLink.fromSocket
+            };
+        }
+    }
+
+    const inputLinks = (Array.isArray(graph.links) ? graph.links : [])
+        .filter((entry) => entry && entry.to === node.id);
+    for (const inputLink of inputLinks) {
+        const result = findShaderGraphUpstreamShaderToRgb(graph, inputLink, visited);
+        if (result) return result;
+    }
+    return null;
+}
+
+function findMaterialShaderToRgbInfo(graph) {
+    const outputSockets = ['Surface', MATERIAL_OUTPUT_VALUE_SOCKETS.baseColor];
+    for (const outputSocket of outputSockets) {
+        const outputLink = findMaterialOutputLink(graph, outputSocket);
+        const result = findShaderGraphUpstreamShaderToRgb(graph, outputLink);
+        if (result) {
+            return {
+                ...result,
+                outputSocket
+            };
+        }
+    }
+    return null;
+}
+
+function createShaderToRgbSourceGraph(graph, shaderToRgbInfo) {
+    if (!graph || !shaderToRgbInfo) return null;
+    const sourceGraph = cloneMaterialShaderGraph(graph);
+    sourceGraph.links = sourceGraph.links.filter((link) => link && link.to !== MATERIAL_OUTPUT_NODE_ID);
+    sourceGraph.links.push({
+        from: shaderToRgbInfo.sourceNodeId,
+        fromSocket: shaderToRgbInfo.sourceSocket,
+        to: MATERIAL_OUTPUT_NODE_ID,
+        toSocket: 'Surface'
+    });
+    return sourceGraph;
+}
+
+function createMaterialShaderGraphPostLightingExpression(compiledGraph) {
+    const shaderToRgb = compiledGraph && compiledGraph.shaderToRgb;
+    const graph = compiledGraph && compiledGraph.graph;
+    if (!shaderToRgb || !graph) return null;
+    const outputLink = findMaterialOutputLink(graph, shaderToRgb.outputSocket);
+    if (!outputLink) return null;
+    const context = createShaderGraphGpuExpressionContext(compiledGraph, {
+        postLightingShaderToRgbNodeIds: [shaderToRgb.nodeId]
+    });
+    return coerceShaderGraphGpuExpression(
+        createShaderGraphGpuNodeExpression(context, outputLink.from, outputLink.fromSocket),
+        'vec3'
+    );
 }
 
 function isMaterialShaderGraphNormalOutputNativelyRepresented(compiledGraph) {
@@ -6223,19 +6389,26 @@ function createMaterialShaderGraphGpuExpression(compiledGraph, outputKey) {
 }
 
 export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
+    const sourceCompiledGraph = compiledGraph && compiledGraph.shaderToRgb && compiledGraph.shaderToRgb.sourceCompiledGraph
+        ? {
+            ...compiledGraph.shaderToRgb.sourceCompiledGraph,
+            uniformLayout: compiledGraph.uniformLayout
+        }
+        : compiledGraph;
     const expressions = {};
     ['baseColor', 'normal', 'roughness', 'metalness', 'emissive', 'alpha', 'ao'].forEach((outputKey) => {
-        const expression = createMaterialShaderGraphGpuExpression(compiledGraph, outputKey);
+        const expression = createMaterialShaderGraphGpuExpression(sourceCompiledGraph, outputKey);
         if (expression) expressions[outputKey] = expression;
     });
+    const postLightingColor = createMaterialShaderGraphPostLightingExpression(compiledGraph);
     let opticsLighting = null;
-    const surfaceInfo = compiledGraph && compiledGraph.surfaceInfo;
+    const surfaceInfo = sourceCompiledGraph && sourceCompiledGraph.surfaceInfo;
     const surfaceNodeId = surfaceInfo && surfaceInfo.sourceNodeId ? surfaceInfo.sourceNodeId : '';
-    const surfaceNode = compiledGraph && compiledGraph.graph && Array.isArray(compiledGraph.graph.nodes)
-        ? compiledGraph.graph.nodes.find((node) => node && node.id === surfaceNodeId)
+    const surfaceNode = sourceCompiledGraph && sourceCompiledGraph.graph && Array.isArray(sourceCompiledGraph.graph.nodes)
+        ? sourceCompiledGraph.graph.nodes.find((node) => node && node.id === surfaceNodeId)
         : null;
     if (surfaceNode && normalizeShaderNodeType(surfaceNode.type) === 'opticsBsdf') {
-        const opticsContext = createShaderGraphGpuExpressionContext(compiledGraph);
+        const opticsContext = createShaderGraphGpuExpressionContext(sourceCompiledGraph);
         const opticsNode = opticsContext.nodesById.get(surfaceNodeId);
         const color = createShaderGraphOpticsBaseColorExpression(opticsContext, opticsNode);
         const lightingMix = createShaderGraphOpticsLightingBlendExpression(opticsContext, opticsNode);
@@ -6250,6 +6423,7 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const attributeBindingsByKey = new Map();
     const allExpressions = [
         ...Object.values(expressions),
+        postLightingColor,
         ...(opticsLighting ? [opticsLighting.color, opticsLighting.lightingMix] : [])
     ].filter(Boolean);
     allExpressions.forEach((expression) => {
@@ -6289,6 +6463,9 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
     const toonLightThreshold = clamp01(renderState.toonLightThreshold, 0.7);
     const signature = JSON.stringify({
         outputs: Object.entries(expressions).map(([key, expression]) => [key, expression.glslType, expression.code]),
+        postLightingColor: postLightingColor
+            ? [postLightingColor.glslType, postLightingColor.code]
+            : null,
         opticsLighting: opticsLighting
             ? {
                 color: [opticsLighting.color.glslType, opticsLighting.color.code],
@@ -6314,12 +6491,13 @@ export function compileMaterialShaderGraphGpuProgram(compiledGraph) {
         toonLightThreshold
     });
 
-    const hasGpuExpressions = Object.keys(expressions).length > 0;
+    const hasGpuExpressions = Object.keys(expressions).length > 0 || !!postLightingColor;
 
     return {
         supported: hasGpuExpressions,
         signature,
         expressions,
+        postLightingColor,
         uniforms,
         attributeBindings,
         helpers,
@@ -6518,20 +6696,49 @@ function injectMaterialShaderGraphGpuGeometryProgram(shader, program) {
     if (declarations && !shader.fragmentShader.includes('__MATERIAL_SHADER_GRAPH_GPU_GEOMETRY__')) {
         shader.fragmentShader = `#define __MATERIAL_SHADER_GRAPH_GPU_GEOMETRY__\n${declarations}\n${shader.fragmentShader}`;
     }
+    const hasProjectedPosition = shader.vertexShader.includes('#include <project_vertex>');
     shader.vertexShader = injectAfterInclude(
         shader.vertexShader,
-        'begin_vertex',
-        `vShaderGraphLocalPosition = transformed;
+        hasProjectedPosition ? 'project_vertex' : 'begin_vertex',
+        hasProjectedPosition
+            ? `vShaderGraphLocalPosition = transformed;
+vec4 shaderGraphWorldPosition = vec4( transformed, 1.0 );
+#ifdef USE_BATCHING
+shaderGraphWorldPosition = batchingMatrix * shaderGraphWorldPosition;
+#endif
+#ifdef USE_INSTANCING
+shaderGraphWorldPosition = instanceMatrix * shaderGraphWorldPosition;
+#endif
+shaderGraphWorldPosition = modelMatrix * shaderGraphWorldPosition;
+vShaderGraphWorldPosition = shaderGraphWorldPosition.xyz;
+vShaderGraphViewPosition = mvPosition.xyz;
+vShaderGraphClipPosition = gl_Position;`
+            : `vShaderGraphLocalPosition = transformed;
 vec4 shaderGraphWorldPosition = modelMatrix * vec4( transformed, 1.0 );
 vShaderGraphWorldPosition = shaderGraphWorldPosition.xyz;
 vec4 shaderGraphViewPosition = modelViewMatrix * vec4( transformed, 1.0 );
 vShaderGraphViewPosition = shaderGraphViewPosition.xyz;
 vShaderGraphClipPosition = projectionMatrix * shaderGraphViewPosition;`
     );
+    const hasTransformedNormal = shader.vertexShader.includes('#include <defaultnormal_vertex>');
     shader.vertexShader = injectAfterInclude(
         shader.vertexShader,
-        'beginnormal_vertex',
-        `vShaderGraphLocalNormal = normalize( objectNormal );
+        hasTransformedNormal ? 'defaultnormal_vertex' : 'beginnormal_vertex',
+        hasTransformedNormal
+            ? `vShaderGraphLocalNormal = normalize( objectNormal );
+vShaderGraphViewNormal = normalize( transformedNormal );
+vShaderGraphWorldNormal = normalize( inverseTransformDirection( vShaderGraphViewNormal, viewMatrix ) );
+#ifdef USE_TANGENT
+vShaderGraphWorldTangent = normalize( inverseTransformDirection( transformedTangent, viewMatrix ) );
+#else
+vec3 shaderGraphFallbackTangent = normalize(
+    abs( vShaderGraphWorldNormal.y ) < 0.999
+        ? cross( vec3( 0.0, 1.0, 0.0 ), vShaderGraphWorldNormal )
+        : cross( vec3( 1.0, 0.0, 0.0 ), vShaderGraphWorldNormal )
+);
+vShaderGraphWorldTangent = shaderGraphFallbackTangent;
+#endif`
+            : `vShaderGraphLocalNormal = normalize( objectNormal );
 vShaderGraphWorldNormal = normalize( mat3( modelMatrix ) * objectNormal );
 vShaderGraphViewNormal = normalize( normalMatrix * objectNormal );
 #ifdef USE_TANGENT
@@ -6681,7 +6888,26 @@ gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
         }
     }
 
-    if (program.surfaceMode === 'unlit') {
+    const postLightingColor = program.postLightingColor;
+    if (postLightingColor && postLightingColor.glslType === 'vec3') {
+        const postLightingCode = `vec3 shaderGraphShadedColor = outgoingLight;
+outgoingLight = ${postLightingColor.code};`;
+        if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <opaque_fragment>',
+                `${postLightingCode}
+#include <opaque_fragment>`
+            );
+        } else if (shader.fragmentShader.includes('gl_FragColor = vec4( outgoingLight, diffuseColor.a );')) {
+            shader.fragmentShader = shader.fragmentShader.replace(
+                'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+                `${postLightingCode}
+gl_FragColor = vec4( outgoingLight, diffuseColor.a );`
+            );
+        }
+    }
+
+    if (program.surfaceMode === 'unlit' && !postLightingColor) {
         if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <opaque_fragment>',
@@ -7936,7 +8162,7 @@ export function buildMaterialShaderGraphUniformLayout(graph, outputDependencies 
     };
 }
 
-export function analyzeMaterialShaderGraph(source) {
+function analyzeMaterialShaderGraphInternal(source, resolveShaderToRgb = true) {
     const graph = source && source.userData && source.userData.shaderGraph
         ? source.userData.shaderGraph
         : source;
@@ -7946,12 +8172,31 @@ export function analyzeMaterialShaderGraph(source) {
     Object.keys(MATERIAL_OUTPUT_VALUE_SOCKETS).forEach((outputKey) => {
         outputValues[outputKey] = evaluateMaterialOutputValue(clonedGraph, outputKey, context);
     });
-    const surfaceInfo = evaluateMaterialSurfaceInfo(clonedGraph, context);
-    const texturePaths = resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues);
+    let surfaceInfo = evaluateMaterialSurfaceInfo(clonedGraph, context);
+    let resolvedOutputValues = outputValues;
+    let texturePaths = resolveMaterialShaderGraphTexturePaths(clonedGraph, outputValues);
+    let shaderToRgb = null;
+    if (resolveShaderToRgb) {
+        const shaderToRgbInfo = findMaterialShaderToRgbInfo(clonedGraph);
+        const sourceGraph = createShaderToRgbSourceGraph(clonedGraph, shaderToRgbInfo);
+        if (shaderToRgbInfo && sourceGraph) {
+            const sourceCompiledGraph = analyzeMaterialShaderGraphInternal(sourceGraph, false);
+            shaderToRgb = {
+                ...shaderToRgbInfo,
+                sourceCompiledGraph
+            };
+            surfaceInfo = sourceCompiledGraph.surfaceInfo;
+            resolvedOutputValues = sourceCompiledGraph.outputValues;
+            texturePaths = sourceCompiledGraph.texturePaths;
+        }
+    }
     const outputDependencies = cloneOutputDependencies(context.outputDependencies);
     const topologySignature = JSON.stringify(createGraphSignatureObject(clonedGraph));
     const textureSignature = createMaterialShaderGraphTextureSignatureFromPaths(texturePaths);
-    const valueSignature = JSON.stringify(outputValues);
+    const valueSignature = JSON.stringify({
+        outputs: resolvedOutputValues,
+        postLightingOutputs: shaderToRgb ? outputValues : null
+    });
     const uniformLayout = buildMaterialShaderGraphUniformLayout(clonedGraph, outputDependencies);
     return {
         graph: clonedGraph,
@@ -7961,13 +8206,18 @@ export function analyzeMaterialShaderGraph(source) {
         valueSignature,
         uniformLayoutSignature: uniformLayout.signature,
         texturePaths,
-        outputValues,
+        outputValues: resolvedOutputValues,
         surfaceInfo: surfaceInfo ? JSON.parse(JSON.stringify(surfaceInfo)) : null,
-        materialPatch: buildMaterialPatch(outputValues, texturePaths, surfaceInfo),
+        materialPatch: buildMaterialPatch(resolvedOutputValues, texturePaths, surfaceInfo),
         uniformLayout,
         outputDependencies,
+        shaderToRgb,
         diagnostics: cloneGraphDiagnostics(context.diagnostics)
     };
+}
+
+export function analyzeMaterialShaderGraph(source) {
+    return analyzeMaterialShaderGraphInternal(source, true);
 }
 
 export function compileMaterialShaderGraph(source) {
@@ -8004,7 +8254,7 @@ export function patchCompiledMaterialShaderGraphNodeValue(compiledGraph, nodeId,
     if (!node) return compiledGraph;
     node[key] = value;
 
-    if (isMaterialShaderGraphStructuralNodeKey(key)) {
+    if (compiledGraph.shaderToRgb || isMaterialShaderGraphStructuralNodeKey(key)) {
         return compileMaterialShaderGraph(graph);
     }
 
@@ -8580,6 +8830,9 @@ export class MaterialGraphRuntime {
             materialPatch: JSON.parse(JSON.stringify((this.compiledGraph && this.compiledGraph.materialPatch) || {})),
             uniformLayout: cloneUniformLayout(this.compiledGraph && this.compiledGraph.uniformLayout),
             outputDependencies: cloneOutputDependencies(this.compiledGraph && this.compiledGraph.outputDependencies),
+            shaderToRgb: this.compiledGraph && this.compiledGraph.shaderToRgb
+                ? JSON.parse(JSON.stringify(this.compiledGraph.shaderToRgb))
+                : null,
             diagnostics: cloneGraphDiagnostics(this.compiledGraph && this.compiledGraph.diagnostics)
         };
     }

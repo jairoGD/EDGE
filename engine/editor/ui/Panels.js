@@ -20,14 +20,21 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=41';
+} from '../../shared/MaterialShaderGraph.js?v=44';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=9';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=10';
+import {
+    createMaterialShaderColorRampStopId,
+    ensureMaterialShaderColorRampStopIds,
+    getMaterialShaderColorRampStopIdFromSocket,
+    getMaterialShaderColorRampStopSocket,
+    isMaterialShaderColorRampStopSocket
+} from '../../shared/MaterialShaderColorRamp.js?v=1';
 
 const DISCLOSURE_RIGHT = '\u25B8';
 const DISCLOSURE_DOWN = '\u25BE';
@@ -3147,6 +3154,18 @@ function createShaderEditorPanelContent(container, panel) {
         return side === 'out' ? '#d08cff' : '#78c7ff';
     }
 
+    function getShaderNodeSocketLabel(node, socketName) {
+        if (getShaderNodeType(node) !== 'colorRamp' || !isMaterialShaderColorRampStopSocket(socketName)) {
+            return socketName;
+        }
+        const stopId = getMaterialShaderColorRampStopIdFromSocket(socketName);
+        const stops = ensureMaterialShaderColorRampStopIds(
+            node && node.colorRamp && Array.isArray(node.colorRamp.stops) ? node.colorRamp.stops : []
+        );
+        const stopIndex = stops.findIndex((stop) => stop.id === stopId);
+        return stopIndex >= 0 ? `Color ${stopIndex + 1}` : 'Color';
+    }
+
     function getShaderNodeType(node) {
         return normalizeMaterialShaderNodeType(node && node.type ? node.type : '');
     }
@@ -3993,7 +4012,8 @@ function createShaderEditorPanelContent(container, panel) {
         const normalizedNodeType = normalizeMaterialShaderNodeType(node.type);
         const requiresFullGraphApply = normalizedNodeType === 'normalMap'
             || normalizedNodeType === 'bump'
-            || normalizedNodeType === 'vertexColor';
+            || normalizedNodeType === 'vertexColor'
+            || normalizedNodeType === 'colorRamp';
         queueShaderGraphPreviewApply({
             autoSave: true,
             fullGraph: requiresFullGraphApply,
@@ -4008,10 +4028,6 @@ function createShaderEditorPanelContent(container, panel) {
         return Math.max(min, Math.min(max, safe));
     }
 
-    function createShaderRampStopId(index = 0) {
-        return `stop-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 7)}`;
-    }
-
     function normalizeShaderColorRamp(value) {
         const source = value && typeof value === 'object' ? value : {};
         const stops = Array.isArray(source.stops) && source.stops.length > 0
@@ -4020,9 +4036,9 @@ function createShaderEditorPanelContent(container, panel) {
                 { position: 0, color: '#000000', alpha: 1 },
                 { position: 1, color: '#ffffff', alpha: 1 }
             ];
-        const normalizedStops = stops
+        const normalizedStops = ensureMaterialShaderColorRampStopIds(stops)
             .map((stop, index) => ({
-                id: typeof (stop && stop.id) === 'string' && stop.id ? stop.id : createShaderRampStopId(index),
+                id: stop.id,
                 position: clampShaderNumber(stop && stop.position, 0, 1, 0),
                 color: /^#[0-9a-f]{6}$/i.test(String(stop && stop.color || '')) ? String(stop.color).toLowerCase() : '#ffffff',
                 alpha: clampShaderNumber(stop && stop.alpha, 0, 1, 1),
@@ -4031,7 +4047,7 @@ function createShaderEditorPanelContent(container, panel) {
             .sort((a, b) => (a.position - b.position) || (a._order - b._order))
             .map(({ _order, ...stop }) => stop);
         while (normalizedStops.length < 2) {
-            normalizedStops.push({ id: createShaderRampStopId(normalizedStops.length), position: normalizedStops.length === 0 ? 0 : 1, color: '#ffffff', alpha: 1 });
+            normalizedStops.push({ id: createMaterialShaderColorRampStopId(normalizedStops.length), position: normalizedStops.length === 0 ? 0 : 1, color: '#ffffff', alpha: 1 });
         }
         const requestedSelectedId = typeof source.selectedStopId === 'string' ? source.selectedStopId : '';
         const fallbackSelectedIndex = Math.round(clampShaderNumber(source.selectedIndex, 0, normalizedStops.length - 1, 0));
@@ -4166,7 +4182,7 @@ function createShaderEditorPanelContent(container, panel) {
                 const position = ramp.selectedIndex <= 0 && ramp.stops[1]
                     ? (current.position + ramp.stops[1].position) / 2
                     : (prev.position + current.position) / 2;
-                const newStop = { id: createShaderRampStopId(ramp.stops.length), position: clampShaderNumber(position, 0, 1, 0.5), color: current.color, alpha: current.alpha };
+                const newStop = { id: createMaterialShaderColorRampStopId(ramp.stops.length), position: clampShaderNumber(position, 0, 1, 0.5), color: current.color, alpha: current.alpha };
                 const stops = [...ramp.stops, newStop].sort((a, b) => a.position - b.position);
                 const selectedIndex = stops.indexOf(newStop);
                 setShaderNodeControlValue(node, control, { ...ramp, stops, selectedIndex, selectedStopId: newStop.id }, beforeGraph, { render: true });
@@ -4175,6 +4191,10 @@ function createShaderEditorPanelContent(container, panel) {
             toolbarRow.appendChild(makeMiniButton('-', 'Remove selected stop', () => {
                 if (ramp.stops.length <= 2) return;
                 const beforeGraph = snapshotGraph();
+                const removedSocket = getMaterialShaderColorRampStopSocket(selectedStopId);
+                graph.links = Array.isArray(graph.links)
+                    ? graph.links.filter((link) => !(link && link.to === node.id && link.toSocket === removedSocket))
+                    : [];
                 const stops = ramp.stops.filter((stop) => stop && stop.id !== selectedStopId);
                 const selectedIndex = Math.max(0, Math.min(ramp.selectedIndex - 1, stops.length - 1));
                 const nextSelectedStop = stops[selectedIndex] || stops[0];
@@ -4302,6 +4322,12 @@ function createShaderEditorPanelContent(container, panel) {
             const colorInput = document.createElement('input');
             colorInput.type = 'color';
             colorInput.value = selectedStop.color;
+            const selectedColorSocket = getMaterialShaderColorRampStopSocket(selectedStopId);
+            const selectedColorIsLinked = hasShaderNodeInputLink(node, selectedColorSocket);
+            colorInput.disabled = selectedColorIsLinked;
+            colorInput.title = selectedColorIsLinked
+                ? 'This pin color is controlled by its connected input.'
+                : 'Fallback color for the selected pin.';
             colorInput.addEventListener('mousedown', (event) => event.stopPropagation());
             let beforeColorEdit = null;
             const applyStopColor = (beforeGraph = null, { render = false } = {}) => {
@@ -4968,7 +4994,7 @@ function createShaderEditorPanelContent(container, panel) {
                     paddingLeft: '18px'
                 });
                 row.appendChild(createSocketDot(rowData.input, 'in'));
-                const inputLabel = createLabel(rowData.input);
+                const inputLabel = createLabel(getShaderNodeSocketLabel(node, rowData.input));
                 if (inputIsLinked) inputLabel.title = `${rowData.input} is using the connected node input.`;
                 row.appendChild(inputLabel);
                 if (rowData.control) {

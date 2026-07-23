@@ -1,3 +1,8 @@
+import {
+    ensureMaterialShaderColorRampStopIds,
+    getMaterialShaderColorRampStopSocket
+} from "./MaterialShaderColorRamp.js?v=1";
+
 const IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.tga', '.bmp', '.webp', '.gif', '.svg', '.avif', '.hdr', '.exr']);
 const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.m4v', '.mov']);
 
@@ -345,7 +350,7 @@ export function createMaterialShaderNodeFromDefinition(type, options = {}) {
     definition.controls.forEach((control) => {
         data[control.key] = cloneDefaultControlValue(control.value);
     });
-    return {
+    return normalizeMaterialShaderNode({
         id: options.id || `${normalizedType}-${Date.now().toString(36)}`,
         type: normalizedType,
         title: definition.title,
@@ -354,7 +359,7 @@ export function createMaterialShaderNodeFromDefinition(type, options = {}) {
         inputs: [...definition.inputs],
         outputs: [...definition.outputs],
         ...data
-    };
+    });
 }
 
 export function normalizeMaterialShaderNode(node) {
@@ -367,7 +372,26 @@ export function normalizeMaterialShaderNode(node) {
     if (originalType === 'phongBsdf') node.shadingModel = 'phong';
     else if (originalType === 'lambertBsdf') node.shadingModel = 'lambert';
     else if (originalType === 'toonBsdf') node.shadingModel = 'toon';
-    node.inputs = [...definition.inputs];
+    if (definition.type === 'colorRamp') {
+        const colorRampControl = definition.controls.find((control) => control.kind === 'colorRamp');
+        const colorRamp = node.colorRamp && typeof node.colorRamp === 'object'
+            ? node.colorRamp
+            : cloneDefaultControlValue(colorRampControl ? colorRampControl.value : {});
+        const sourceStops = Array.isArray(colorRamp.stops) && colorRamp.stops.length > 0
+            ? colorRamp.stops
+            : [
+                { position: 0, color: '#000000', alpha: 1 },
+                { position: 1, color: '#ffffff', alpha: 1 }
+            ];
+        const stops = ensureMaterialShaderColorRampStopIds(sourceStops);
+        node.colorRamp = { ...colorRamp, stops };
+        node.inputs = [
+            ...definition.inputs,
+            ...stops.map((stop) => getMaterialShaderColorRampStopSocket(stop))
+        ];
+    } else {
+        node.inputs = [...definition.inputs];
+    }
     node.outputs = [...definition.outputs];
     definition.controls.forEach((control) => {
         if (node[control.key] !== undefined) return;
