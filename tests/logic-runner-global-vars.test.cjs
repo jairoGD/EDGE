@@ -74,6 +74,23 @@ test('LogicRunner creates and clones dictionary global variables', async () => {
     assert.notEqual(globalVars[0].value, source);
 });
 
+test('LogicRunner preserves extended global variable types and coerces colors', async () => {
+    const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
+    const runner = new LogicRunner({});
+
+    assert.equal(runner._normalizeLogicVariableTypeName('Color'), 'Color');
+    assert.equal(runner._normalizeLogicVariableTypeName('Texture'), 'Texture');
+    assert.equal(runner._normalizeLogicVariableTypeName('DateTime'), 'DateTime');
+    assert.equal(runner._normalizeLogicVariableTypeName('JSON'), 'JSON');
+    assert.equal(runner._coerceLogicVariableValue('Color', '#f80'), '#ff8800');
+    assert.equal(runner._coerceLogicVariableValue('Color', { r: 1, g: 0.5, b: 0 }), '#ff8000');
+    assert.deepEqual(
+        runner._coerceLogicVariableValue('Func', { script: 'scripts\\main.py', functionName: 'start' }),
+        { script: 'scripts/main.py', functionName: 'start' }
+    );
+    assert.deepEqual(runner._coerceLogicVariableValue('JSON', '{"enabled":true}'), { enabled: true });
+});
+
 test('LogicRunner print formatting serializes plain dictionaries with name fields', async () => {
     const { LogicRunner } = await loadLogicRunnerWithStubbedServices();
     const runner = new LogicRunner({});

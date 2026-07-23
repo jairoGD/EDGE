@@ -4,6 +4,7 @@ import {
     createDefaultGameControllerData,
     DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS
 } from './GameControllerDefaults.js?v=1';
+import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
 
 function buildDefaultGCData() {
     return createDefaultGameControllerData();
@@ -29,7 +30,8 @@ function normalizeGlobalVariable(variable) {
     }
 
     if (Object.prototype.hasOwnProperty.call(variable, 'type') || Object.prototype.hasOwnProperty.call(variable, 'value')) {
-        const type = String(variable.type || 'String');
+        const requestedType = String(variable.type || 'String');
+        const type = GLOBAL_VARIABLE_TYPES.includes(requestedType) ? requestedType : 'String';
         const saveEnabled = !!variable.saveEnabled;
         const debugEnabled = !!variable.debugEnabled;
         let value = variable.value;
@@ -45,21 +47,31 @@ function normalizeGlobalVariable(variable) {
                 z: Number(value && value.z) || 0
             };
         } else if (type === 'Array') {
-            value = Array.isArray(value) ? value : [];
+            value = cloneGlobalVariableValue(Array.isArray(value) ? value : [], []);
         } else if (type === 'Dictionary') {
-            value = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+            value = cloneGlobalVariableValue(value && typeof value === 'object' && !Array.isArray(value) ? value : {}, {});
+        } else if (type === 'JSON' || type === 'Any') {
+            value = cloneGlobalVariableValue(value, null);
+        } else if (type === 'Func') {
+            value = value && typeof value === 'object' && !Array.isArray(value)
+                ? {
+                    script: String(value.script || value.scriptPath || ''),
+                    functionName: String(value.functionName || value.function || '')
+                }
+                : { script: '', functionName: '' };
         } else if (type === 'Boolean') {
             value = !!value;
-        } else if (type === 'Prefab') {
-            value = String(value || '').replace(/\\/g, '/');
+        } else if (type === 'Color') {
+            value = normalizeGlobalVariableColor(value);
         } else if (type === 'Object') {
             value = value && typeof value === 'object'
                 ? { uuid: value.uuid || '', name: value.name || '' }
                 : null;
         } else if (type === 'Float' || type === 'Int') {
-            value = Number(value) || 0;
+            const numeric = Number(value);
+            value = Number.isFinite(numeric) ? (type === 'Int' ? Math.trunc(numeric) : numeric) : 0;
         } else {
-            value = value == null ? '' : value;
+            value = (value == null ? '' : String(value)).replace(/\\/g, '/');
         }
 
         return {
@@ -78,6 +90,25 @@ function normalizeGlobalVariable(variable) {
         saveEnabled: false,
         debugEnabled: false
     };
+}
+
+function cloneGlobalVariableValue(value, fallback) {
+    if (value === null || value === undefined) return fallback;
+    if (typeof value !== 'object') return value;
+    try {
+        return JSON.parse(JSON.stringify(value));
+    } catch (_error) {
+        return fallback;
+    }
+}
+
+function normalizeGlobalVariableColor(value) {
+    const text = String(value || '').trim();
+    if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
+    if (/^#[0-9a-f]{3}$/i.test(text)) {
+        return ('#' + text.slice(1).split('').map((part) => part + part).join('')).toLowerCase();
+    }
+    return '#ffffff';
 }
 
 function normalizeGlobalScripts(scripts) {

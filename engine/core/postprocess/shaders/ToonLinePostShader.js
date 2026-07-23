@@ -14,6 +14,9 @@ export const TOON_LINE_POST_SHADER = {
         lineColor: { value: null },
         normalSensitivity: { value: 2.0 },
         depthSensitivity: { value: 1.5 },
+        useNormalEdges: { value: 1.0 },
+        useDepthEdges: { value: 1.0 },
+        hasMaterialFilter: { value: 0.0 },
         sampleQuality: { value: 2.0 },
         mixAmount: { value: 1.0 },
         suppressFilteredBoundaries: { value: 1.0 },
@@ -34,6 +37,9 @@ export const TOON_LINE_POST_SHADER = {
         uniform vec3 lineColor;
         uniform float normalSensitivity;
         uniform float depthSensitivity;
+        uniform float useNormalEdges;
+        uniform float useDepthEdges;
+        uniform float hasMaterialFilter;
         uniform float sampleQuality;
         uniform float mixAmount;
         uniform float suppressFilteredBoundaries;
@@ -72,13 +78,19 @@ export const TOON_LINE_POST_SHADER = {
         }
 
         vec4 sampleEdge(vec2 uv, vec2 texel) {
-            vec3 n0 = readNormal(uv);
-            float d0 = readSceneDepthLinear(uv);
+            vec3 n0 = vec3(0.0);
+            float d0 = 0.0;
+            if (useNormalEdges > 0.5) {
+                n0 = readNormal(uv);
+            }
+            if (useDepthEdges > 0.5) {
+                d0 = readSceneDepthLinear(uv);
+            }
 
             vec3 nAccum = vec3(0.0);
             float dAccum = 0.0;
             float taps = 0.0;
-            float selectedNeighborCoverage = 0.0;
+            float selectedNeighborCoverage = hasMaterialFilter > 0.5 ? 0.0 : 1.0;
 
             vec2 offsets[8];
             offsets[0] = vec2(texel.x, 0.0);
@@ -100,29 +112,49 @@ export const TOON_LINE_POST_SHADER = {
             for (int i = 0; i < 8; i++) {
                 if (i >= tapCount) break;
                 vec2 suv = uv + offsets[i];
-                vec3 nn = readNormal(suv);
-                float dd = readSceneDepthLinear(suv);
-                float neighborSceneDepthRaw = readSceneDepthRaw(suv);
-                float neighborSelectedDepthRaw = readSelectedDepthRaw(suv);
-                float neighborHasSceneSurface = hasDepthSurface(neighborSceneDepthRaw);
-                float neighborIsSelected = selectedSurfaceIsVisible(
-                    neighborSelectedDepthRaw,
-                    neighborSceneDepthRaw
-                );
-                float neighborIsBackground = 1.0 - neighborHasSceneSurface;
-                float filteredSampleAllowed = max(neighborIsBackground, neighborIsSelected);
-                float sampleAllowed = suppressFilteredBoundaries > 0.5
-                    ? filteredSampleAllowed
-                    : 1.0;
-                selectedNeighborCoverage = max(selectedNeighborCoverage, neighborIsSelected);
-                nAccum += mix(n0, nn, sampleAllowed);
-                dAccum += abs(d0 - dd) * sampleAllowed;
+                vec3 nn = n0;
+                float dd = d0;
+                if (useNormalEdges > 0.5) {
+                    nn = readNormal(suv);
+                }
+                if (useDepthEdges > 0.5) {
+                    dd = readSceneDepthLinear(suv);
+                }
+
+                float sampleAllowed = 1.0;
+                if (hasMaterialFilter > 0.5) {
+                    float neighborSceneDepthRaw = readSceneDepthRaw(suv);
+                    float neighborSelectedDepthRaw = readSelectedDepthRaw(suv);
+                    float neighborHasSceneSurface = hasDepthSurface(neighborSceneDepthRaw);
+                    float neighborIsSelected = selectedSurfaceIsVisible(
+                        neighborSelectedDepthRaw,
+                        neighborSceneDepthRaw
+                    );
+                    float neighborIsBackground = 1.0 - neighborHasSceneSurface;
+                    float filteredSampleAllowed = max(neighborIsBackground, neighborIsSelected);
+                    sampleAllowed = suppressFilteredBoundaries > 0.5
+                        ? filteredSampleAllowed
+                        : 1.0;
+                    selectedNeighborCoverage = max(selectedNeighborCoverage, neighborIsSelected);
+                }
+                if (useNormalEdges > 0.5) {
+                    nAccum += mix(n0, nn, sampleAllowed);
+                }
+                if (useDepthEdges > 0.5) {
+                    dAccum += abs(d0 - dd) * sampleAllowed;
+                }
                 taps += 1.0;
             }
 
-            vec3 nBlur = nAccum / max(taps, 1.0);
-            float normalEdge = length(n0 - nBlur) * normalSensitivity;
-            float depthEdge = (dAccum / max(taps, 1.0)) * depthSensitivity;
+            float normalEdge = 0.0;
+            float depthEdge = 0.0;
+            if (useNormalEdges > 0.5) {
+                vec3 nBlur = nAccum / max(taps, 1.0);
+                normalEdge = length(n0 - nBlur) * normalSensitivity;
+            }
+            if (useDepthEdges > 0.5) {
+                depthEdge = (dAccum / max(taps, 1.0)) * depthSensitivity;
+            }
             return vec4(normalEdge, depthEdge, d0, selectedNeighborCoverage);
         }
 
@@ -141,11 +173,14 @@ export const TOON_LINE_POST_SHADER = {
             float edgeMask = smoothstep(0.20, 0.95, edgeRaw);
             edgeMask = clamp(edgeMask * lineStrength, 0.0, 1.0);
 
-            float selectedDepthRaw = readSelectedDepthRaw(vUv);
-            float selectedCenterCoverage = hasDepthSurface(selectedDepthRaw);
-            if (respectOcclusion > 0.5) {
-                float sceneDepthRaw = readSceneDepthRaw(vUv);
-                selectedCenterCoverage = selectedSurfaceIsVisible(selectedDepthRaw, sceneDepthRaw);
+            float selectedCenterCoverage = 1.0;
+            if (hasMaterialFilter > 0.5) {
+                float selectedDepthRaw = readSelectedDepthRaw(vUv);
+                selectedCenterCoverage = hasDepthSurface(selectedDepthRaw);
+                if (respectOcclusion > 0.5) {
+                    float sceneDepthRaw = readSceneDepthRaw(vUv);
+                    selectedCenterCoverage = selectedSurfaceIsVisible(selectedDepthRaw, sceneDepthRaw);
+                }
             }
 
             float selectedCoverage = selectedCenterCoverage;

@@ -189,4 +189,6 @@ test('JavaScript and Python stubs expose variable APIs', async () => {
     });
     assert.match(javascriptStub, /getVariable\(variableName: string, fallback\?: any\): any/);
     assert.match(pythonStub, /def getVariable\(self, variableName: str, fallback: Any = \.\.\.\) -> Any/);
+    assert.match(javascriptStub, /\| 'Func' \| 'Script' \| 'Color'/);
+    assert.match(pythonStub, /"Func", "Script", "Color"/);
 });

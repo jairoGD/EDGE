@@ -67,11 +67,12 @@ test('Toon Line invert excludes listed materials instead of inverting final pixe
     assert.match(effectSource, /\.\.\.selectedCaptureOptions,\s*depthSlot: 'toon-line-selected'/);
     assert.doesNotMatch(shaderSource, /uniform float invert/);
     assert.doesNotMatch(shaderSource, /lineFactor = edgeMask/);
-    assert.match(shaderSource, /float d0 = readSceneDepthLinear\(uv\)/);
-    assert.match(shaderSource, /float dd = readSceneDepthLinear\(suv\)/);
+    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) \{\s*d0 = readSceneDepthLinear\(uv\)/);
+    assert.match(shaderSource, /if \(useDepthEdges > 0\.5\) \{\s*dd = readSceneDepthLinear\(suv\)/);
     assert.match(shaderSource, /float selectedDepthRaw = readSelectedDepthRaw\(vUv\)/);
     assert.match(shaderSource, /float filteredSampleAllowed = max\(neighborIsBackground, neighborIsSelected\)/);
-    assert.match(shaderSource, /float sampleAllowed = suppressFilteredBoundaries > 0\.5/);
+    assert.match(shaderSource, /float sampleAllowed = 1\.0/);
+    assert.match(shaderSource, /sampleAllowed = suppressFilteredBoundaries > 0\.5/);
     assert.match(shaderSource, /nAccum \+= mix\(n0, nn, sampleAllowed\)/);
     assert.match(shaderSource, /dAccum \+= abs\(d0 - dd\) \* sampleAllowed/);
     assert.match(shaderSource, /selectedNeighborCoverage = max\(selectedNeighborCoverage, neighborIsSelected\)/);
@@ -160,4 +161,100 @@ test('Toon Line material picker UUID distinguishes duplicate material names', as
     );
     assert.match(inspectorSource, /resolveMaterialSelectorFromHit/);
     assert.match(inspectorSource, /\[uuid:\$\{stableUUID\}\]/);
+});
+
+test('Toon Line exposes configurable lightweight capture paths', async () => {
+    const [effectSource, shaderSource, inspectorSource] = await Promise.all([
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/postprocess/effects/toonLineEffect.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/core/postprocess/shaders/ToonLinePostShader.js'), 'utf8'),
+        fs.readFile(path.join(REPO_ROOT, 'engine/editor/inspector/SceneInspectorController.js'), 'utf8')
+    ]);
+
+    assert.match(effectSource, /label: 'Edge Detection'/);
+    assert.match(effectSource, /label: 'Buffer Refresh'/);
+    assert.match(effectSource, /label: 'Transparent Detail'/);
+    assert.match(effectSource, /const useNormalEdges = edgeMode !== 'depth'/);
+    assert.match(effectSource, /const useDepthEdges = edgeMode !== 'normal'/);
+    assert.match(effectSource, /const shouldRefresh = captureState\.signature !== captureSignature/);
+    assert.match(effectSource, /if \(hasMaterialFilter && typeof engine\._renderPostProcessAODepthTexture/);
+    assert.match(effectSource, /captureState\.selectedDepthTexture = captureState\.sceneDepthTexture/);
+
+    assert.match(shaderSource, /uniform float useNormalEdges/);
+    assert.match(shaderSource, /uniform float useDepthEdges/);
+    assert.match(shaderSource, /uniform float hasMaterialFilter/);
+    assert.match(shaderSource, /if \(hasMaterialFilter > 0\.5\)/);
+    assert.match(inspectorSource, /if \(type === 'select'\)/);
+});
+
+test('Toon Line skips redundant captures and honors buffer refresh interval', async () => {
+    const source = await fs.readFile(
+        path.join(REPO_ROOT, 'engine/core/postprocess/effects/toonLineEffect.js'),
+        'utf8'
+    );
+    const executableSource = source
+        .replace(/^import .*?;\s*$/gm, '')
+        .replace(
+            'export const toonLinePostProcessEffect',
+            'const toonLinePostProcessEffect'
+        );
+    const stubs = `
+const THREE = {};
+const clampNumber = (value, fallback, min, max) => {
+    const number = Number(value);
+    return Math.min(max, Math.max(min, Number.isFinite(number) ? number : fallback));
+};
+`;
+    const module = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(
+        `${stubs}\n${executableSource}\nexport { toonLinePostProcessEffect };`
+    )}`);
+    const effect = module.toonLinePostProcessEffect;
+    const counters = { normal: 0, depth: 0 };
+    const pass = {
+        uniforms: {
+            resolution: { value: { x: 1, y: 1 } },
+            tNormals: { value: null },
+            tDepth: { value: null },
+            tSceneDepth: { value: null },
+            useNormalEdges: { value: 0 },
+            useDepthEdges: { value: 0 },
+            hasMaterialFilter: { value: 0 }
+        }
+    };
+    const engine = {
+        postProcessToonLinePass: pass,
+        camera: { near: 0.1, far: 100 },
+        _getPostProcessViewportSize: () => ({ width: 800, height: 600 }),
+        _renderPostProcessNormalTexture: () => {
+            counters.normal += 1;
+            return { kind: 'normal', revision: counters.normal };
+        },
+        _renderPostProcessAODepthTexture: () => {
+            counters.depth += 1;
+            return { kind: 'depth', revision: counters.depth };
+        }
+    };
+    const config = {
+        toonLineEdgeMode: 'normal-depth',
+        toonLineCaptureInterval: 2,
+        toonLineMaterialNameList: []
+    };
+
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { normal: 1, depth: 1 });
+    assert.equal(pass.uniforms.tDepth.value, pass.uniforms.tSceneDepth.value);
+
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { normal: 1, depth: 1 });
+
+    effect.updatePerFrame(engine, config);
+    assert.deepEqual(counters, { normal: 2, depth: 2 });
+
+    effect.updatePerFrame(engine, {
+        ...config,
+        toonLineEdgeMode: 'depth',
+        toonLineMaterialNameList: ['BodyMat']
+    });
+    assert.deepEqual(counters, { normal: 2, depth: 4 });
+    assert.equal(pass.uniforms.useNormalEdges.value, 0);
+    assert.equal(pass.uniforms.hasMaterialFilter.value, 1);
 });

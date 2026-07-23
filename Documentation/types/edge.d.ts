@@ -42,7 +42,12 @@ type EdgeLookAtMode = '3D' | '2D';
 type EdgeLookAt2DFrontAxis = '+X Axis' | '-X Axis' | '+Z Axis' | '-Z Axis' | '+X' | '-X' | '+Z' | '-Z';
 
 /** Variable types supported by runtime and Inspector variables. */
-type EdgeVariableType = 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Dictionary' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab';
+type EdgeVariableType =
+  | 'String' | 'Text' | 'Int' | 'Float' | 'Boolean'
+  | 'Texture' | 'Sound' | 'Prefab' | 'Model' | 'Material' | 'Scene' | 'Logic' | 'Action'
+  | 'Func' | 'Script' | 'Color' | 'URL' | 'Date' | 'Time' | 'DateTime'
+  | 'Vector2' | 'Vector3' | 'Database' | 'Font' | 'Video' | 'File'
+  | 'Array' | 'Dictionary' | 'Object' | 'JSON' | 'Any';
 
 interface EdgeGlobalVariableOptions {
   /** Includes the variable in the engine save-game data. */

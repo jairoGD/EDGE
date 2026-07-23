@@ -1071,14 +1071,40 @@ export class LogicRunner {
     _normalizeLogicVariableTypeName(typeName) {
         const normalizedType = String(typeName == null ? '' : typeName).trim().toLowerCase();
         if (normalizedType === 'int' || normalizedType === 'integer') return 'Int';
-        if (normalizedType === 'string' || normalizedType === 'str' || normalizedType === 'text') return 'String';
+        if (normalizedType === 'string' || normalizedType === 'str') return 'String';
+        if (normalizedType === 'text') return 'Text';
         if (normalizedType === 'boolean' || normalizedType === 'bool') return 'Boolean';
         if (normalizedType === 'array' || normalizedType === 'list') return 'Array';
         if (normalizedType === 'object') return 'Object';
-        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map' || normalizedType === 'json') return 'Dictionary';
+        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map') return 'Dictionary';
+        if (normalizedType === 'json') return 'JSON';
+        if (normalizedType === 'any') return 'Any';
         if (normalizedType === 'vector2' || normalizedType === 'vec2') return 'Vector2';
         if (normalizedType === 'vector3' || normalizedType === 'vec3') return 'Vector3';
-        if (normalizedType === 'prefab') return 'Prefab';
+        const namedTypes = {
+            texture: 'Texture',
+            sound: 'Sound',
+            prefab: 'Prefab',
+            model: 'Model',
+            material: 'Material',
+            scene: 'Scene',
+            logic: 'Logic',
+            action: 'Action',
+            func: 'Func',
+            function: 'Func',
+            script: 'Script',
+            color: 'Color',
+            colour: 'Color',
+            url: 'URL',
+            date: 'Date',
+            time: 'Time',
+            datetime: 'DateTime',
+            database: 'Database',
+            font: 'Font',
+            video: 'Video',
+            file: 'File'
+        };
+        if (namedTypes[normalizedType]) return namedTypes[normalizedType];
         return 'Float';
     }
 
@@ -1147,7 +1173,7 @@ export class LogicRunner {
             }
         }
 
-        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map' || normalizedType === 'json') {
+        if (normalizedType === 'dictionary' || normalizedType === 'dict' || normalizedType === 'map') {
             const dictionaryValue = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
             if (typeof globalThis.structuredClone === 'function') {
                 try {
@@ -1163,6 +1189,55 @@ export class LogicRunner {
             }
         }
 
+        if (normalizedType === 'json' || normalizedType === 'any') {
+            let structuredValue = value;
+            if (normalizedType === 'json' && typeof structuredValue === 'string') {
+                try {
+                    structuredValue = JSON.parse(structuredValue);
+                } catch (_error) {
+                    structuredValue = null;
+                }
+            }
+            if (!structuredValue || typeof structuredValue !== 'object') return structuredValue ?? null;
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(structuredValue);
+                } catch (_error) {
+                    // Fall through to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(structuredValue));
+            } catch (_error) {
+                return null;
+            }
+        }
+
+        if (normalizedType === 'func' || normalizedType === 'function') {
+            const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            return {
+                script: String(source.script || source.scriptPath || source.path || '').replace(/\\/g, '/'),
+                functionName: String(source.functionName || source.function || source.name || '')
+            };
+        }
+
+        if (normalizedType === 'color' || normalizedType === 'colour') {
+            if (value && typeof value === 'object') {
+                const channels = ['r', 'g', 'b'].map((key) => {
+                    const channel = Number(value[key]);
+                    if (!Number.isFinite(channel)) return 255;
+                    return Math.max(0, Math.min(255, Math.round(channel <= 1 ? channel * 255 : channel)));
+                });
+                return '#' + channels.map((channel) => channel.toString(16).padStart(2, '0')).join('');
+            }
+            const text = String(value || '').trim();
+            if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
+            if (/^#[0-9a-f]{3}$/i.test(text)) {
+                return ('#' + text.slice(1).split('').map((part) => part + part).join('')).toLowerCase();
+            }
+            return '#ffffff';
+        }
+
         if (normalizedType === 'boolean' || normalizedType === 'bool') return this._coerceLogicBooleanValue(value);
 
         if (normalizedType === 'float' || normalizedType === 'number') {
@@ -1175,8 +1250,12 @@ export class LogicRunner {
             return Number.isFinite(numberValue) ? Math.trunc(numberValue) : 0;
         }
 
-        if (normalizedType === 'string') return value == null ? '' : String(value);
-        if (normalizedType === 'prefab') return String(value || '').replace(/\\/g, '/');
+        if ([
+            'string', 'text', 'texture', 'sound', 'prefab', 'model', 'material', 'scene', 'logic',
+            'action', 'script', 'url', 'date', 'time', 'datetime', 'database', 'font', 'video', 'file'
+        ].includes(normalizedType)) {
+            return (value == null ? '' : String(value)).replace(/\\/g, '/');
+        }
 
         return value;
     }

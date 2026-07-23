@@ -18,7 +18,7 @@ import { createMarqueeSelectionController } from '../assets/MarqueeSelectionCont
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';
 import { createOutlinerController } from '../outliner/OutlinerController.js?v=25';
 import { createInspectorShellController } from '../inspector/InspectorShellController.js?v=9';
-import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=11';
+import { createSceneInspectorController } from '../inspector/SceneInspectorController.js?v=12';
 import { createDataInspectorController } from '../inspector/DataInspectorController.js?v=3';
 import { createDataInspectorBindingController } from '../inspector/DataInspectorBindingController.js?v=3';
 import { createCameraRenderInspectorController } from '../inspector/CameraRenderInspectorController.js?v=1';
@@ -56,8 +56,8 @@ import { createInspectorToolsBootstrapController } from '../inspector/InspectorT
 import { createProjectSceneController } from '../project/ProjectSceneController.js?v=4';
 import { createProjectAssetCreationController } from '../project/ProjectAssetCreationController.js?v=2';
 import { createProjectImportController } from '../project/ProjectImportController.js?v=25';
-import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=8';
-import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=7';
+import { createGameControllerUIController } from '../project/GameControllerUIController.js?v=9';
+import { createGameControllerDataController } from '../project/GameControllerDataController.js?v=8';
 import { createProjectManagerController } from '../project/ProjectManagerController.js?v=1';
 import { createProjectLifecycleController } from '../project/ProjectLifecycleController.js?v=16';
 import { createProjectSaveController } from '../project/ProjectSaveController.js?v=3';

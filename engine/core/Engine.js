@@ -27,7 +27,7 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=228';
+import { LogicRunner } from './LogicRunner.js?v=229';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=103';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
@@ -40,7 +40,7 @@ import { VIGNETTE_POST_SHADER } from './postprocess/shaders/VignettePostShader.j
 import { MONOCHROME_POST_SHADER } from './postprocess/shaders/MonochromePostShader.js';
 import { INVERT_POST_SHADER } from './postprocess/shaders/InvertPostShader.js';
 import { SOLID_COLOR_POST_SHADER } from './postprocess/shaders/SolidColorPostShader.js';
-import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=7';
+import { TOON_LINE_POST_SHADER } from './postprocess/shaders/ToonLinePostShader.js?v=8';
 import {
     createDefaultPostProcessConfig,
     getPostProcessEffectCatalog,
@@ -48,7 +48,7 @@ import {
     normalizePostProcessEffect,
     normalizePostProcessNameList,
     normalizeScenePostProcessEntry
-} from './postprocess/PostProcessRegistry.js?v=6';
+} from './postprocess/PostProcessRegistry.js?v=7';
 import {
     applyShaderGraphMaterialState,
     clearMaterialShaderGraphGpuBackend,
@@ -65,7 +65,7 @@ import {
     updateMaterialShaderGraphZDepthUniforms,
     updateMaterialShaderGraphVariableUniforms,
     shouldRefreshMaterialShaderGraphGpuBackend,
-} from '../shared/MaterialShaderGraph.js?v=45';
+} from '../shared/MaterialShaderGraph.js?v=46';
 
 const GIZMO_LAYER = 1;
 
@@ -16761,14 +16761,31 @@ export class Engine {
                 value = Array.isArray(value) ? [...value] : [];
             } else if (type === 'Dictionary') {
                 value = this._cloneLogicVariableValue('Dictionary', value);
+            } else if (type === 'JSON' || type === 'Any') {
+                value = this._cloneLogicVariableValue(type, value);
+            } else if (type === 'Func') {
+                const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+                value = {
+                    script: String(source.script || source.scriptPath || source.path || '').replace(/\\/g, '/'),
+                    functionName: String(source.functionName || source.function || source.name || '')
+                };
             } else if (type === 'Boolean') {
                 value = this._coerceLogicVariableBooleanValue(value);
+            } else if (type === 'Color') {
+                value = this.logicRunner && typeof this.logicRunner._coerceLogicVariableValue === 'function'
+                    ? this.logicRunner._coerceLogicVariableValue('Color', value)
+                    : String(value || '#ffffff');
             } else if (type === 'Object') {
                 value = this._cloneLogicVariableValue('Object', value);
-            } else if (type === 'Prefab') {
-                value = String(value || '').replace(/\\/g, '/');
+            } else if ([
+                'String', 'Text', 'Texture', 'Sound', 'Prefab', 'Model', 'Material', 'Scene',
+                'Logic', 'Action', 'Script', 'URL', 'Date', 'Time', 'DateTime', 'Database',
+                'Font', 'Video', 'File'
+            ].includes(type)) {
+                value = (value == null ? '' : String(value)).replace(/\\/g, '/');
             } else if (type === 'Float' || type === 'Int') {
-                value = Number(value) || 0;
+                const numeric = Number(value);
+                value = Number.isFinite(numeric) ? (type === 'Int' ? Math.trunc(numeric) : numeric) : 0;
             } else {
                 value = value == null ? '' : value;
             }
@@ -16831,7 +16848,34 @@ export class Engine {
                 return { ...dictionaryValue };
             }
         }
+        if (type === 'JSON' || type === 'Any') {
+            if (value == null || typeof value !== 'object') return value ?? null;
+            if (typeof globalThis.structuredClone === 'function') {
+                try {
+                    return globalThis.structuredClone(value);
+                } catch (_error) {
+                    // Fall back to JSON clone below.
+                }
+            }
+            try {
+                return JSON.parse(JSON.stringify(value));
+            } catch (_error) {
+                return null;
+            }
+        }
+        if (type === 'Func') {
+            const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+            return {
+                script: String(source.script || '').replace(/\\/g, '/'),
+                functionName: String(source.functionName || '')
+            };
+        }
         if (type === 'Boolean') return this._coerceLogicVariableBooleanValue(value);
+        if (type === 'Color') {
+            return this.logicRunner && typeof this.logicRunner._coerceLogicVariableValue === 'function'
+                ? this.logicRunner._coerceLogicVariableValue('Color', value)
+                : String(value || '#ffffff');
+        }
         if (type === 'Object') {
             if (value == null) return null;
             if (typeof value !== 'object') return value;
@@ -16848,7 +16892,11 @@ export class Engine {
                 return Array.isArray(value) ? [...value] : { ...value };
             }
         }
-        if (type === 'Prefab') return String(value || '').replace(/\\/g, '/');
+        if ([
+            'String', 'Text', 'Texture', 'Sound', 'Prefab', 'Model', 'Material', 'Scene',
+            'Logic', 'Action', 'Script', 'URL', 'Date', 'Time', 'DateTime', 'Database',
+            'Font', 'Video', 'File'
+        ].includes(type)) return (value == null ? '' : String(value)).replace(/\\/g, '/');
         if (type === 'Float' || type === 'Int') return Number(value) || 0;
         return value == null ? '' : value;
     }

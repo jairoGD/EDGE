@@ -12,6 +12,9 @@ export const toonLinePostProcessEffect = {
         toonLineColor: '#000000',
         toonLineNormalSensitivity: 2.0,
         toonLineDepthSensitivity: 1.5,
+        toonLineEdgeMode: 'normal-depth',
+        toonLineCaptureInterval: 1,
+        toonLineTransparentDetail: true,
         toonLineBufferScale: 1.0,
         toonLineSampleQuality: 2.0,
         toonLineMixAmount: 1.0,
@@ -27,6 +30,28 @@ export const toonLinePostProcessEffect = {
         { key: 'toonLineColor', label: 'Line Color', type: 'color' },
         { key: 'toonLineNormalSensitivity', label: 'Normal Sens.', type: 'number', min: 0, max: 8, step: 0.05, decimals: 2 },
         { key: 'toonLineDepthSensitivity', label: 'Depth Sens.', type: 'number', min: 0, max: 8, step: 0.05, decimals: 2 },
+        {
+            key: 'toonLineEdgeMode',
+            label: 'Edge Detection',
+            type: 'select',
+            options: [
+                { value: 'normal-depth', label: 'Normals + Depth' },
+                { value: 'depth', label: 'Depth Only (Faster)' },
+                { value: 'normal', label: 'Normals Only' }
+            ]
+        },
+        {
+            key: 'toonLineCaptureInterval',
+            label: 'Buffer Refresh',
+            type: 'select',
+            options: [
+                { value: 1, label: 'Every Frame' },
+                { value: 2, label: 'Every 2 Frames' },
+                { value: 3, label: 'Every 3 Frames' },
+                { value: 4, label: 'Every 4 Frames' }
+            ]
+        },
+        { key: 'toonLineTransparentDetail', label: 'Transparent Detail', type: 'checkbox' },
         { key: 'toonLineBufferScale', label: 'Buffer Scale', type: 'number', min: 0.25, max: 1, step: 0.05, decimals: 2 },
         { key: 'toonLineSampleQuality', label: 'Samples', type: 'number', min: 1, max: 3, step: 1, decimals: 0 },
         { key: 'toonLineMixAmount', label: 'Multiply Mix', type: 'number', min: 0, max: 1, step: 0.01, decimals: 2 },
@@ -53,12 +78,21 @@ export const toonLinePostProcessEffect = {
         } catch (_error) {
             toonLineColor = '#000000';
         }
+        const requestedEdgeMode = String(source.toonLineEdgeMode || 'normal-depth').trim().toLowerCase();
+        const toonLineEdgeMode = ['normal-depth', 'depth', 'normal'].includes(requestedEdgeMode)
+            ? requestedEdgeMode
+            : 'normal-depth';
         return {
             toonLineStrength: clampNumber(source.toonLineStrength, 1.0, 0, 4),
             toonLineThickness: clampNumber(source.toonLineThickness, 1.0, 0.5, 4),
             toonLineColor,
             toonLineNormalSensitivity: clampNumber(source.toonLineNormalSensitivity, 2.0, 0, 8),
             toonLineDepthSensitivity: clampNumber(source.toonLineDepthSensitivity, 1.5, 0, 8),
+            toonLineEdgeMode,
+            toonLineCaptureInterval: Math.round(clampNumber(source.toonLineCaptureInterval, 1, 1, 4)),
+            toonLineTransparentDetail: source.toonLineTransparentDetail === undefined
+                ? true
+                : !!source.toonLineTransparentDetail,
             toonLineBufferScale: clampNumber(source.toonLineBufferScale, 1.0, 0.25, 1),
             toonLineSampleQuality: clampNumber(source.toonLineSampleQuality, 2.0, 1, 3),
             toonLineMixAmount: clampNumber(source.toonLineMixAmount, 1.0, 0, 1),
@@ -119,38 +153,90 @@ export const toonLinePostProcessEffect = {
         const materialNames = Array.isArray(config.toonLineMaterialNameList)
             ? config.toonLineMaterialNameList
             : [];
+        const edgeMode = ['normal-depth', 'depth', 'normal'].includes(String(config.toonLineEdgeMode || '').toLowerCase())
+            ? String(config.toonLineEdgeMode).toLowerCase()
+            : 'normal-depth';
+        const useNormalEdges = edgeMode !== 'depth';
+        const useDepthEdges = edgeMode !== 'normal';
+        const hasMaterialFilter = materialNames.length > 0;
+        const captureInterval = Math.round(clampNumber(config.toonLineCaptureInterval, 1, 1, 4));
+        const transparentDetail = config.toonLineTransparentDetail !== false;
+        if (pass.uniforms.useNormalEdges) pass.uniforms.useNormalEdges.value = useNormalEdges ? 1.0 : 0.0;
+        if (pass.uniforms.useDepthEdges) pass.uniforms.useDepthEdges.value = useDepthEdges ? 1.0 : 0.0;
+        if (pass.uniforms.hasMaterialFilter) pass.uniforms.hasMaterialFilter.value = hasMaterialFilter ? 1.0 : 0.0;
+
         const selectedCaptureOptions = {
             excludeHelpers: true,
             materialNames,
             invertMaterialFilter: config.toonLineInvert === true && materialNames.length > 0,
             onlyMeshes: true,
             renderScale: bufferScale,
-            useTransparentAlphaMask: true,
+            useTransparentAlphaMask: transparentDetail,
             transparentAlphaThreshold: 0.5
         };
         const sceneCaptureOptions = {
             excludeHelpers: true,
             onlyMeshes: true,
             renderScale: bufferScale,
-            useTransparentAlphaMask: true,
+            useTransparentAlphaMask: transparentDetail,
             transparentAlphaThreshold: 0.5
         };
 
-        if (typeof engine._renderPostProcessNormalTexture === 'function' && pass.uniforms.tNormals) {
-            pass.uniforms.tNormals.value = engine._renderPostProcessNormalTexture(sceneCaptureOptions);
+        const captureSignature = [
+            edgeMode,
+            bufferWidth,
+            bufferHeight,
+            transparentDetail ? 1 : 0,
+            captureInterval,
+            config.toonLineInvert === true ? 1 : 0,
+            materialNames.map((name) => String(name || '').trim().toLowerCase()).join('|')
+        ].join(':');
+        const captureState = pass.__edgeToonLineCaptureState || {
+            signature: '',
+            framesUntilRefresh: 0,
+            normalTexture: null,
+            sceneDepthTexture: null,
+            selectedDepthTexture: null
+        };
+        pass.__edgeToonLineCaptureState = captureState;
+
+        const needsSceneDepth = useDepthEdges || hasMaterialFilter;
+        const shouldRefresh = captureState.signature !== captureSignature
+            || captureState.framesUntilRefresh <= 0
+            || (useNormalEdges && !captureState.normalTexture)
+            || (needsSceneDepth && !captureState.sceneDepthTexture)
+            || (hasMaterialFilter && !captureState.selectedDepthTexture);
+
+        if (shouldRefresh) {
+            if (useNormalEdges && typeof engine._renderPostProcessNormalTexture === 'function') {
+                const normalTexture = engine._renderPostProcessNormalTexture(sceneCaptureOptions);
+                if (normalTexture) captureState.normalTexture = normalTexture;
+            }
+            if (needsSceneDepth && typeof engine._renderPostProcessAODepthTexture === 'function') {
+                const sceneDepthTexture = engine._renderPostProcessAODepthTexture({
+                    ...sceneCaptureOptions,
+                    depthSlot: 'toon-line-scene',
+                });
+                if (sceneDepthTexture) captureState.sceneDepthTexture = sceneDepthTexture;
+            }
+            if (hasMaterialFilter && typeof engine._renderPostProcessAODepthTexture === 'function') {
+                const selectedDepthTexture = engine._renderPostProcessAODepthTexture({
+                    ...selectedCaptureOptions,
+                    depthSlot: 'toon-line-selected'
+                });
+                if (selectedDepthTexture) captureState.selectedDepthTexture = selectedDepthTexture;
+            } else {
+                captureState.selectedDepthTexture = captureState.sceneDepthTexture;
+            }
+            captureState.signature = captureSignature;
+            captureState.framesUntilRefresh = captureInterval - 1;
+        } else {
+            captureState.framesUntilRefresh -= 1;
         }
-        if (typeof engine._renderPostProcessAODepthTexture === 'function' && pass.uniforms.tDepth) {
-            pass.uniforms.tDepth.value = engine._renderPostProcessAODepthTexture({
-                ...selectedCaptureOptions,
-                depthSlot: 'toon-line-selected'
-            });
-        }
-        if (pass.uniforms.tSceneDepth && typeof engine._renderPostProcessAODepthTexture === 'function') {
-            pass.uniforms.tSceneDepth.value = engine._renderPostProcessAODepthTexture({
-                ...sceneCaptureOptions,
-                depthSlot: 'toon-line-scene',
-            });
-        }
+
+        if (pass.uniforms.tNormals && captureState.normalTexture) pass.uniforms.tNormals.value = captureState.normalTexture;
+        if (pass.uniforms.tSceneDepth && captureState.sceneDepthTexture) pass.uniforms.tSceneDepth.value = captureState.sceneDepthTexture;
+        if (pass.uniforms.tDepth && captureState.selectedDepthTexture) pass.uniforms.tDepth.value = captureState.selectedDepthTexture;
     },
     apply(engine, config = {}, runtime = {}) {
         const { ShaderPass, shaders } = runtime;

@@ -7564,6 +7564,82 @@ test('MaterialShaderGraph Get Var reads object float variables into output value
     assert.equal(material.uniformsNeedUpdate, true);
 });
 
+test('MaterialShaderGraph Get Var Value preserves global Color values on color inputs', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const rampSockets = await loadEsmModuleFromRepo('engine/shared/MaterialShaderColorRamp.js');
+    const firstSocket = rampSockets.getMaterialShaderColorRampStopSocket('first');
+    const secondSocket = rampSockets.getMaterialShaderColorRampStopSocket('second');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            { id: 'skin-color', type: 'getVar', scope: 'Global', varName: 'skinColor', defaultValue: 0, defaultColor: '#ffffff', defaultVector: [0, 0, 0], defaultAlpha: 1, outputs: ['Value', 'Color', 'Vector', 'Alpha'] },
+            {
+                id: 'ramp',
+                type: 'colorRamp',
+                factor: 0,
+                inputs: ['Factor', firstSocket, secondSocket],
+                outputs: ['Color', 'Alpha'],
+                colorRamp: {
+                    colorMode: 'RGB',
+                    interpolation: 'Constant',
+                    min: 0,
+                    max: 1,
+                    stops: [
+                        { id: 'first', position: 0, color: '#000000', alpha: 1 },
+                        { id: 'second', position: 1, color: '#ffffff', alpha: 1 }
+                    ]
+                }
+            }
+        ],
+        links: [
+            { from: 'skin-color', fromSocket: 'Value', to: 'ramp', toSocket: firstSocket },
+            { from: 'ramp', fromSocket: 'Color', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const logicVarUniform = program.uniforms.find((uniform) => uniform && uniform.shaderGraphSource === 'logicVar');
+    const material = {
+        userData: {
+            shaderGraph: graph,
+            _shaderGraphGpuBackend: { program },
+            _compiledShaderGraphGpuShader: { uniforms: {} }
+        },
+        uniformsNeedUpdate: false
+    };
+
+    assert.equal(program.supported, true);
+    assert.ok(logicVarUniform);
+    assert.equal(logicVarUniform.type, 'color3');
+    assert.equal(logicVarUniform.shaderGraphSocket, 'Color');
+    program.uniforms.forEach((uniform) => {
+        material.userData._compiledShaderGraphGpuShader.uniforms[uniform.name] = { value: uniform.value };
+    });
+
+    const changed = mod.updateMaterialShaderGraphVariableUniforms(
+        material,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+            engine: {
+                _getCurrentGlobalLogicVariables() {
+                    return [{ name: 'skinColor', type: 'Color', value: '#ff8040' }];
+                }
+            }
+        }
+    );
+    const colorValue = material.userData._compiledShaderGraphGpuShader.uniforms[logicVarUniform.name].value;
+
+    assert.equal(changed, true);
+    assert.ok(Math.abs(colorValue.r - 1) < 0.000001);
+    assert.ok(Math.abs(colorValue.g - (128 / 255)) < 0.000001);
+    assert.ok(Math.abs(colorValue.b - (64 / 255)) < 0.000001);
+});
+
 test('MaterialShaderGraph Get Var keeps GPU runtime updates through scalar node chains', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {

@@ -164,6 +164,20 @@ export function createSceneInspectorController(options = {}) {
                     const fallbackColor = (definition.defaults && definition.defaults[fieldKey] !== undefined) ? definition.defaults[fieldKey] : '#ffffff';
                     return `<input type="color" class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" value="${toColorHex(rawValue, fallbackColor)}" style="width:100%; height:24px; border: 1px solid var(--editor-border-strong); border-radius: 3px; background: var(--editor-surface-1); cursor: pointer;">`;
                 }
+                if (type === 'select') {
+                    const fallback = (definition.defaults && definition.defaults[fieldKey] !== undefined)
+                        ? definition.defaults[fieldKey]
+                        : '';
+                    const selectedValue = String(rawValue === undefined ? fallback : rawValue);
+                    const options = Array.isArray(field.options) ? field.options : [];
+                    return `<select class="scene-pp-field" data-pp-index="${index}" data-pp-field="${fieldKey}" style="${inputStyle} cursor:pointer;">
+                        ${options.map((option) => {
+                            const optionValue = option && typeof option === 'object' ? option.value : option;
+                            const optionLabel = option && typeof option === 'object' ? option.label : option;
+                            return `<option value="${escapeInspectorHtml(optionValue)}" ${String(optionValue) === selectedValue ? 'selected' : ''}>${escapeInspectorHtml(optionLabel)}</option>`;
+                        }).join('')}
+                    </select>`;
+                }
                 if (type === 'textarea') {
                     const rows = Number(field.rows) > 0 ? Number(field.rows) : 2;
                     const placeholder = field.placeholder ? ` placeholder="${escapeInspectorHtml(field.placeholder)}"` : '';

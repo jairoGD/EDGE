@@ -1,5 +1,6 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { DEFAULT_GAME_CONTROLLER_RENDER_SETTINGS } from './GameControllerDefaults.js?v=1';
+import { GLOBAL_VARIABLE_TYPES } from '../../shared/DatabaseFieldTypes.js?v=1';
 
 export function createGameControllerUIController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -29,7 +30,53 @@ export function createGameControllerUIController(options = {}) {
         if (typeof windowRef.showPicker === 'function') return windowRef.showPicker(...args);
         return undefined;
     };
-    const GLOBAL_VAR_TYPES = ['Float', 'Int', 'String', 'Boolean', 'Array', 'Dictionary', 'Object', 'Vector2', 'Vector3', 'Prefab'];
+    const GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES;
+    const GLOBAL_VAR_ASSET_CONFIGS = Object.freeze({
+        Texture: Object.freeze({ folder: 'textures', extensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.ktx2'], placeholder: 'textures/image.png' }),
+        Sound: Object.freeze({ folder: 'sounds', extensions: ['.wav', '.mp3', '.ogg', '.m4a', '.flac', '.aac', '.opus'], placeholder: 'sounds/audio.mp3' }),
+        Prefab: Object.freeze({ folder: 'prefabs', extensions: ['.prefab'], placeholder: 'prefabs/item.prefab' }),
+        Model: Object.freeze({ folder: 'models', extensions: ['.model', '.glb', '.gltf', '.fbx', '.obj'], placeholder: 'models/item.model' }),
+        Material: Object.freeze({ folder: 'materials', extensions: ['.mat'], placeholder: 'materials/item.mat' }),
+        Scene: Object.freeze({ folder: 'scenes', extensions: ['.scene'], placeholder: 'scenes/main.scene' }),
+        Logic: Object.freeze({ folder: 'logics', extensions: ['.logic'], placeholder: 'logics/action.logic' }),
+        Action: Object.freeze({ folder: 'actions', extensions: ['.action'], placeholder: 'actions/animation.action' }),
+        Script: Object.freeze({ folder: 'scripts', extensions: ['.js', '.mjs', '.cjs', '.ts', '.py'], placeholder: 'scripts/main.js' }),
+        Database: Object.freeze({ folder: 'others', extensions: ['.db'], placeholder: 'others/data.db' }),
+        Font: Object.freeze({ folder: 'others', extensions: ['.ttf', '.otf', '.woff', '.woff2'], placeholder: 'others/font.ttf' }),
+        Video: Object.freeze({ folder: 'textures', extensions: ['.mp4', '.webm', '.mov', '.m4v'], placeholder: 'textures/video.mp4' }),
+        File: Object.freeze({ folder: '', extensions: null, placeholder: 'project/file.ext' })
+    });
+
+    function isPlainObject(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function cloneSerializableValue(value, fallback = null) {
+        if (value === null || value === undefined) return fallback;
+        if (typeof value !== 'object') return value;
+        try {
+            return JSON.parse(JSON.stringify(value));
+        } catch (_error) {
+            return fallback;
+        }
+    }
+
+    function normalizeGlobalVarColor(value) {
+        const text = String(value || '').trim();
+        if (/^#[0-9a-f]{6}$/i.test(text)) return text.toLowerCase();
+        if (/^#[0-9a-f]{3}$/i.test(text)) {
+            return ('#' + text.slice(1).split('').map((part) => part + part).join('')).toLowerCase();
+        }
+        return '#ffffff';
+    }
+
+    function isGlobalVarStringType(type) {
+        return [
+            'String', 'Text', 'Texture', 'Sound', 'Prefab', 'Model', 'Material', 'Scene',
+            'Logic', 'Action', 'Script', 'URL', 'Date', 'Time', 'DateTime', 'Database',
+            'Font', 'Video', 'File'
+        ].includes(type);
+    }
 
     function getGlobalVarTypeClass(type) {
         const normalized = String(type || 'String').toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -58,17 +105,29 @@ export function createGameControllerUIController(options = {}) {
             } else if (type === 'Vector3') {
                 value = { x: Number(value && value.x) || 0, y: Number(value && value.y) || 0, z: Number(value && value.z) || 0 };
             } else if (type === 'Array') {
-                value = Array.isArray(value) ? value : [];
+                value = cloneSerializableValue(Array.isArray(value) ? value : [], []);
             } else if (type === 'Dictionary') {
-                value = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+                value = cloneSerializableValue(isPlainObject(value) ? value : {}, {});
+            } else if (type === 'JSON' || type === 'Any') {
+                value = cloneSerializableValue(value, null);
+            } else if (type === 'Func') {
+                value = isPlainObject(value)
+                    ? {
+                        script: String(value.script || value.scriptPath || ''),
+                        functionName: String(value.functionName || value.function || '')
+                    }
+                    : { script: '', functionName: '' };
             } else if (type === 'Boolean') {
                 value = !!value;
+            } else if (type === 'Color') {
+                value = normalizeGlobalVarColor(value);
             } else if (type === 'Object') {
                 value = value && typeof value === 'object' ? { uuid: value.uuid || '', name: value.name || '' } : null;
-            } else if (type === 'Prefab') {
-                value = String(value || '').replace(/\\/g, '/');
             } else if (type === 'Float' || type === 'Int') {
-                value = Number(value) || 0;
+                const numeric = Number(value);
+                value = Number.isFinite(numeric) ? (type === 'Int' ? Math.trunc(numeric) : numeric) : 0;
+            } else if (isGlobalVarStringType(type)) {
+                value = (value == null ? '' : String(value)).replace(/\\/g, '/');
             } else {
                 value = value == null ? '' : value;
             }
@@ -88,9 +147,11 @@ export function createGameControllerUIController(options = {}) {
         if (type === 'Array') return [];
         if (type === 'Dictionary') return {};
         if (type === 'Object') return null;
+        if (type === 'JSON' || type === 'Any') return null;
+        if (type === 'Func') return { script: '', functionName: '' };
+        if (type === 'Color') return '#ffffff';
         if (type === 'Vector2') return { x: 0, y: 0 };
         if (type === 'Vector3') return { x: 0, y: 0, z: 0 };
-        if (type === 'Prefab') return '';
         if (type === 'Float' || type === 'Int') return 0;
         return '';
     }
@@ -99,6 +160,15 @@ export function createGameControllerUIController(options = {}) {
         const type = String(variable.type || 'String');
         if (type === 'Boolean') {
             return `<input type="checkbox" class="gc-global-var-value" ${variable.value ? 'checked' : ''}>`;
+        }
+        if (type === 'Color') {
+            const color = normalizeGlobalVarColor(variable.value);
+            return `
+                <input type="color" class="gc-global-var-color-picker" value="${color}" title="Pick color">
+                <input type="text" class="gc-input gc-global-var-value gc-global-var-color-text gc-flex-fill" value="${color}" placeholder="#ffffff">`;
+        }
+        if (type === 'Text') {
+            return `<textarea class="gc-input gc-global-var-value gc-global-var-text gc-flex-fill" placeholder="Text">${escapeHtml(variable.value)}</textarea>`;
         }
         if (type === 'Object') {
             const display = variable.value && typeof variable.value === 'object'
@@ -112,10 +182,11 @@ export function createGameControllerUIController(options = {}) {
                 <input type="hidden" class="gc-global-var-object-uuid" value="${escapeHtml(uuid)}">
                 <input type="hidden" class="gc-global-var-object-name" value="${escapeHtml(name)}">`;
         }
-        if (type === 'Prefab') {
+        const assetConfig = GLOBAL_VAR_ASSET_CONFIGS[type];
+        if (assetConfig) {
             return `
-                <input type="text" class="gc-input gc-global-var-value gc-global-var-prefab-path gc-flex-fill" value="${escapeHtml(String(variable.value || ''))}" placeholder="prefabs/MyPrefab.prefab">
-                <button type="button" class="gc-btn-small gc-global-var-prefab-browse" title="Browse prefab">...</button>`;
+                <input type="text" class="gc-input gc-global-var-value gc-global-var-asset-path gc-flex-fill" data-asset-type="${escapeHtml(type)}" value="${escapeHtml(String(variable.value || ''))}" placeholder="${escapeHtml(assetConfig.placeholder)}">
+                <button type="button" class="gc-btn-small gc-global-var-asset-browse" data-asset-type="${escapeHtml(type)}" title="Browse ${escapeHtml(type)}">...</button>`;
         }
         if (type === 'Vector2') {
             const value = variable.value && typeof variable.value === 'object' ? variable.value : { x: 0, y: 0 };
@@ -130,17 +201,27 @@ export function createGameControllerUIController(options = {}) {
                 <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="y" value="${Number(value.y) || 0}" step="0.01" placeholder="Y">
                 <input type="number" class="gc-input gc-global-var-value gc-global-var-vec gc-global-var-vec-third" data-axis="z" value="${Number(value.z) || 0}" step="0.01" placeholder="Z">`;
         }
-        if (type === 'Array') {
-            const display = Array.isArray(variable.value) ? `[${variable.value.length} items]` : '[]';
-            return `<input type="text" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(display)}" readonly placeholder="[ ]">`;
+        if (type === 'Array' || type === 'Dictionary' || type === 'JSON' || type === 'Any') {
+            const fallback = type === 'Array' ? [] : (type === 'Dictionary' ? {} : null);
+            const structuredValue = type === 'Array'
+                ? (Array.isArray(variable.value) ? variable.value : fallback)
+                : (type === 'Dictionary'
+                    ? (isPlainObject(variable.value) ? variable.value : fallback)
+                    : variable.value);
+            return `<textarea class="gc-input gc-global-var-value gc-global-var-json gc-flex-fill" data-json-type="${escapeHtml(type)}" placeholder="${type === 'Array' ? '[]' : '{}'}">${escapeHtml(JSON.stringify(structuredValue, null, 2))}</textarea>`;
         }
-        if (type === 'Dictionary') {
-            const dictionary = variable.value && typeof variable.value === 'object' && !Array.isArray(variable.value)
-                ? variable.value
-                : {};
-            return `<input type="text" class="gc-input gc-global-var-value gc-global-var-dictionary gc-flex-fill" value="${escapeHtml(JSON.stringify(dictionary))}" placeholder='{"key":"value"}'>`;
+        if (type === 'Func') {
+            const value = isPlainObject(variable.value) ? variable.value : {};
+            return `
+                <input type="text" class="gc-input gc-global-var-func-script gc-flex-fill" value="${escapeHtml(value.script || '')}" placeholder="scripts/main.js">
+                <button type="button" class="gc-btn-small gc-global-var-func-browse" title="Browse Script">...</button>
+                <input type="text" class="gc-input gc-global-var-func-name gc-flex-fill" value="${escapeHtml(value.functionName || '')}" placeholder="functionName">`;
         }
-        const inputType = type === 'Float' || type === 'Int' ? 'number' : 'text';
+        const inputType = type === 'Float' || type === 'Int'
+            ? 'number'
+            : (type === 'URL'
+                ? 'url'
+                : (type === 'Date' ? 'date' : (type === 'Time' ? 'time' : (type === 'DateTime' ? 'datetime-local' : 'text'))));
         const step = type === 'Float' ? '0.01' : (type === 'Int' ? '1' : null);
         const stepAttr = step ? ` step="${step}"` : '';
         return `<input type="${inputType}" class="gc-input gc-global-var-value gc-flex-fill" value="${escapeHtml(variable.value)}"${stepAttr}>`;
@@ -183,12 +264,14 @@ export function createGameControllerUIController(options = {}) {
         let value = '';
         if (type === 'Boolean') {
             value = !!row.querySelector('.gc-global-var-value')?.checked;
+        } else if (type === 'Color') {
+            value = normalizeGlobalVarColor(row.querySelector('.gc-global-var-color-text')?.value);
         } else if (type === 'Object') {
             const uuid = row.querySelector('.gc-global-var-object-uuid')?.value || '';
             const objectName = row.querySelector('.gc-global-var-object-name')?.value || '';
             value = uuid || objectName ? { uuid, name: objectName } : null;
-        } else if (type === 'Prefab') {
-            value = String(row.querySelector('.gc-global-var-prefab-path')?.value || '').trim();
+        } else if (GLOBAL_VAR_ASSET_CONFIGS[type]) {
+            value = String(row.querySelector('.gc-global-var-asset-path')?.value || '').trim();
         } else if (type === 'Vector2') {
             value = {
                 x: Number(row.querySelector('.gc-global-var-vec[data-axis="x"]')?.value) || 0,
@@ -200,16 +283,21 @@ export function createGameControllerUIController(options = {}) {
                 y: Number(row.querySelector('.gc-global-var-vec[data-axis="y"]')?.value) || 0,
                 z: Number(row.querySelector('.gc-global-var-vec[data-axis="z"]')?.value) || 0
             };
-        } else if (type === 'Array') {
-            value = [];
-        } else if (type === 'Dictionary') {
-            const rawValue = String(row.querySelector('.gc-global-var-dictionary')?.value || '').trim();
+        } else if (type === 'Array' || type === 'Dictionary' || type === 'JSON' || type === 'Any') {
+            const rawValue = String(row.querySelector('.gc-global-var-json')?.value || '').trim();
             try {
-                const parsedValue = rawValue ? JSON.parse(rawValue) : {};
-                value = parsedValue && typeof parsedValue === 'object' && !Array.isArray(parsedValue) ? parsedValue : {};
+                const parsedValue = rawValue ? JSON.parse(rawValue) : (type === 'Array' ? [] : (type === 'Dictionary' ? {} : null));
+                if (type === 'Array') value = Array.isArray(parsedValue) ? parsedValue : [];
+                else if (type === 'Dictionary') value = isPlainObject(parsedValue) ? parsedValue : {};
+                else value = parsedValue;
             } catch (_error) {
-                value = {};
+                value = type === 'Array' ? [] : (type === 'Dictionary' ? {} : null);
             }
+        } else if (type === 'Func') {
+            value = {
+                script: String(row.querySelector('.gc-global-var-func-script')?.value || '').trim(),
+                functionName: String(row.querySelector('.gc-global-var-func-name')?.value || '').trim()
+            };
         } else if (type === 'Float' || type === 'Int') {
             value = Number(row.querySelector('.gc-global-var-value')?.value) || 0;
         } else {
@@ -1161,29 +1249,71 @@ export function createGameControllerUIController(options = {}) {
             return;
         }
 
-        const prefabBrowseButton = event.target.closest('.gc-global-var-prefab-browse');
-        if (prefabBrowseButton) {
-            const row = prefabBrowseButton.closest('.gc-global-var-row');
+        const assetBrowseButton = event.target.closest('.gc-global-var-asset-browse');
+        const funcBrowseButton = event.target.closest('.gc-global-var-func-browse');
+        if (assetBrowseButton || funcBrowseButton) {
+            const browseButton = assetBrowseButton || funcBrowseButton;
+            const row = browseButton.closest('.gc-global-var-row');
             if (!row) return;
-            const pathInput = row.querySelector('.gc-global-var-prefab-path');
+            const type = funcBrowseButton ? 'Script' : String(browseButton.dataset.assetType || row.dataset.type || 'File');
+            const config = GLOBAL_VAR_ASSET_CONFIGS[type] || GLOBAL_VAR_ASSET_CONFIGS.File;
+            const pathInput = funcBrowseButton
+                ? row.querySelector('.gc-global-var-func-script')
+                : row.querySelector('.gc-global-var-asset-path');
             const projectRoot = normalizePath(windowRef.projectRoot || '');
-            const prefabsRoot = projectRoot ? `${projectRoot.replace(/\/$/, '')}/prefabs` : '';
-            if (!showPicker) return;
-            showPicker('Select Prefab', prefabsRoot || projectRoot || 'C:/', (selectedPath) => {
+            const categoryRoot = projectRoot && config.folder
+                ? `${projectRoot.replace(/\/$/, '')}/${config.folder}`
+                : projectRoot;
+            showPicker(`Select ${type}`, categoryRoot || projectRoot || 'C:/', (selectedPath) => {
                 const normalized = normalizePath(selectedPath).trim();
                 if (!normalized || !pathInput) return;
                 pathInput.value = relativizePath(normalized).replace(/^\/+/, '');
-            }, ['.prefab'], {
-                rootPath: prefabsRoot || projectRoot || null,
-                rootLabel: 'Prefabs',
-                confirmLabel: 'Select Prefab'
+            }, config.extensions, {
+                rootPath: categoryRoot || projectRoot || null,
+                rootLabel: type,
+                confirmLabel: `Select ${type}`
             });
+        }
+    }
+
+    function handleGlobalVarPanelInput(event) {
+        const panel = getGameControllerPanel();
+        if (!panel || !panel.contains(event.target)) return;
+
+        const colorPicker = event.target.closest('.gc-global-var-color-picker');
+        if (colorPicker) {
+            const row = colorPicker.closest('.gc-global-var-row');
+            const text = row?.querySelector('.gc-global-var-color-text');
+            const color = normalizeGlobalVarColor(colorPicker.value);
+            if (text) text.value = color;
+            return;
+        }
+
+        const jsonInput = event.target.closest('.gc-global-var-json');
+        if (!jsonInput) return;
+        try {
+            const parsed = JSON.parse(jsonInput.value || (jsonInput.dataset.jsonType === 'Array' ? '[]' : 'null'));
+            const validArray = jsonInput.dataset.jsonType !== 'Array' || Array.isArray(parsed);
+            const validDictionary = jsonInput.dataset.jsonType !== 'Dictionary' || isPlainObject(parsed);
+            jsonInput.style.borderColor = validArray && validDictionary ? '' : 'var(--editor-danger)';
+        } catch (_error) {
+            jsonInput.style.borderColor = 'var(--editor-danger)';
         }
     }
 
     function handleGlobalVarPanelChange(event) {
         const panel = getGameControllerPanel();
         if (!panel || !panel.contains(event.target)) return;
+
+        const colorText = event.target.closest('.gc-global-var-color-text');
+        if (colorText) {
+            const row = colorText.closest('.gc-global-var-row');
+            const picker = row?.querySelector('.gc-global-var-color-picker');
+            const color = normalizeGlobalVarColor(colorText.value);
+            colorText.value = color;
+            if (picker) picker.value = color;
+            return;
+        }
 
         const typeSelect = event.target.closest('.gc-global-var-type');
         if (!typeSelect) return;
@@ -1253,6 +1383,7 @@ export function createGameControllerUIController(options = {}) {
         documentRef.addEventListener('click', handleGlobalVarPanelClick);
         documentRef.addEventListener('click', handleGlobalScriptPanelClick);
         documentRef.addEventListener('change', handleGlobalVarPanelChange);
+        documentRef.addEventListener('input', handleGlobalVarPanelInput);
         windowRef.__gameControllerUIChangeListenerInstalled = true;
     }
 

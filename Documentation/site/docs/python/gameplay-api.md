@@ -142,7 +142,7 @@ def unlock_action(action_name):
     logic.setGlobalVariable("playerData", player_data)
 ```
 
-The type argument is optional and defaults to `Auto`. Supported explicit types are `Float`, `Int`, `String`, `Boolean`, `Array`, `Dictionary`, `Object`, `Vector2`, `Vector3`, and `Prefab`. Python dictionaries infer `Dictionary` automatically; `Object` is reserved for GameObject references. `createGlobalVariable()` returns `False` without changing the existing value when that name already exists.
+The type argument is optional and defaults to `Auto`. Explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`. Colors use hexadecimal strings such as `"#ff8800"`. Python dictionaries infer `Dictionary` automatically; `Object` is reserved for GameObject references. `createGlobalVariable()` returns `False` without changing the existing value when that name already exists.
 
 Reference-based variants are also available:
 

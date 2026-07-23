@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Literal, Optional, Protocol, Sequence, Tuple, TypedDict, Union, overload
 
-EdgeVariableType = Literal["Float", "Int", "String", "Boolean", "Array", "Dictionary", "Object", "Vector2", "Vector3", "Prefab"]
+EdgeVariableType = Literal[
+    "String", "Text", "Int", "Float", "Boolean",
+    "Texture", "Sound", "Prefab", "Model", "Material", "Scene", "Logic", "Action",
+    "Func", "Script", "Color", "URL", "Date", "Time", "DateTime",
+    "Vector2", "Vector3", "Database", "Font", "Video", "File",
+    "Array", "Dictionary", "Object", "JSON", "Any",
+]
 
 
 class EdgeGlobalVariableOptions(TypedDict, total=False):

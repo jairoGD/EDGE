@@ -1,4 +1,4 @@
-import { NodeRegistry } from './NodeRegistry.js?v=107';
+import { NodeRegistry } from './NodeRegistry.js?v=108';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=39';
 

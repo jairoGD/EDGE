@@ -1,3 +1,11 @@
+const LOGIC_VARIABLE_TYPES = Object.freeze([
+    'String', 'Text', 'Int', 'Float', 'Boolean',
+    'Texture', 'Sound', 'Prefab', 'Model', 'Material', 'Scene', 'Logic', 'Action',
+    'Func', 'Script', 'Color', 'URL', 'Date', 'Time', 'DateTime',
+    'Vector2', 'Vector3', 'Database', 'Font', 'Video', 'File',
+    'Array', 'Object', 'JSON', 'Any', 'Dictionary'
+]);
+
 export class NodeRegistry {
     constructor(logicSystem) {
         this.logicSystem = logicSystem;
@@ -1777,7 +1785,7 @@ export class NodeRegistry {
                         label: 'Type',
                         type: 'select',
                         inline: true,
-                        options: ['Float', 'Int', 'String', 'Boolean', 'Array', 'Dictionary', 'Object', 'Vector2', 'Vector3', 'Prefab'],
+                        options: [...LOGIC_VARIABLE_TYPES],
                         defaultValue: 'Float',
                         rerenderOnChange: true
                     },

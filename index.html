@@ -2204,6 +2204,24 @@
             --gc-var-color: var(--editor-var-prefab);
         }
 
+        .gc-global-var-row-type-color {
+            --gc-var-color: #f59e0b;
+        }
+
+        .gc-global-var-row-type-text,
+        .gc-global-var-row-type-url,
+        .gc-global-var-row-type-date,
+        .gc-global-var-row-type-time,
+        .gc-global-var-row-type-datetime {
+            --gc-var-color: var(--editor-var-string);
+        }
+
+        .gc-global-var-row-type-dictionary,
+        .gc-global-var-row-type-json,
+        .gc-global-var-row-type-any {
+            --gc-var-color: var(--editor-var-object);
+        }
+
         .gc-global-var-indicator {
             background: var(--gc-var-color);
         }
@@ -2297,7 +2315,7 @@
         }
 
         .gc-global-var-type {
-            width: 110px;
+            width: 130px;
             color: var(--gc-var-color);
         }
 
@@ -2308,12 +2326,33 @@
             min-width: 0;
         }
 
+        .gc-global-var-color-picker {
+            width: 38px;
+            min-width: 38px;
+            height: 28px;
+            padding: 2px;
+            border: 1px solid var(--editor-border);
+            border-radius: 3px;
+            background: var(--editor-bg-elevated);
+        }
+
+        .gc-global-var-text,
+        .gc-global-var-json {
+            min-height: 42px;
+            resize: vertical;
+            font-family: inherit;
+        }
+
+        .gc-global-var-json {
+            font-family: Consolas, Monaco, monospace;
+        }
+
         .gc-global-var-object-display {
             cursor: pointer;
             min-width: 0;
         }
 
-        .gc-global-var-prefab-path {
+        .gc-global-var-asset-path {
             min-width: 0;
         }
 

@@ -70,7 +70,7 @@ test('Game Controller accepts dictionary global variables', async () => {
     );
 
     assert.match(source, /type === 'Dictionary'/);
-    assert.match(source, /!Array\.isArray\(value\) \? \{ \.\.\.value \} : \{\}/);
+    assert.match(source, /cloneGlobalVariableValue/);
 });
 
 test('Game Controller UI exposes dictionary JSON values', async () => {
@@ -81,7 +81,26 @@ test('Game Controller UI exposes dictionary JSON values', async () => {
         'utf8'
     );
 
-    assert.match(source, /GLOBAL_VAR_TYPES = \[[^\]]*'Dictionary'/);
-    assert.match(source, /gc-global-var-dictionary/);
+    assert.match(source, /GLOBAL_VAR_TYPES = GLOBAL_VARIABLE_TYPES/);
+    assert.match(source, /gc-global-var-json/);
     assert.match(source, /JSON\.parse\(rawValue\)/);
+});
+
+test('Game Controller global variables include Database Editor field types and Color picker', async () => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const { DATABASE_FIELD_TYPES, GLOBAL_VARIABLE_TYPES } = await loadEsmModuleFromRepo('engine/shared/DatabaseFieldTypes.js');
+    const source = await fs.readFile(
+        path.join(__dirname, '..', 'engine/editor/project/GameControllerUIController.js'),
+        'utf8'
+    );
+
+    DATABASE_FIELD_TYPES.forEach((type) => {
+        assert.equal(GLOBAL_VARIABLE_TYPES.includes(type), true, `Missing global variable type: ${type}`);
+    });
+    assert.equal(GLOBAL_VARIABLE_TYPES.includes('Color'), true);
+    assert.equal(GLOBAL_VARIABLE_TYPES.includes('Dictionary'), true);
+    assert.match(source, /type="color" class="gc-global-var-color-picker"/);
+    assert.match(source, /GLOBAL_VAR_ASSET_CONFIGS/);
+    assert.match(source, /type === 'Func'/);
 });

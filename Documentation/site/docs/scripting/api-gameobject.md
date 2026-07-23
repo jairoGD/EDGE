@@ -113,7 +113,7 @@ logic.hasObjectVariable('Player', 'Health');
 logic.getObjectVariableNames('Player');
 ```
 
-`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The type can be `Auto`, `Float`, `Int`, `String`, `Boolean`, `Array`, `Dictionary`, `Object`, `Vector2`, `Vector3`, or `Prefab`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists. Setters only update existing variables and coerce values to their configured type.
+`createGlobalVariable(name, initialValue, type, options)` creates a variable shared by every script attachment for the current runtime. The explicit types match the Game Controller and Database Editor fields, including `Color`, asset paths, dates, vectors, `Array`, `Dictionary`, `JSON`, `Any`, and `Func`; use `Auto` to infer a common runtime type. Colors use hexadecimal strings such as `#ff8800`. Plain JavaScript objects and Python dictionaries infer `Dictionary`; `Object` is reserved for GameObject references. Options support `saveEnabled` and `debugEnabled`. Creation returns `false` when the name is empty or already exists. Setters only update existing variables and coerce values to their configured type.
 
 ## 2. Transform and Movement (Reference-Based)
 
