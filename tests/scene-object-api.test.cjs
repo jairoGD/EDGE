@@ -14,7 +14,26 @@ async function loadObjectAPIForLookAtTest() {
     const source = await fs.readFile(path.join(REPO_ROOT, 'engine/core/api/ObjectAPI.js'), 'utf8');
     const sourceWithoutImports = source.replace(/^import[\s\S]*?;\s*/gm, '');
     const stubs = `
-const THREE = {};
+class TestVector3 {
+    constructor(x = 0, y = 0, z = 0) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+    clone() {
+        return new TestVector3(this.x, this.y, this.z);
+    }
+    set(x, y, z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        return this;
+    }
+    distanceTo(other) {
+        return Math.hypot(this.x - other.x, this.y - other.y, this.z - other.z);
+    }
+}
+const THREE = { Vector3: TestVector3 };
 class SceneQueryService { constructor() {} }
 class TransformOpsService { constructor() {} }
 class BoneObject {}
@@ -111,6 +130,68 @@ test('SceneObject look-at helpers accept a direct focus and preserve options', a
     ]);
 });
 
+test('SceneObject exposes spatial queries directly on object instances', async () => {
+    const { SceneObject } = await loadSceneObject();
+    const calls = [];
+    const objectAPI = {
+        getAxisVector(target, axisName) {
+            calls.push({ method: 'getAxisVector', target, axisName });
+            return { x: 0, y: 0, z: 1 };
+        },
+        getScreenPosition(target) {
+            calls.push({ method: 'getScreenPosition', target });
+            return { x: 320, y: 180 };
+        },
+        isOnScreen(target, options) {
+            calls.push({ method: 'isOnScreen', target, options });
+            return true;
+        },
+        getDistance(target, other, is2D) {
+            calls.push({ method: 'getDistance', target, other, is2D });
+            return 4.25;
+        },
+        getAngleBy(target, other, options) {
+            calls.push({ method: 'getAngleBy', target, other, options });
+            return 90;
+        }
+    };
+    const sceneObject = new SceneObject().bindEngine({ logic: { _objects: objectAPI } });
+    const target = { x: 4, y: 2, z: 1 };
+
+    assert.deepEqual(sceneObject.getAxisVector('+Z Axis'), { x: 0, y: 0, z: 1 });
+    assert.deepEqual(sceneObject.getScreenPosition(), { x: 320, y: 180 });
+    assert.equal(sceneObject.onScreen({ margin: 12 }), true);
+    assert.equal(sceneObject.getDistance(target, true), 4.25);
+    assert.equal(sceneObject.getAngleBy('Enemy', { front: '+X Axis' }), 90);
+    assert.deepEqual(calls, [
+        { method: 'getAxisVector', target: sceneObject, axisName: '+Z Axis' },
+        { method: 'getScreenPosition', target: sceneObject },
+        { method: 'isOnScreen', target: sceneObject, options: { margin: 12 } },
+        { method: 'getDistance', target: sceneObject, other: target, is2D: true },
+        { method: 'getAngleBy', target: sceneObject, other: 'Enemy', options: { front: '+X Axis' } }
+    ]);
+});
+
+test('ObjectAPI getDistance supports objects, vectors, arrays, and 2D distance', async () => {
+    const { ObjectAPI } = await loadObjectAPIForLookAtTest();
+    const objectAPI = new ObjectAPI({});
+    const makeObject = (x, y, z) => ({
+        mesh: {
+            isObject3D: true,
+            getWorldPosition(out) {
+                return out.set(x, y, z);
+            }
+        }
+    });
+    const origin = makeObject(1, 2, 3);
+    const other = makeObject(1, 2, 8);
+
+    assert.equal(objectAPI.getDistance(origin, other), 5);
+    assert.equal(objectAPI.getDistance(origin, { x: 4, y: 6, z: 3 }), 5);
+    assert.equal(objectAPI.getDistance(origin, { x: 4, y: 100, z: 3 }, true), 3);
+    assert.equal(objectAPI.getDistance(origin, [1, 5, 7]), 5);
+});
+
 test('ObjectAPI normalizes look-at targets, aliases, and 2D mode', async () => {
     const { ObjectAPI } = await loadObjectAPIForLookAtTest();
     const objectAPI = new ObjectAPI({});
@@ -179,6 +260,18 @@ test('look-at and script-context contracts are explicit in JavaScript and Python
     assert.match(javascriptStub, /type EdgeLookAt2DFrontAxis = '\+X Axis' \| '-X Axis' \| '\+Z Axis' \| '-Z Axis'/);
     assert.match(pythonStub, /EdgeLookAtMode = Literal\["3D", "2D"\]/);
     assert.match(pythonStub, /class EdgeLookAt2DOptions\(TypedDict, total=False\):/);
+});
+
+test('spatial object shortcuts are explicit in JavaScript and Python stubs', async () => {
+    const javascriptStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.d.ts'), 'utf8');
+    const pythonStub = await fs.readFile(path.join(REPO_ROOT, 'Documentation/types/edge.pyi'), 'utf8');
+
+    assert.match(javascriptStub, /getDistance\(targetOrPosition: EdgeTargetRef \| EdgeVector3, is2D\?: boolean\): number;/);
+    assert.match(javascriptStub, /getAngleBy\(target: EdgeTargetRef, options\?: Record<string, any>\): number;/);
+    assert.match(javascriptStub, /getScreenPosition\(\): EdgeVector2 \| null;/);
+    assert.match(pythonStub, /def getDistance\(self, targetOrPosition: Union\[EdgeTargetRef, EdgeVector3\], is2D: bool = \.\.\.\) -> float:/);
+    assert.match(pythonStub, /def getAngleBy\(self, target: EdgeTargetRef, options: Optional\[EdgeOptions\] = \.\.\.\) -> float:/);
+    assert.match(pythonStub, /def getScreenPosition\(self\) -> Optional\[EdgeVector2\]:/);
 });
 
 test('LogicAPI does not expose object mutators at top level', async () => {

@@ -208,11 +208,27 @@ Usage forms:
 
 ### `logic.getDistance(a, b, is2D = false)`
 
-Distance between two objects. If `is2D` is true, Y is ignored.
+Distance between two objects or world positions. If `is2D` is true, Y is ignored.
+
+The same query is available directly on a GameObject:
+
+```js
+const distanceToPlayer = enemy.getDistance(player);
+const distanceToPoint = enemy.getDistance({ x: 10, y: 2, z: 4 });
+const planarDistance = enemy.getDistance(player, true);
+```
+
+```python
+distance_to_player = enemy.getDistance(player)
+distance_to_point = enemy.getDistance({"x": 10, "y": 2, "z": 4})
+planar_distance = enemy.getDistance(player, True)
+```
 
 ### `logic.getAngleBy(reference, target, options = {})`
 
 Returns facing angle in degrees.
+
+The object shortcut is `reference.getAngleBy(target, options)`.
 
 `options`:
 

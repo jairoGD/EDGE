@@ -66,6 +66,38 @@ export class SceneObject {
         return this._getObjectAPI()?.moveTo(this, destination, options);
     }
 
+    getAxisVector(axisName = '+X Axis') {
+        return this._getObjectAPI()?.getAxisVector(this, axisName) ?? { x: 0, y: 0, z: 0 };
+    }
+
+    motionSensor(options = {}) {
+        return this._getObjectAPI()?.motionSensor(this, options) ?? false;
+    }
+
+    raycast(options = {}) {
+        return this._getObjectAPI()?.raycast(this, options) ?? null;
+    }
+
+    getScreenPosition() {
+        return this._getObjectAPI()?.getScreenPosition(this) ?? null;
+    }
+
+    isOnScreen(options = {}) {
+        return this._getObjectAPI()?.isOnScreen(this, options) ?? false;
+    }
+
+    onScreen(options = {}) {
+        return this.isOnScreen(options);
+    }
+
+    getDistance(targetOrPosition, is2D = false) {
+        return this._getObjectAPI()?.getDistance(this, targetOrPosition, is2D) ?? 0;
+    }
+
+    getAngleBy(target, options = {}) {
+        return this._getObjectAPI()?.getAngleBy(this, target, options) ?? 0;
+    }
+
     setVisibility(visible = true, options = {}) {
         return this._getObjectAPI()?.setVisibility(this, !visible, options) ?? false;
     }

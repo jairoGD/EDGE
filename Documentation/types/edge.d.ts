@@ -1065,6 +1065,18 @@ interface EdgeGameObject {
   setRotation(value: Partial<EdgeVector3> | null, options?: EdgeSetTransformOptions): any;
   setScale(x: number, y: number, z: number): any;
   moveTo(destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
+  /** Returns one of this object's axes in world space. */
+  getAxisVector(axisName?: EdgeAxisName): EdgeVector3;
+  motionSensor(options?: EdgeMotionSensorOptions): boolean;
+  raycast(options?: EdgeRaycastOptions): EdgeRaycastResult | null;
+  getScreenPosition(): EdgeVector2 | null;
+  isOnScreen(options?: EdgeOnScreenOptions): boolean;
+  /** Alias for isOnScreen(). */
+  onScreen(options?: EdgeOnScreenOptions): boolean;
+  /** Distance from this object to another object or world position. In 2D mode Y is ignored. */
+  getDistance(targetOrPosition: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
+  /** Facing angle in degrees from this object to another object. */
+  getAngleBy(target: EdgeTargetRef, options?: Record<string, any>): number;
   setVisibility(visible?: boolean, options?: Record<string, any>): boolean;
   setActive(active?: boolean, options?: Record<string, any>): boolean;
   destroy(options?: Record<string, any>): boolean;

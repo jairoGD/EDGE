@@ -787,12 +787,41 @@ export class ObjectAPI {
 
     _toVector3(value, fallback = { x: 0, y: 0, z: 0 }) {
         if (value instanceof THREE.Vector3) return value.clone();
+        if (Array.isArray(value)) {
+            return new THREE.Vector3(
+                Number(value[0]) || 0,
+                Number(value[1]) || 0,
+                Number(value[2]) || 0
+            );
+        }
         const source = value && typeof value === 'object' ? value : fallback;
         return new THREE.Vector3(
             Number(source && source.x) || 0,
             Number(source && source.y) || 0,
             Number(source && source.z) || 0
         );
+    }
+
+    _resolveWorldPositionReference(reference, fallbackTarget = null) {
+        const candidate = reference === undefined || reference === null || reference === ''
+            ? fallbackTarget
+            : reference;
+        if (!candidate) return null;
+
+        const isDirectVector = Array.isArray(candidate)
+            || candidate instanceof THREE.Vector3
+            || (
+                typeof candidate === 'object'
+                && !candidate.mesh
+                && !candidate.isObject3D
+                && !candidate.isEdgeBone
+                && ('x' in candidate || 'y' in candidate || 'z' in candidate)
+            );
+        if (isDirectVector) return this._toVector3(candidate);
+
+        const target = this._resolveGameObject(candidate);
+        if (!target) return null;
+        return this._getWorldPositionVector(target);
     }
 
     _resolveFocusPosition(options = {}) {
@@ -1527,12 +1556,9 @@ export class ObjectAPI {
 
     getDistance(aReference, bReference, is2D = false) {
         const owner = this.getOwner();
-        const a = this._resolveGameObject(aReference) || owner;
-        const b = this._resolveGameObject(bReference) || owner;
-        if (!a || !b) return 0;
-
-        const aPos = this._getWorldPositionVector(a);
-        const bPos = this._getWorldPositionVector(b);
+        const aPos = this._resolveWorldPositionReference(aReference, owner);
+        const bPos = this._resolveWorldPositionReference(bReference, owner);
+        if (!aPos || !bPos) return 0;
         if (is2D) {
             aPos.y = 0;
             bPos.y = 0;
