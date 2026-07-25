@@ -101,6 +101,104 @@ gui.setSwitchWidgetValue("music_toggle", True)
 gui.setSliderWidgetPercent("volume_slider", 0.5)
 ```
 
+## Position, Size, and Generic Values
+
+Use `setWidgetValue(ref, value_type, value)` for supported layout, transform, text, range, and selection channels. The `value_type` argument is autocomplete-enabled:
+
+- `"position x"`, `"position y"`: local GUI-pixel offsets relative to the anchor and parent.
+- `"width"`, `"height"`: local GUI-pixel size.
+- `"rotation"`: clockwise degrees.
+- `"scale x"`, `"scale y"`: local scale.
+- `"opacity"`: normalized `0..1`.
+- `"pivot x"`, `"pivot y"`: normalized `0..1`.
+- `"text"`: widget text.
+- `"value"`: slider/progress value.
+- `"checked"`: switch state.
+- `"active tab"`: zero-based tab index.
+- `"active option"`: zero-based dropdown option; `-1` clears it.
+
+```python
+from edge import gui
+
+
+def start():
+    gui.setWidgetValue("inventory_panel", "position x", 120)
+    gui.setWidgetValue("inventory_panel", "position y", 48)
+    gui.setWidgetValue("inventory_panel", "width", 420)
+    gui.setWidgetValue("inventory_panel", "height", 260)
+    gui.setWidgetValue("inventory_panel", "rotation", 8)
+
+    x = gui.getWidgetValue("inventory_panel", "position x")
+    rect = gui.getWidgetRect("inventory_panel")
+    print(x, rect.width)
+```
+
+`getWidgetRect()` uses GUI reference-viewport coordinates. `getWidgetScreenRect()` uses actual browser/window pixels.
+
+`setWidgetValue()` does not accept arbitrary names such as `"backgroundColor"`, `"minValue"`, or `"maxValue"`. Use `setWidgetColor()`, specific range methods, or `applyDataToWidget()`.
+
+## Runtime Data Is Not Appearance
+
+`setWidgetData()` stores widget-local runtime metadata. It does not alter position, text, colors, size, or any other visible property.
+
+```python
+gui.setWidgetData("item_slot", "itemId", "potion")
+gui.setWidgetData("item_slot", "amount", 3)
+
+item_id = gui.getWidgetData("item_slot", "itemId", "")
+gui.clearWidgetData("item_slot", "amount")
+gui.clearWidgetData("item_slot")
+```
+
+Use `applyDataToWidget()` to update content or state fields:
+
+```python
+gui.applyDataToWidget("health_bar", {
+    "value": 75,
+    "minValue": 0,
+    "maxValue": 100,
+    "visible": True,
+})
+```
+
+Stable fields are `"text"`, `"value"`, `"checked"`, `"visible"`, `"enabled"`, `"opacity"`, `"color"`, `"textColor"`, `"background"`, `"backgroundColor"`, `"texture"`, `"texturePath"`, `"sprite"`, `"minValue"`, and `"maxValue"`.
+
+For reusable mappings, bind dotted object paths:
+
+```python
+gui.bindWidgetField("health_bar", "player.health", "value")
+gui.bindWidgetField("health_label", "player.healthText", "text")
+
+data = {
+    "player": {
+        "health": 75,
+        "healthText": "75 / 100",
+    }
+}
+
+gui.applyDataToWidget("health_bar", data)
+gui.applyDataToWidget("health_label", data)
+```
+
+## Colors and Animation
+
+`setWidgetColor()` accepts CSS color strings. Its field autocomplete includes `"backgroundColor"`, `"background"`, `"color"`, `"text"`, `"borderColor"`, `"fillColor"`, `"checkedColor"`, `"uncheckedColor"`, `"thumbColor"`, and `"trackColor"`.
+
+```python
+gui.setWidgetColor("health_bar", "fillColor", "#e5484d")
+gui.setWidgetColor("title", "color", "rgba(255, 255, 255, 0.9)")
+
+gui.animateWidget("pause_panel", {
+    "x": 80,
+    "y": 40,
+    "opacity": 1,
+    "scaleX": 1,
+    "scaleY": 1,
+    "duration": 0.25,
+    "easing": "smooth",
+})
+```
+
 ## Widget Inspector Variables
 
 When the script is attached to the widget itself, `object` and `getSelf()` read that widget's Inspector variables:

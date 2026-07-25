@@ -1,6 +1,6 @@
 # Dynamic GUI Widgets
 
-This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting using the `logic` API. This is particularly useful for generating dynamic menus, inventory grids, or any procedural UI element without relying strictly on the visual GUI Editor.
+This page documents how to create, style, and manipulate GUI widgets entirely through runtime scripting. New scripts should use the dedicated `gui` namespace; the older `logic` widget methods shown in some complete examples remain aliases of the same runtime API.
 
 ## Quick Start
 
@@ -70,8 +70,8 @@ To style or set the content of a widget, you MUST use the global setter function
 - **Colors:** Use `logic.setWidgetColor(ref, 'fillColor', '#ff0000')`.
 
 ### `'slider'`
-- **Values:** Use `logic.setWidgetValue(ref, 'minValue', 0)` and `logic.setWidgetValue(ref, 'maxValue', 100)`.
-- **Current Value:** Use `logic.setWidgetValue(ref, 'value', 50)`.
+- **Range:** Use `gui.applyDataToWidget(ref, { minValue: 0, maxValue: 100 })`.
+- **Current Value:** Use `gui.setWidgetValue(ref, 'value', 50)`.
 
 ---
 
@@ -90,10 +90,13 @@ Sets specific colors using Hexadecimal strings, RGB, or web color names. Common 
 
 *Example:* `logic.setWidgetColor(myButton, 'backgroundColor', '#2f70dc');`
 
-### `logic.setWidgetValue(ref, valueType, value)`
+### `gui.setWidgetValue(ref, valueType, value)`
 Changes transformation and general styling behaviors:
 - **Transform:** `'position x'`, `'position y'`, `'width'`, `'height'`, `'rotation'`, `'scale x'`, `'scale y'`, `'pivot x'`, `'pivot y'`
 - **Style:** `'opacity'` (0 to 1)
+- **Content/state:** `'text'`, `'value'`, `'checked'`, `'active tab'`, `'active option'`
+
+It does not accept arbitrary property names. Use `gui.setWidgetColor()` for colors and `gui.applyDataToWidget()` for fields such as `minValue` and `maxValue`.
 
 ---
 
@@ -159,8 +162,10 @@ function start() {
         x: 20, y: 60, width: 360, height: 260,
         parent: mainWindow
     });
-    logic.setWidgetValue(grid, 'gridConstraint', 'fixed-columns');
-    logic.setWidgetValue(grid, 'gridConstraintCount', 3);
+    logic.setGridLayoutSettings(grid, {
+        constraint: 'fixed-columns',
+        constraintCount: 3
+    });
     logic.setWidgetColor(grid, 'backgroundColor', '#111115');
     
     // 5. Populate the Grid with items from State
