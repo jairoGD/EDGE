@@ -269,6 +269,10 @@ function resolveStaticBuildAssetUrl(assetPath, projectRoot = '') {
     if (cacheKey) {
         url += '?v=' + encodeURIComponent(cacheKey);
     }
+    const buildBridge = typeof window !== 'undefined' ? window.__EDGEWebBuildFsBridge : null;
+    if (buildBridge && typeof buildBridge.resolveAssetUrl === 'function') {
+        return buildBridge.resolveAssetUrl(url) || url;
+    }
     return url;
 }
 

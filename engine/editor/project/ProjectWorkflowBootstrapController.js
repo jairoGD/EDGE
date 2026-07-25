@@ -1902,7 +1902,7 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
             projectContentLine,
             '- engine/: runtime engine files',
             '- build-config.json: build metadata and runtime settings',
-            '- run.bat: starts a local test server on port 8081',
+            '- run.bat: starts a local test server on an available port',
             ...(launcherContentLine ? [launcherContentLine] : []),
             '',
             'Run locally with a static server:',
@@ -1950,16 +1950,21 @@ contextBridge.exposeInMainWorld('edgeDesktop', {
 
     function buildWebLauncherBat(buildConfig) {
         const gameName = sanitizeText(buildConfig && buildConfig.gameName, 'EDGE Web Game');
+        const cacheKey = encodeURIComponent(String(buildConfig?.assetCacheKey || buildConfig?.generatedAt || Date.now()));
         return [
             '@echo off',
             'setlocal',
             'cd /d "%~dp0"',
-            `echo Starting ${gameName} on http://localhost:8081`,
-            'start "" "http://localhost:8081"',
-            'python -m http.server 8081',
+            'set "EDGE_PORT="',
+            'for /f "delims=" %%P in (\'powershell -NoProfile -Command "$listener=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,0);$listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop();Write-Output $port"\') do set "EDGE_PORT=%%P"',
+            'if not defined EDGE_PORT set "EDGE_PORT=8081"',
+            `set "EDGE_URL=http://127.0.0.1:%EDGE_PORT%/?v=${cacheKey}"`,
+            `echo Starting ${gameName} on %EDGE_URL%`,
+            'start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Milliseconds 750; Start-Process \'%EDGE_URL%\'"',
+            'python -m http.server %EDGE_PORT% --bind 127.0.0.1',
             'if errorlevel 1 (',
             '    echo.',
-            '    echo Python was not found. Install Python or run another static server on port 8081.',
+            '    echo Python was not found or the selected port could not be opened.',
             '    pause',
             ')',
             'endlocal'

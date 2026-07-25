@@ -29,7 +29,7 @@ import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
 import { LogicRunner } from './LogicRunner.js?v=229';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=103';
+import { GUIManager } from './GUIManager.js?v=104';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
 import {
     normalizeScriptExecutionMode,

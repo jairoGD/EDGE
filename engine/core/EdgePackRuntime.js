@@ -167,13 +167,31 @@ export async function installWebBuildFsBridge(config = {}, options = {}) {
         const pathName = normalizePath(parsed.pathname).toLowerCase();
         const isFsRead = pathName === '/fs/read' || pathName.endsWith('/fs/read');
         const isFsImport = pathName === '/fs/import' || pathName.endsWith('/fs/import');
-        if (!isFsRead && !isFsImport) return null;
+        if (isFsRead || isFsImport) {
+            const assetKey = toBuildAssetKey(parsed.searchParams.get('path') || '');
+            if (!assetKey) return null;
+            return {
+                assetKey,
+                staticUrl: appendCacheKey('./' + encodePath(assetKey))
+            };
+        }
 
-        const assetKey = toBuildAssetKey(parsed.searchParams.get('path') || '');
+        let decodedPathName;
+        try {
+            decodedPathName = normalizePath(decodeURIComponent(parsed.pathname));
+        } catch (_error) {
+            decodedPathName = normalizePath(parsed.pathname);
+        }
+        const decodedPathLower = decodedPathName.toLowerCase();
+        const rootMarker = '/' + rootLower + '/';
+        const rootIndex = rootLower ? decodedPathLower.lastIndexOf(rootMarker) : -1;
+        if (rootIndex < 0) return null;
+
+        const assetKey = decodedPathName.substring(rootIndex + 1).replace(/^\/+/, '');
         if (!assetKey) return null;
         return {
             assetKey,
-            staticUrl: appendCacheKey('./' + encodePath(assetKey))
+            staticUrl: rawUrl
         };
     }
 
@@ -264,6 +282,9 @@ export async function installWebBuildFsBridge(config = {}, options = {}) {
         packaged: !!edgePack,
         fileCount: edgePack ? edgePack.entries.size : 0,
         resolveAssetRequest,
+        resolveAssetUrl(rawUrl) {
+            return rewriteElementUrl(String(rawUrl || ''));
+        },
         dispose() {
             objectUrls.forEach((url) => windowRef.URL.revokeObjectURL(url));
             objectUrls.clear();

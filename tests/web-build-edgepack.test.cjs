@@ -82,12 +82,25 @@ test('Web build bridge serves project requests from EDGE pack', async () => {
         'project/scenes/main.scene': {
             content: '{"objects":[]}',
             contentType: 'application/json'
+        },
+        'project/textures/GUI/upper.png': {
+            content: Buffer.from([137, 80, 78, 71]),
+            contentType: 'image/png'
         }
     }, xorKey);
     const originalRequests = [];
+    const createdObjectUrls = [];
+    const TestURL = class extends URL {
+        static createObjectURL(blob) {
+            createdObjectUrls.push(blob);
+            return 'blob:edge-gui-texture';
+        }
+
+        static revokeObjectURL() {}
+    };
     const windowRef = {
         location: { href: 'http://localhost:8081/index.html' },
-        URL,
+        URL: TestURL,
         Request,
         Response,
         Blob,
@@ -113,8 +126,17 @@ test('Web build bridge serves project requests from EDGE pack', async () => {
     assert.equal(await response.text(), '{"objects":[]}');
     assert.equal(response.headers.get('X-EDGE-Pack'), '1');
     assert.equal(bridge.packaged, true);
-    assert.equal(bridge.fileCount, 1);
+    assert.equal(bridge.fileCount, 2);
     assert.equal(originalRequests.length, 1);
+
+    const textureUrl = bridge.resolveAssetUrl('./project/textures/GUI/upper.png?v=build-1');
+    assert.equal(textureUrl, 'blob:edge-gui-texture');
+    assert.equal(createdObjectUrls.length, 1);
+    assert.equal(createdObjectUrls[0].type, 'image/png');
+    assert.equal(
+        bridge.resolveAssetRequest('http://localhost:8081/project/textures/GUI/upper.png?v=build-1').assetKey,
+        'project/textures/GUI/upper.png'
+    );
 });
 
 test('Web build bridge preserves static project folders when packaging is disabled', async () => {
@@ -148,6 +170,11 @@ test('Web build bridge preserves static project folders when packaging is disabl
 test('Web build exposes optional packaging without removing normal export', () => {
     const workflowSource = fs.readFileSync(workflowPath, 'utf8');
     const serverSource = fs.readFileSync(serverPath, 'utf8');
+    const guiManagerSource = fs.readFileSync(path.join(root, 'engine', 'core', 'GUIManager.js'), 'utf8');
+    const windowsBuildSource = workflowSource.slice(
+        workflowSource.indexOf('async function uiBuildForWindows()'),
+        workflowSource.indexOf('windowRef.uiBuildForWeb = uiBuildForWeb;')
+    );
 
     assert.match(workflowSource, /id="web-build-package-project"/);
     assert.match(workflowSource, />\s*Pack project files\s*</);
@@ -157,6 +184,10 @@ test('Web build exposes optional packaging without removing normal export', () =
     assert.match(workflowSource, /createWebBuildLauncher\(finalBuildRoot, dialogData\.gameName, dialogData\.iconPath\)/);
     assert.match(workflowSource, /name: 'run\.bat'/);
     assert.doesNotMatch(workflowSource, /Run-Web-Build\.bat/);
+    assert.match(workflowSource, /TcpListener/);
+    assert.match(workflowSource, /set "EDGE_URL=http:\/\/127\.0\.0\.1:%EDGE_PORT%\/\?v=/);
+    assert.match(workflowSource, /Start-Sleep -Milliseconds 750/);
+    assert.match(workflowSource, /python -m http\.server %EDGE_PORT% --bind 127\.0\.0\.1/);
     assert.match(workflowSource, /if \(dialogData\.packageProject\)/);
     assert.match(workflowSource, /copyProjectContentsForWebBuild/);
     assert.match(workflowSource, /buildProjectEdgePack/);
@@ -168,4 +199,10 @@ test('Web build exposes optional packaging without removing normal export', () =
     assert.match(serverSource, /create_web_build_launcher_executable\(build_root, game_name, icon_full_path\)/);
     assert.match(serverSource, /batch_path = root \/ 'run\.bat'/);
     assert.doesNotMatch(serverSource, /Run-Web-Build\.bat/);
+    assert.match(guiManagerSource, /buildBridge\.resolveAssetUrl\(url\)/);
+    assert.match(
+        windowsBuildSource,
+        /copyProjectContentsForWebBuild\(projectRoot,\s*joinPath\(gameBuildRoot,\s*'project'\)/
+    );
+    assert.doesNotMatch(windowsBuildSource, /buildProjectEdgePack/);
 });
