@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=40';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=41';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -11669,6 +11669,14 @@ def update():
     showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return;
+        const selectedWidgetIds = this.getSelectedWidgetIds();
+        const isSourceSelected = selectedWidgetIds.includes(widgetId);
+        const appearanceTargetIds = isSourceSelected
+            ? selectedWidgetIds.filter((selectedWidgetId) => {
+                if (selectedWidgetId === widgetId) return false;
+                return this.editor.getWidgetById(interfaceId, selectedWidgetId)?.type === widget.type;
+            })
+            : [];
         const siblings = this.editor.getWidgets(interfaceId)
             .filter((entry) => (entry.parentId || null) === (widget.parentId || null));
         const siblingIndex = siblings.findIndex((entry) => entry.id === widgetId);
@@ -11683,6 +11691,16 @@ def update():
                     this.copyWidgetToClipboard(interfaceId, widgetId);
                 }
             },
+            ...(isSourceSelected && selectedWidgetIds.length > 1 ? [{
+                label: 'Copy Appearance',
+                disabled: appearanceTargetIds.length === 0,
+                action: () => {
+                    const updatedWidgets = this.recordEditorMutation('GUI: Copy Widget Appearance', () => (
+                        this.editor.copyWidgetAppearance(interfaceId, widgetId, appearanceTargetIds)
+                    ));
+                    if (updatedWidgets.length > 0) this.renderAll();
+                }
+            }] : []),
             {
                 label: 'Paste Widget (Ctrl+V)',
                 disabled: !this.canPasteWidgetTemplate(),

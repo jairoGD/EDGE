@@ -15,6 +15,7 @@ import {
     sanitizeInterface,
     sanitizeWidget
 } from '../../shared/GUIAsset.js?v=44';
+import { createWidgetAppearancePatch } from './WidgetAppearance.js?v=1';
 
 function normalizeProjectRoot(projectRoot) {
     return typeof projectRoot === 'string'
@@ -634,6 +635,25 @@ class ProjectGUIEditor {
         widgets[index] = sanitizeWidget({ ...current, ...patch, id: current.id, type: current.type });
         this.markDirty();
         return widgets[index];
+    }
+
+    copyWidgetAppearance(interfaceId, sourceWidgetId, targetWidgetIds = []) {
+        const sourceWidget = this.getWidgetById(interfaceId, sourceWidgetId);
+        if (!sourceWidget) return [];
+
+        const appearancePatch = createWidgetAppearancePatch(sourceWidget);
+        const uniqueTargetIds = Array.from(new Set(Array.isArray(targetWidgetIds) ? targetWidgetIds : []));
+        const updatedWidgets = [];
+
+        uniqueTargetIds.forEach((targetWidgetId) => {
+            if (!targetWidgetId || targetWidgetId === sourceWidgetId) return;
+            const targetWidget = this.getWidgetById(interfaceId, targetWidgetId);
+            if (!targetWidget || targetWidget.type !== sourceWidget.type) return;
+            const updatedWidget = this.updateWidget(interfaceId, targetWidgetId, cloneValue(appearancePatch));
+            if (updatedWidget) updatedWidgets.push(updatedWidget);
+        });
+
+        return updatedWidgets;
     }
 
     getWidgetChildren(interfaceId, widgetId) {
