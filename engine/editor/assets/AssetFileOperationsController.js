@@ -7,6 +7,7 @@ import {
     isRequiredProjectRootFolder,
     splitCompatibleAssetPaths
 } from './AssetProtectedFolders.js?v=4';
+import { allocateAssetDuplicateName } from './AssetDuplicateNaming.js?v=1';
 
 export function createAssetFileOperationsController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -346,6 +347,91 @@ export function createAssetFileOperationsController(options = {}) {
         refreshAssetSelection();
     }
 
+    async function uiDuplicateFile(path) {
+        const { editablePaths: sourcePaths, protectedPaths } = splitEditablePaths(getPathsForOperation(path));
+        warnProtectedFolders('duplicate', protectedPaths);
+        if (sourcePaths.length === 0) return { paths: [], errors: [] };
+
+        const directoryCache = new Map();
+        const duplicatedPaths = [];
+        const errors = [];
+
+        const getDirectoryState = async (parentPath) => {
+            const normalizedParent = normalizePath(parentPath);
+            if (directoryCache.has(normalizedParent)) return directoryCache.get(normalizedParent);
+
+            const response = await windowRef.fetch(`/fs/list?path=${encodeURIComponent(normalizedParent)}`);
+            if (!response.ok) throw new Error(await response.text() || `Could not read ${normalizedParent}`);
+            const payload = await response.json();
+            const items = Array.isArray(payload && payload.items) ? payload.items : [];
+            const state = {
+                names: new Set(items.map((item) => String(item && item.name || ''))),
+                items
+            };
+            directoryCache.set(normalizedParent, state);
+            return state;
+        };
+
+        for (const sourceValue of sourcePaths) {
+            const sourcePath = normalizePath(sourceValue);
+            const slashIndex = sourcePath.lastIndexOf('/');
+            const parentPath = slashIndex >= 0 ? sourcePath.slice(0, slashIndex) : '';
+            const sourceName = slashIndex >= 0 ? sourcePath.slice(slashIndex + 1) : sourcePath;
+
+            try {
+                const directoryState = await getDirectoryState(parentPath);
+                const sourceEntry = directoryState.items.find((item) => (
+                    String(item && item.name || '').toLowerCase() === sourceName.toLowerCase()
+                ));
+                const isDirectory = sourceEntry
+                    ? sourceEntry.isDir === true
+                    : resolveIsDirectoryForPath(sourcePath);
+                const duplicateName = allocateAssetDuplicateName(sourceName, directoryState.names, isDirectory);
+                const destinationPath = normalizePath(`${parentPath}/${duplicateName}`);
+                const response = await windowRef.fetch('/api/copy', {
+                    method: 'POST',
+                    body: JSON.stringify({ sourcePath, destinationPath })
+                });
+                if (!response.ok) throw new Error(await response.text() || `Could not duplicate ${sourceName}`);
+
+                const payload = await response.json().catch(() => ({}));
+                if (payload && payload.compilation && windowRef.engineRef) {
+                    windowRef.engineRef.pythonAssetManifestCache = null;
+                }
+                directoryState.names.add(duplicateName);
+                directoryState.items.push({
+                    name: duplicateName,
+                    path: destinationPath,
+                    isDir: isDirectory
+                });
+                duplicatedPaths.push(destinationPath);
+            } catch (error) {
+                errors.push({
+                    path: sourcePath,
+                    message: error && error.message ? error.message : String(error)
+                });
+            }
+        }
+
+        const browserElement = documentRef.getElementById('browser-content');
+        const currentPath = browserElement && browserElement.dataset ? browserElement.dataset.currentPath : '';
+        if (currentPath) await Promise.resolve(loadDirectory(currentPath));
+        refreshAssetSidebar();
+
+        if (duplicatedPaths.length > 0) {
+            selectFile(null);
+            duplicatedPaths.forEach((duplicatedPath, index) => {
+                selectFile(duplicatedPath, index > 0, false);
+            });
+            showToast(`Duplicated ${duplicatedPaths.length} item(s)`, 'success');
+        }
+        if (errors.length > 0) {
+            showToast(`Could not duplicate ${errors.length} item(s): ${errors[0].message}`, 'error');
+        }
+
+        return { paths: duplicatedPaths, errors };
+    }
+
     async function uiPaste(targetDir) {
         const clipboard = getClipboard();
         if (!clipboard || !clipboard.paths || clipboard.paths.length === 0) return;
@@ -401,6 +487,7 @@ export function createAssetFileOperationsController(options = {}) {
         uiMoveFile,
         uiCopy,
         uiCut,
+        uiDuplicateFile,
         uiPaste,
         canPastePathsIntoTarget,
         installGlobals() {
@@ -411,6 +498,7 @@ export function createAssetFileOperationsController(options = {}) {
             windowRef.uiMoveFile = uiMoveFile;
             windowRef.uiCopy = uiCopy;
             windowRef.uiCut = uiCut;
+            windowRef.uiDuplicateFile = uiDuplicateFile;
             windowRef.uiPaste = uiPaste;
             windowRef.canPastePathsIntoTarget = canPastePathsIntoTarget;
             return controller;

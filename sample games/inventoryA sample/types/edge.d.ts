@@ -42,7 +42,12 @@ type EdgeLookAtMode = '3D' | '2D';
 type EdgeLookAt2DFrontAxis = '+X Axis' | '-X Axis' | '+Z Axis' | '-Z Axis' | '+X' | '-X' | '+Z' | '-Z';
 
 /** Variable types supported by runtime and Inspector variables. */
-type EdgeVariableType = 'Float' | 'Int' | 'String' | 'Boolean' | 'Array' | 'Dictionary' | 'Object' | 'Vector2' | 'Vector3' | 'Prefab';
+type EdgeVariableType =
+  | 'String' | 'Text' | 'Int' | 'Float' | 'Boolean'
+  | 'Texture' | 'Sound' | 'Prefab' | 'Model' | 'Material' | 'Scene' | 'Logic' | 'Action'
+  | 'Func' | 'Script' | 'Color' | 'URL' | 'Date' | 'Time' | 'DateTime'
+  | 'Vector2' | 'Vector3' | 'Database' | 'Font' | 'Video' | 'File'
+  | 'Array' | 'Dictionary' | 'Object' | 'JSON' | 'Any';
 
 interface EdgeGlobalVariableOptions {
   /** Includes the variable in the engine save-game data. */
@@ -67,7 +72,7 @@ type EdgeTransformAxisMode = 'XYZ' | 'X' | 'Y' | 'Z';
  * Use the exact `name` or `uuid` returned by `getMeshes()` / `getMeshNames()`,
  * or a zero-based numeric index. Scene-object names and parent Group names are not valid.
  */
-type EdgeMeshReference = string | number;
+type EdgeMeshReference = string | number | EdgeMeshView;
 
 /** Coordinate space used when reading or writing mesh vertices. */
 type EdgeMeshSpace = 'local' | 'world';
@@ -79,6 +84,55 @@ interface EdgeMeshAttributeInfo {
   normalized: boolean;
 }
 
+interface EdgeMeshMaterialInfo {
+  readonly index: number;
+  readonly name: string;
+  readonly uuid: string;
+  readonly type: string;
+  readonly visible: boolean;
+  readonly transparent: boolean;
+  readonly opacity: number;
+  readonly alphaTest: number;
+  readonly side: number;
+  readonly sideName: 'front' | 'back' | 'double';
+  readonly depthTest: boolean;
+  readonly depthWrite: boolean;
+  readonly blending: number;
+  readonly wireframe: boolean;
+  readonly vertexColors: boolean;
+  readonly textureName: string;
+}
+
+interface EdgeBoundingBox {
+  readonly min: EdgeVector3;
+  readonly max: EdgeVector3;
+}
+
+interface EdgeBoundingSphere {
+  readonly center: EdgeVector3;
+  readonly radius: number;
+}
+
+interface EdgeMeshVertexInfo {
+  readonly index: number;
+  readonly position: EdgeVector3;
+  readonly normal: EdgeVector3 | null;
+  readonly tangent: EdgeQuaternion | null;
+  readonly uv: EdgeVector2 | null;
+  readonly uv2: EdgeVector2 | null;
+  readonly color: EdgeColor | null;
+  readonly skinIndex: number[] | null;
+  readonly skinWeight: number[] | null;
+}
+
+interface EdgeMeshPolygonInfo {
+  readonly index: number;
+  readonly vertexIndices: number[];
+  readonly materialIndex: number;
+  readonly materialName: string;
+  readonly visible: boolean;
+}
+
 /** Safe description of one renderable mesh in a `.model` object. */
 interface EdgeMeshInfo {
   index: number;
@@ -86,11 +140,87 @@ interface EdgeMeshInfo {
   uuid: string;
   type: 'mesh' | 'skinned-mesh';
   visible: boolean;
+  visibleInHierarchy: boolean;
   vertexCount: number;
   triangleCount: number;
   indexed: boolean;
   attributes: EdgeMeshAttributeInfo[];
+  attributeNames: string[];
+  materials: EdgeMeshMaterialInfo[];
   materialNames: string[];
+  materialCount: number;
+  parentName: string;
+  isSkinned: boolean;
+  hasNormals: boolean;
+  hasTangents: boolean;
+  hasUV: boolean;
+  hasUV2: boolean;
+  hasVertexColors: boolean;
+  hasSkinning: boolean;
+  hasMorphTargets: boolean;
+  morphTargetCount: number;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  frustumCulled: boolean;
+  renderOrder: number;
+  boundingBox: EdgeBoundingBox | null;
+  boundingSphere: EdgeBoundingSphere | null;
+}
+
+/** Live, read-only view of one renderable mesh. Values always reflect the current runtime state. */
+interface EdgeMeshView {
+  readonly invalid: boolean;
+  readonly index: number;
+  readonly name: string;
+  readonly uuid: string;
+  readonly type: 'mesh' | 'skinned-mesh';
+  readonly visible: boolean;
+  readonly visibleInHierarchy: boolean;
+  readonly vertexCount: number;
+  readonly triangleCount: number;
+  readonly numPolygons: number;
+  readonly indexed: boolean;
+  readonly attributes: EdgeMeshAttributeInfo[];
+  readonly attributeNames: string[];
+  readonly materials: EdgeMeshMaterialInfo[];
+  readonly materialNames: string[];
+  readonly materialCount: number;
+  readonly numMaterials: number;
+  readonly parentName: string;
+  readonly isSkinned: boolean;
+  readonly hasNormals: boolean;
+  readonly hasTangents: boolean;
+  readonly hasUV: boolean;
+  readonly hasUV2: boolean;
+  readonly hasVertexColors: boolean;
+  readonly hasSkinning: boolean;
+  readonly hasMorphTargets: boolean;
+  readonly morphTargetCount: number;
+  readonly castShadow: boolean;
+  readonly receiveShadow: boolean;
+  readonly frustumCulled: boolean;
+  readonly renderOrder: number;
+  readonly boundingBox: EdgeBoundingBox | null;
+  readonly boundingSphere: EdgeBoundingSphere | null;
+  hasAttribute(attributeName: string): boolean;
+  getMaterialName(materialIndex?: number): string;
+  getTextureName(materialIndex?: number): string;
+  getVertex(vertexIndex: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
+  getVertices(options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getIndices(): number[];
+  getPolygon(polygonIndex: number): EdgeMeshPolygonInfo | null;
+  toJSON(): EdgeMeshInfo | null;
+}
+
+/** Name/index-addressable collection returned by `object.meshes`. */
+interface EdgeMeshCollection extends Iterable<EdgeMeshView> {
+  readonly length: number;
+  readonly names: string[];
+  readonly [index: number]: EdgeMeshView | null;
+  [meshName: string]: any;
+  get(meshReference: EdgeMeshReference): EdgeMeshView | null;
+  has(meshReference: EdgeMeshReference): boolean;
+  toArray(): EdgeMeshView[];
 }
 
 interface EdgeMeshVertexReadOptions {
@@ -184,6 +314,21 @@ declare global {
     handler: (content: any, message: EdgeLogicMessage) => void
   ): boolean;
 
+  /** Linearly interpolates numbers. Values outside the 0-1 amount range extrapolate. */
+  function lerp(start: number, end: number, amount: number): number;
+
+  /** Linearly interpolates two Vector2 values and returns a new vector. */
+  function lerp(start: EdgeVector2, end: EdgeVector2, amount: number): EdgeVector2;
+
+  /**
+   * Linearly interpolates two Vector3 values and returns a new vector without changing either input.
+   *
+   * @example
+   * const target = player.getBone("head").getWorldPosition();
+   * cameraRoot.setPosition(lerp(cameraRoot.position, target, 0.1));
+   */
+  function lerp(start: EdgeVector3, end: EdgeVector3, amount: number): EdgeVector3;
+
   /**
    * Returns true only once for a key until resetDoOnce() is called.
    * Useful inside update() for one-shot code.
@@ -197,14 +342,20 @@ declare global {
   function resetDoOnce(key?: string | number): boolean;
 
   /**
-   * Frame-based wait helper.
+   * Delays the current script event without requiring manual timer updates.
    *
-   * Use inside update():
-   * if (wait(1000, "delay")){console.log("after 1 second");}
+   * In start(), On Click, and other one-shot events, the function containing wait() receives one delayed pulse.
+   * That function resumes from the beginning, so place its side effects after the wait() condition.
+   * In update() or fixedUpdate(), it returns false during the delay and true on every later call.
+   * Use a unique key when the same script contains multiple waits.
+   *
+   * @example
+   * function start() { if (wait(200, "intro")) console.log("once after 200 ms"); }
+   * function update() { if (wait(200, "ready")) movePlayer(); }
    */
   function wait(timeMs?: number, key?: string, options?: EdgeWaitOptions): boolean;
 
-  /** Overload for wait(1000, { repeat: true }), ex: if (wait(1000, "delay")){console.log("after 1 second");} */
+  /** Options overload. repeat produces interval pulses in continuous events. */
   function wait(timeMs?: number, options?: EdgeWaitOptions): boolean;
 
   /** Resets a wait key. */
@@ -346,11 +497,23 @@ interface LogicAPI {
   /** Returns mesh names in render traversal order. */
   getMeshNames(target: EdgeTargetRef): string[];
 
+  /** Returns true when the target contains the requested render mesh. */
+  hasMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): boolean;
+
+  /** Returns a live read-only mesh view. */
+  getMeshView(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshView | null;
+
   /** Returns geometry vertices in local space by default. */
   getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
 
+  /** Returns position, normal, UV, color, tangent, and skin data for one vertex. */
+  getMeshVertex(target: EdgeTargetRef, meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
+
   /** Returns the geometry index buffer, or an empty array for non-indexed meshes. */
   getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
+
+  /** Returns one triangle and its material/vertex indices. */
+  getMeshPolygon(target: EdgeTargetRef, meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
 
   /**
    * Sends a logic message.
@@ -451,7 +614,12 @@ interface LogicAPI {
 
   // Audio, prefabs, save/load
 
-  /** Plays a sound. */
+  /**
+   * Plays a sound from the project's `sounds` folder.
+   * Do not include `sounds/` in the recommended asset path.
+   * @example
+   * logic.playSound('voice/fellatio1.mp3', null, { spatial: false, loop: true });
+   */
   playSound(soundPath: string, origin?: EdgeTargetRef | EdgeVector3 | null, options?: EdgeSoundOptions): any;
 
   /** Spawns a prefab. */
@@ -714,8 +882,12 @@ interface EdgeObjectAPI {
   getMeshes(target: EdgeTargetRef): EdgeMeshInfo[];
   getMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(target: EdgeTargetRef): string[];
+  hasMesh(target: EdgeTargetRef, meshReference?: EdgeMeshReference): boolean;
+  getMeshView(target: EdgeTargetRef, meshReference?: EdgeMeshReference): EdgeMeshView | null;
   getMeshVertices(target: EdgeTargetRef, meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshVertex(target: EdgeTargetRef, meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(target: EdgeTargetRef, meshReference?: EdgeMeshReference): number[];
+  getMeshPolygon(target: EdgeTargetRef, meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
   getAxisVector(targetOrAxis: EdgeTargetRef | string, axisName?: EdgeAxisName): EdgeVector3;
   setPosition(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
   setRotation(target: EdgeTargetRef, value: Partial<EdgeVector3>, options?: EdgeSetTransformOptions): any;
@@ -869,7 +1041,18 @@ interface EdgeGameObject {
   parent?: EdgeGameObject | null;
   children?: EdgeGameObject[];
   body?: any;
+  /** Internal Three.js root. Loaded mesh names are also exposed as read-only bracket shortcuts. */
   mesh?: any;
+  /** Canonical live mesh collection: `object.meshes['Body']`. */
+  readonly meshes: EdgeMeshCollection | null;
+  readonly meshCount: number;
+  readonly meshNames: string[];
+  /** Effective whole-object visibility, including enabled/invisible runtime flags. */
+  readonly visible: boolean;
+  /** True after the object has been removed from the engine. */
+  readonly invalid: boolean;
+  /** Flat read-only snapshot of all descendants. */
+  readonly childrenRecursive: EdgeGameObject[];
   position?: EdgeVector3;
   rotation?: EdgeVector3;
   scale?: EdgeVector3;
@@ -882,6 +1065,18 @@ interface EdgeGameObject {
   setRotation(value: Partial<EdgeVector3> | null, options?: EdgeSetTransformOptions): any;
   setScale(x: number, y: number, z: number): any;
   moveTo(destination: Partial<EdgeVector3>, options?: EdgeMoveToOptions): any;
+  /** Returns one of this object's axes in world space. */
+  getAxisVector(axisName?: EdgeAxisName): EdgeVector3;
+  motionSensor(options?: EdgeMotionSensorOptions): boolean;
+  raycast(options?: EdgeRaycastOptions): EdgeRaycastResult | null;
+  getScreenPosition(): EdgeVector2 | null;
+  isOnScreen(options?: EdgeOnScreenOptions): boolean;
+  /** Alias for isOnScreen(). */
+  onScreen(options?: EdgeOnScreenOptions): boolean;
+  /** Distance from this object to another object or world position. In 2D mode Y is ignored. */
+  getDistance(targetOrPosition: EdgeTargetRef | EdgeVector3, is2D?: boolean): number;
+  /** Facing angle in degrees from this object to another object. */
+  getAngleBy(target: EdgeTargetRef, options?: Record<string, any>): number;
   setVisibility(visible?: boolean, options?: Record<string, any>): boolean;
   setActive(active?: boolean, options?: Record<string, any>): boolean;
   destroy(options?: Record<string, any>): boolean;
@@ -913,8 +1108,12 @@ interface EdgeGameObject {
   getMeshes(): EdgeMeshInfo[];
   getMesh(meshReference?: EdgeMeshReference): EdgeMeshInfo | null;
   getMeshNames(): string[];
+  hasMesh(meshReference?: EdgeMeshReference): boolean;
+  getMeshView(meshReference?: EdgeMeshReference): EdgeMeshView | null;
   getMeshVertices(meshReference?: EdgeMeshReference, options?: EdgeMeshVertexReadOptions): EdgeVector3[];
+  getMeshVertex(meshReference?: EdgeMeshReference, vertexIndex?: number, options?: EdgeMeshVertexReadOptions): EdgeMeshVertexInfo | null;
   getMeshIndices(meshReference?: EdgeMeshReference): number[];
+  getMeshPolygon(meshReference?: EdgeMeshReference, polygonIndex?: number): EdgeMeshPolygonInfo | null;
   setMeshVisible(meshReference?: EdgeMeshReference, visible?: boolean): boolean;
   setMeshVertex(meshReference: EdgeMeshReference, vertexIndex: number, value: Partial<EdgeVector3>, options?: Omit<EdgeMeshVertexWriteOptions, 'start'>): boolean;
   setMeshVertices(meshReference: EdgeMeshReference, vertices: Array<Partial<EdgeVector3>>, options?: EdgeMeshVertexWriteOptions): number;
@@ -1173,7 +1372,7 @@ interface EdgeDoOnceOptions {
 }
 
 interface EdgeWaitOptions {
-  /** If true, the timer repeats instead of locking after the first pulse. */
+  /** In update/fixedUpdate, returns one pulse per interval instead of remaining true after the initial delay. */
   repeat?: boolean;
 
   /** If true, resets the timer and returns false. */
@@ -1309,6 +1508,8 @@ interface EdgeSoundOptions {
   loop?: boolean;
   spatial?: boolean;
   pitch?: number;
+  /** Silently returns null when the generated sound path does not exist. */
+  ignoreMissing?: boolean;
   [key: string]: any;
 }
 

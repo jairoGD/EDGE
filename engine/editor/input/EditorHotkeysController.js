@@ -768,7 +768,26 @@ export function createEditorHotkeysController(options = {}) {
         return false;
     }
 
+    function handleAssetDuplicateHotkey(event) {
+        const layoutMgr = getLayoutManager();
+        const hoveredType = layoutMgr && layoutMgr.hoveredPanel
+            ? String(layoutMgr.hoveredPanel.type || '').toLowerCase()
+            : '';
+        if (hoveredType !== 'files' || isTypingInInput()) return false;
+        if (!isViewportHotkeyActionTriggered(event, 'duplicate_selected', 'press')) return false;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const selectedFilePaths = getSelectedFilePaths() || [];
+        if (selectedFilePaths.length > 0 && typeof windowRef.uiDuplicateFile === 'function') {
+            windowRef.uiDuplicateFile(selectedFilePaths[0]);
+        }
+        return true;
+    }
+
     function handleDuplicate(event) {
+        if (handleAssetDuplicateHotkey(event)) return true;
         if (!isViewportHotkeyActionTriggered(event, 'duplicate_selected', 'press')) return false;
 
         const layoutMgr = getLayoutManager();
@@ -881,6 +900,12 @@ export function createEditorHotkeysController(options = {}) {
 
     function handleKeyDownCapture(event) {
         if (!event) return;
+        if (handleAssetDuplicateHotkey(event)) {
+            if (typeof event.stopImmediatePropagation === 'function') {
+                event.stopImmediatePropagation();
+            }
+            return;
+        }
         if (handleStopEmbeddedGameHotkey(event)) {
             if (typeof event.stopImmediatePropagation === 'function') {
                 event.stopImmediatePropagation();

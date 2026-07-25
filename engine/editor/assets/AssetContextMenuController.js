@@ -106,7 +106,8 @@ export function createAssetContextMenuController(options = {}) {
             getAssetProjectRoot(windowRef, getProjectRoot())
         );
         const menuItems = [
-            { label: `Copy${itemLabelSuffix}`, action: () => windowRef.uiCopy && windowRef.uiCopy(normalizedPath) }
+            { label: `Copy${itemLabelSuffix}`, action: () => windowRef.uiCopy && windowRef.uiCopy(normalizedPath) },
+            { label: `Duplicate${itemLabelSuffix}`, action: () => windowRef.uiDuplicateFile && windowRef.uiDuplicateFile(normalizedPath) }
         ];
 
         if (!isMultiSelection) {
