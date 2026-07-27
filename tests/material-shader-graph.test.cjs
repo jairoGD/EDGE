@@ -653,6 +653,18 @@ test('MaterialShaderGraph samples ColorRamp stop positions predictably', async (
     assert.equal(Math.round(high.color.b * 255), 255);
 });
 
+test('Shader editor allows Color Ramp pins to cross neighboring stops', () => {
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'engine/editor/ui/Panels.js'), 'utf8');
+
+    assert.match(
+        source,
+        /const clampStopPosition = \(position, fallback = 0\) => clampShaderNumber\(position, 0, 1, fallback\);/
+    );
+    assert.match(source, /clampStopPosition\(rawPosition, currentRamp\.stops\[stopIndex\]\.position\)/);
+    assert.match(source, /clampStopPosition\(Number\(posInput\.value\), currentRamp\.stops\[stopIndex\]\.position\)/);
+    assert.doesNotMatch(source, /clampStopPositionForIndex/);
+});
+
 test('MaterialShaderGraph evaluates Float Curve node predictably', async () => {
     const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
     const graph = {
@@ -4715,6 +4727,74 @@ test('MaterialShaderGraph compiles Mapping presets for geometry-driven projectio
     assert.ok(shader.vertexShader.indexOf('vShaderGraphViewPosition = mvPosition.xyz') > shader.vertexShader.indexOf('#include <project_vertex>'));
     assert.match(shader.fragmentShader, /vShaderGraphViewNormal/);
     assert.match(shader.fragmentShader, /shaderGraphMatcapUv/);
+});
+
+test('MaterialShaderGraph compiles Directional Matcap in world space', async () => {
+    const mod = await loadEsmModuleFromRepo('engine/shared/MaterialShaderGraph.js');
+    const graph = {
+        version: 1,
+        nodes: [
+            { id: mod.MATERIAL_OUTPUT_NODE_ID, type: 'output', inputs: [...mod.MATERIAL_OUTPUT_INPUTS] },
+            {
+                id: 'directional',
+                type: 'mapping',
+                mappingType: 'Directional Matcap',
+                inputs: ['Vector', 'Direction', 'Location', 'Rotation', 'Scale'],
+                outputs: ['Vector'],
+                direction: [0, -1, 0],
+                location: [0, 0, 0],
+                rotation: [0, 0, 0],
+                scale: [1, 1, 1]
+            }
+        ],
+        links: [
+            { from: 'directional', fromSocket: 'Vector', to: mod.MATERIAL_OUTPUT_NODE_ID, toSocket: 'Surface' }
+        ]
+    };
+
+    const compiled = mod.compileMaterialShaderGraph(graph);
+    const program = mod.compileMaterialShaderGraphGpuProgram(compiled);
+    const material = {
+        uuid: 'mat-directional-matcap',
+        type: 'MeshStandardMaterial',
+        isMeshStandardMaterial: true,
+        userData: { shaderGraph: graph },
+        color: makeTestColor(),
+        emissive: makeTestColor(),
+        roughness: 1,
+        metalness: 0,
+        opacity: 1,
+        transparent: false
+    };
+    const shader = {
+        uniforms: {},
+        vertexShader: 'void main() {\n#include <beginnormal_vertex>\n#include <defaultnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',
+        fragmentShader: 'void main() {\nvec4 diffuseColor = vec4( diffuse, opacity );\nvec3 totalEmissiveRadiance = emissive;\n#include <opaque_fragment>\n}'
+    };
+
+    assert.equal(program.supported, true);
+    assert.match(program.expressions.baseColor.code, /shaderGraphDirectionalMatcapUv/);
+    assert.match(program.expressions.baseColor.code, /vShaderGraphWorldNormal/);
+    assert.equal(program.uniforms.some((uniform) => uniform.key === 'direction' && uniform.type === 'vec3'), true);
+
+    mod.applyMaterialShaderGraphToMaterial(material);
+    material.onBeforeCompile(shader, {});
+
+    assert.match(shader.fragmentShader, /shaderGraphDirectionalMatcapUv/);
+    assert.match(shader.fragmentShader, /u_directional_direction/);
+});
+
+test('MaterialShaderNodeRegistry exposes Directional Matcap direction controls', async () => {
+    const registry = await loadEsmModuleFromRepo('engine/shared/MaterialShaderNodeRegistry.js');
+    const definition = registry.getMaterialShaderNodeDefinition('mapping');
+    const mappingType = definition.controls.find((control) => control.key === 'mappingType');
+    const direction = definition.controls.find((control) => control.key === 'direction');
+    const node = registry.createMaterialShaderNodeFromDefinition('mapping', { id: 'directional' });
+
+    assert.equal(mappingType.options.includes('Directional Matcap'), true);
+    assert.deepEqual(direction.visibleWhen, { key: 'mappingType', value: 'Directional Matcap' });
+    assert.deepEqual(node.direction, [0, 0, 1]);
+    assert.equal(node.inputs.includes('Direction'), true);
 });
 
 test('MaterialShaderGraph compiles Float Curve as unlit GPU preview', async () => {

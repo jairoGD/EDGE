@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=44';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=45';
 
 import {
     createWidget,
@@ -22,7 +22,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=44';
+} from '../shared/GUIAsset.js?v=45';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -2522,6 +2522,7 @@ export class GUIManager {
         const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
         if (width <= 0 || height <= 0) return false;
         if (!layer || layer.nineSliceEnabled) return false;
+        if (layer.animateTexture) return false;
         if (layer.moveTexture) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
@@ -2537,6 +2538,7 @@ export class GUIManager {
         return layers.some((layer) => {
             if (!layer || !String(layer.texturePath || '').trim()) return false;
             if (layer.nineSliceEnabled) return true;
+            if (layer.animateTexture && this.useInterfaceMipmaps === false) return true;
             return this.canRasterizeColorLayerForPixelatedUI(layer, targetMetrics);
         });
     }
@@ -2589,7 +2591,7 @@ export class GUIManager {
 
     canUseAnimatedGifColorLayer(texturePath, layer) {
         if (!this.isAnimatedGifTexturePath(texturePath)) return false;
-        if (!layer || layer.nineSliceEnabled || layer.moveTexture) return false;
+        if (!layer || layer.nineSliceEnabled || layer.moveTexture || layer.animateTexture) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
         return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
@@ -2697,6 +2699,17 @@ export class GUIManager {
             styleWidget,
             bindingKey,
             (texturePath, layer) => {
+                if (layer?.animateTexture) {
+                    const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
+                    const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
+                    return this.resolveInterfaceSpriteTextureUrl(
+                        texturePath,
+                        columns,
+                        rows,
+                        targetMetrics.width,
+                        targetMetrics.height
+                    );
+                }
                 if (layer?.nineSliceEnabled) {
                     const renderedUrl = this.getNineSliceTextureUrl(texturePath, layer, targetMetrics);
                     if (renderedUrl) return renderedUrl;

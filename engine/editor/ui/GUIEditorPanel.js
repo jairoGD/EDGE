@@ -15,7 +15,7 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=44';
+} from '../../shared/GUIAsset.js?v=45';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -24,7 +24,7 @@ import {
     SCRIPT_EXECUTION_MODES
 } from '../../shared/ScriptAttachment.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v72';
+const GUI_EDITOR_VERSION = 'v73';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -480,6 +480,13 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
             source.nineSliceRight,
             source.nineSliceBottom
         ];
+    const spriteColumns = clampInt(source.spriteColumns ?? source.columns, 1, 1024, 1);
+    const spriteRows = clampInt(source.spriteRows ?? source.rows, 1, 1024, 1);
+    const spriteFrameCount = spriteColumns * spriteRows;
+    const spritePlayback = String(source.spritePlayback ?? source.playbackMode ?? 'loop').trim().toLowerCase() === 'fixed'
+        ? 'fixed'
+        : 'loop';
+    const parsedSpriteFps = Number(source.spriteFps ?? source.fps);
     return {
         id: (typeof source.id === 'string' && source.id.trim()) ? source.id.trim() : `${createColorTextureLayerId()}-${index}`,
         texturePath: normalizeColorTextureLayerPath(source.texturePath ?? source.path ?? source.texture),
@@ -487,6 +494,12 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
         scaleX: Number.isFinite(parsedScaleX) ? clamp(parsedScaleX, -64, 64) : 1,
         scaleY: Number.isFinite(parsedScaleY) ? clamp(parsedScaleY, -64, 64) : 1,
         opacity: Number.isFinite(parsedOpacity) ? clamp(parsedOpacity, 0, 1) : 1,
+        animateTexture: source.animateTexture === true || source.spriteSheetEnabled === true,
+        spriteColumns,
+        spriteRows,
+        spritePlayback,
+        spriteFps: Number.isFinite(parsedSpriteFps) ? clamp(parsedSpriteFps, 0.1, 240) : 8,
+        spriteFrame: clampInt(source.spriteFrame ?? source.frameIndex, 0, Math.max(0, spriteFrameCount - 1), 0),
         moveTexture: source.moveTexture === true,
         moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clamp(parsedMoveSpeedX, -4096, 4096) : 0,
         moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clamp(parsedMoveSpeedY, -4096, 4096) : 0,
@@ -2949,6 +2962,7 @@ class GUIEditorPanelController {
         const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
         if (width <= 0 || height <= 0) return false;
         if (!layer || layer.nineSliceEnabled) return false;
+        if (layer.animateTexture) return false;
         if (layer.moveTexture) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
@@ -2964,6 +2978,7 @@ class GUIEditorPanelController {
         return layers.some((layer) => {
             if (!layer || !String(layer.texturePath || '').trim()) return false;
             if (layer.nineSliceEnabled) return true;
+            if (layer.animateTexture && !this.isPreviewInterfaceMipmapsEnabled()) return true;
             return this.canRasterizeColorLayerForPixelatedPreview(layer, targetMetrics);
         });
     }
@@ -3016,7 +3031,7 @@ class GUIEditorPanelController {
 
     canUseAnimatedGifColorLayer(texturePath, layer) {
         if (!this.isAnimatedGifTexturePath(texturePath)) return false;
-        if (!layer || layer.nineSliceEnabled || layer.moveTexture) return false;
+        if (!layer || layer.nineSliceEnabled || layer.moveTexture || layer.animateTexture) return false;
         const scaleX = Math.max(0.01, Math.abs(Number(layer.scaleX) || 1));
         const scaleY = Math.max(0.01, Math.abs(Number(layer.scaleY) || 1));
         return Math.abs(scaleX - 1) <= 0.0001 && Math.abs(scaleY - 1) <= 0.0001;
@@ -3123,6 +3138,17 @@ class GUIEditorPanelController {
             bindingKey,
             (texturePath, layer) => {
                 const normalizedPath = normalizeColorTextureLayerPath(texturePath);
+                if (layer?.animateTexture) {
+                    const columns = Math.max(1, Math.floor(Number(layer.spriteColumns) || 1));
+                    const rows = Math.max(1, Math.floor(Number(layer.spriteRows) || 1));
+                    return this.resolvePreviewSpriteTextureUrl(
+                        normalizedPath,
+                        columns,
+                        rows,
+                        targetMetrics.width,
+                        targetMetrics.height
+                    );
+                }
                 if (layer?.nineSliceEnabled) {
                     const renderedUrl = this.getNineSliceTextureUrl(normalizedPath, layer, targetMetrics);
                     if (renderedUrl) return renderedUrl;
@@ -8777,6 +8803,129 @@ class GUIEditorPanelController {
             scaleRow.appendChild(createDetailsField('Scale Y', scaleYInput));
             detailsPane.appendChild(scaleRow);
 
+            const animateTextureToggleWrap = createElement('label', {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                color: 'var(--editor-text)',
+                fontSize: '11px',
+                marginTop: '8px',
+                marginBottom: '8px',
+                cursor: 'pointer'
+            });
+            const animateTextureToggleInput = createElement('input');
+            animateTextureToggleInput.type = 'checkbox';
+            animateTextureToggleInput.checked = !!selected.animateTexture;
+            animateTextureToggleInput.addEventListener('change', () => {
+                mutateLayer(selectedIndex, { animateTexture: animateTextureToggleInput.checked });
+            });
+            animateTextureToggleWrap.appendChild(animateTextureToggleInput);
+            animateTextureToggleWrap.appendChild(document.createTextNode('Animate texture'));
+            detailsPane.appendChild(animateTextureToggleWrap);
+
+            if (selected.animateTexture) {
+                const spriteColumns = clampInt(selected.spriteColumns, 1, 1024, 1);
+                const spriteRows = clampInt(selected.spriteRows, 1, 1024, 1);
+                const spriteFrameCount = spriteColumns * spriteRows;
+                const spriteGrid = createElement('div', {
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '8px'
+                });
+
+                const spriteColumnsInput = createElement('input');
+                this.applyInspectorInputChrome(spriteColumnsInput);
+                spriteColumnsInput.type = 'number';
+                spriteColumnsInput.min = '1';
+                spriteColumnsInput.max = '1024';
+                spriteColumnsInput.step = '1';
+                spriteColumnsInput.value = String(spriteColumns);
+                spriteColumnsInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, {
+                        spriteColumns: clampInt(spriteColumnsInput.value, 1, 1024, 1)
+                    });
+                });
+
+                const spriteRowsInput = createElement('input');
+                this.applyInspectorInputChrome(spriteRowsInput);
+                spriteRowsInput.type = 'number';
+                spriteRowsInput.min = '1';
+                spriteRowsInput.max = '1024';
+                spriteRowsInput.step = '1';
+                spriteRowsInput.value = String(spriteRows);
+                spriteRowsInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, {
+                        spriteRows: clampInt(spriteRowsInput.value, 1, 1024, 1)
+                    });
+                });
+
+                spriteGrid.appendChild(createDetailsField('Columns', spriteColumnsInput));
+                spriteGrid.appendChild(createDetailsField('Rows', spriteRowsInput));
+                detailsPane.appendChild(spriteGrid);
+
+                const loopPlaybackWrap = createElement('label', {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    color: 'var(--editor-text)',
+                    fontSize: '11px',
+                    marginBottom: '8px',
+                    cursor: 'pointer'
+                });
+                const loopPlaybackInput = createElement('input');
+                loopPlaybackInput.type = 'checkbox';
+                loopPlaybackInput.checked = selected.spritePlayback !== 'fixed';
+                loopPlaybackInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, {
+                        spritePlayback: loopPlaybackInput.checked ? 'loop' : 'fixed'
+                    });
+                });
+                loopPlaybackWrap.appendChild(loopPlaybackInput);
+                loopPlaybackWrap.appendChild(document.createTextNode('Loop playback'));
+                detailsPane.appendChild(loopPlaybackWrap);
+
+                if (selected.spritePlayback !== 'fixed') {
+                    const spriteFpsInput = createElement('input');
+                    this.applyInspectorInputChrome(spriteFpsInput);
+                    spriteFpsInput.type = 'number';
+                    spriteFpsInput.min = '0.1';
+                    spriteFpsInput.max = '240';
+                    spriteFpsInput.step = '0.1';
+                    spriteFpsInput.value = String(Number(selected.spriteFps) || 8);
+                    spriteFpsInput.addEventListener('change', () => {
+                        mutateLayer(selectedIndex, {
+                            spriteFps: clamp(Number(spriteFpsInput.value) || 8, 0.1, 240)
+                        });
+                    });
+                    detailsPane.appendChild(createDetailsField('Animation FPS', spriteFpsInput));
+                } else {
+                    const spriteFrameInput = createElement('input');
+                    this.applyInspectorInputChrome(spriteFrameInput);
+                    spriteFrameInput.type = 'number';
+                    spriteFrameInput.min = '0';
+                    spriteFrameInput.max = String(Math.max(0, spriteFrameCount - 1));
+                    spriteFrameInput.step = '1';
+                    spriteFrameInput.value = String(clampInt(
+                        selected.spriteFrame,
+                        0,
+                        Math.max(0, spriteFrameCount - 1),
+                        0
+                    ));
+                    spriteFrameInput.addEventListener('change', () => {
+                        mutateLayer(selectedIndex, {
+                            spriteFrame: clampInt(
+                                spriteFrameInput.value,
+                                0,
+                                Math.max(0, spriteFrameCount - 1),
+                                0
+                            )
+                        });
+                    });
+                    detailsPane.appendChild(createDetailsField('Frame Index', spriteFrameInput));
+                }
+
+            }
+
             const nineSliceToggleWrap = createElement('label', {
                 display: 'flex',
                 alignItems: 'center',
@@ -8790,6 +8939,9 @@ class GUIEditorPanelController {
             const nineSliceToggleInput = createElement('input');
             nineSliceToggleInput.type = 'checkbox';
             nineSliceToggleInput.checked = !!selected.nineSliceEnabled;
+            nineSliceToggleInput.disabled = !!selected.animateTexture;
+            nineSliceToggleWrap.style.opacity = nineSliceToggleInput.disabled ? '0.5' : '1';
+            nineSliceToggleWrap.style.cursor = nineSliceToggleInput.disabled ? 'default' : 'pointer';
             nineSliceToggleInput.addEventListener('change', () => {
                 mutateLayer(selectedIndex, { nineSliceEnabled: nineSliceToggleInput.checked });
             });
@@ -8797,7 +8949,7 @@ class GUIEditorPanelController {
             nineSliceToggleWrap.appendChild(document.createTextNode('9-Slice / Border'));
             detailsPane.appendChild(nineSliceToggleWrap);
 
-            if (selected.nineSliceEnabled) {
+            if (selected.nineSliceEnabled && !selected.animateTexture) {
                 const borders = Array.isArray(selected.nineSliceBorders) ? selected.nineSliceBorders : [0, 0, 0, 0];
                 const nineSliceInfo = createElement('div', {
                     color: '#8fa2c2',
@@ -8857,6 +9009,9 @@ class GUIEditorPanelController {
             const moveToggleInput = createElement('input');
             moveToggleInput.type = 'checkbox';
             moveToggleInput.checked = !!selected.moveTexture;
+            moveToggleInput.disabled = !!selected.animateTexture;
+            moveToggleWrap.style.opacity = moveToggleInput.disabled ? '0.5' : '1';
+            moveToggleWrap.style.cursor = moveToggleInput.disabled ? 'default' : 'pointer';
             moveToggleInput.addEventListener('change', () => {
                 mutateLayer(selectedIndex, { moveTexture: moveToggleInput.checked });
             });
@@ -8864,7 +9019,7 @@ class GUIEditorPanelController {
             moveToggleWrap.appendChild(document.createTextNode('Move texture'));
             detailsPane.appendChild(moveToggleWrap);
 
-            if (selected.moveTexture) {
+            if (selected.moveTexture && !selected.animateTexture) {
                 const moveGrid = createElement('div', {
                     display: 'grid',
                     gridTemplateColumns: '1fr 1fr',
@@ -8918,6 +9073,12 @@ class GUIEditorPanelController {
                 scaleX: 1,
                 scaleY: 1,
                 opacity: 1,
+                animateTexture: false,
+                spriteColumns: 1,
+                spriteRows: 1,
+                spritePlayback: 'loop',
+                spriteFps: 8,
+                spriteFrame: 0,
                 moveTexture: false,
                 moveSpeedX: 0,
                 moveSpeedY: 0,

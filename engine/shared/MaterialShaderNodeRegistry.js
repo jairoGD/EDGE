@@ -8,7 +8,7 @@ const VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.webm', '.ogv', '.m4v', '.mov']
 
 const number = (key, label, value = 0, options = {}) => Object.freeze({ key, label, kind: 'number', value, ...options });
 const color = (key, label, value = '#ffffff') => Object.freeze({ key, label, kind: 'color', value });
-const vector = (key, label, value = [0, 0, 0]) => Object.freeze({ key, label, kind: 'vector3', value });
+const vector = (key, label, value = [0, 0, 0], options = {}) => Object.freeze({ key, label, kind: 'vector3', value, ...options });
 const vector2 = (key, label, value = [0, 0]) => Object.freeze({ key, label, kind: 'vector2', value });
 const select = (key, label, value, options, extra = {}) => Object.freeze({ key, label, kind: 'select', value, options: Object.freeze([...options]), ...extra });
 const checkbox = (key, label, value = false, options = {}) => Object.freeze({ key, label, kind: 'checkbox', value, ...options });
@@ -234,8 +234,9 @@ export const MATERIAL_SHADER_NODE_DEFINITIONS = Object.freeze([
     ]),
     node('separateXYZ', 'Converter', 'Separate XYZ', 'Split a vector into X, Y, and Z components.', ['Vector'], ['X', 'Y', 'Z']),
     node('combineXYZ', 'Converter', 'Combine XYZ', 'Build a vector from separate X, Y, and Z components.', ['X', 'Y', 'Z'], ['Vector']),
-    node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Location', 'Rotation', 'Scale'], ['Vector'], [
-        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space']),
+    node('mapping', 'Vector', 'Mapping', 'Move, rotate, and scale texture coordinates.', ['Vector', 'Direction', 'Location', 'Rotation', 'Scale'], ['Vector'], [
+        select('mappingType', 'Mapping', 'Linear / UV', ['Linear / UV', 'Matcap', 'Directional Matcap', 'Triplanar', 'Box / Cubic', 'Cylindrical', 'Spherical', 'Screen-space', 'View projection', 'World-space', 'Object-space'], { renderOnChange: true }),
+        vector('direction', 'Direction', [0, 0, 1], { visibleWhen: { key: 'mappingType', value: 'Directional Matcap' } }),
         vector('location', 'Location', [0, 0, 0]),
         vector('rotation', 'Rotation', [0, 0, 0]),
         vector('scale', 'Scale', [1, 1, 1])

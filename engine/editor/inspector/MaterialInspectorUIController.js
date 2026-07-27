@@ -5,7 +5,7 @@ import {
     getMaterialShaderGraphTexturePaths,
     syncMaterialBaseColorNode,
     syncMaterialValueNode
-} from '../../shared/MaterialShaderGraph.js?v=47';
+} from '../../shared/MaterialShaderGraph.js?v=48';
 import { Vector2 } from '../../math/Vector2.js';
 
 export function createMaterialInspectorUIController(options = {}) {

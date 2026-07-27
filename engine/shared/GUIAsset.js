@@ -987,6 +987,13 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
             source.nineSliceRight,
             source.nineSliceBottom
         ];
+    const spriteColumns = Math.max(1, clampInteger(source.spriteColumns ?? source.columns, 1, 1, 1024));
+    const spriteRows = Math.max(1, clampInteger(source.spriteRows ?? source.rows, 1, 1, 1024));
+    const spriteFrameCount = spriteColumns * spriteRows;
+    const spritePlayback = String(source.spritePlayback ?? source.playbackMode ?? 'loop').trim().toLowerCase() === 'fixed'
+        ? 'fixed'
+        : 'loop';
+    const parsedSpriteFps = Number(source.spriteFps ?? source.fps);
     return {
         id: normalizeString(source.id, createId(`colorlayer${index}`)),
         texturePath: normalizeAssetRelativePath(source.texturePath ?? source.path ?? source.texture, ''),
@@ -994,6 +1001,12 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         scaleX: Number.isFinite(parsedScaleX) ? clampNumber(parsedScaleX, 1, -64, 64) : 1,
         scaleY: Number.isFinite(parsedScaleY) ? clampNumber(parsedScaleY, 1, -64, 64) : 1,
         opacity: Number.isFinite(parsedOpacity) ? clampNumber(parsedOpacity, 1, 0, 1) : 1,
+        animateTexture: normalizeBoolean(source.animateTexture ?? source.spriteSheetEnabled, false),
+        spriteColumns,
+        spriteRows,
+        spritePlayback,
+        spriteFps: Number.isFinite(parsedSpriteFps) ? clampNumber(parsedSpriteFps, 8, 0.1, 240) : 8,
+        spriteFrame: clampInteger(source.spriteFrame ?? source.frameIndex, 0, 0, Math.max(0, spriteFrameCount - 1)),
         moveTexture: normalizeBoolean(source.moveTexture ?? source.animate, false),
         moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clampNumber(parsedMoveSpeedX, 0, -4096, 4096) : 0,
         moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clampNumber(parsedMoveSpeedY, 0, -4096, 4096) : 0,
@@ -1111,6 +1124,17 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
         const scaleY = Math.max(0.01, Math.abs(clampNumber(layer?.scaleY, 1, -64, 64)));
         const opacity = clampNumber(layer?.opacity, 1, 0, 1);
         const blendMode = normalizeColorTextureBlendMode(layer?.blendMode, 'normal');
+        const animateTexture = normalizeBoolean(layer?.animateTexture, false);
+        const spriteColumns = Math.max(1, clampInteger(layer?.spriteColumns, 1, 1, 1024));
+        const spriteRows = Math.max(1, clampInteger(layer?.spriteRows, 1, 1, 1024));
+        const spriteFrameCount = spriteColumns * spriteRows;
+        const spritePlayback = String(layer?.spritePlayback || 'loop').trim().toLowerCase() === 'fixed'
+            ? 'fixed'
+            : 'loop';
+        const spriteFps = clampNumber(layer?.spriteFps, 8, 0.1, 240);
+        const spriteFrame = spritePlayback === 'loop'
+            ? Math.floor(safeTimeSeconds * spriteFps) % spriteFrameCount
+            : clampInteger(layer?.spriteFrame, 0, 0, Math.max(0, spriteFrameCount - 1));
         const moveTexture = normalizeBoolean(layer?.moveTexture, false);
         const speedX = clampNumber(layer?.moveSpeedX, 0, -4096, 4096);
         const speedY = clampNumber(layer?.moveSpeedY, 0, -4096, 4096);
@@ -1123,18 +1147,43 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
         const offsetX = moveTexture ? rotatedSpeedX * safeTimeSeconds : 0;
         const offsetY = moveTexture ? rotatedSpeedY * safeTimeSeconds : 0;
 
-        const useNineSlice = normalizeBoolean(layer?.nineSliceEnabled, false);
+        const useNineSlice = !animateTexture && normalizeBoolean(layer?.nineSliceEnabled, false);
         const canUseNineSliceImage = useNineSlice && /^(?:data:)/i.test(String(resolvedPath || ''));
-        const useTargetFillImage = forceTargetFillImage || canUseNineSliceImage;
+        const useTargetFillImage = !animateTexture && (forceTargetFillImage || canUseNineSliceImage);
         const image = buildLayerImageUrl(resolvedPath, opacity);
         if (!image) continue;
 
         imageParts.push(image);
-        sizeParts.push(useTargetFillImage ? '100% 100%' : `${(scaleX * 100).toFixed(3)}% ${(scaleY * 100).toFixed(3)}%`);
-        positionParts.push(useTargetFillImage ? 'center center' : (moveTexture ? `${offsetX.toFixed(3)}px ${offsetY.toFixed(3)}px` : 'center center'));
-        repeatParts.push(useTargetFillImage ? 'no-repeat' : 'repeat');
+        if (animateTexture) {
+            const frameX = spriteFrame % spriteColumns;
+            const frameY = Math.floor(spriteFrame / spriteColumns);
+            const targetWidth = Math.max(0, Number(targetMetrics?.width) || 0);
+            const targetHeight = Math.max(0, Number(targetMetrics?.height) || 0);
+            if (targetWidth > 0 && targetHeight > 0) {
+                const frameWidth = targetWidth * scaleX;
+                const frameHeight = targetHeight * scaleY;
+                const sheetWidth = spriteColumns * frameWidth;
+                const sheetHeight = spriteRows * frameHeight;
+                const positionX = ((targetWidth - frameWidth) * 0.5) - (frameX * frameWidth);
+                const positionY = ((targetHeight - frameHeight) * 0.5) - (frameY * frameHeight);
+                sizeParts.push(`${sheetWidth.toFixed(3)}px ${sheetHeight.toFixed(3)}px`);
+                positionParts.push(`${positionX.toFixed(3)}px ${positionY.toFixed(3)}px`);
+            } else {
+                sizeParts.push(`${(spriteColumns * scaleX * 100).toFixed(3)}% ${(spriteRows * scaleY * 100).toFixed(3)}%`);
+                const positionX = spriteColumns > 1 ? (frameX / (spriteColumns - 1)) * 100 : 50;
+                const positionY = spriteRows > 1 ? (frameY / (spriteRows - 1)) * 100 : 50;
+                positionParts.push(`${positionX.toFixed(3)}% ${positionY.toFixed(3)}%`);
+            }
+            repeatParts.push('no-repeat');
+        } else {
+            sizeParts.push(useTargetFillImage ? '100% 100%' : `${(scaleX * 100).toFixed(3)}% ${(scaleY * 100).toFixed(3)}%`);
+            positionParts.push(useTargetFillImage ? 'center center' : (moveTexture ? `${offsetX.toFixed(3)}px ${offsetY.toFixed(3)}px` : 'center center'));
+            repeatParts.push(useTargetFillImage ? 'no-repeat' : 'repeat');
+        }
         blendParts.push(blendMode);
-        if (!useTargetFillImage && moveTexture && (Math.abs(rotatedSpeedX) > 0.0001 || Math.abs(rotatedSpeedY) > 0.0001)) {
+        if (animateTexture && spritePlayback === 'loop' && spriteFrameCount > 1) {
+            hasAnimatedLayer = true;
+        } else if (!useTargetFillImage && moveTexture && (Math.abs(rotatedSpeedX) > 0.0001 || Math.abs(rotatedSpeedY) > 0.0001)) {
             hasAnimatedLayer = true;
         }
     }

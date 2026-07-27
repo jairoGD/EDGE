@@ -1,6 +1,6 @@
 // Panels.js
 import { LogicSystem } from '../logic/LogicSystem.js?v=135';
-import { createGUIEditorPanel } from './GUIEditorPanel.js?v=108';
+import { createGUIEditorPanel } from './GUIEditorPanel.js?v=109';
 import { createDatabasePanelContent } from './DatabaseEditorPanel.js?v=6';
 import { createDialoguePanelContent } from './DialogueEditorPanel.js?v=1';
 import { createActionEditorPanelContent } from '../animation/ActionEditorPanel.js?v=6';
@@ -20,14 +20,14 @@ import {
     ensureMaterialShaderGraph,
     getMaterialGraphRuntime,
     applyShaderGraphMaterialState
-} from '../../shared/MaterialShaderGraph.js?v=47';
+} from '../../shared/MaterialShaderGraph.js?v=48';
 import {
     createMaterialShaderNodeFromDefinition,
     getMaterialShaderNodeDefinition,
     getMaterialShaderNodeDefinitions,
     normalizeMaterialShaderNode,
     normalizeMaterialShaderNodeType
-} from '../../shared/MaterialShaderNodeRegistry.js?v=10';
+} from '../../shared/MaterialShaderNodeRegistry.js?v=11';
 import {
     createMaterialShaderColorRampStopId,
     ensureMaterialShaderColorRampStopIds,
@@ -4134,15 +4134,7 @@ function createShaderEditorPanelContent(container, panel) {
                 const index = sourceRamp.stops.findIndex((stop) => stop && stop.id === stopId);
                 return index >= 0 ? index : Math.max(0, Math.min(sourceRamp.selectedIndex || 0, sourceRamp.stops.length - 1));
             };
-            const clampStopPositionForIndex = (sourceRamp, stopIndex, position) => {
-                const epsilon = 0.001;
-                const previous = sourceRamp.stops[stopIndex - 1];
-                const next = sourceRamp.stops[stopIndex + 1];
-                const min = previous ? previous.position + epsilon : 0;
-                const max = next ? next.position - epsilon : 1;
-                if (min > max) return clampShaderNumber((min + max) / 2, 0, 1, sourceRamp.stops[stopIndex].position);
-                return clampShaderNumber(position, min, max, sourceRamp.stops[stopIndex].position);
-            };
+            const clampStopPosition = (position, fallback = 0) => clampShaderNumber(position, 0, 1, fallback);
 
             const toolbarRow = document.createElement('div');
             Object.assign(toolbarRow.style, {
@@ -4282,7 +4274,7 @@ function createShaderEditorPanelContent(container, panel) {
                         const currentRamp = normalizeShaderColorRamp(node[control.key]);
                         const stopIndex = getStopIndexById(currentRamp, stopId);
                         const rawPosition = (clientX - rect.left) / Math.max(1, rect.width);
-                        const position = clampStopPositionForIndex(currentRamp, stopIndex, rawPosition);
+                        const position = clampStopPosition(rawPosition, currentRamp.stops[stopIndex].position);
                         const stops = currentRamp.stops.map((entry, entryIndex) => (
                             entryIndex === stopIndex ? { ...entry, position } : { ...entry }
                         )).sort((a, b) => a.position - b.position);
@@ -4369,7 +4361,7 @@ function createShaderEditorPanelContent(container, panel) {
                 const currentRamp = normalizeShaderColorRamp(node[control.key]);
                 const stopIndex = getStopIndexById(currentRamp, currentRamp.selectedStopId || selectedStopId);
                 const activeStopId = currentRamp.stops[stopIndex] ? currentRamp.stops[stopIndex].id : selectedStopId;
-                const nextPosition = clampStopPositionForIndex(currentRamp, stopIndex, Number(posInput.value));
+                const nextPosition = clampStopPosition(Number(posInput.value), currentRamp.stops[stopIndex].position);
                 const stops = currentRamp.stops.map((stop, index) => (
                     index === stopIndex ? { ...stop, position: nextPosition } : { ...stop }
                 )).sort((a, b) => a.position - b.position);

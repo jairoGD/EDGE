@@ -64,7 +64,8 @@ function buildModuleDataUrl(absolutePath, moduleUrlPromiseCache) {
         const source = await fs.readFile(normalizedAbsolutePath, 'utf8');
         const rewrittenSource = await rewriteLocalImportsToDataUrls(source, normalizedAbsolutePath, moduleUrlPromiseCache);
         const sourceUrl = pathToFileURL(normalizedAbsolutePath).href;
-        return `data:text/javascript;charset=utf-8,${encodeURIComponent(`${rewrittenSource}\n//# sourceURL=${sourceUrl}`)}`;
+        const moduleSource = `${rewrittenSource}\n//# sourceURL=${sourceUrl}`;
+        return `data:text/javascript;base64,${Buffer.from(moduleSource, 'utf8').toString('base64')}`;
     })();
 
     moduleUrlPromiseCache.set(normalizedAbsolutePath, promise);

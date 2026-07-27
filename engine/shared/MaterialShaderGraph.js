@@ -1837,6 +1837,7 @@ function normalizeVectorRotateMode(value) {
 function normalizeShaderGraphMappingType(value) {
     const normalized = String(value || 'Linear / UV').trim().toLowerCase();
     if (normalized === 'matcap') return 'Matcap';
+    if (normalized === 'directional matcap' || normalized === 'directional-matcap' || normalized === 'world matcap') return 'Directional Matcap';
     if (normalized === 'triplanar') return 'Triplanar';
     if (normalized === 'box / cubic' || normalized === 'box' || normalized === 'cubic') return 'Box / Cubic';
     if (normalized === 'cylindrical') return 'Cylindrical';
@@ -2947,6 +2948,7 @@ function evaluateShaderNodeOutput(context, nodeId, socketName) {
 
         if (!result && type === 'mapping' && socket === 'Vector') {
             getLinkedInputState(context, node, 'Vector', null);
+            getLinkedInputState(context, node, 'Direction', makeVectorResult(node.direction || [0, 0, 1], [0, 0, 1]));
             getLinkedInputState(context, node, 'Location', makeFloatResult(0, 0));
             getLinkedInputState(context, node, 'Rotation', makeFloatResult(0, 0));
             getLinkedInputState(context, node, 'Scale', makeFloatResult(1, 1));
@@ -4414,6 +4416,10 @@ function createShaderGraphMatcapExpressionCode() {
     return `vec3( shaderGraphMatcapUv( vShaderGraphViewPosition, vShaderGraphViewNormal ), 0.0 )`;
 }
 
+function createShaderGraphDirectionalMatcapExpressionCode(direction) {
+    return `vec3( shaderGraphDirectionalMatcapUv( ${direction.code}, vShaderGraphWorldNormal ), 0.0 )`;
+}
+
 function createShaderGraphScreenSpaceExpressionCode() {
     return `vec3( shaderGraphScreenSpaceUv( vShaderGraphClipPosition ), 0.0 )`;
 }
@@ -4474,6 +4480,15 @@ vec2 shaderGraphMatcapUv( vec3 viewPosition, vec3 viewNormal ) {
     vec3 y = cross( safeViewDir, x );
     vec3 safeNormal = normalize( length( viewNormal ) > 0.000001 ? viewNormal : vec3( 0.0, 0.0, 1.0 ) );
     return vec2( dot( x, safeNormal ), dot( y, safeNormal ) ) * 0.495 + 0.5;
+}
+
+vec2 shaderGraphDirectionalMatcapUv( vec3 worldDirection, vec3 worldNormal ) {
+    vec3 direction = normalize( length( worldDirection ) > 0.000001 ? worldDirection : vec3( 0.0, 0.0, 1.0 ) );
+    vec3 referenceUp = abs( direction.y ) < 0.999 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );
+    vec3 x = normalize( cross( referenceUp, direction ) );
+    vec3 y = cross( direction, x );
+    vec3 normal = normalize( length( worldNormal ) > 0.000001 ? worldNormal : direction );
+    return vec2( dot( x, normal ), dot( y, normal ) ) * 0.495 + 0.5;
 }
 
 vec2 shaderGraphCylindricalUv( vec3 vector ) {
@@ -5454,6 +5469,23 @@ function createShaderGraphGpuNodeExpression(context, nodeId, socketName) {
                     rotation,
                     scale
                 );
+                extraHelpers = ['geometryData'];
+            } else if (mappingType === 'Directional Matcap') {
+                vector = getShaderGraphGpuInputExpression(context, node, 'Direction', 'direction', 'vec3');
+                if (vector) {
+                    code = createShaderGraphMappingExpressionCode(
+                        {
+                            glslType: 'vec3',
+                            code: createShaderGraphDirectionalMatcapExpressionCode(vector),
+                            uniforms: vector.uniforms,
+                            helpers: mergeShaderGraphGpuHelpers(vector, { helpers: ['geometryData'] }),
+                            helperDeclarations: vector.helperDeclarations || []
+                        },
+                        location,
+                        rotation,
+                        scale
+                    );
+                }
                 extraHelpers = ['geometryData'];
             } else if (mappingType === 'Screen-space') {
                 code = createShaderGraphMappingExpressionCode(
@@ -8040,6 +8072,7 @@ function getNodeUniformSpecs(node) {
     }
     if (type === 'mapping') {
         return [
+            { key: 'direction', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.direction, 3, [0, 0, 1]) },
             { key: 'location', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.location, 3, [0, 0, 0]) },
             { key: 'rotation', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.rotation, 3, [0, 0, 0]) },
             { key: 'scale', type: 'vec3', value: normalizeShaderGraphVectorUniformValue(node.scale, 3, [1, 1, 1]) }
@@ -8286,6 +8319,7 @@ function isMaterialShaderGraphStructuralNodeKey(key) {
         'mapProp',
         'title',
         'attributeName',
+        'mappingType',
         'shadingModel',
         'specular',
         'shininess',
