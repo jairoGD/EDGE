@@ -7,8 +7,7 @@ This page explains what exists automatically inside script scope and how to use 
 When a script runs, these names are available:
 
 - `logic`
-- `gameObject` (current script owner)
-- `owner` (alias of `gameObject`)
+- `self` (current script owner)
 - `getSelf()` (explicit current-owner helper)
 - `getActiveCamera()` (active camera GameObject or `null`)
 - `Input`
@@ -19,8 +18,8 @@ When a script runs, these names are available:
 ## What each one is for
 
 - `logic`: engine gameplay API (objects, animation, audio, GUI, etc.).
-- `gameObject`: current object running the script.
-- `owner` / `getSelf()`: convenient owner access, especially when the Inspector runs one selected function directly.
+- `self`: current object running the script.
+- `getSelf()`: returns the same owner, especially useful when the Inspector runs one selected function directly.
 - `getActiveCamera()`: current active camera object.
 - `Input`: mapped action/axis and raw input helpers.
 - `Time`: global time object (`deltaTime`, `elapsedTime`, `scale`).
@@ -135,7 +134,7 @@ function update() {
   const speed = 4.0;
   const horizontal = Input.axis('Horizontal');
   const vertical = Input.axis('Vertical');
-  gameObject.move(horizontal * speed, 0, vertical * speed, false);
+  self.move(horizontal * speed, 0, vertical * speed, false);
 }
 ```
 
@@ -144,7 +143,7 @@ function update() {
 ```js
 function update() {
   if (Input.pressed('Jump')) {
-    logic.Character.jump(gameObject, 6.5, 1);
+    logic.Character.jump(self, 6.5, 1);
   }
 }
 ```

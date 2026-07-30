@@ -73,5 +73,8 @@ test('replaceMesh resolves persisted slots over a cloned cached model template',
     assert.match(source, /const cachedTemplate = this\.engine\.assetCache\.get\(cacheKey\)/);
     assert.match(source, /this\._cloneReplaceMeshModelTemplate\(cachedTemplate\)/);
     assert.match(source, /this\._getCachedReplaceMeshModelSlotReferences\(cachedTemplate, cacheKey\)/);
+    assert.match(source, /this\._fetchReplaceMeshModelData\(resolved\)/);
+    assert.match(source, /this\._rememberReplaceMeshModelSlotReferences\(\s*cachedTemplate/);
+    assert.match(source, /this\._rememberReplaceMeshModelSlotReferences\(\s*modelTemplate/);
     assert.match(source, /await this\._applyReplaceMeshModelSlotReferences\(model, slotRefs\)/);
 });

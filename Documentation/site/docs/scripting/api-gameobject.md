@@ -31,8 +31,7 @@ Most methods accept one of these:
 In runtime scripts (`start()`, `update()`), the engine injects:
 
 - `logic`
-- `gameObject` (current script owner)
-- `owner` (alias of `gameObject`)
+- `self` (current script owner)
 - `getSelf()` (explicit helper that returns the current script owner)
 - `getActiveCamera()` (returns the active camera GameObject or `null`)
 
@@ -117,7 +116,7 @@ logic.getObjectVariableNames('Player');
 
 ## 2. Transform and Movement (Reference-Based)
 
-### `object.setValue(valueType, value, influence = 1)`
+### `self.setValue(valueType, value, influence = 1)`
 
 General transform setter.
 
@@ -137,7 +136,7 @@ Supported `valueType`:
 
 Reads transform values. Returns `{ x, y, z }`.
 
-### `object.setPosition(value, options = {})`
+### `self.setPosition(value, options = {})`
 
 Sets local position through object API.
 
@@ -147,11 +146,11 @@ Sets local position through object API.
 - `singleValue`: used when axis mode is single-axis
 - `influence`: blend factor
 
-### `object.setRotation(value, options = {})`
+### `self.setRotation(value, options = {})`
 
 Sets local rotation (Euler radians), same option model as `setPosition`.
 
-### `object.moveTo(destination, options = {})`
+### `self.moveTo(destination, options = {})`
 
 Moves target toward world destination.
 
@@ -163,16 +162,16 @@ Moves target toward world destination.
 
 Returns `true` when destination condition is reached; otherwise `false`.
 
-### `object.lookAt(targetOrOptions, options = {})`
+### `self.lookAt(targetOrOptions, options = {})`
 
 3D aiming/orientation to point at world position or object.
 
 Accepted forms:
 
-- `object.lookAt(otherObject, options)`
-- `object.lookAt('Object Name', options)`
-- `object.lookAt({ x, y, z }, options)`
-- `object.lookAt({ atObject, position, ...options })`
+- `self.lookAt(otherObject, options)`
+- `self.lookAt('Object Name', options)`
+- `self.lookAt({ x, y, z }, options)`
+- `self.lookAt({ atObject, position, ...options })`
 
 `options`:
 
@@ -184,7 +183,7 @@ Accepted forms:
 - `front`: axis considered "forward" (`-Z Axis`, `+X Axis`, etc.)
 - `mode`: `3D` (default) or `2D`
 
-### `object.lookAt2D(targetOrOptions, options = {})`
+### `self.lookAt2D(targetOrOptions, options = {})`
 
 Planar facing helper (commonly character yaw facing). It changes yaw without pitching up/down.
 
@@ -195,7 +194,7 @@ Planar facing helper (commonly character yaw facing). It changes yaw without pit
 - `turnSpeed` (degrees/s)
 - `front` (planar forward axis)
 
-`object.faceTarget(...)` remains an alias of `object.lookAt2D(...)`.
+`self.faceTarget(...)` remains an alias of `self.lookAt2D(...)`.
 
 ### `logic.getAxisVector(targetOrAxis, axisName = '+X Axis')`
 
@@ -237,7 +236,7 @@ The object shortcut is `reference.getAngleBy(target, options)`.
 
 ## 3. Hierarchy and Lifecycle
 
-### `object.setParent(parent, options = {})`
+### `self.setParent(parent, options = {})`
 
 Parents target under parent object (or `null` root).
 
@@ -245,7 +244,7 @@ Parents target under parent object (or `null` root).
 
 - `keepWorldTransform` (default `true`)
 
-### `object.clearParent(options = {})`
+### `self.clearParent(options = {})`
 
 Shortcut to remove parent.
 
@@ -269,11 +268,11 @@ Returns child count.
 
 Returns children array.
 
-### `object.setActive(active = true, options = {})`
+### `self.setActive(active = true, options = {})`
 
 Enables/disables object runtime activity using engine active/enabled flow.
 
-### `object.setVisibility(visible = true, options = {})`
+### `self.setVisibility(visible = true, options = {})`
 
 Shows/hides target.
 
@@ -285,7 +284,7 @@ Shows/hides target.
 
 Returns current render visibility boolean.
 
-### `object.destroy(options = {})`
+### `self.destroy(options = {})`
 
 Removes object from scene/runtime.
 
@@ -293,7 +292,7 @@ Removes object from scene/runtime.
 
 - `includeChildren`: recursive remove
 
-### `object.setDynamics(options = {})`
+### `self.setDynamics(options = {})`
 
 Changes runtime dynamic flags.
 
@@ -304,11 +303,11 @@ Changes runtime dynamic flags.
 
 ## 4. Materials and Mesh
 
-### `object.setMaterial(slotIndex, materialRef)`
+### `self.setMaterial(slotIndex, materialRef)`
 
 Sets material slot by runtime material reference/path.
 
-### `object.setColor(slotIndex, color, influence = 1)`
+### `self.setColor(slotIndex, color, influence = 1)`
 
 Sets material color for slot.
 
@@ -318,11 +317,11 @@ Sets material color for slot.
 
 Reads slot color as `{ x, y, z }`.
 
-### `object.setMaterialSlot(slotIndex, materialRef)`
+### `self.setMaterialSlot(slotIndex, materialRef)`
 
 Direct-object variant of material assignment.
 
-### `object.setMaterialColor(slotIndex, color, influence = 1)`
+### `self.setMaterialColor(slotIndex, color, influence = 1)`
 
 Direct-object variant of color change.
 
@@ -330,7 +329,7 @@ Direct-object variant of color change.
 
 Direct-object variant of color read.
 
-### `object.replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {})`
+### `self.replaceMesh(srcModelRef, srcMeshName, targetMeshName, options = {})`
 
 Replaces target mesh part using source model mesh.
 
@@ -388,7 +387,7 @@ if hero.mesh["skirt"].visible == True:
     print("skirt is visible")
 ```
 
-Prefer `object.meshes[name]` in reusable scripts. `object.mesh[name]` is a shorthand
+Prefer `self.meshes[name]` in reusable scripts. `self.mesh[name]` is a shorthand
 on the internal Three.js root and cannot replace native root property names such as
 `position`, `children`, or `visible`.
 
@@ -398,8 +397,8 @@ morph-target count, bounds, vertex/triangle counts, and whether the mesh is skin
 
 Use `mesh.getVertex(index)` to inspect position, normal, tangent, UV sets, vertex color,
 and skin data. `mesh.getPolygon(index)` returns the triangle's vertex and material indices.
-The equivalent direct methods are `object.getMeshVertex(...)` and
-`object.getMeshPolygon(...)`.
+The equivalent direct methods are `self.getMeshVertex(...)` and
+`self.getMeshPolygon(...)`.
 
 Game objects also expose `meshCount`, `meshNames`, effective `visible`, `invalid`, and
 the flattened read-only `childrenRecursive` hierarchy.
@@ -408,7 +407,7 @@ the flattened read-only `childrenRecursive` hierarchy.
 vertex/triangle counts, index usage, attributes, and material names. The same read
 functions are available through `logic`, for example `logic.getMeshes(hero)`.
 
-Use `object.setMeshVisible(meshReference, visible = true)` to show or hide a single
+Use `self.setMeshVisible(meshReference, visible = true)` to show or hide a single
 mesh without disabling the whole game object. This state persists while the game is
 running and is restored independently from whole-object visibility.
 
@@ -516,15 +515,15 @@ if (head) {
 }
 ```
 
-### Armature lookup on `object`
+### Armature lookup on `self`
 
-- `object.getBone(name)`: finds by exact name, UUID, then case-insensitive name.
-- `object.getBoneByIndex(index)`: returns a bone by armature traversal order.
-- `object.getBones(recursive = true)`: returns all bones; with `false`, returns only root bones.
-- `object.getRootBones()`: returns bones without a bone parent inside this armature.
-- `object.getBoneCount()`: returns the total bone count.
-- `object.hasBone(name)`: checks whether a bone exists.
-- `object.resetBonePose()`: restores the bind pose for every skeleton under the object.
+- `self.getBone(name)`: finds by exact name, UUID, then case-insensitive name.
+- `self.getBoneByIndex(index)`: returns a bone by armature traversal order.
+- `self.getBones(recursive = true)`: returns all bones; with `false`, returns only root bones.
+- `self.getRootBones()`: returns bones without a bone parent inside this armature.
+- `self.getBoneCount()`: returns the total bone count.
+- `self.hasBone(name)`: checks whether a bone exists.
+- `self.resetBonePose()`: restores the bind pose for every skeleton under the object.
 
 The returned `EdgeBone` reference is stable while its underlying Three.js bone exists.
 
@@ -577,15 +576,15 @@ Attachments reuse the engine's existing GameObject hierarchy and bone parenting 
 
 These helpers expect a direct GameObject instance (`obj`), not string reference.
 
-### `object.move(x, y, z, isGlobal = true)`
+### `self.move(x, y, z, isGlobal = true)`
 
 Moves by speed-like values multiplied by `deltaTime`.
 
-### `object.rotate(x, y, z, isGlobal = true)`
+### `self.rotate(x, y, z, isGlobal = true)`
 
 Rotates by radians-per-second style values multiplied by `deltaTime`.
 
-### `object.setScale(x, y, z)`
+### `self.setScale(x, y, z)`
 
 Sets or blends object scale (`influence` `0..1`).
 
@@ -593,23 +592,23 @@ Sets or blends object scale (`influence` `0..1`).
 
 Reads world position / local rotation / local scale.
 
-### `object.applyImpulse(x, y, z)`
+### `self.applyImpulse(x, y, z)`
 
 Applies impulse to dynamic body.
 
-### `object.applyForce(x, y, z)`
+### `self.applyForce(x, y, z)`
 
 Applies force to dynamic body.
 
-### `object.setVelocity(x, y, z, isGlobal = true)`
+### `self.setVelocity(x, y, z, isGlobal = true)`
 
 Sets linear velocity (supports character and rigid body cases).
 
-### `object.setAngularVelocity(x, y, z, isGlobal = true)`
+### `self.setAngularVelocity(x, y, z, isGlobal = true)`
 
 Sets angular velocity for non-character physics bodies.
 
-### `object.jump(force = 5, maxJumps = 1)`
+### `self.jump(force = 5, maxJumps = 1)`
 
 Queues/applies jump for character or dynamic object behavior.
 
@@ -621,7 +620,7 @@ Ground check via downward ray from physics body.
 
 ```js
 const bullet = logic.spawnPrefab('assets/prefabs/bullet.json', {
-  atObject: gameObject,
+  atObject: self,
   position: { x: 0, y: 0, z: 1.2 },
   local: true
 });

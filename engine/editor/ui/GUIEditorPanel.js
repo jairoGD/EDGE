@@ -10480,7 +10480,7 @@ export function update(ctx) {
             searchPlaceholder: 'Search Python scripts...',
             emptyMessage: 'No Python script files found.',
             attachHistoryLabel: 'GUI: Attach Widget Python Script',
-            createTemplate: () => `from edge import gui, logic, Input, Time, State, object
+            createTemplate: () => `from edge import gui, logic, Input, Time, State, self
 
 
 def start():

@@ -27,7 +27,7 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=231';
+import { LogicRunner } from './LogicRunner.js?v=233';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
 import { GUIManager } from './GUIManager.js?v=105';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=1';
@@ -16308,7 +16308,7 @@ export class Engine {
             const factory = new Function(
                 'logic',
                 'gui',
-                'gameObject',
+                'scriptOwner',
                 'Input',
                 'Time',
                 'State',
@@ -18144,7 +18144,6 @@ export class Engine {
     _createScriptScopeHelpers(gameObject, script) {
         return {
             self: gameObject,
-            owner: gameObject,
             getSelf: () => gameObject,
             getActiveCamera: () => this.logic.getActiveCamera(),
             lerp: (start, end, amount) => this._scriptLerp(start, end, amount),
@@ -18727,7 +18726,6 @@ export class Engine {
             script._scope = {
                 logic: this.logic,
                 gui: this.logic.gui,
-                gameObject: gameObject,
                 Input: this.input,
                 Time: this.time,
                 State: script.state || {},
@@ -18749,7 +18747,7 @@ export class Engine {
 
             // We use 'with(this)' so any UNQUALIFIED access (like 'gold') 
             // looks for 'this.gold' first.
-            const runner = new Function('logic', 'gameObject', 'call', 'with(this) { ' + transformed + ' }');
+            const runner = new Function('logic', 'scriptOwner', 'call', 'with(this) { ' + transformed + ' }');
 
             // PROXY: Make 'this' refer to gameObject but preserve script scope
             const scopeProxy = new Proxy(script._scope, {

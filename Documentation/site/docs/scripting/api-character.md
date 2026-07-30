@@ -62,7 +62,7 @@ Return:
 
 Note:
 
-- Use `object.jump(force, maxJumps)` on the object instance.
+- Use `self.jump(force, maxJumps)` on the current script owner.
 - For script readability, `logic.Character.jump(...)` is usually easier.
 
 ## 3. Character Controller
@@ -74,7 +74,7 @@ Primary movement helper for character-like control.
 Alias:
 
 - `logic.Character.characterController(...)`
-- Object method: `object.characterController(...)`
+- Current owner method: `self.characterController(...)`
 
 Requirements:
 

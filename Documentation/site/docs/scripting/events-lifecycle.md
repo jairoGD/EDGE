@@ -76,7 +76,7 @@ The Inspector can execute one top-level function instead of the complete script:
 - Object attachment: `Start` or `Update`.
 - Widget attachment: `Start`, `Update`, or `On Click`.
 
-The selected function is called without arguments. It still receives `logic`, `gui`, `gameObject`, `owner`, `getSelf()`, `getActiveCamera()`, `Input`, `Time`, and `State` through script scope.
+The selected function is called without arguments. It still receives `logic`, `gui`, `self`, `getSelf()`, `getActiveCamera()`, `Input`, `Time`, and `State` through script scope.
 
 ```js
 function initializeWeapon() {
@@ -109,7 +109,7 @@ function start() {
 
 function update() {
   if (Input.pressed('Jump')) {
-    gameObject.jump(6.5, 1);
+    self.jump(6.5, 1);
   }
 }
 

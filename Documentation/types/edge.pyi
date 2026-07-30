@@ -399,7 +399,7 @@ class EdgeMeshView(Protocol):
 
 
 class EdgeMeshCollection(Protocol):
-    """Name/index-addressable collection returned by object.meshes."""
+    """Name/index-addressable collection returned by self.meshes."""
     @property
     def length(self) -> int: ...
     @property
@@ -542,7 +542,6 @@ class EdgeWidget(Protocol):
 EdgeTargetRef = Union[str, EdgeGameObject, EdgeBone]
 EdgeLookAtTarget = Union[EdgeTargetRef, EdgeVector3]
 EdgeWidgetRef = Union[str, EdgeWidget]
-object: EdgeGameObject
 
 
 class EdgeScriptContext(TypedDict, total=False):
@@ -1356,9 +1355,7 @@ class GuiAPI(Protocol):
 
 logic: LogicAPI
 gui: GuiAPI
-gameObject: EdgeGameObject
 self: EdgeGameObject
-owner: EdgeGameObject
 Input: EdgeInputAPI
 Time: EdgeTimeAPI
 State: Dict[str, Any]

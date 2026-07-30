@@ -13,7 +13,7 @@ from edge import (
     Input,
     Time,
     State,
-    object,
+    self,
     getSelf,
     getActiveCamera,
 )
@@ -23,18 +23,18 @@ The compiler removes this import before Transcrypt runs. These names are supplie
 
 ## Getting Self / Script Owner
 
-`object` is the traditional Python owner reference. `getSelf()` is the clearest option in reusable functions:
+`self` is the direct reference to the object or widget that owns the current script. `getSelf()` returns the same reference:
 
 ```python
-from edge import object, getSelf
+from edge import self, getSelf
 
 
 def start():
-    print(object.name)
+    print(self.name)
     print(getSelf().name)
 ```
 
-Both references point to the object that owns the current attachment. `logic.getSelf()` and the injected `owner`/`self` aliases are also available, but `object` or `getSelf()` are recommended.
+Both references point to the object that owns the current attachment. Prefer the injected `self` value for direct access and use `getSelf()` when passing the lookup as a helper.
 
 For widget attachments, the owner is an internal widget script host. Manipulate the visible widget through `gui` and its `logicName` or id.
 
@@ -43,7 +43,7 @@ For widget attachments, the owner is an internal widget script host. Manipulate 
 Leave the attachment function picker on **Entire script** to use lifecycle hooks:
 
 ```python
-from edge import Input, State, object
+from edge import Input, State, self
 
 
 def start():
@@ -53,7 +53,7 @@ def start():
 def update():
     horizontal = Input.axis("Horizontal")
     vertical = Input.axis("Vertical")
-    object.move(horizontal * State["speed"], 0, -vertical * State["speed"], True)
+    self.move(horizontal * State["speed"], 0, -vertical * State["speed"], True)
 
 
 def fixedUpdate():
@@ -94,7 +94,7 @@ In the Inspector:
 
 Widget attachments additionally support `On Click`.
 
-The selected function receives no positional arguments. Use `object`, `getSelf()`, `logic`, `gui`, `Input`, `Time`, and `State` directly.
+The selected function receives no positional arguments. Use `self`, `getSelf()`, `logic`, `gui`, `Input`, `Time`, and `State` directly.
 
 Selecting a function disables full lifecycle/event dispatch for that attachment. Clear the function picker to return to **Entire script**.
 

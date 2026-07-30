@@ -44,15 +44,15 @@ EDGE creates editor support files in the project:
 - `types/edge.d.ts`: JavaScript API types;
 - `.vscode/settings.json` and `pyrightconfig.json`: Pylance configuration.
 
-Imports such as `from edge import logic, object` exist for autocomplete only. EDGE removes them before Transcrypt runs, then injects those names into the runtime script scope.
+Imports such as `from edge import logic, self` exist for autocomplete only. EDGE removes them before Transcrypt runs, then injects those names into the runtime script scope.
 
 ```python
-from edge import logic, Input, object
+from edge import logic, Input, self
 
 
 def update():
     if Input.pressed("Jump"):
-        object.jump(6.5, 1)
+        self.jump(6.5, 1)
 ```
 
 ## Python Runtime Rules

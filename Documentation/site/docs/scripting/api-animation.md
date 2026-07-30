@@ -16,7 +16,7 @@ function update() {
   const enemy = logic.getObject('Enemy');
   if (!enemy) return;
 
-  if (logic.getDistance(gameObject, enemy) < 3) {
+  if (logic.getDistance(self, enemy) < 3) {
     enemy.playAction('enemy_attack', 1.2, false, 'Responsive', 0.08, 0.12, 1.0, 'Replace');
   }
 }
@@ -25,7 +25,7 @@ function update() {
 ## Before You Use It
 
 - Actions are loaded by name from your project `actions` folder.
-- `object.playAction(...)` is called directly on a GameObject instance.
+- `self.playAction(...)` is called directly on the current script owner.
 - Control methods like `stopAction`, `setActionSpeed`, `setActionLoop`, and `setActionPlayback` accept object references (name, UUID, or object instance).
 
 ## How Blending Works in Practice
@@ -53,7 +53,7 @@ Common pattern:
 
 ## Interrupt Mode (Script API Only)
 
-The fourth parameter of `object.playAction(..., interruptMode, ...)` supports:
+The fourth parameter of `self.playAction(..., interruptMode, ...)` supports:
 
 - `Smooth`
 - `Responsive`
@@ -67,7 +67,7 @@ Meaning:
 
 ## 1. Play Actions
 
-### `object.playAction(actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace')`
+### `self.playAction(actionName, speed = 1, loop = true, interruptMode = 'Smooth', blendIn = 0.2, blendOut = 0.2, influence = 1.0, mode = 'Replace')`
 
 Starts (or re-requests) an action on a target object.
 
@@ -109,7 +109,7 @@ Returns empty string when no action is active.
 
 ## 3. Stop Actions
 
-### `object.stopAction(actionName = '', fadeTime = 0)`
+### `self.stopAction(actionName = '', fadeTime = 0)`
 
 Stops one action or all actions on target.
 
@@ -126,7 +126,7 @@ Return:
 
 ## 4. Change Speed
 
-### `object.setActionSpeed(actionName = '', speed = 1.0)`
+### `self.setActionSpeed(actionName = '', speed = 1.0)`
 
 Changes playback speed for one action or current active action.
 
@@ -139,7 +139,7 @@ Return: `true` on success, otherwise `false`.
 
 ## 5. Change Loop Mode
 
-### `object.setActionLoop(actionName = '', loop = true)`
+### `self.setActionLoop(actionName = '', loop = true)`
 
 Sets loop mode for one action or current active action.
 
@@ -152,7 +152,7 @@ Return: `true` on success, otherwise `false`.
 
 ## 6. Pause / Resume Playback
 
-### `object.setActionPlayback(actionName = '', isPlaying = true)`
+### `self.setActionPlayback(actionName = '', isPlaying = true)`
 
 Pauses or resumes one action (or active action when name is empty).
 

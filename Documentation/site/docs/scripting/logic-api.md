@@ -7,8 +7,8 @@
 Inside script execution (`start()`, `update()`, `fixedUpdate()`), the engine provides:
 
 - `logic`
-- `gameObject` (current script owner/host)
-- `owner` and `getSelf()` (explicit owner aliases, including directly selected functions)
+- `self` (current script owner/host)
+- `getSelf()` (returns the same owner, including directly selected functions)
 - `getActiveCamera()` (active camera GameObject or `null`)
 - `Input`
 - `Time`
@@ -41,20 +41,20 @@ See [Script Attachments and Isolated Functions](/scripting/script-attachments) f
 
 When a `.js` script is attached directly to a GUI widget:
 
-- It still receives normal script globals (`logic`, `gameObject`, `Input`, etc.).
-- `gameObject` is an internal widget logic host object.
+- It still receives normal script globals (`logic`, `self`, `Input`, etc.).
+- `self` is an internal widget logic host object.
 - For widget operations, prefer GUI API by widget id/logicName or widget-local logic nodes.
 
 ## Recent API Additions
 
 | Feature | JavaScript entry point |
 | --- | --- |
-| Current script owner | `gameObject`, `owner`, `getSelf()`, `logic.getSelf()` |
+| Current script owner | `self`, `getSelf()`, `logic.getSelf()` |
 | Active camera | `getActiveCamera()`, `logic.getActiveCamera()`, `logic.Camera.getActiveCamera()` |
-| 3D and planar aiming | `object.lookAt(...)`, `object.lookAt2D(...)` |
-| Global/object variables | `logic.getGlobalVariable(...)`, `object.getVariable(...)` and setters |
-| Model mesh inspection | `object.getMeshes()`, `getMeshNames()`, `getMeshVertices()` |
-| Individual mesh visibility | `object.setMeshVisible(meshReference, visible)` |
+| 3D and planar aiming | `self.lookAt(...)`, `self.lookAt2D(...)` |
+| Global/object variables | `logic.getGlobalVariable(...)`, `self.getVariable(...)` and setters |
+| Model mesh inspection | `self.getMeshes()`, `self.getMeshNames()`, `self.getMeshVertices()` |
+| Individual mesh visibility | `self.setMeshVisible(meshReference, visible)` |
 | GUI event states | `gui.widgetClicked(ref, 'click' | 'hold' | 'released')` |
 | Animation interruption | fourth `playAction()` argument: `Smooth`, `Responsive`, or `Instant` |
 
@@ -86,7 +86,7 @@ function update() {
   const target = logic.getObject('Enemy');
   if (!target) return;
 
-  gameObject.lookAt(target, { turnSpeed: 360, front: '-Z Axis' });
+  self.lookAt(target, { turnSpeed: 360, front: '-Z Axis' });
 }
 ```
 

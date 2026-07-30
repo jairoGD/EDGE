@@ -2,10 +2,11 @@ const assert = require('node:assert/strict');
 const { test } = require('./harness.cjs');
 const { loadEsmModuleFromRepo } = require('./helpers/load-esm-module.cjs');
 
-test('replaceMesh keeps managed shader graph materials instead of losing onBeforeCompile', async () => {
+test('replaceMesh creates an isolated shader graph material for every replacement', async () => {
     const { prepareReplaceMeshMaterial } = await loadEsmModuleFromRepo(
         'engine/core/ReplaceMeshMaterial.js'
     );
+    let rebuildCount = 0;
     const managedMaterial = {
         userData: { shaderGraph: { nodes: [] } },
         onBeforeCompile() {},
@@ -17,10 +18,26 @@ test('replaceMesh keeps managed shader graph materials instead of losing onBefor
         }
     };
     const engine = {
-        managedMaterials: new Set([managedMaterial])
+        managedMaterials: new Set([managedMaterial]),
+        _applyManagedMaterialRuntimeState(material) {
+            rebuildCount++;
+            material.runtimeRebuilt = true;
+        }
     };
 
-    assert.equal(prepareReplaceMeshMaterial(managedMaterial, engine), managedMaterial);
+    const firstReplacement = prepareReplaceMeshMaterial(managedMaterial, engine);
+    const secondReplacement = prepareReplaceMeshMaterial(managedMaterial, engine);
+
+    assert.notEqual(firstReplacement, managedMaterial);
+    assert.notEqual(secondReplacement, managedMaterial);
+    assert.notEqual(firstReplacement, secondReplacement);
+    assert.equal(firstReplacement.runtimeRebuilt, true);
+    assert.equal(secondReplacement.runtimeRebuilt, true);
+    assert.equal(firstReplacement.userData.__edgeReplaceMeshRuntimeClone, true);
+    assert.equal(secondReplacement.userData.__edgeReplaceMeshRuntimeClone, true);
+    assert.equal(engine.managedMaterials.has(firstReplacement), true);
+    assert.equal(engine.managedMaterials.has(secondReplacement), true);
+    assert.equal(rebuildCount, 2);
 });
 
 test('replaceMesh rebuilds shader graph state for an unmanaged material clone', async () => {
@@ -47,4 +64,38 @@ test('replaceMesh rebuilds shader graph state for an unmanaged material clone', 
     assert.equal(prepareReplaceMeshMaterial(sourceMaterial, engine), clonedMaterial);
     assert.equal(rebuiltMaterial, clonedMaterial);
     assert.equal(engine.managedMaterials.has(clonedMaterial), true);
+});
+
+test('replaceMesh releases only generated material instances after repeated replacement', async () => {
+    const {
+        prepareReplaceMeshMaterial,
+        releaseReplaceMeshMaterialSet
+    } = await loadEsmModuleFromRepo('engine/core/ReplaceMeshMaterial.js');
+
+    let disposeCount = 0;
+    const sourceMaterial = {
+        userData: { shaderGraph: { nodes: [] } },
+        clone() {
+            return {
+                userData: JSON.parse(JSON.stringify(this.userData)),
+                dispose() {
+                    disposeCount++;
+                }
+            };
+        }
+    };
+    const engine = {
+        managedMaterials: new Set([sourceMaterial]),
+        _applyManagedMaterialRuntimeState() {}
+    };
+    const firstReplacement = prepareReplaceMeshMaterial(sourceMaterial, engine);
+    const secondReplacement = prepareReplaceMeshMaterial(sourceMaterial, engine);
+
+    assert.equal(releaseReplaceMeshMaterialSet(firstReplacement, engine), 1);
+    assert.equal(engine.managedMaterials.has(firstReplacement), false);
+    assert.equal(engine.managedMaterials.has(secondReplacement), true);
+    assert.equal(engine.managedMaterials.has(sourceMaterial), true);
+    assert.equal(disposeCount, 1);
+    assert.equal(releaseReplaceMeshMaterialSet(sourceMaterial, engine), 0);
+    assert.equal(disposeCount, 1);
 });

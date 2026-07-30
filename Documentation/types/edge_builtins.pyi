@@ -1,7 +1,9 @@
 from typing import TypeVar
+from edge import EdgeGameObject
 
 _EdgeLerpT = TypeVar("_EdgeLerpT")
 
+self: EdgeGameObject
 
 def call(scriptPath: str) -> None: ...
 def sendMessage(messageName: str, targets: object = ..., content: object = ..., options: object = ...) -> object: ...

@@ -410,12 +410,12 @@ test('Engine exposes the official logic API to Python and JavaScript scripts', a
     const pythonModule = engine.runCompiledPythonSource(
         player,
         pythonScript,
-        '"use strict"; return { start() { gameObject.setVisibility(false); } };'
+        '"use strict"; return { start() { self.setVisibility(false); } };'
     );
     pythonModule.start();
     assert.equal(player.runtimeInvisible, true);
 
-    engine._createScriptScopeHelpers = () => ({});
+    engine._createScriptScopeHelpers = (scriptOwner) => ({ self: scriptOwner });
     const javascriptScript = { path: 'scripts/Player.js', state: {} };
     const javascriptModule = engine.runScriptSource(
         player,
@@ -465,7 +465,7 @@ test('Engine prepares and starts compiled Python global scripts', async () => {
     engine.logic = {};
     engine.input = {};
     engine.time = { deltaTime: 1 / 60, elapsedTime: 0 };
-    engine._createScriptScopeHelpers = () => ({});
+    engine._createScriptScopeHelpers = (scriptOwner) => ({ self: scriptOwner });
     engine._getRuntimeGlobalScope = () => ({});
     engine.absolutizePath = (assetPath) => {
         const normalized = String(assetPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -496,7 +496,7 @@ test('Engine prepares and starts compiled Python global scripts', async () => {
             return {
                 ok: true,
                 status: 200,
-                text: async () => 'return { start() { gameObject.pythonStarted = true; } };'
+                text: async () => 'return { start() { self.pythonStarted = true; } };'
             };
         }
         throw new Error(`Unexpected script read: ${requestedPath}`);
@@ -544,7 +544,7 @@ test('Engine exposes script utility functions globally to compiled Python', asyn
     const module = engine.runCompiledPythonSource(
         player,
         script,
-        'return { update() { if (doOnce()) gameObject.triggerCount += 1; } };'
+        'return { update() { if (doOnce()) self.triggerCount += 1; } };'
     );
 
     module.update();

@@ -270,23 +270,23 @@ export function createLogicScriptAttachmentController(options = {}) {
             directory = null;
         }
 
-        const template = `from edge import gui, logic, Input, Time, State, object
+        const template = `from edge import gui, logic, Input, Time, State, self
 
 
 def start():
-    print("Python script started on", object.name)
+    print("Python script started on", self.name)
 
 
 def playAction(action_name="player_idle", loop=True):
-    return object.playAction(action_name, 1.0, loop)
+    return self.playAction(action_name, 1.0, loop)
 
 
 def applyMovement(x, y, z, speed=1.0):
-    object.move(x * speed, y * speed, z * speed, True)
+    self.move(x * speed, y * speed, z * speed, True)
 
 
 def setVelocity(x, y, z, is_global=True):
-    object.setVelocity(x, y, z, is_global)
+    self.setVelocity(x, y, z, is_global)
 
 
 def update():

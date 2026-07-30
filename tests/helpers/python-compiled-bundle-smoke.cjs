@@ -20,15 +20,17 @@ const gameObject = {
 const source = fs.readFileSync(bundlePath, 'utf8');
 const moduleFactory = new Function(
     'logic',
-    'gameObject',
+    'gui',
+    'scriptOwner',
     'Input',
     'Time',
     'State',
     'call',
+    'self',
     'globalThis',
     source
 );
-const moduleInstance = moduleFactory(logic, gameObject, Input, Time, {}, () => {}, globalThis);
+const moduleInstance = moduleFactory(logic, {}, gameObject, Input, Time, {}, () => {}, gameObject, globalThis);
 
 assert.equal(typeof moduleInstance.start, 'function');
 assert.equal(typeof moduleInstance.update, 'function');

@@ -55,9 +55,8 @@ The selected function is called without arguments. Use the injected script conte
 JavaScript provides three practical forms:
 
 ```js
-const a = gameObject;
-const b = owner;
-const c = getSelf();
+const a = self;
+const b = getSelf();
 ```
 
 `getSelf()` is recommended in reusable isolated functions because it clearly means “the object or widget host that owns this attachment.” `logic.getSelf()` is also available.

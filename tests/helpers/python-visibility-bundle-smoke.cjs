@@ -26,16 +26,18 @@ const source = fs.readFileSync(bundlePath, 'utf8');
 
 const moduleFactory = new Function(
     'logic',
-    'gameObject',
+    'gui',
+    'scriptOwner',
     'Input',
     'Time',
     'State',
     'call',
+    'self',
     'globalThis',
     source
 );
-const moduleInstance = moduleFactory(logic, player, {}, {}, {}, () => {}, globalThis);
+const moduleInstance = moduleFactory(logic, {}, player, {}, {}, {}, () => {}, player, globalThis);
 moduleInstance.start();
 assert.deepEqual(player.position, { x: 2, y: 0, z: 0 });
 
-console.log('Python global object start() executed successfully.');
+console.log('Python global self start() executed successfully.');

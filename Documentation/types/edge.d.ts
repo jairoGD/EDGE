@@ -242,7 +242,7 @@ interface EdgeMeshView {
   toJSON(): EdgeMeshInfo | null;
 }
 
-/** Name/index-addressable collection returned by `object.meshes`. */
+/** Name/index-addressable collection returned by `self.meshes`. */
 interface EdgeMeshCollection extends Iterable<EdgeMeshView> {
   readonly length: number;
   readonly names: string[];
@@ -281,11 +281,8 @@ declare global {
    */
   const gui: GuiAPI;
 
-  /** The object that owns the current script. Global scripts use a virtual global host object. */
-  const gameObject: EdgeGameObject;
-
-  /** Alias of gameObject. Prefer gameObject or getSelf() when DOM typings redefine the name `self`. */
-  const owner: EdgeGameObject;
+  /** The object or widget that owns the current script. Global scripts use a virtual global host object. */
+  const self: EdgeGameObject;
 
   /** Input manager exposed to scripts. */
   const Input: EdgeInputAPI;
@@ -1118,7 +1115,7 @@ interface EdgeGameObject {
   body?: any;
   /** Internal Three.js root. Loaded mesh names are also exposed as read-only bracket shortcuts. */
   mesh?: any;
-  /** Canonical live mesh collection: `object.meshes['Body']`. */
+  /** Canonical live mesh collection: `self.meshes['Body']`. */
   readonly meshes: EdgeMeshCollection | null;
   readonly meshCount: number;
   readonly meshNames: string[];

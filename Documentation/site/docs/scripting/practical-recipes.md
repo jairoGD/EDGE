@@ -11,7 +11,7 @@ Attach this script to the player object.
 const CAMERA_NAME = 'Main Camera';
 
 function update() {
-  gameObject.characterController({
+  self.characterController({
     horizontal: 'Horizontal',
     vertical: 'Vertical',
     moveSpeed: 6.0,
@@ -20,7 +20,7 @@ function update() {
     relativeBy: '@camera'
   });
 
-  logic.thirdPersonCamera(CAMERA_NAME, gameObject, {
+  logic.thirdPersonCamera(CAMERA_NAME, self, {
     axisX: 'Mouse X',
     axisY: 'Mouse Y',
     sensX: 1.0,
@@ -35,7 +35,7 @@ function update() {
   });
 
   if (Input.pressed('Jump')) {
-    logic.Character.jump(gameObject, 6.5, 1);
+    logic.Character.jump(self, 6.5, 1);
   }
 }
 ```
@@ -55,17 +55,17 @@ function update() {
   const player = logic.getObject(TARGET_NAME);
   if (!player || !logic.isValid(player)) return;
 
-  gameObject.lookAt(player, { turnSpeed: 360, front: '-Z Axis' });
+  self.lookAt(player, { turnSpeed: 360, front: '-Z Axis' });
 
-  const distance = logic.getDistance(gameObject, player, false);
+  const distance = logic.getDistance(self, player, false);
   if (distance > ATTACK_DISTANCE) {
-    gameObject.moveTo(logic.getValue(player, 'World Position'), {
+    self.moveTo(logic.getValue(player, 'World Position'), {
       speed: MOVE_SPEED,
       stopDistance: STOP_DISTANCE
     });
-    gameObject.playAction('enemy_run', 1.0, true, 'Smooth', 0.1, 0.15);
+    self.playAction('enemy_run', 1.0, true, 'Smooth', 0.1, 0.15);
   } else {
-    gameObject.playAction('enemy_attack', 1.0, false, 'Smooth', 0.08, 0.12);
+    self.playAction('enemy_attack', 1.0, false, 'Smooth', 0.08, 0.12);
   }
 }
 ```
@@ -166,7 +166,7 @@ function update() {
   if (!firePressed || State.cooldown > 0) return;
 
   const bullet = logic.spawnPrefab(PROJECTILE_PREFAB, {
-    atObject: gameObject,
+    atObject: self,
     position: { x: 0, y: 0, z: 1.1 },
     local: true,
     lifeTimeMs: 5000
@@ -174,7 +174,7 @@ function update() {
 
   if (bullet) {
     bullet.setVelocity(0, 0, BULLET_SPEED, false);
-    logic.playSound('weapons/shot.wav', gameObject, {
+    logic.playSound('weapons/shot.wav', self, {
       spatial: true,
       volume: 0.9,
       stopPrevious: false
@@ -226,7 +226,7 @@ Attach this script to any runtime object that should react to messages.
 // MessageReceiver.js
 function onMessage(payload) {
   if (!payload || payload.message !== 'alarm') return;
-  logic.playSound('ui/alarm.wav', gameObject, { spatial: false, volume: 0.8 });
+  logic.playSound('ui/alarm.wav', self, { spatial: false, volume: 0.8 });
 }
 ```
 

@@ -20,7 +20,10 @@ import { ControllerCameraNodeExecutionService } from './services/ControllerCamer
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
-import { prepareReplaceMeshMaterialSet } from './ReplaceMeshMaterial.js?v=1';
+import {
+    prepareReplaceMeshMaterialSet,
+    releaseReplaceMeshMaterialSet
+} from './ReplaceMeshMaterial.js?v=2';
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
@@ -7544,9 +7547,40 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _getCachedReplaceMeshModelSlotReferences(model, absolutePath) {
+        if (this._replaceMeshModelSlotReferenceCache?.has(absolutePath)) {
+            return this._normalizeReplaceMeshModelSlotReferences(
+                this._replaceMeshModelSlotReferenceCache.get(absolutePath)
+            );
+        }
         const discoveryEntry = this.engine?.materialDiscoveryCache?.get(absolutePath);
         return this._normalizeReplaceMeshModelSlotReferences(discoveryEntry)
             || this._normalizeReplaceMeshModelSlotReferences(model?.userData?.__EDGESlotRefs);
+    }
+
+    _hasCachedReplaceMeshModelSlotReferences(model, absolutePath) {
+        return !!(
+            this._replaceMeshModelSlotReferenceCache?.has(absolutePath)
+            || model?.userData?.__EDGESlotRefsResolved === true
+            || this._normalizeReplaceMeshModelSlotReferences(
+                this.engine?.materialDiscoveryCache?.get(absolutePath)
+            )
+        );
+    }
+
+    _rememberReplaceMeshModelSlotReferences(model, absolutePath, slotRefs) {
+        const normalized = this._normalizeReplaceMeshModelSlotReferences(slotRefs);
+        if (!this._replaceMeshModelSlotReferenceCache) {
+            this._replaceMeshModelSlotReferenceCache = new Map();
+        }
+        this._replaceMeshModelSlotReferenceCache.set(absolutePath, normalized);
+
+        if (model) {
+            model.userData = model.userData || {};
+            model.userData.__EDGESlotRefsResolved = true;
+            if (normalized) model.userData.__EDGESlotRefs = normalized;
+            else delete model.userData.__EDGESlotRefs;
+        }
+        return normalized;
     }
 
     _cloneReplaceMeshModelTemplate(model) {
@@ -7628,6 +7662,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         });
     }
 
+    async _fetchReplaceMeshModelData(resolved) {
+        const isAbsoluteEnginePath = /^[a-zA-Z]:/.test(resolved.absolute) && resolved.absolute.includes('/engine/');
+        const fetchUrl = (resolved.isEnginePath && !isAbsoluteEnginePath)
+            ? resolved.absolute
+            : `/fs/read?path=${encodeURIComponent(resolved.absolute)}`;
+
+        const response = await fetch(fetchUrl);
+        if (!response.ok) throw new Error(`HTTP ${response.status} loading model ${resolved.absolute}`);
+        return response.json();
+    }
+
     async _loadModelAssetForReplaceMesh(modelRef) {
         const resolved = this._resolveModelAssetPath(modelRef);
         if (!resolved) return null;
@@ -7637,8 +7682,20 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             const cachedTemplate = this.engine.assetCache.get(cacheKey);
             if (cachedTemplate && typeof cachedTemplate.traverse === 'function') {
                 const model = this._cloneReplaceMeshModelTemplate(cachedTemplate);
-                const slotRefs = this._getCachedReplaceMeshModelSlotReferences(cachedTemplate, cacheKey)
-                    || this._buildReplaceMeshConventionSlotReferences(model, resolved.absolute);
+                let slotRefs = this._getCachedReplaceMeshModelSlotReferences(cachedTemplate, cacheKey);
+                if (!this._hasCachedReplaceMeshModelSlotReferences(cachedTemplate, cacheKey)) {
+                    try {
+                        const modelData = await this._fetchReplaceMeshModelData(resolved);
+                        slotRefs = this._rememberReplaceMeshModelSlotReferences(
+                            cachedTemplate,
+                            cacheKey,
+                            this._extractReplaceMeshModelSlotReferences(modelData)
+                        );
+                    } catch (_error) {
+                    }
+                }
+                slotRefs = slotRefs || this._buildReplaceMeshConventionSlotReferences(model, resolved.absolute);
+                this._rememberReplaceMeshModelSlotReferences(cachedTemplate, cacheKey, slotRefs);
                 if (slotRefs) {
                     await this._applyReplaceMeshModelSlotReferences(model, slotRefs);
                     model.userData = model.userData || {};
@@ -7654,18 +7711,15 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         }
 
         const loadPromise = (async () => {
-            const isAbsoluteEnginePath = /^[a-zA-Z]:/.test(resolved.absolute) && resolved.absolute.includes('/engine/');
-            const fetchUrl = (resolved.isEnginePath && !isAbsoluteEnginePath)
-                ? resolved.absolute
-                : `/fs/read?path=${encodeURIComponent(resolved.absolute)}`;
-
-            const response = await fetch(fetchUrl);
-            if (!response.ok) throw new Error(`HTTP ${response.status} loading model ${resolved.absolute}`);
-            const modelData = await response.json();
+            const modelData = await this._fetchReplaceMeshModelData(resolved);
             const loader = new THREE.ObjectLoader();
             const modelTemplate = loader.parse(modelData);
-            const slotRefs = this._extractReplaceMeshModelSlotReferences(modelData)
-                || this._buildReplaceMeshConventionSlotReferences(modelTemplate, resolved.absolute);
+            const slotRefs = this._rememberReplaceMeshModelSlotReferences(
+                modelTemplate,
+                cacheKey,
+                this._extractReplaceMeshModelSlotReferences(modelData)
+                || this._buildReplaceMeshConventionSlotReferences(modelTemplate, resolved.absolute)
+            );
             if (this.engine && this.engine.assetCache) this.engine.assetCache.set(cacheKey, modelTemplate);
 
             const model = this._cloneReplaceMeshModelTemplate(modelTemplate);
@@ -7743,6 +7797,16 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
                 this.engine._ensureShaderGraphObjectInfoRenderBinding(node);
             }
         });
+    }
+
+    _disposeReplaceMeshRuntimeNode(root) {
+        if (!root?.userData?.__edgeReplaceMeshRuntimeGenerated) return false;
+
+        if (root.geometry && typeof root.geometry.dispose === 'function') {
+            root.geometry.dispose();
+        }
+        releaseReplaceMeshMaterialSet(root.material, this.engine);
+        return true;
     }
 
     _getTargetSkeletonForReplacement(targetObject, targetMesh) {
@@ -7859,6 +7923,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
         parent.add(replacementMesh);
         parent.remove(targetMesh);
+        this._disposeReplaceMeshRuntimeNode(targetMesh);
 
         replacementMesh.traverse((node) => {
             if (!node) return;
@@ -8013,6 +8078,8 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             replacementMesh = new THREE.Mesh(clonedGeometry, clonedMaterial);
         }
 
+        replacementMesh.userData = replacementMesh.userData || {};
+        replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
         this._syncReplaceMeshMaterialRuntimeState(replacementMesh);
         const replaced = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
         if (!replaced) return { success: false, reason: 'Failed to replace target mesh in hierarchy' };

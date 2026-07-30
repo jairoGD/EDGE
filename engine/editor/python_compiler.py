@@ -14,6 +14,11 @@ from pathlib import Path, PurePosixPath
 MANIFEST_RELATIVE_PATH = Path('.edge') / 'python-assets.json'
 OUTPUT_RELATIVE_DIR = Path('.edge') / 'python'
 MANIFEST_VERSION = 1
+PYTHON_BUNDLE_FORMAT_VERSION = 3
+LEGACY_OWNER_PROXY_MARKERS = (
+    '__edgeScriptObject',
+    'Object.defineProperty(__edgeScriptObject'
+)
 SUPPORTED_TRANSCRYPT_PYTHON_MAX = (3, 12)
 ENGINE_ROOT = Path(__file__).resolve().parents[2]
 TYPE_STUB_SOURCE = ENGINE_ROOT / 'Documentation' / 'types' / 'edge.pyi'
@@ -494,34 +499,6 @@ def bundle_transcrypt_output(output_dir, main_module_name):
         lines.append(f'    return {{{export_pairs}}};')
         lines.append('})();')
 
-    runtime_module_name = next(
-        (name for name in ordered if name.endswith('org.transcrypt.__runtime__.js')),
-        ''
-    )
-    if runtime_module_name:
-        lines.extend([
-            f'const __edgeScriptObject = __edgePythonModules[{json.dumps(runtime_module_name)}].object;',
-            'if (__edgeScriptObject && gameObject) {',
-            '    const __edgeObjectKeys = new Set();',
-            '    let __edgeObjectCursor = gameObject;',
-            '    while (__edgeObjectCursor && __edgeObjectCursor !== Object.prototype) {',
-            '        Object.getOwnPropertyNames(__edgeObjectCursor).forEach((key) => __edgeObjectKeys.add(key));',
-            '        __edgeObjectCursor = Object.getPrototypeOf(__edgeObjectCursor);',
-            '    }',
-            '    __edgeObjectKeys.forEach((key) => {',
-            "        if (!key || key === 'constructor' || key.startsWith('_')) return;",
-            '        Object.defineProperty(__edgeScriptObject, key, {',
-            '            configurable: true,',
-            '            enumerable: true,',
-            '            get() {',
-            '                const value = gameObject[key];',
-            "                return typeof value === 'function' ? value.bind(gameObject) : value;",
-            '            },',
-            '            set(value) { gameObject[key] = value; }',
-            '        });',
-            '    });',
-            '}',
-        ])
     lines.append(f'return __edgePythonModules[{json.dumps(main_module_name)}];')
     return '\n'.join(lines) + '\n'
 
@@ -554,6 +531,16 @@ def _status_payload(entry, project_root, availability=None):
     payload['compilerAvailable'] = availability.get('available', False)
     payload['projectRoot'] = normalize_path(project_root)
     return payload
+
+
+def _is_current_bundle_file(output_path):
+    if not output_path.is_file():
+        return False
+    try:
+        bundle_source = output_path.read_text(encoding='utf-8')
+    except OSError:
+        return False
+    return not any(marker in bundle_source for marker in LEGACY_OWNER_PROXY_MARKERS)
 
 
 def get_asset_status(source_path=None, asset_id=''):
@@ -604,18 +591,26 @@ def compile_python_asset(source_path, force=True):
             'error': '',
             'compiledAt': '',
             'compiler': 'Transcrypt',
-            'sourceHash': ''
+            'sourceHash': '',
+            'bundleVersion': PYTHON_BUNDLE_FORMAT_VERSION
         }
         manifest['assets'][asset_id] = entry
 
     source_text = source.read_text(encoding='utf-8')
     source_hash = hashlib.sha256(source_text.encode('utf-8')).hexdigest()
     output_path = project_root / entry['outputPath']
-    if not force and entry.get('status') == 'compiled' and entry.get('sourceHash') == source_hash and output_path.is_file():
+    if (
+        not force
+        and entry.get('status') == 'compiled'
+        and entry.get('sourceHash') == source_hash
+        and entry.get('bundleVersion') == PYTHON_BUNDLE_FORMAT_VERSION
+        and _is_current_bundle_file(output_path)
+    ):
         return _status_payload(entry, project_root)
 
     availability = compiler_availability()
     entry['sourcePath'] = source_relative
+    entry['bundleVersion'] = PYTHON_BUNDLE_FORMAT_VERSION
     entry['status'] = 'compiling'
     entry['error'] = ''
     entry['compiler'] = availability.get('compiler', 'Transcrypt')

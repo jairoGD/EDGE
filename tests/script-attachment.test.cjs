@@ -113,7 +113,7 @@ test('Engine executes only the selected script function at its configured event'
     assert.deepEqual(calls, ['selected:0', 'selected:0', 'full-start']);
 });
 
-test('selected functions receive a stable current owner through script helpers', async () => {
+test('selected functions receive a stable self through script helpers', async () => {
     const { Engine } = await loadEngineForScriptAttachmentTest();
     const engine = Object.create(Engine.prototype);
     const previousOwner = { name: 'Previous' };
@@ -130,7 +130,7 @@ test('selected functions receive a stable current owner through script helpers',
 
     const helpers = engine._createScriptScopeHelpers(gameObject, { path: 'scripts/player.py', state: {} });
     assert.equal(helpers.self, gameObject);
-    assert.equal(helpers.owner, gameObject);
+    assert.equal(helpers.owner, undefined);
     assert.equal(helpers.getSelf(), gameObject);
     assert.equal(helpers.getActiveCamera(), activeCamera);
     assert.equal(helpers.lerp(10, 20, 0.25), 12.5);

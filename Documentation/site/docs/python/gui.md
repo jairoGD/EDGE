@@ -201,25 +201,25 @@ gui.animateWidget("pause_panel", {
 
 ## Widget Inspector Variables
 
-When the script is attached to the widget itself, `object` and `getSelf()` read that widget's Inspector variables:
+When the script is attached to the widget itself, `self` and `getSelf()` read that widget's Inspector variables:
 
 ```python
-from edge import object
+from edge import self
 
 
 def setAction():
-    value = object.getVariable("newVar", 0)
+    value = self.getVariable("newVar", 0)
     print(value)
 
-    object.setVariable("newVar", value + 1)
+    self.setVariable("newVar", value + 1)
 ```
 
 The following owner methods are available:
 
-- `object.getVariable(name, fallback)`
-- `object.setVariable(name, value)`
-- `object.hasVariable(name)`
-- `object.getVariableNames()`
+- `self.getVariable(name, fallback)`
+- `self.setVariable(name, value)`
+- `self.hasVariable(name)`
+- `self.getVariableNames()`
 
 To access variables from a different widget, use its id, `logicName`, name, or widget reference:
 
