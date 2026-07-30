@@ -34,13 +34,15 @@ function cloneValue(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
-class ProjectGUIEditor {
+export class ProjectGUIEditor {
     constructor() {
         this.projectRoot = null;
         this.assetPath = null;
         this.asset = createDefaultGUIAsset();
         this.fileExists = false;
         this.dirty = false;
+        this.loadState = 'idle';
+        this.loadError = null;
         this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
@@ -59,6 +61,8 @@ class ProjectGUIEditor {
             this.asset = createDefaultGUIAsset();
             this.fileExists = false;
             this.dirty = false;
+            this.loadState = 'idle';
+            this.loadError = null;
             this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
             this.selectedWidgetId = null;
             this.selectedWidgetIds = [];
@@ -66,7 +70,11 @@ class ProjectGUIEditor {
         }
 
         const nextAssetPath = this.getAssetPath(normalizedRoot);
-        if (normalizedRoot === this.projectRoot && nextAssetPath === this.assetPath) {
+        if (
+            normalizedRoot === this.projectRoot
+            && nextAssetPath === this.assetPath
+            && this.loadState !== 'failed'
+        ) {
             this.ensureSelection();
             return this.asset;
         }
@@ -78,21 +86,30 @@ class ProjectGUIEditor {
         this.projectRoot = normalizedRoot;
         this.assetPath = nextAssetPath;
         this.fileExists = false;
+        this.loadState = 'loading';
+        this.loadError = null;
 
         try {
             const response = await fetch(`/fs/read?path=${encodeURIComponent(this.assetPath)}&t=${Date.now()}`);
             if (response.ok) {
                 this.asset = sanitizeGUIAsset(await response.json());
                 this.fileExists = true;
-            } else {
+                this.loadState = 'loaded';
+            } else if (response.status === 404) {
                 this.asset = createDefaultGUIAsset();
+                this.loadState = 'missing';
+            } else {
+                throw new Error(`Failed to read GUI asset (${response.status}): ${this.assetPath}`);
             }
         } catch (error) {
-            console.warn('[ProjectGUIEditor] Failed to load GUI asset, using defaults.', error);
+            console.warn('[ProjectGUIEditor] Failed to load GUI asset. Saving is disabled until reload succeeds.', error);
             this.asset = createDefaultGUIAsset();
+            this.fileExists = false;
+            this.loadState = 'failed';
+            this.loadError = error;
         }
 
-        this.dirty = !this.fileExists;
+        this.dirty = this.loadState === 'missing';
         this.ensureSelection();
         return this.asset;
     }
@@ -121,6 +138,9 @@ class ProjectGUIEditor {
 
     async save() {
         if (!this.assetPath) return false;
+        if (this.loadState === 'failed') {
+            throw new Error(`Cannot save GUI asset because its previous contents could not be loaded: ${this.assetPath}`);
+        }
         const response = await fetch('/api/save', {
             method: 'POST',
             body: JSON.stringify({
@@ -133,6 +153,8 @@ class ProjectGUIEditor {
         }
         this.fileExists = true;
         this.dirty = false;
+        this.loadState = 'loaded';
+        this.loadError = null;
         return true;
     }
 

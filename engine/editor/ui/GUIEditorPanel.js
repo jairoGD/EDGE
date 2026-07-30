@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=41';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=42';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -12979,7 +12979,7 @@ window.uiEnsureProjectGUIAsset = async function (projectRoot = window.projectRoo
     await editor.ensureLoaded(projectRoot || null);
     const viewport = getGameControllerViewportSize();
     editor.syncViewportSize(viewport.width, viewport.height, false);
-    if (projectRoot && !editor.fileExists) {
+    if (projectRoot && !editor.fileExists && editor.loadState === 'missing') {
         await editor.save();
     }
     return editor.assetPath;
@@ -12991,6 +12991,7 @@ window.uiSaveProjectGUI = async function () {
     const viewport = getGameControllerViewportSize();
     editor.syncViewportSize(viewport.width, viewport.height, false);
     if (!window.projectRoot) return false;
+    if (editor.loadState === 'failed') return false;
     if (!editor.fileExists || editor.dirty) {
         await editor.save();
         return true;
