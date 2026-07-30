@@ -24,7 +24,10 @@ import {
     prepareReplaceMeshMaterialSet,
     releaseReplaceMeshMaterialSet
 } from './ReplaceMeshMaterial.js?v=2';
-import { updateReplaceMeshNodeInPlace } from './ReplaceMeshNode.js?v=1';
+import {
+    resolveReplaceMeshSourceNode,
+    updateReplaceMeshNodeInPlace
+} from './ReplaceMeshNode.js?v=2';
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
@@ -7913,33 +7916,10 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     _replaceMeshNodeInHierarchy(targetObject, targetMesh, replacementMesh) {
         if (!targetObject || !targetMesh || !replacementMesh) return false;
 
-        let liveMesh = updateReplaceMeshNodeInPlace(targetMesh, replacementMesh, {
+        const liveMesh = updateReplaceMeshNodeInPlace(targetMesh, replacementMesh, {
             releaseTargetResources: (mesh) => this._disposeReplaceMeshRuntimeNode(mesh)
         });
-
-        if (!liveMesh) {
-            const parent = targetMesh.parent;
-            if (!parent) return false;
-
-            const stableSourceName = String(
-                targetMesh.userData?.__edgeSourceMeshName || targetMesh.name || ''
-            ).trim();
-            replacementMesh.name = targetMesh.name || replacementMesh.name;
-            replacementMesh.position.copy(targetMesh.position);
-            replacementMesh.quaternion.copy(targetMesh.quaternion);
-            replacementMesh.scale.copy(targetMesh.scale);
-            replacementMesh.castShadow = targetMesh.castShadow !== false;
-            replacementMesh.receiveShadow = targetMesh.receiveShadow !== false;
-            replacementMesh.userData = replacementMesh.userData || {};
-            if (stableSourceName) {
-                replacementMesh.userData.__edgeSourceMeshName = stableSourceName;
-            }
-
-            parent.add(replacementMesh);
-            parent.remove(targetMesh);
-            this._disposeReplaceMeshRuntimeNode(targetMesh);
-            liveMesh = replacementMesh;
-        }
+        if (!liveMesh) return false;
 
         liveMesh.traverse((node) => {
             if (!node) return;
@@ -8040,14 +8020,21 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const srcModel = await this._loadModelAssetForReplaceMesh(srcModelRef);
         if (!srcModel) return { success: false, reason: 'Source model not found' };
 
-        const sourceMesh = this._findRenderableNodeByName(srcModel, srcMeshName);
-        if (!sourceMesh) return { success: false, reason: `Source mesh "${srcMeshName}" not found` };
-
         const targetModel = await this._loadModelAssetForReplaceMesh(targetModelRef);
         if (!targetModel) return { success: false, reason: 'Target model not found' };
 
         const targetMeshTemplate = this._findRenderableNodeByName(targetModel, targetMeshName);
         if (!targetMeshTemplate) return { success: false, reason: `Target mesh "${targetMeshName}" not found in target model` };
+
+        const sourceResolution = resolveReplaceMeshSourceNode(
+            srcModel,
+            targetModel,
+            srcMeshName,
+            targetMeshName,
+            (model, meshName) => this._findRenderableNodeByName(model, meshName)
+        );
+        const sourceMesh = sourceResolution.node;
+        if (!sourceMesh) return { success: false, reason: `Source mesh "${srcMeshName}" not found` };
 
         const liveTargetMesh = this._findRenderableNodeByName(targetObject.mesh, targetMeshName);
         if (!liveTargetMesh) return { success: false, reason: `Target mesh "${targetMeshName}" not found in object` };
@@ -8061,7 +8048,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         const sourceVertexGroups = sourceMesh?.userData?.EDGEVertexGroups;
         const sourceHasVertexGroups = !!(sourceVertexGroups && Array.isArray(sourceVertexGroups.boneNames) && sourceVertexGroups.boneNames.length > 0);
         const sourceHasSkinData = !!(clonedGeometry.getAttribute('skinIndex') && clonedGeometry.getAttribute('skinWeight'));
-        if ((sourceMesh.isSkinnedMesh || sourceHasVertexGroups) && sourceHasSkinData) {
+        const sourceSupportsSkinning = (sourceMesh.isSkinnedMesh || sourceHasVertexGroups) && sourceHasSkinData;
+        if (liveTargetMesh.isSkinnedMesh) {
+            if (!sourceSupportsSkinning) {
+                return {
+                    success: false,
+                    reason: `Source mesh "${srcMeshName}" has no skinning data required by target "${targetMeshName}"`
+                };
+            }
             const targetSkeleton = this._getTargetSkeletonForReplacement(targetObject, liveTargetMesh);
             if (!targetSkeleton) {
                 return { success: false, reason: 'Target object has no compatible skeleton' };
@@ -8097,10 +8091,20 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         replacementMesh.userData = replacementMesh.userData || {};
         replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
         const replacedMesh = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
-        if (!replacedMesh) return { success: false, reason: 'Failed to replace target mesh in hierarchy' };
+        if (!replacedMesh) {
+            return {
+                success: false,
+                reason: 'Replacement mesh type is incompatible with the target identity'
+            };
+        }
         this._syncReplaceMeshMaterialRuntimeState(replacedMesh);
 
-        return { success: true, output: replacedMesh, compatibility: compatInfo };
+        return {
+            success: true,
+            output: replacedMesh,
+            compatibility: compatInfo,
+            sourceOrigin: sourceResolution.origin
+        };
     }
 
     executeNode(node, logicData, index = null, skipFollow = false, triggeredPort = null) {

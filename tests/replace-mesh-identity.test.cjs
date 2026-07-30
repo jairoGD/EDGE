@@ -77,7 +77,7 @@ test('replaceMesh updates compatible mesh resources without changing target iden
     assert.equal(target.bindMatrix, originalBindMatrix);
 });
 
-test('replaceMesh keeps replacement fallback for incompatible skinned mesh types', async () => {
+test('replaceMesh rejects incompatible mesh types instead of changing target identity', async () => {
     const {
         canUpdateReplaceMeshNodeInPlace,
         updateReplaceMeshNodeInPlace
@@ -88,4 +88,47 @@ test('replaceMesh keeps replacement fallback for incompatible skinned mesh types
     assert.equal(canUpdateReplaceMeshNodeInPlace(target, replacement), false);
     assert.equal(updateReplaceMeshNodeInPlace(target, replacement), null);
     assert.equal(target.geometry.id, 'old-geometry');
+});
+
+test('replaceMesh resolves the original target mesh when the external model omits it', async () => {
+    const { resolveReplaceMeshSourceNode } = await loadEsmModuleFromRepo(
+        'engine/core/ReplaceMeshNode.js'
+    );
+    const sourceHair = { name: 'hair2' };
+    const originalHair = { name: 'hair1' };
+    const sourceModel = { meshes: [sourceHair] };
+    const targetModel = { meshes: [originalHair] };
+    const findRenderableNode = (model, name) => (
+        model?.meshes?.find((mesh) => mesh.name.toLowerCase() === String(name || '').toLowerCase()) || null
+    );
+
+    const replacement = resolveReplaceMeshSourceNode(
+        sourceModel,
+        targetModel,
+        'hair2',
+        'hair1',
+        findRenderableNode
+    );
+    assert.equal(replacement.node, sourceHair);
+    assert.equal(replacement.origin, 'source-model');
+
+    const restoreOriginal = resolveReplaceMeshSourceNode(
+        sourceModel,
+        targetModel,
+        'hair1',
+        'hair1',
+        findRenderableNode
+    );
+    assert.equal(restoreOriginal.node, originalHair);
+    assert.equal(restoreOriginal.origin, 'target-original');
+
+    const missingUnrelated = resolveReplaceMeshSourceNode(
+        sourceModel,
+        targetModel,
+        'upper1',
+        'hair1',
+        findRenderableNode
+    );
+    assert.equal(missingUnrelated.node, null);
+    assert.equal(missingUnrelated.origin, '');
 });

@@ -186,6 +186,50 @@ export class ObjectAPI {
         return this.engine && this.engine.logicRunner ? this.engine.logicRunner : null;
     }
 
+    _reportReplaceMeshFailure({
+        targetReference,
+        target = null,
+        srcModelRef = '',
+        srcMeshName = '',
+        targetModelRef = '',
+        targetMeshName = '',
+        reason = 'Replacement did not complete',
+        result = null
+    } = {}) {
+        const objectName = String(
+            (target && target.name)
+            || (typeof targetReference === 'string' ? targetReference : '')
+            || '[unknown]'
+        );
+        const failureReason = String(reason || 'Replacement did not complete');
+        const sourceLabel = `${String(srcModelRef || '[not provided]')} :: ${String(srcMeshName || '[not provided]')}`;
+        const targetLabel = `${String(targetModelRef || '[not available]')} :: ${String(targetMeshName || '[not provided]')}`;
+        const message = [
+            '[EDGE Error] replaceMesh failed',
+            `Object: ${objectName}`,
+            `Source: ${sourceLabel}`,
+            `Target: ${targetLabel}`,
+            `Error: ${failureReason}`
+        ].join('\n');
+        const runner = this._getLogicRunner();
+
+        if (runner && typeof runner._emitEditorConsoleEntry === 'function') {
+            runner._emitEditorConsoleEntry('error', [message], {
+                source: 'Object API',
+                objectName,
+                details: failureReason
+            });
+        } else {
+            console.error(message);
+        }
+
+        return {
+            ...(result && typeof result === 'object' ? result : {}),
+            success: false,
+            reason: failureReason
+        };
+    }
+
     _resolveGameObject(reference) {
         if (!reference) return null;
         if (typeof reference !== 'string') return reference;
@@ -1741,31 +1785,52 @@ export class ObjectAPI {
 
     async replaceMesh(targetReference, srcModelRef, srcMeshName, targetMeshName, options = {}) {
         const target = this._resolveGameObject(targetReference);
-        if (!target || !target.mesh) {
-            return { success: false, reason: 'Target object is invalid' };
-        }
-
-        const runner = this._getLogicRunner();
-        if (!runner || typeof runner._runReplaceMeshNode !== 'function') {
-            return { success: false, reason: 'replaceMesh is unavailable' };
-        }
-
         const opts = options && typeof options === 'object' ? options : {};
-        const targetModelRef = opts.targetModelRef || target.meshPath;
-        if (!targetModelRef) {
-            return { success: false, reason: 'Target object has no .model (meshPath)' };
-        }
-
-        if (!srcModelRef) return { success: false, reason: 'Src model is required' };
-
-        return runner._runReplaceMeshNode(
-            { id: 'api-replace-mesh', type: 'api-replace-mesh', data: {} },
+        const targetModelRef = opts.targetModelRef || (target && target.meshPath) || '';
+        const fail = (reason, result = null) => this._reportReplaceMeshFailure({
+            targetReference,
             target,
             srcModelRef,
             srcMeshName,
             targetModelRef,
-            targetMeshName
-        );
+            targetMeshName,
+            reason,
+            result
+        });
+
+        if (!target || !target.mesh) {
+            return fail('Target object was not found or has no loaded model');
+        }
+
+        const runner = this._getLogicRunner();
+        if (!runner || typeof runner._runReplaceMeshNode !== 'function') {
+            return fail('replaceMesh is unavailable');
+        }
+
+        if (!targetModelRef) {
+            return fail('Target object has no .model (meshPath)');
+        }
+
+        if (!srcModelRef) return fail('Source model is required');
+        if (!srcMeshName) return fail('Source mesh name is required');
+        if (!targetMeshName) return fail('Target mesh name is required');
+
+        try {
+            const result = await runner._runReplaceMeshNode(
+                { id: 'api-replace-mesh', type: 'api-replace-mesh', data: {} },
+                target,
+                srcModelRef,
+                srcMeshName,
+                targetModelRef,
+                targetMeshName
+            );
+            if (!result || result.success !== true) {
+                return fail(result && result.reason ? result.reason : 'Replacement did not complete', result);
+            }
+            return result;
+        } catch (error) {
+            return fail(error && error.message ? error.message : String(error));
+        }
     }
 
     setParent(targetReference, parentReference = null, options = {}) {

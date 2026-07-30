@@ -6,6 +6,34 @@ export function canUpdateReplaceMeshNodeInPlace(targetMesh, replacementMesh) {
     return (targetMesh.isSkinnedMesh === true) === (replacementMesh.isSkinnedMesh === true);
 }
 
+export function resolveReplaceMeshSourceNode(
+    sourceModel,
+    targetModel,
+    sourceMeshName,
+    targetMeshName,
+    findRenderableNode
+) {
+    if (typeof findRenderableNode !== 'function') {
+        return { node: null, origin: '' };
+    }
+
+    const sourceNode = findRenderableNode(sourceModel, sourceMeshName);
+    if (sourceNode) {
+        return { node: sourceNode, origin: 'source-model' };
+    }
+
+    const requestedSourceName = String(sourceMeshName || '').trim().toLowerCase();
+    const requestedTargetName = String(targetMeshName || '').trim().toLowerCase();
+    if (!requestedSourceName || requestedSourceName !== requestedTargetName) {
+        return { node: null, origin: '' };
+    }
+
+    const originalTargetNode = findRenderableNode(targetModel, targetMeshName);
+    return originalTargetNode
+        ? { node: originalTargetNode, origin: 'target-original' }
+        : { node: null, origin: '' };
+}
+
 export function updateReplaceMeshNodeInPlace(targetMesh, replacementMesh, options = {}) {
     if (!canUpdateReplaceMeshNodeInPlace(targetMesh, replacementMesh)) return null;
 
