@@ -11520,11 +11520,25 @@ def update():
         this.renderInspector();
     }
 
-    buildWidgetCopyName(baseName) {
+    buildWidgetCopyName(interfaceId, baseName) {
         const source = (typeof baseName === 'string' && baseName.trim())
             ? baseName.trim()
             : 'Widget';
-        return source.endsWith(' Copy') ? source : `${source} Copy`;
+        const base = source
+            .replace(/_\d{3,}$/, '')
+            .replace(/\s+Copy$/i, '') || 'Widget';
+        const existingNames = new Set(
+            this.editor.getWidgets(interfaceId)
+                .map((widget) => String(widget?.name || '').trim().toLowerCase())
+                .filter(Boolean)
+        );
+        let suffix = 1;
+        let candidate = '';
+        do {
+            candidate = `${base}_${String(suffix).padStart(3, '0')}`;
+            suffix += 1;
+        } while (existingNames.has(candidate.toLowerCase()));
+        return candidate;
     }
 
     cloneWidgetTemplate(interfaceId, rootWidgetId) {
@@ -11562,6 +11576,11 @@ def update():
         const templateById = new Map(template.widgets.map((widget) => [widget.id, widget]));
         const idMap = new Map();
         let createdRootId = null;
+        const rootWidget = templateById.get(rootId);
+        const rootSourceName = rootWidget?.name || formatWidgetTypeLabel(rootWidget?.type);
+        const rootCopyName = renameRoot
+            ? this.buildWidgetCopyName(targetInterfaceId, rootSourceName)
+            : rootSourceName;
 
         for (let i = 0; i < template.widgets.length; i += 1) {
             const sourceWidget = template.widgets[i];
@@ -11573,7 +11592,7 @@ def update():
                 : (idMap.get(sourceWidget.parentId) || null);
             const sourceName = sourceWidget.name || formatWidgetTypeLabel(sourceWidget.type);
             const created = this.editor.addWidget(targetInterfaceId, sourceWidget.type, {
-                name: isRoot && renameRoot ? this.buildWidgetCopyName(sourceName) : sourceName
+                name: isRoot ? rootCopyName : sourceName
             }, parentId);
             if (!created) continue;
 
@@ -11585,7 +11604,7 @@ def update():
             delete patch.type;
             delete patch.parentId;
             if (isRoot && renameRoot) {
-                patch.name = this.buildWidgetCopyName(sourceName);
+                patch.name = rootCopyName;
             }
             this.editor.updateWidget(targetInterfaceId, created.id, patch);
         }
