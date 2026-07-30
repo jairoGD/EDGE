@@ -1,0 +1,38 @@
+export function canUpdateReplaceMeshNodeInPlace(targetMesh, replacementMesh) {
+    if (!targetMesh || !replacementMesh) return false;
+    const targetRenderable = targetMesh.isMesh === true || targetMesh.isSkinnedMesh === true;
+    const replacementRenderable = replacementMesh.isMesh === true || replacementMesh.isSkinnedMesh === true;
+    if (!targetRenderable || !replacementRenderable) return false;
+    return (targetMesh.isSkinnedMesh === true) === (replacementMesh.isSkinnedMesh === true);
+}
+
+export function updateReplaceMeshNodeInPlace(targetMesh, replacementMesh, options = {}) {
+    if (!canUpdateReplaceMeshNodeInPlace(targetMesh, replacementMesh)) return null;
+
+    if (typeof options.releaseTargetResources === 'function') {
+        options.releaseTargetResources(targetMesh);
+    }
+
+    targetMesh.geometry = replacementMesh.geometry;
+    targetMesh.material = replacementMesh.material;
+
+    if (replacementMesh.customDepthMaterial) {
+        targetMesh.customDepthMaterial = replacementMesh.customDepthMaterial;
+    } else if (targetMesh.customDepthMaterial) {
+        delete targetMesh.customDepthMaterial;
+    }
+
+    if (replacementMesh.customDistanceMaterial) {
+        targetMesh.customDistanceMaterial = replacementMesh.customDistanceMaterial;
+    } else if (targetMesh.customDistanceMaterial) {
+        delete targetMesh.customDistanceMaterial;
+    }
+
+    targetMesh.userData = targetMesh.userData || {};
+    targetMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
+
+    if (typeof targetMesh.updateMorphTargets === 'function') {
+        targetMesh.updateMorphTargets();
+    }
+    return targetMesh;
+}

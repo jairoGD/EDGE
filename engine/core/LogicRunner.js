@@ -24,6 +24,7 @@ import {
     prepareReplaceMeshMaterialSet,
     releaseReplaceMeshMaterialSet
 } from './ReplaceMeshMaterial.js?v=2';
+import { updateReplaceMeshNodeInPlace } from './ReplaceMeshNode.js?v=1';
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
@@ -7911,21 +7912,36 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
     _replaceMeshNodeInHierarchy(targetObject, targetMesh, replacementMesh) {
         if (!targetObject || !targetMesh || !replacementMesh) return false;
-        const parent = targetMesh.parent;
-        if (!parent) return false;
 
-        replacementMesh.name = targetMesh.name || replacementMesh.name;
-        replacementMesh.position.copy(targetMesh.position);
-        replacementMesh.quaternion.copy(targetMesh.quaternion);
-        replacementMesh.scale.copy(targetMesh.scale);
-        replacementMesh.castShadow = targetMesh.castShadow !== false;
-        replacementMesh.receiveShadow = targetMesh.receiveShadow !== false;
+        let liveMesh = updateReplaceMeshNodeInPlace(targetMesh, replacementMesh, {
+            releaseTargetResources: (mesh) => this._disposeReplaceMeshRuntimeNode(mesh)
+        });
 
-        parent.add(replacementMesh);
-        parent.remove(targetMesh);
-        this._disposeReplaceMeshRuntimeNode(targetMesh);
+        if (!liveMesh) {
+            const parent = targetMesh.parent;
+            if (!parent) return false;
 
-        replacementMesh.traverse((node) => {
+            const stableSourceName = String(
+                targetMesh.userData?.__edgeSourceMeshName || targetMesh.name || ''
+            ).trim();
+            replacementMesh.name = targetMesh.name || replacementMesh.name;
+            replacementMesh.position.copy(targetMesh.position);
+            replacementMesh.quaternion.copy(targetMesh.quaternion);
+            replacementMesh.scale.copy(targetMesh.scale);
+            replacementMesh.castShadow = targetMesh.castShadow !== false;
+            replacementMesh.receiveShadow = targetMesh.receiveShadow !== false;
+            replacementMesh.userData = replacementMesh.userData || {};
+            if (stableSourceName) {
+                replacementMesh.userData.__edgeSourceMeshName = stableSourceName;
+            }
+
+            parent.add(replacementMesh);
+            parent.remove(targetMesh);
+            this._disposeReplaceMeshRuntimeNode(targetMesh);
+            liveMesh = replacementMesh;
+        }
+
+        liveMesh.traverse((node) => {
             if (!node) return;
             if (!node.userData) node.userData = {};
             node.userData.gameObject = targetObject;
@@ -7939,7 +7955,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         targetObject.__edgeMeshReplaced = true;
         if (targetObject.syncPhysicsToMesh) targetObject.syncPhysicsToMesh();
         if (typeof window !== 'undefined' && window.refreshInspector) window.refreshInspector();
-        return true;
+        return liveMesh;
     }
 
     _normalizeAssetPath(value) {
@@ -8080,11 +8096,11 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
         replacementMesh.userData = replacementMesh.userData || {};
         replacementMesh.userData.__edgeReplaceMeshRuntimeGenerated = true;
-        this._syncReplaceMeshMaterialRuntimeState(replacementMesh);
-        const replaced = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
-        if (!replaced) return { success: false, reason: 'Failed to replace target mesh in hierarchy' };
+        const replacedMesh = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
+        if (!replacedMesh) return { success: false, reason: 'Failed to replace target mesh in hierarchy' };
+        this._syncReplaceMeshMaterialRuntimeState(replacedMesh);
 
-        return { success: true, output: replacementMesh, compatibility: compatInfo };
+        return { success: true, output: replacedMesh, compatibility: compatInfo };
     }
 
     executeNode(node, logicData, index = null, skipFollow = false, triggeredPort = null) {
