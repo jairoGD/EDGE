@@ -1379,6 +1379,144 @@
             background: var(--editor-accent-strong);
         }
 
+        #asset-batch-rename-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 20010;
+            align-items: center;
+            justify-content: center;
+            background: color-mix(in srgb, var(--editor-bg) 82%, transparent);
+            backdrop-filter: blur(2px);
+        }
+
+        #asset-batch-rename-dialog {
+            width: min(560px, calc(100vw - 40px));
+            max-height: min(650px, calc(100vh - 40px));
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            color: var(--editor-text);
+            background: var(--editor-surface-2);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 6px;
+            box-shadow: 0 15px 30px rgba(0, 0, 0, 0.6);
+            animation: dialog-pop 0.2s cubic-bezier(0.1, 0.9, 0.2, 1);
+        }
+
+        .asset-batch-rename-header {
+            padding: 9px 12px;
+            font-size: 13px;
+            font-weight: bold;
+            background: var(--editor-surface-3);
+            border-bottom: 1px solid var(--editor-border);
+        }
+
+        .asset-batch-rename-body {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-height: 0;
+            padding: 14px;
+        }
+
+        .asset-batch-rename-field {
+            display: grid;
+            grid-template-columns: 100px minmax(0, 1fr);
+            gap: 8px;
+            align-items: center;
+            font-size: 11px;
+        }
+
+        .asset-batch-rename-find-fields {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 6px;
+        }
+
+        #asset-batch-rename-dialog input,
+        #asset-batch-rename-dialog select {
+            min-width: 0;
+            height: 28px;
+            box-sizing: border-box;
+            padding: 4px 7px;
+            color: var(--editor-text);
+            background: var(--editor-input-bg);
+            border: 1px solid var(--editor-border-strong);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        #asset-batch-rename-dialog input:focus,
+        #asset-batch-rename-dialog select:focus {
+            border-color: var(--editor-accent);
+        }
+
+        .asset-batch-rename-preview-title {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            margin-top: 2px;
+            color: var(--editor-text-soft);
+            font-size: 10px;
+            text-transform: uppercase;
+        }
+
+        #asset-batch-rename-preview {
+            min-height: 90px;
+            max-height: 280px;
+            overflow: auto;
+            background: var(--editor-surface-1);
+            border: 1px solid var(--editor-border);
+            border-radius: 4px;
+        }
+
+        .asset-batch-rename-preview-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
+            gap: 4px;
+            align-items: center;
+            min-height: 27px;
+            padding: 0 8px;
+            border-bottom: 1px solid var(--editor-border);
+            font-size: 11px;
+        }
+
+        .asset-batch-rename-preview-row:last-child {
+            border-bottom: 0;
+        }
+
+        .asset-batch-rename-preview-row span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .asset-batch-rename-preview-arrow {
+            color: var(--editor-text-soft);
+            text-align: center;
+        }
+
+        #asset-batch-rename-error {
+            min-height: 16px;
+            color: var(--editor-danger);
+            font-size: 10px;
+        }
+
+        .asset-batch-rename-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            padding: 8px 12px;
+            background: var(--editor-surface-1);
+            border-top: 1px solid var(--editor-border);
+        }
+
+        #asset-batch-rename-apply:disabled {
+            opacity: 0.45;
+            cursor: default;
+        }
+
         .dialog-btn-cancel {
             background: transparent;
             color: var(--editor-text);
@@ -4759,6 +4897,42 @@
             <div id="dialog-footer">
                 <button id="dialog-btn-secondary" class="dialog-btn dialog-btn-cancel">Cancel</button>
             <button id="dialog-btn-primary" class="dialog-btn dialog-btn-cancel">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="asset-batch-rename-overlay">
+        <div id="asset-batch-rename-dialog" role="dialog" aria-modal="true" aria-labelledby="asset-batch-rename-title">
+            <div id="asset-batch-rename-title" class="asset-batch-rename-header">Batch Rename</div>
+            <div class="asset-batch-rename-body">
+                <label class="asset-batch-rename-field">
+                    <span>Operation</span>
+                    <select id="asset-batch-rename-operation">
+                        <option value="findReplace">Find / Replace</option>
+                        <option value="setName">Set Name</option>
+                    </select>
+                </label>
+                <div id="asset-batch-rename-find-row" class="asset-batch-rename-field">
+                    <span>Names</span>
+                    <div class="asset-batch-rename-find-fields">
+                        <input id="asset-batch-rename-find" type="text" placeholder="Find">
+                        <input id="asset-batch-rename-replace" type="text" placeholder="Replace with">
+                    </div>
+                </div>
+                <label id="asset-batch-rename-name-row" class="asset-batch-rename-field">
+                    <span>Base Name</span>
+                    <input id="asset-batch-rename-name" type="text" value="Asset">
+                </label>
+                <div class="asset-batch-rename-preview-title">
+                    <span>Preview</span>
+                    <span id="asset-batch-rename-count"></span>
+                </div>
+                <div id="asset-batch-rename-preview"></div>
+                <div id="asset-batch-rename-error"></div>
+            </div>
+            <div class="asset-batch-rename-footer">
+                <button id="asset-batch-rename-cancel" class="dialog-btn dialog-btn-cancel">Cancel</button>
+                <button id="asset-batch-rename-apply" class="dialog-btn dialog-btn-primary">Rename</button>
             </div>
         </div>
     </div>

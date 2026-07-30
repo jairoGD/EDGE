@@ -1,4 +1,4 @@
-from edge import logic, Input, Time, State
+
 player = logic.getObjectByTag("Player")
 
 def start():
@@ -13,4 +13,5 @@ def start():
 
 
 def update():
-    player.getBone("head").setWorldPosition(0,0,0)
+    pass
+    #player.getBone("head").setWorldPosition(0,0,0)

@@ -8,6 +8,10 @@ import {
     splitCompatibleAssetPaths
 } from './AssetProtectedFolders.js?v=4';
 import { allocateAssetDuplicateName } from './AssetDuplicateNaming.js?v=1';
+import {
+    createAssetBatchRenamePlans,
+    showAssetBatchRenameDialog
+} from './AssetBatchRename.js?v=1';
 
 export function createAssetFileOperationsController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -59,6 +63,11 @@ export function createAssetFileOperationsController(options = {}) {
         }
         if (typeof windowRef.showToast === 'function') windowRef.showToast(...args);
     };
+    const requestBatchRenameSettings = (entries) => (
+        typeof options.showBatchRenameDialog === 'function'
+            ? options.showBatchRenameDialog(entries)
+            : showAssetBatchRenameDialog(documentRef, entries)
+    );
 
     function alertUser(message) {
         if (typeof options.alertUser === 'function') {
@@ -170,6 +179,42 @@ export function createAssetFileOperationsController(options = {}) {
         return false;
     }
 
+    function syncPythonAssetRename(oldPath, newPath, payload) {
+        const pythonAsset = payload && payload.pythonAsset ? payload.pythonAsset : null;
+        if (!pythonAsset) return;
+        const engine = windowRef.engineRef;
+        const oldRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(oldPath) : oldPath;
+        const newRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(newPath) : newPath;
+        if (engine && Array.isArray(engine.gameObjects)) {
+            engine.gameObjects.forEach((gameObject) => {
+                if (!gameObject || !Array.isArray(gameObject.scripts)) return;
+                gameObject.scripts.forEach((script) => {
+                    if (!script) return;
+                    if (script.assetId === pythonAsset.id || script.path === oldRelative) {
+                        script.path = newRelative;
+                        script.assetId = pythonAsset.id;
+                    }
+                });
+            });
+        }
+        if (engine) engine.pythonAssetManifestCache = null;
+        if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
+    }
+
+    async function renameAssetPath(oldPath, newPath) {
+        const response = await windowRef.fetch('/api/rename', {
+            method: 'POST',
+            body: JSON.stringify({ oldPath, newPath })
+        });
+        if (!response.ok) {
+            const message = await response.text();
+            throw new Error(message || `Could not rename ${oldPath.split('/').pop()}.`);
+        }
+        const payload = await response.json().catch(() => ({}));
+        syncPythonAssetRename(oldPath, newPath, payload);
+        return payload;
+    }
+
     async function uiRenameFile(oldPath, renameOptions = null) {
         if (isRequiredProjectRootFolder(oldPath, getAssetProjectRoot(windowRef, getProjectRoot()))) {
             warnProtectedFolders('rename', [oldPath]);
@@ -203,41 +248,146 @@ export function createAssetFileOperationsController(options = {}) {
         const newPath = parentDir + '/' + newName;
 
         try {
-            const res = await windowRef.fetch('/api/rename', {
-                method: 'POST',
-                body: JSON.stringify({ oldPath, newPath })
-            });
-            if (res.ok) {
-                const payload = await res.json().catch(() => ({}));
-                const pythonAsset = payload && payload.pythonAsset ? payload.pythonAsset : null;
-                if (pythonAsset) {
-                    const engine = windowRef.engineRef;
-                    const oldRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(oldPath) : oldPath;
-                    const newRelative = typeof windowRef.relativizePath === 'function' ? windowRef.relativizePath(newPath) : newPath;
-                    if (engine && Array.isArray(engine.gameObjects)) {
-                        engine.gameObjects.forEach((gameObject) => {
-                            if (!gameObject || !Array.isArray(gameObject.scripts)) return;
-                            gameObject.scripts.forEach((script) => {
-                                if (!script) return;
-                                if (script.assetId === pythonAsset.id || script.path === oldRelative) {
-                                    script.path = newRelative;
-                                    script.assetId = pythonAsset.id;
-                                }
-                            });
-                        });
-                    }
-                    if (engine) engine.pythonAssetManifestCache = null;
-                    if (typeof windowRef.markSceneDirty === 'function') windowRef.markSceneDirty();
-                }
-                loadDirectory(parentDir);
-                if (getSelectedFilePath() === oldPath) selectFile(newPath);
-            } else {
-                const err = await res.text();
-                showToast('Rename failed: ' + err, 'error');
+            await renameAssetPath(oldPath, newPath);
+            loadDirectory(parentDir);
+            if (getSelectedFilePath() === oldPath) selectFile(newPath);
+        } catch (error) {
+            showToast('Rename failed: ' + (error && error.message ? error.message : error), 'error');
+        }
+    }
+
+    async function getDirectoryItemNames(parentPath, cache) {
+        const normalizedParent = normalizePath(parentPath);
+        if (cache.has(normalizedParent)) return cache.get(normalizedParent);
+        const response = await windowRef.fetch(`/fs/list?path=${encodeURIComponent(normalizedParent)}`);
+        if (!response.ok) throw new Error(await response.text() || `Could not read ${normalizedParent}.`);
+        const payload = await response.json();
+        const names = new Set(
+            (Array.isArray(payload && payload.items) ? payload.items : [])
+                .map((item) => String(item && item.name || '').toLowerCase())
+                .filter(Boolean)
+        );
+        cache.set(normalizedParent, names);
+        return names;
+    }
+
+    async function validateBatchRenameTargets(plans) {
+        const directoryCache = new Map();
+        const sourcePaths = new Set(plans.map((plan) => normalizePath(plan.oldPath).toLowerCase()));
+        for (const plan of plans) {
+            if (!plan.changed) continue;
+            const names = await getDirectoryItemNames(plan.parentPath, directoryCache);
+            if (!names.has(plan.newName.toLowerCase())) continue;
+            if (!sourcePaths.has(normalizePath(plan.newPath).toLowerCase())) {
+                throw new Error(`"${plan.newName}" already exists.`);
+            }
+        }
+    }
+
+    function createBatchTemporaryPath(plan, index, reservedPaths) {
+        const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${index.toString(36)}`;
+        let attempt = 0;
+        while (true) {
+            const suffix = attempt > 0 ? `-${attempt.toString(36)}` : '';
+            const temporaryName = `.edge-batch-rename-${token}${suffix}${plan.extension || ''}`;
+            const temporaryPath = normalizePath(`${plan.parentPath}/${temporaryName}`);
+            const key = temporaryPath.toLowerCase();
+            if (!reservedPaths.has(key)) {
+                reservedPaths.add(key);
+                return temporaryPath;
+            }
+            attempt += 1;
+        }
+    }
+
+    async function rollbackBatchRename(stages) {
+        const rollbackErrors = [];
+        for (let index = stages.length - 1; index >= 0; index -= 1) {
+            const stage = stages[index];
+            if (stage.state !== 'final') continue;
+            try {
+                await renameAssetPath(stage.plan.newPath, stage.temporaryPath);
+                stage.state = 'temporary';
+            } catch (error) {
+                rollbackErrors.push(error);
+            }
+        }
+        for (let index = stages.length - 1; index >= 0; index -= 1) {
+            const stage = stages[index];
+            if (stage.state !== 'temporary') continue;
+            try {
+                await renameAssetPath(stage.temporaryPath, stage.plan.oldPath);
+                stage.state = 'original';
+            } catch (error) {
+                rollbackErrors.push(error);
+            }
+        }
+        return rollbackErrors;
+    }
+
+    async function uiBatchRenameFiles(path) {
+        const { editablePaths, protectedPaths } = splitEditablePaths(getPathsForOperation(path));
+        warnProtectedFolders('rename', protectedPaths);
+        if (editablePaths.length < 2) {
+            showToast('Select at least two editable assets for Batch Rename.', 'warning');
+            return { paths: [], errors: [] };
+        }
+
+        const entries = editablePaths.map((entryPath) => ({
+            path: normalizePath(entryPath),
+            isDirectory: resolveIsDirectoryForPath(entryPath)
+        }));
+        const settings = await requestBatchRenameSettings(entries);
+        if (!settings) return { paths: [], errors: [] };
+
+        let plans;
+        try {
+            plans = createAssetBatchRenamePlans(entries, settings);
+            await validateBatchRenameTargets(plans);
+        } catch (error) {
+            const message = String(error && error.message ? error.message : error);
+            showToast(`Batch Rename failed: ${message}`, 'error');
+            return { paths: [], errors: [{ message }] };
+        }
+
+        const changedPlans = plans.filter((plan) => plan.changed);
+        if (changedPlans.length === 0) return { paths: plans.map((plan) => plan.oldPath), errors: [] };
+
+        const reservedPaths = new Set([
+            ...plans.map((plan) => normalizePath(plan.oldPath).toLowerCase()),
+            ...plans.map((plan) => normalizePath(plan.newPath).toLowerCase())
+        ]);
+        const stages = changedPlans.map((plan, index) => ({
+            plan,
+            temporaryPath: createBatchTemporaryPath(plan, index, reservedPaths),
+            state: 'original'
+        }));
+
+        try {
+            for (const stage of stages) {
+                await renameAssetPath(stage.plan.oldPath, stage.temporaryPath);
+                stage.state = 'temporary';
+            }
+            for (const stage of stages) {
+                await renameAssetPath(stage.temporaryPath, stage.plan.newPath);
+                stage.state = 'final';
             }
         } catch (error) {
-            showToast('Error renaming: ' + error, 'error');
+            const rollbackErrors = await rollbackBatchRename(stages);
+            const message = String(error && error.message ? error.message : error);
+            const rollbackSuffix = rollbackErrors.length > 0 ? ' Some items could not be restored.' : '';
+            showToast(`Batch Rename failed: ${message.replace(/[. ]+$/, '')}.${rollbackSuffix}`, 'error');
+            return { paths: [], errors: [{ message }, ...rollbackErrors.map((entry) => ({ message: entry.message || String(entry) }))] };
         }
+
+        const browserElement = documentRef.getElementById('browser-content');
+        const currentPath = browserElement && browserElement.dataset ? browserElement.dataset.currentPath : '';
+        if (currentPath) await Promise.resolve(loadDirectory(currentPath));
+        refreshAssetSidebar();
+        selectFile(null);
+        plans.forEach((plan, index) => selectFile(plan.newPath, index > 0, false));
+        showToast(`Renamed ${changedPlans.length} item(s)`, 'success');
+        return { paths: plans.map((plan) => plan.newPath), errors: [] };
     }
 
     async function uiShowInExplorer(path) {
@@ -482,6 +632,7 @@ export function createAssetFileOperationsController(options = {}) {
     const controller = {
         uiCreateFolder,
         uiRenameFile,
+        uiBatchRenameFiles,
         uiShowInExplorer,
         uiDeleteFile,
         uiMoveFile,
@@ -493,6 +644,7 @@ export function createAssetFileOperationsController(options = {}) {
         installGlobals() {
             windowRef.uiCreateFolder = uiCreateFolder;
             windowRef.uiRenameFile = uiRenameFile;
+            windowRef.uiBatchRenameFiles = uiBatchRenameFiles;
             windowRef.uiShowInExplorer = uiShowInExplorer;
             windowRef.uiDeleteFile = uiDeleteFile;
             windowRef.uiMoveFile = uiMoveFile;

@@ -137,8 +137,9 @@ export function createAssetContextMenuController(options = {}) {
 
         if (!isProtectedDefaultFolder) {
             menuItems.push({ separator: true });
-            if (!isMultiSelection) {
-                menuItems.push({ label: 'Rename', action: () => windowRef.uiRenameFile && windowRef.uiRenameFile(normalizedPath, { isDir: !!isDir }) });
+            menuItems.push({ label: 'Rename', action: () => windowRef.uiRenameFile && windowRef.uiRenameFile(normalizedPath, { isDir: !!isDir }) });
+            if (isMultiSelection) {
+                menuItems.push({ label: 'Batch Rename', action: () => windowRef.uiBatchRenameFiles && windowRef.uiBatchRenameFiles(normalizedPath) });
             }
             menuItems.push({ label: `Delete${itemLabelSuffix}`, action: () => windowRef.uiDeleteFile && windowRef.uiDeleteFile(normalizedPath) });
         }

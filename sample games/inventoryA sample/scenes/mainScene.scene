@@ -46,6 +46,8 @@
       "materialUUIDs": [
         "5706a207-c4e8-468e-a765-a5126bce653a"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -104,6 +106,8 @@
           "path": "/scripts/testePython.py",
           "assetId": "6426d072-230e-4d96-a806-39685982d83c",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -171,6 +175,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -271,6 +277,8 @@
       "materialUUIDs": [
         "cc57bca6-5a2d-46e8-87fa-4f2d671c7191"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -329,6 +337,8 @@
           "path": "/logics/3D Text/blueCube.logic",
           "assetId": "",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -357,6 +367,8 @@
       "materialUUIDs": [
         "0d02d6fc-c94a-458c-99ce-66fabb450f8c"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -415,6 +427,8 @@
           "path": "/logics/3D Text/redCube.logic",
           "assetId": "",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -437,6 +451,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -519,6 +535,8 @@
       "materialUUIDs": [
         "b17a7188-e30c-4fdf-8412-6339822b651b"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -577,6 +595,8 @@
           "path": "/logics/NPC.logic",
           "assetId": "",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -615,6 +635,8 @@
           "materialSlots": [],
           "materialSlotNames": [],
           "materialUUIDs": [],
+          "meshVisibilityOverrides": [],
+          "bonePhysics": [],
           "activeMaterialSlotIndex": 0,
           "parentBoneName": null,
           "transform": {
@@ -711,6 +733,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -805,6 +829,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -879,6 +905,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -953,6 +981,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1027,6 +1057,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1101,6 +1133,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1175,6 +1209,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1249,6 +1285,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1323,6 +1361,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1397,6 +1437,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1471,6 +1513,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1551,6 +1595,8 @@
       "materialUUIDs": [
         "48baa0b2-9924-4371-b0c8-69d703a5d7e3"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1609,6 +1655,8 @@
           "path": "/logics/NPC.logic",
           "assetId": "",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -1661,6 +1709,8 @@
           "materialSlots": [],
           "materialSlotNames": [],
           "materialUUIDs": [],
+          "meshVisibilityOverrides": [],
+          "bonePhysics": [],
           "activeMaterialSlotIndex": 0,
           "parentBoneName": null,
           "transform": {
@@ -1757,6 +1807,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1851,6 +1903,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1925,6 +1979,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -1999,6 +2055,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2073,6 +2131,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2147,6 +2207,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2221,6 +2283,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2295,6 +2359,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2369,6 +2435,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2443,6 +2511,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2517,6 +2587,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2591,6 +2663,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2665,6 +2739,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2739,6 +2815,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2813,6 +2891,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2887,6 +2967,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -2961,6 +3043,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3035,6 +3119,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3109,6 +3195,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3183,6 +3271,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3257,6 +3347,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3331,6 +3423,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3405,6 +3499,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3485,6 +3581,8 @@
       "materialUUIDs": [
         "cc57bca6-5a2d-46e8-87fa-4f2d671c7191"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3543,6 +3641,8 @@
           "path": "/logics/NPC.logic",
           "assetId": "",
           "enabled": true,
+          "functionName": "",
+          "executionMode": "Start",
           "state": {}
         }
       ],
@@ -3588,6 +3688,8 @@
           "materialSlots": [],
           "materialSlotNames": [],
           "materialUUIDs": [],
+          "meshVisibilityOverrides": [],
+          "bonePhysics": [],
           "activeMaterialSlotIndex": 0,
           "parentBoneName": null,
           "transform": {
@@ -3684,6 +3786,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3778,6 +3882,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3852,6 +3958,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -3926,6 +4034,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4000,6 +4110,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4074,6 +4186,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4148,6 +4262,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4222,6 +4338,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4296,6 +4414,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4370,6 +4490,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4444,6 +4566,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4518,6 +4642,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4592,6 +4718,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4666,6 +4794,8 @@
       "materialSlots": [],
       "materialSlotNames": [],
       "materialUUIDs": [],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 0,
       "parentBoneName": null,
       "transform": {
@@ -4782,6 +4912,8 @@
         "0d337616-9a0d-43cf-bbab-48bb8d6c5db2",
         "f4a1c914-5ada-46db-9aac-bd1b320b99da"
       ],
+      "meshVisibilityOverrides": [],
+      "bonePhysics": [],
       "activeMaterialSlotIndex": 1,
       "parentBoneName": null,
       "transform": {

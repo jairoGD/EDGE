@@ -1,0 +1,165 @@
+{
+  "initialScene": "scenes/mainScene.scene",
+  "globalLogicPath": "logics/global.logic",
+  "globalScripts": [],
+  "antialias": false,
+  "useMipmaps": false,
+  "useInterfaceMipmaps": false,
+  "projectTags": [
+    "Untagged",
+    "Player",
+    "Enemy",
+    "Projectile",
+    "Obstacle"
+  ],
+  "globalVars": [],
+  "actions": [
+    {
+      "name": "up",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "w"
+        },
+        {
+          "type": "key",
+          "value": "arrowup"
+        }
+      ]
+    },
+    {
+      "name": "down",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "s"
+        },
+        {
+          "type": "key",
+          "value": "arrowdown"
+        }
+      ]
+    },
+    {
+      "name": "left",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "a"
+        },
+        {
+          "type": "key",
+          "value": "arrowleft"
+        }
+      ]
+    },
+    {
+      "name": "right",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "d"
+        },
+        {
+          "type": "key",
+          "value": "arrowright"
+        }
+      ]
+    },
+    {
+      "name": "confirm",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "enter"
+        }
+      ]
+    }
+  ],
+  "axes": [
+    {
+      "name": "horizontal",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "a",
+          "scale": -1
+        },
+        {
+          "type": "key",
+          "value": "arrowleft",
+          "scale": -1
+        },
+        {
+          "type": "key",
+          "value": "d",
+          "scale": 1
+        },
+        {
+          "type": "key",
+          "value": "arrowright",
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "name": "vertical",
+      "bindings": [
+        {
+          "type": "key",
+          "value": "s",
+          "scale": -1
+        },
+        {
+          "type": "key",
+          "value": "arrowdown",
+          "scale": -1
+        },
+        {
+          "type": "key",
+          "value": "w",
+          "scale": 1
+        },
+        {
+          "type": "key",
+          "value": "arrowup",
+          "scale": 1
+        }
+      ]
+    },
+    {
+      "name": "mouseX",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaX",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    },
+    {
+      "name": "mouseY",
+      "bindings": [
+        {
+          "type": "mouse",
+          "value": "deltaY",
+          "scale": 1,
+          "sensitivity": 0.01
+        }
+      ]
+    }
+  ],
+  "axis2": [
+    {
+      "name": "movement",
+      "xAxis": "horizontal",
+      "yAxis": "vertical"
+    }
+  ],
+  "windowWidth": 1280,
+  "windowHeight": 720,
+  "internalRes": 1,
+  "fpsLimit": 0,
+  "vsync": true
+}

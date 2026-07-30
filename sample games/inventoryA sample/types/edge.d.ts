@@ -19,10 +19,40 @@ type EdgeGUIEventState =
 /** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
 type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 
-/** Named channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`. */
-type EdgeWidgetValueType =
+/**
+ * Numeric channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`.
+ *
+ * - `position x`, `position y`: local GUI-pixel offsets relative to the widget anchor and parent.
+ * - `width`, `height`: local GUI-pixel size, clamped to at least `1`.
+ * - `rotation`: clockwise rotation in degrees.
+ * - `scale x`, `scale y`: local scale, clamped to at least `0.01`.
+ * - `opacity`: normalized `0..1`.
+ * - `pivot x`, `pivot y`: normalized `0..1`.
+ * - `value`: slider/progress value, clamped to the widget's configured minimum and maximum.
+ * - `active tab`: zero-based tab index.
+ * - `active option`: zero-based dropdown index; `-1` means no option.
+ */
+type EdgeWidgetNumericValueType =
   | 'position x' | 'position y' | 'width' | 'height' | 'rotation' | 'scale x' | 'scale y'
-  | 'opacity' | 'pivot x' | 'pivot y' | 'text' | 'value' | 'checked' | 'active tab' | 'active option';
+  | 'opacity' | 'pivot x' | 'pivot y' | 'value' | 'active tab' | 'active option';
+
+/** All named channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`. */
+type EdgeWidgetValueType = EdgeWidgetNumericValueType | 'text' | 'checked';
+
+/** Stable color fields accepted by `gui.setWidgetColor()`. Colors use CSS strings such as `#ff8800` or `rgba(...)`. */
+type EdgeWidgetColorField =
+  | 'backgroundColor' | 'background'
+  | 'color' | 'text'
+  | 'borderColor' | 'fillColor'
+  | 'checkedColor' | 'uncheckedColor'
+  | 'thumbColor' | 'trackColor';
+
+/** Stable destination fields accepted by `gui.bindWidgetField()`. */
+type EdgeWidgetDataTargetField =
+  | 'text' | 'value' | 'checked' | 'visible' | 'enabled' | 'opacity'
+  | 'color' | 'textColor' | 'background' | 'backgroundColor'
+  | 'texture' | 'texturePath' | 'sprite'
+  | 'minValue' | 'maxValue';
 
 /** Window presentation mode accepted by `logic.System.setDisplayMode()`. */
 type EdgeDisplayMode = 'windowed' | 'borderless' | 'fullscreen';
@@ -659,7 +689,9 @@ interface LogicAPI {
   getWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
   getWidgetChildList(ref: EdgeWidgetRef): EdgeWidget[];
+  /** Returns the widget rectangle in GUI reference-viewport coordinates. */
   getWidgetRect(ref: EdgeWidgetRef): EdgeRect | null;
+  /** Returns the widget rectangle in actual browser/window screen pixels. */
   getWidgetScreenRect(ref: EdgeWidgetRef): EdgeRect | null;
   getWidgetChildRect(ref: EdgeWidgetRef, childRefOrIndex?: EdgeWidgetRef | number | string, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeRect | null;
   getWidgetChildRects(ref: EdgeWidgetRef, relativeToRef?: EdgeWidgetRef | null, options?: Record<string, any>): EdgeWidgetChildRect[];
@@ -691,17 +723,36 @@ interface LogicAPI {
   getVirtualGridSlotRect(ref: EdgeWidgetRef, slotIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   getVirtualGridItemRect(ref: EdgeWidgetRef, virtualIndex?: number, relativeToRef?: EdgeWidgetRef | null): EdgeRect | null;
   refreshWidgetLayout(ref?: EdgeWidgetRef | null): any;
-  setWidgetData(ref: EdgeWidgetRef, key: string, value: any): any;
+  /**
+   * Stores cloned runtime metadata on a widget.
+   * This does not change position, size, text, colors, or any visual property.
+   * Use `setWidgetValue()`, `setWidgetText()`, or `setWidgetColor()` for visible changes.
+   */
+  setWidgetData(ref: EdgeWidgetRef, key: string, value: any): boolean;
+  /** Reads metadata previously stored by `setWidgetData()`. */
   getWidgetData(ref: EdgeWidgetRef, key: string, fallback?: any): any;
-  clearWidgetData(ref: EdgeWidgetRef, key?: string): any;
-  bindWidgetField(ref: EdgeWidgetRef, sourceKey: string, targetField: string): any;
-  applyDataToWidget(ref: EdgeWidgetRef, data: Record<string, any>): any;
-  setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): any;
-  setWidgetColor(ref: EdgeWidgetRef, field: string, color: EdgeColor): any;
-  setWidgetOpacity(ref: EdgeWidgetRef, opacity: number): any;
+  /** Removes one metadata key, or all widget metadata when `key` is omitted. */
+  clearWidgetData(ref: EdgeWidgetRef, key?: string): boolean;
+  /**
+   * Maps a dotted source path, such as `player.health`, to a widget destination field.
+   * Call `applyDataToWidget()` afterward with the source object.
+   */
+  bindWidgetField(ref: EdgeWidgetRef, sourceKey: string, targetField: EdgeWidgetDataTargetField): boolean;
+  /**
+   * Applies fields immediately, or follows bindings created with `bindWidgetField()`.
+   * This is intended for content/state data; use `setWidgetValue()` for position and size.
+   */
+  applyDataToWidget(ref: EdgeWidgetRef, data: EdgeWidgetDataPatch): boolean;
+  /** Selects a runtime visual state: `normal`, `over`, `click`, `idle`, `on`, or `off`. */
+  setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): boolean;
+  /** Changes a supported color field using a CSS color string. */
+  setWidgetColor(ref: EdgeWidgetRef, field: EdgeWidgetColorField, color: string): boolean;
+  /** Sets normalized opacity in the `0..1` range. */
+  setWidgetOpacity(ref: EdgeWidgetRef, opacity: number): boolean;
   setSpriteWidgetTint(ref: EdgeWidgetRef, color: EdgeColor): any;
   setWidgetClass(ref: EdgeWidgetRef, className: string): any;
-  animateWidget(ref: EdgeWidgetRef, options: Record<string, any>): any;
+  /** Animates position, opacity, and/or scale from their current values. */
+  animateWidget(ref: EdgeWidgetRef, options: EdgeWidgetAnimationOptions): boolean;
   setFocusedWidget(ref: EdgeWidgetRef, options?: Record<string, any>): any;
   getFocusedWidget(): EdgeWidget | null;
   clearGuiFocus(): any;
@@ -733,17 +784,38 @@ interface LogicAPI {
   popUiContext(expectedName?: string): any;
   getActiveUiContext(): string;
   lockWidgetGroup(ref?: EdgeWidgetRef | null): any;
-  setWidgetText(ref: EdgeWidgetRef, text: string): any;
+  setWidgetText(ref: EdgeWidgetRef, text: string): boolean;
   getWidgetText(ref: EdgeWidgetRef): string;
-  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): any;
-  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: any): any;
-  setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): any;
-  setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): any;
-  setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): any;
+  /** Reads widget text. */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: 'text'): string;
+  /** Reads switch state as `1` or `0`. */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: 'checked'): number;
+  /** Reads a numeric layout, transform, range, tab, or dropdown channel. */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetNumericValueType): number;
+  /** Reads a channel when its exact literal is only known at runtime. */
+  getWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType): string | number;
+  /** Sets widget text. */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: 'text', value: string): boolean;
+  /** Sets switch state. Values greater than `0.5`, including `true`, are checked. */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: 'checked', value: boolean | number): boolean;
+  /** Sets one numeric widget channel. Position and size are local to the widget's anchor and parent. */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetNumericValueType, value: number): boolean;
+  /** Sets a channel when its exact literal is only known at runtime. */
+  setWidgetValue(ref: EdgeWidgetRef, valueType: EdgeWidgetValueType, value: string | number | boolean): boolean;
+  /** Shows or hides the widget and its rendered content. */
+  setWidgetVisible(ref: EdgeWidgetRef, visible: boolean): boolean;
+  /** Enables or disables the widget state. Disabled widgets do not emit normal interaction events. */
+  setWidgetEnabled(ref: EdgeWidgetRef, enabled: boolean): boolean;
+  /** Enables or disables pointer/focus interaction without necessarily changing its visual style. */
+  setWidgetInteractive(ref: EdgeWidgetRef, interactive: boolean): boolean;
+  /** Returns the checked state of a switch widget. */
   getSwitchWidgetValue(ref: EdgeWidgetRef): boolean;
-  setSwitchWidgetValue(ref: EdgeWidgetRef, checked: boolean): any;
+  /** Sets the checked state of a switch widget. */
+  setSwitchWidgetValue(ref: EdgeWidgetRef, checked: boolean): boolean;
+  /** Returns slider position normalized to `0..1`, independent of its configured range. */
   getSliderWidgetPercent(ref: EdgeWidgetRef): number;
-  setSliderWidgetPercent(ref: EdgeWidgetRef, percent: number): any;
+  /** Sets slider position from normalized `0..1`. */
+  setSliderWidgetPercent(ref: EdgeWidgetRef, percent: number): boolean;
   getGridLayoutWidgetChildCount(ref: EdgeWidgetRef): number;
   getGridLayoutWidgetChildByIndex(ref: EdgeWidgetRef, index: number): EdgeWidget | null;
   getGridLayoutWidgetChildByName(ref: EdgeWidgetRef, name: string): EdgeWidget | null;
@@ -757,11 +829,14 @@ interface LogicAPI {
   setSpriteWidgetFrame(ref: EdgeWidgetRef, frame: number, options?: Record<string, any>): any;
   stopSpriteWidgetAnimation(ref: EdgeWidgetRef, animationName: string): any;
   setSpriteWidgetPlayback(ref: EdgeWidgetRef, isPlaying: boolean, options?: Record<string, any>): any;
+  /** Returns progress normalized to `0..1`, independent of its configured range. */
   getProgressBarWidgetPercent(ref: EdgeWidgetRef): number;
-  setProgressBarWidgetPercent(ref: EdgeWidgetRef, percent: number): any;
-  getProgressBarWidgetFillEnd(ref: EdgeWidgetRef): number;
-  setProgressBarWidgetMin(ref: EdgeWidgetRef, minValue: number): any;
-  setProgressBarWidgetMax(ref: EdgeWidgetRef, maxValue: number): any;
+  /** Sets progress from normalized `0..1`. */
+  setProgressBarWidgetPercent(ref: EdgeWidgetRef, percent: number): boolean;
+  /** Returns the current fill endpoint in GUI reference-viewport coordinates. */
+  getProgressBarWidgetFillEnd(ref: EdgeWidgetRef): EdgeVector2;
+  setProgressBarWidgetMin(ref: EdgeWidgetRef, minValue: number): boolean;
+  setProgressBarWidgetMax(ref: EdgeWidgetRef, maxValue: number): boolean;
 
   /** Replaces the active GUI interface. */
   setInterface(ref: string): any;
@@ -1252,6 +1327,42 @@ interface EdgeWidget {
   virtualStartIndex?: number;
   virtualSlotCount?: number;
   [key: string]: any;
+}
+
+interface EdgeWidgetDataPatch {
+  text?: string;
+  value?: number;
+  checked?: boolean;
+  visible?: boolean;
+  enabled?: boolean;
+  opacity?: number;
+  color?: string;
+  textColor?: string;
+  background?: string;
+  backgroundColor?: string;
+  texture?: string;
+  texturePath?: string;
+  sprite?: string;
+  minValue?: number;
+  maxValue?: number;
+  [field: string]: any;
+}
+
+interface EdgeWidgetAnimationOptions {
+  /** Target local X offset in GUI pixels. Omit to keep the current X. */
+  x?: number;
+  /** Target local Y offset in GUI pixels. Omit to keep the current Y. */
+  y?: number;
+  /** Target opacity in the `0..1` range. */
+  opacity?: number;
+  /** Target horizontal scale. */
+  scaleX?: number;
+  /** Target vertical scale. */
+  scaleY?: number;
+  /** Duration in seconds. Defaults to `0.25`. */
+  duration?: number;
+  /** `smooth` uses smoothstep; `linear` uses constant interpolation speed. */
+  easing?: 'linear' | 'smooth';
 }
 
 interface EdgeVariable {

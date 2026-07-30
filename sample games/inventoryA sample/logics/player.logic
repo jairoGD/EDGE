@@ -158,7 +158,8 @@
                         "colTag": "Obstacle",
                         "axisX": "mouseX",
                         "axisY": "mouseY",
-                        "_frameParentId": "node_hyt5gpc6v"
+                        "_frameParentId": "node_hyt5gpc6v",
+                        "collisionDistance": 0.2
                     }
                 },
                 {
@@ -571,11 +572,11 @@
             "comment": ""
         }
     ],
-    "activeStateId": "state_7nt6x6oly",
+    "activeStateId": "state_1780402452895",
     "startupStateId": "state_1780402452895",
     "transform": {
-        "x": -58.2923954243812,
-        "y": -76.55689211164287,
-        "zoom": 1.210000000000061
+        "x": -2055.6695780381992,
+        "y": -1007.8360506602579,
+        "zoom": 1.3310000000000701
     }
 }

@@ -27,6 +27,8 @@
       "enabled": true
     }
   ],
+  "antialias": false,
+  "useMipmaps": false,
   "useInterfaceMipmaps": false,
   "projectTags": [
     "Untagged",
@@ -302,11 +304,9 @@
     }
   ],
   "axis2": [],
-  "useMipmaps": false,
   "windowWidth": 1280,
   "windowHeight": 720,
-  "internalRes": 1,
+  "internalRes": 0.8,
   "fpsLimit": 120,
-  "antialias": false,
   "vsync": true
 }
