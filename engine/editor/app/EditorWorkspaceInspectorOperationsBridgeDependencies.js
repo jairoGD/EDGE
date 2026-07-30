@@ -12,7 +12,7 @@ import { createEditorOperationsBootstrapController } from './EditorOperationsBoo
 import { createSelectionController } from '../selection/SelectionController.js?v=3';
 import { createAssetBrowserController } from '../assets/AssetBrowserController.js?v=1';
 import { createAssetWorkspaceController } from '../assets/AssetWorkspaceController.js?v=2';
-import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=7';
+import { createAssetFileOperationsController } from '../assets/AssetFileOperationsController.js?v=8';
 import { createAssetContextMenuController } from '../assets/AssetContextMenuController.js?v=8';
 import { createMarqueeSelectionController } from '../assets/MarqueeSelectionController.js?v=1';
 import { createOutlinerRenameController } from '../outliner/OutlinerRenameController.js?v=3';

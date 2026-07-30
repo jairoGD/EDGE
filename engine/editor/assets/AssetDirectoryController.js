@@ -2302,7 +2302,9 @@ export function createAssetDirectoryController(options = {}) {
         contentDiv.innerHTML = 'Loading...';
 
         try {
-            const response = await windowRef.fetch('/fs/list?path=' + encodeURIComponent(normalizedPath));
+            const response = await windowRef.fetch('/fs/list?path=' + encodeURIComponent(normalizedPath), {
+                cache: 'no-store'
+            });
             const data = await response.json();
 
             const requestedCategory = forcedCategory || getContainingProjectAssetCategory(normalizedPath, projectRoot) || DEFAULT_PROJECT_ASSET_CATEGORY;

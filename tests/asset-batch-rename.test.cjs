@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { test } = require('./harness.cjs');
@@ -108,6 +109,8 @@ test('Asset Batch Rename stages selected files before applying enumerated names'
     const selectedAfterRename = [];
     const loadCalls = [];
     const toastCalls = [];
+    const listRequestOptions = [];
+    let sidebarRefreshFinished = false;
     const browserElement = { dataset: { currentPath: 'C:/project/textures' } };
     const documentRef = {
         getElementById(id) {
@@ -121,6 +124,7 @@ test('Asset Batch Rename stages selected files before applying enumerated names'
         projectRoot: 'C:/project',
         async fetch(url, init = {}) {
             if (String(url).startsWith('/fs/list?path=')) {
+                listRequestOptions.push(init);
                 return createJsonResponse({
                     items: [
                         { name: 'a.png', isDir: false },
@@ -144,7 +148,10 @@ test('Asset Batch Rename stages selected files before applying enumerated names'
         getProjectRoot: () => 'C:/project',
         showBatchRenameDialog: async () => ({ operation: 'setName', name: 'Icon' }),
         loadDirectory: async (pathValue) => loadCalls.push(pathValue),
-        refreshAssetSidebar() {},
+        async refreshAssetSidebar() {
+            await Promise.resolve();
+            sidebarRefreshFinished = true;
+        },
         selectFile: (...args) => selectedAfterRename.push(args),
         showToast: (...args) => toastCalls.push(args)
     });
@@ -164,10 +171,24 @@ test('Asset Batch Rename stages selected files before applying enumerated names'
         'C:/project/textures/Icon 02.png'
     ]);
     assert.deepEqual(loadCalls, ['C:/project/textures']);
+    assert.equal(listRequestOptions.every((options) => options.cache === 'no-store'), true);
+    assert.equal(sidebarRefreshFinished, true);
     assert.deepEqual(selectedAfterRename, [
         [null],
         ['C:/project/textures/Icon 01.png', false, false],
         ['C:/project/textures/Icon 02.png', true, false]
     ]);
     assert.deepEqual(toastCalls, [['Renamed 2 item(s)', 'success']]);
+});
+
+test('Asset Browser directory reload bypasses cached filesystem listings', () => {
+    const source = fs.readFileSync(
+        path.join(REPO_ROOT, 'engine/editor/assets/AssetDirectoryController.js'),
+        'utf8'
+    );
+
+    assert.match(
+        source,
+        /fetch\('\/fs\/list\?path=' \+ encodeURIComponent\(normalizedPath\), \{\s*cache: 'no-store'\s*\}\)/
+    );
 });

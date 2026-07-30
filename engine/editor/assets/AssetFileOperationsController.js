@@ -259,7 +259,9 @@ export function createAssetFileOperationsController(options = {}) {
     async function getDirectoryItemNames(parentPath, cache) {
         const normalizedParent = normalizePath(parentPath);
         if (cache.has(normalizedParent)) return cache.get(normalizedParent);
-        const response = await windowRef.fetch(`/fs/list?path=${encodeURIComponent(normalizedParent)}`);
+        const response = await windowRef.fetch(`/fs/list?path=${encodeURIComponent(normalizedParent)}`, {
+            cache: 'no-store'
+        });
         if (!response.ok) throw new Error(await response.text() || `Could not read ${normalizedParent}.`);
         const payload = await response.json();
         const names = new Set(
@@ -383,7 +385,7 @@ export function createAssetFileOperationsController(options = {}) {
         const browserElement = documentRef.getElementById('browser-content');
         const currentPath = browserElement && browserElement.dataset ? browserElement.dataset.currentPath : '';
         if (currentPath) await Promise.resolve(loadDirectory(currentPath));
-        refreshAssetSidebar();
+        await Promise.resolve(refreshAssetSidebar());
         selectFile(null);
         plans.forEach((plan, index) => selectFile(plan.newPath, index > 0, false));
         showToast(`Renamed ${changedPlans.length} item(s)`, 'success');

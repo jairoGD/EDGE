@@ -5,8 +5,8 @@ import { createEditorModalController } from '../ui/EditorModalController.js?v=2'
 import { createEditorCoreBootstrapController } from './EditorCoreBootstrapController.js?v=3';
 import { getEditorCoreBootstrapDependencies } from './EditorCoreBootstrapDependencies.js?v=121';
 import { createEditorWorkspaceInspectorOperationsBridgeController } from './EditorWorkspaceInspectorOperationsBridgeController.js?v=5';
-import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=132';
-import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=42';
+import { getEditorWorkspaceInspectorOperationsBridgeDependencies } from './EditorWorkspaceInspectorOperationsBridgeDependencies.js?v=133';
+import { wireEditorRuntimeStartup } from './EditorRuntimeWiringController.js?v=43';
 
 function createStartupProgressReporter(windowRef, documentRef) {
     if (typeof windowRef.__setStartupLoadingProgress === 'function' && typeof windowRef.__finishStartupLoading === 'function') {
