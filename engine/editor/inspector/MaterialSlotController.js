@@ -122,11 +122,19 @@ export function createMaterialSlotController(options = {}) {
             throw new Error(`Failed to save model file (${saveResponse.status})`);
         }
 
+        const normalizedAbsoluteModelPath = String(absoluteModelPath).replace(/\\/g, '/');
+        if (engine.assetCache && typeof engine.assetCache.delete === 'function') {
+            engine.assetCache.delete(absoluteModelPath);
+            engine.assetCache.delete(normalizedAbsoluteModelPath);
+        }
+
         if (engine.materialDiscoveryCache && typeof engine.materialDiscoveryCache.set === 'function') {
-            engine.materialDiscoveryCache.set(absoluteModelPath, {
+            const cacheEntry = {
                 slots: [...persistedSlotPaths],
                 names: [...persistedSlotNames]
-            });
+            };
+            engine.materialDiscoveryCache.set(absoluteModelPath, cacheEntry);
+            engine.materialDiscoveryCache.set(normalizedAbsoluteModelPath, cacheEntry);
         }
     }
 

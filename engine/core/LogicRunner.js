@@ -20,6 +20,7 @@ import { ControllerCameraNodeExecutionService } from './services/ControllerCamer
 import { Transform2DNodeExecutionService } from './services/Transform2DNodeExecutionService.js?v=1';
 import { SpawnStateNodeExecutionService } from './services/SpawnStateNodeExecutionService.js?v=5';
 import { RaycastNodeExecutionService } from './services/RaycastNodeExecutionService.js?v=1';
+import { prepareReplaceMeshMaterialSet } from './ReplaceMeshMaterial.js?v=1';
 
 const _cache = Symbol('logicCache');
 const _jitCache = Symbol('jitCache');
@@ -7511,14 +7512,14 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
         };
     }
 
-    _extractReplaceMeshModelSlotReferences(modelData) {
-        if (!modelData || typeof modelData !== 'object') return null;
-        const persisted = modelData.edgeMaterialSlots;
+    _normalizeReplaceMeshModelSlotReferences(persisted) {
         if (!persisted) return null;
 
         const rawPaths = Array.isArray(persisted)
             ? persisted
-            : (Array.isArray(persisted.slotPaths) ? persisted.slotPaths : []);
+            : (Array.isArray(persisted.slotPaths)
+                ? persisted.slotPaths
+                : (Array.isArray(persisted.slots) ? persisted.slots : []));
         if (rawPaths.length === 0) return null;
 
         const slotPaths = rawPaths.map((entry) => {
@@ -7527,12 +7528,30 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             return trimmed ? trimmed.replace(/\\/g, '/') : null;
         });
 
-        const rawNames = Array.isArray(persisted.slotNames) ? persisted.slotNames : [];
+        const rawNames = Array.isArray(persisted.slotNames)
+            ? persisted.slotNames
+            : (Array.isArray(persisted.names) ? persisted.names : []);
         const slotNames = (rawNames.length === slotPaths.length && rawNames.every((entry) => typeof entry === 'string' && entry.trim()))
             ? rawNames.map((entry) => entry.trim())
             : [];
 
         return { slotPaths, slotNames };
+    }
+
+    _extractReplaceMeshModelSlotReferences(modelData) {
+        if (!modelData || typeof modelData !== 'object') return null;
+        return this._normalizeReplaceMeshModelSlotReferences(modelData.edgeMaterialSlots);
+    }
+
+    _getCachedReplaceMeshModelSlotReferences(model, absolutePath) {
+        const discoveryEntry = this.engine?.materialDiscoveryCache?.get(absolutePath);
+        return this._normalizeReplaceMeshModelSlotReferences(discoveryEntry)
+            || this._normalizeReplaceMeshModelSlotReferences(model?.userData?.__EDGESlotRefs);
+    }
+
+    _cloneReplaceMeshModelTemplate(model) {
+        if (!model || typeof model.clone !== 'function') return model;
+        return model.clone(true);
     }
 
     _collectReplaceMeshModelMaterialNames(model) {
@@ -7615,8 +7634,18 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
 
         const cacheKey = resolved.absolute;
         if (this.engine && this.engine.assetCache && this.engine.assetCache.has(cacheKey)) {
-            const cached = this.engine.assetCache.get(cacheKey);
-            if (cached && typeof cached.traverse === 'function') return cached;
+            const cachedTemplate = this.engine.assetCache.get(cacheKey);
+            if (cachedTemplate && typeof cachedTemplate.traverse === 'function') {
+                const model = this._cloneReplaceMeshModelTemplate(cachedTemplate);
+                const slotRefs = this._getCachedReplaceMeshModelSlotReferences(cachedTemplate, cacheKey)
+                    || this._buildReplaceMeshConventionSlotReferences(model, resolved.absolute);
+                if (slotRefs) {
+                    await this._applyReplaceMeshModelSlotReferences(model, slotRefs);
+                    model.userData = model.userData || {};
+                    model.userData.__EDGESlotRefs = slotRefs;
+                }
+                return model;
+            }
         }
 
         if (!this._replaceMeshModelPending) this._replaceMeshModelPending = new Map();
@@ -7634,15 +7663,17 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             if (!response.ok) throw new Error(`HTTP ${response.status} loading model ${resolved.absolute}`);
             const modelData = await response.json();
             const loader = new THREE.ObjectLoader();
-            const model = loader.parse(modelData);
+            const modelTemplate = loader.parse(modelData);
             const slotRefs = this._extractReplaceMeshModelSlotReferences(modelData)
-                || this._buildReplaceMeshConventionSlotReferences(model, resolved.absolute);
+                || this._buildReplaceMeshConventionSlotReferences(modelTemplate, resolved.absolute);
+            if (this.engine && this.engine.assetCache) this.engine.assetCache.set(cacheKey, modelTemplate);
+
+            const model = this._cloneReplaceMeshModelTemplate(modelTemplate);
             if (slotRefs) {
                 await this._applyReplaceMeshModelSlotReferences(model, slotRefs);
                 model.userData = model.userData || {};
                 model.userData.__EDGESlotRefs = slotRefs;
             }
-            if (this.engine && this.engine.assetCache) this.engine.assetCache.set(cacheKey, model);
             return model;
         })().finally(() => {
             if (this._replaceMeshModelPending) this._replaceMeshModelPending.delete(cacheKey);
@@ -7674,16 +7705,44 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
     }
 
     _cloneMaterialSet(materialRef) {
-        const cloneWithRuntimeRebuild = (material) => {
-            if (!material || typeof material.clone !== 'function') return material;
-            return material.clone();
-        };
+        return prepareReplaceMeshMaterialSet(materialRef, this.engine);
+    }
 
-        if (Array.isArray(materialRef)) {
-            return materialRef.map((mat) => cloneWithRuntimeRebuild(mat));
-        }
-        if (materialRef && typeof materialRef.clone === 'function') return cloneWithRuntimeRebuild(materialRef);
-        return materialRef;
+    _syncReplaceMeshMaterialRuntimeState(root) {
+        if (!root || typeof root.traverse !== 'function' || !this.engine) return;
+
+        root.traverse((node) => {
+            if (!node || (!node.isMesh && !node.isSkinnedMesh) || !node.material) return;
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            materials.forEach((material) => {
+                if (!material) return;
+                if (typeof this.engine.ensureMaterialLightingOverride === 'function') {
+                    this.engine.ensureMaterialLightingOverride(material);
+                }
+                if (typeof this.engine.applyMaterialRenderPriority === 'function') {
+                    this.engine.applyMaterialRenderPriority(material);
+                }
+            });
+
+            const primaryMaterial = materials.find(Boolean) || null;
+            if (primaryMaterial?.customDepthMaterial) node.customDepthMaterial = primaryMaterial.customDepthMaterial;
+            else if (node.customDepthMaterial) delete node.customDepthMaterial;
+            if (primaryMaterial?.customDistanceMaterial) node.customDistanceMaterial = primaryMaterial.customDistanceMaterial;
+            else if (node.customDistanceMaterial) delete node.customDistanceMaterial;
+
+            if (typeof this.engine._applyNodeShadowStateFromMaterials === 'function') {
+                this.engine._applyNodeShadowStateFromMaterials(node);
+            }
+            if (typeof this.engine._applyNodeRenderPriorityFromMaterials === 'function') {
+                this.engine._applyNodeRenderPriorityFromMaterials(node);
+            }
+            if (typeof this.engine._ensureMaterialFaceOrientationRenderBinding === 'function') {
+                this.engine._ensureMaterialFaceOrientationRenderBinding(node);
+            }
+            if (typeof this.engine._ensureShaderGraphObjectInfoRenderBinding === 'function') {
+                this.engine._ensureShaderGraphObjectInfoRenderBinding(node);
+            }
+        });
     }
 
     _getTargetSkeletonForReplacement(targetObject, targetMesh) {
@@ -7954,6 +8013,7 @@ if (ctrlGo && ctrlGo.mesh && ctrlGo.body) {
             replacementMesh = new THREE.Mesh(clonedGeometry, clonedMaterial);
         }
 
+        this._syncReplaceMeshMaterialRuntimeState(replacementMesh);
         const replaced = this._replaceMeshNodeInHierarchy(targetObject, liveTargetMesh, replacementMesh);
         if (!replaced) return { success: false, reason: 'Failed to replace target mesh in hierarchy' };
 

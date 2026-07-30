@@ -1,6 +1,7 @@
 import { setEditorContextValue } from '../app/EditorContext.js?v=1';
 import { createMaterialShaderGraphFromTexturePaths } from '../../shared/MaterialShaderGraph.js?v=48';
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
+import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
 
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
@@ -1336,7 +1337,7 @@ export function createProjectImportController(options = {}) {
                     bakedGeometry.deleteAttribute('skinWeight');
                 }
 
-                if (typeof bakedGeometry.computeVertexNormals === 'function') bakedGeometry.computeVertexNormals();
+                ensureImportedGeometryNormals(bakedGeometry);
                 if (typeof bakedGeometry.computeBoundingBox === 'function') bakedGeometry.computeBoundingBox();
                 if (typeof bakedGeometry.computeBoundingSphere === 'function') bakedGeometry.computeBoundingSphere();
             }
