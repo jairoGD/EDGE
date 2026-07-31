@@ -70,10 +70,9 @@ test('GUI widget context menu copies appearance from the right-clicked selected 
     );
 
     assert.match(panelSource, /label: 'Copy Appearance'/);
-    assert.match(panelSource, /selectedWidgetIds\.includes\(widgetId\)/);
-    assert.match(panelSource, /selectedWidgetId === widgetId/);
-    assert.match(panelSource, /getWidgetById\(interfaceId, selectedWidgetId\)\?\.type === widget\.type/);
-    assert.match(panelSource, /copyWidgetAppearance\(interfaceId, widgetId, appearanceTargetIds\)/);
+    assert.match(panelSource, /ref\.interfaceId === interfaceId && ref\.widgetId === widgetId/);
+    assert.match(panelSource, /getWidgetById\(ref\.interfaceId, ref\.widgetId\)\?\.type === widget\.type/);
+    assert.match(panelSource, /copyWidgetAppearanceAcrossInterfaces\(interfaceId, widgetId, appearanceTargetRefs\)/);
     assert.match(editorSource, /targetWidget\.type !== sourceWidget\.type/);
-    assert.match(editorSource, /updateWidget\(interfaceId, targetWidgetId, cloneValue\(appearancePatch\)\)/);
+    assert.match(editorSource, /updateWidget\(interfaceId, widgetId, cloneValue\(appearancePatch\)\)/);
 });

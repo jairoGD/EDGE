@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=42';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=43';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -862,6 +862,7 @@ class GUIEditorPanelController {
             selectedInterfaceId: this.editor.selectedInterfaceId,
             selectedWidgetId: this.editor.selectedWidgetId,
             selectedWidgetIds: this.editor.getSelectedWidgetIds ? this.editor.getSelectedWidgetIds() : [],
+            selectedWidgetRefs: this.editor.getSelectedWidgetRefs ? this.editor.getSelectedWidgetRefs() : [],
             dirty: !!this.editor.dirty
         };
     }
@@ -882,6 +883,12 @@ class GUIEditorPanelController {
         this.editor.selectedWidgetIds = Array.isArray(snapshot.selectedWidgetIds)
             ? snapshot.selectedWidgetIds.slice()
             : (this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : []);
+        this.editor.selectedWidgetRefs = Array.isArray(snapshot.selectedWidgetRefs)
+            ? snapshot.selectedWidgetRefs.map((ref) => ({ ...ref }))
+            : this.editor.selectedWidgetIds.map((widgetId) => ({
+                interfaceId: this.editor.selectedInterfaceId,
+                widgetId
+            }));
         this.editor.dirty = !!snapshot.dirty;
         this.editor.ensureSelection();
 
@@ -1086,6 +1093,42 @@ class GUIEditorPanelController {
     }
 
     ensureEditorSelectionState() {
+        if (typeof this.editor?.getSelectedWidgetRefs !== 'function') {
+            this.editor.selectedWidgetRefs = Array.isArray(this.editor.selectedWidgetRefs)
+                ? this.editor.selectedWidgetRefs
+                : [];
+            this.editor.getSelectedWidgetRefs = () => (
+                Array.isArray(this.editor.selectedWidgetRefs)
+                    ? this.editor.selectedWidgetRefs.map((ref) => ({ ...ref }))
+                    : []
+            );
+        }
+        if (typeof this.editor?.setSelectedWidgetRefs !== 'function') {
+            this.editor.setSelectedWidgetRefs = (widgetRefs = [], preferredRef = null) => {
+                const seen = new Set();
+                const refs = [];
+                (Array.isArray(widgetRefs) ? widgetRefs : []).forEach((ref) => {
+                    const interfaceId = String(ref?.interfaceId || '').trim();
+                    const widgetId = String(ref?.widgetId || '').trim();
+                    const key = `${interfaceId}\u0000${widgetId}`;
+                    if (!interfaceId || !widgetId || seen.has(key)) return;
+                    if (!this.editor.getWidgetById(interfaceId, widgetId)) return;
+                    seen.add(key);
+                    refs.push({ interfaceId, widgetId });
+                });
+                const preferred = refs.find((ref) => (
+                    ref.interfaceId === preferredRef?.interfaceId
+                    && ref.widgetId === preferredRef?.widgetId
+                )) || refs[0] || null;
+                this.editor.selectedWidgetRefs = refs;
+                if (preferred) this.editor.selectedInterfaceId = preferred.interfaceId;
+                this.editor.selectedWidgetId = preferred?.widgetId || null;
+                this.editor.selectedWidgetIds = refs
+                    .filter((ref) => ref.interfaceId === this.editor.selectedInterfaceId)
+                    .map((ref) => ref.widgetId);
+                return this.editor.getSelectedWidgetRefs();
+            };
+        }
         if (typeof this.editor?.getSelectedWidgetIds !== 'function') {
             this.editor.selectedWidgetIds = Array.isArray(this.editor.selectedWidgetIds)
                 ? this.editor.selectedWidgetIds
@@ -1110,6 +1153,10 @@ class GUIEditorPanelController {
                 });
                 this.editor.selectedInterfaceId = safeInterfaceId;
                 this.editor.selectedWidgetIds = unique;
+                this.editor.selectedWidgetRefs = unique.map((widgetId) => ({
+                    interfaceId: safeInterfaceId,
+                    widgetId
+                }));
                 const preferred = preferredWidgetId && unique.includes(preferredWidgetId) ? preferredWidgetId : null;
                 this.editor.selectedWidgetId = preferred || unique[0] || null;
                 return unique.slice();
@@ -1118,22 +1165,36 @@ class GUIEditorPanelController {
         if (!Array.isArray(this.editor.selectedWidgetIds)) {
             this.editor.selectedWidgetIds = this.editor.selectedWidgetId ? [this.editor.selectedWidgetId] : [];
         }
-        if (this.editor.selectedWidgetId && !this.editor.selectedWidgetIds.includes(this.editor.selectedWidgetId)) {
-            this.editor.selectedWidgetIds.unshift(this.editor.selectedWidgetId);
+        if (!Array.isArray(this.editor.selectedWidgetRefs)) {
+            this.editor.selectedWidgetRefs = [];
+        }
+        if (this.editor.selectedWidgetRefs.length === 0 && this.editor.selectedInterfaceId) {
+            this.editor.selectedWidgetRefs = this.editor.selectedWidgetIds.map((widgetId) => ({
+                interfaceId: this.editor.selectedInterfaceId,
+                widgetId
+            }));
         }
     }
 
-    getSelectedWidgetIds() {
+    getSelectedWidgetRefs() {
         this.ensureEditorSelectionState();
-        if (typeof this.editor.getSelectedWidgetIds === 'function') {
-            return this.editor.getSelectedWidgetIds();
+        if (typeof this.editor.getSelectedWidgetRefs === 'function') {
+            return this.editor.getSelectedWidgetRefs();
         }
         return [];
     }
 
-    isWidgetSelected(widgetId) {
-        if (!widgetId) return false;
-        return this.getSelectedWidgetIds().includes(widgetId);
+    getSelectedWidgetIds(interfaceId = this.editor.selectedInterfaceId) {
+        return this.getSelectedWidgetRefs()
+            .filter((ref) => ref.interfaceId === interfaceId)
+            .map((ref) => ref.widgetId);
+    }
+
+    isWidgetSelected(interfaceId, widgetId) {
+        if (!interfaceId || !widgetId) return false;
+        return this.getSelectedWidgetRefs().some((ref) => (
+            ref.interfaceId === interfaceId && ref.widgetId === widgetId
+        ));
     }
 
     getLockedSelectionOwner(interfaceId, widget) {
@@ -1190,18 +1251,49 @@ class GUIEditorPanelController {
         return selectedIds;
     }
 
+    setWidgetSelectionRefs(widgetRefs = [], preferredRef = null) {
+        this.ensureEditorSelectionState();
+        const resolvedRefs = [];
+        const seen = new Set();
+        (Array.isArray(widgetRefs) ? widgetRefs : []).forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const target = this.resolveSelectableWidget(interfaceId, ref?.widgetId);
+            const key = `${interfaceId}\u0000${target?.id || ''}`;
+            if (!interfaceId || !target || seen.has(key)) return;
+            seen.add(key);
+            resolvedRefs.push({ interfaceId, widgetId: target.id });
+        });
+        const preferredWidget = preferredRef
+            ? this.resolveSelectableWidget(preferredRef.interfaceId, preferredRef.widgetId)
+            : null;
+        const resolvedPreferred = preferredWidget
+            ? { interfaceId: preferredRef.interfaceId, widgetId: preferredWidget.id }
+            : null;
+        const selectedRefs = this.editor.setSelectedWidgetRefs(resolvedRefs, resolvedPreferred);
+        this.stageSelectionMode = selectedRefs.length > 0 ? 'widget' : 'none';
+        return selectedRefs;
+    }
+
     toggleWidgetSelection(interfaceId, widgetId) {
         const selectableWidget = this.resolveSelectableWidget(interfaceId, widgetId);
         if (!selectableWidget) return [];
         const selectableWidgetId = selectableWidget.id;
-        const current = this.getSelectedWidgetIds();
+        const current = this.getSelectedWidgetRefs();
+        const isSelected = current.some((ref) => (
+            ref.interfaceId === interfaceId && ref.widgetId === selectableWidgetId
+        ));
         let next = current.slice();
-        if (next.includes(selectableWidgetId)) {
-            next = next.filter((id) => id !== selectableWidgetId);
+        if (isSelected) {
+            next = next.filter((ref) => (
+                ref.interfaceId !== interfaceId || ref.widgetId !== selectableWidgetId
+            ));
         } else {
-            next.push(selectableWidgetId);
+            next.push({ interfaceId, widgetId: selectableWidgetId });
         }
-        return this.setWidgetSelection(interfaceId, next, selectableWidgetId);
+        return this.setWidgetSelectionRefs(
+            next,
+            isSelected ? (next[0] || null) : { interfaceId, widgetId: selectableWidgetId }
+        );
     }
 
     selectWidgetAndSyncTabs(interfaceId, widgetId) {
@@ -1227,7 +1319,7 @@ class GUIEditorPanelController {
     isInterfaceSelectionActive(interfaceId = this.editor.selectedInterfaceId) {
         return (
             this.stageSelectionMode === 'interface'
-            && this.getSelectedWidgetIds().length === 0
+            && this.getSelectedWidgetRefs().length === 0
             && !!interfaceId
             && this.editor.selectedInterfaceId === interfaceId
         );
@@ -1801,7 +1893,7 @@ class GUIEditorPanelController {
     renderStageHeader() {
         const selectedInterface = this.editor.getSelectedInterface();
         const selectedWidget = this.editor.getSelectedWidget();
-        const selectedWidgetIds = this.getSelectedWidgetIds();
+        const selectedWidgetRefs = this.getSelectedWidgetRefs();
         const viewport = this.editor.getViewportSize();
         const viewportScaleMode = this.editor.getViewportScaleMode();
         const viewportScaleModeLabel = viewportScaleMode === 'scale-with-screen'
@@ -1811,8 +1903,8 @@ class GUIEditorPanelController {
         this.stageHeaderRight.innerHTML = '';
 
         this.stageHeaderLeft.appendChild(createElement('div', { color: '#d9e2f2', fontWeight: '600' }, selectedInterface?.name || 'No interface'));
-        this.stageHeaderLeft.appendChild(createElement('div', { color: '#70809b' }, selectedWidgetIds.length > 1
-            ? `Widgets selected: ${selectedWidgetIds.length}`
+        this.stageHeaderLeft.appendChild(createElement('div', { color: '#70809b' }, selectedWidgetRefs.length > 1
+            ? `Widgets selected: ${selectedWidgetRefs.length}`
             : (selectedWidget ? `Widget: ${selectedWidget.name}` : 'No widget selected')));
         this.stageHeaderRight.appendChild(createElement('div', {}, `Viewport ${viewport.width}x${viewport.height}`));
         this.stageHeaderRight.appendChild(createElement('div', {}, viewportScaleModeLabel));
@@ -2052,14 +2144,14 @@ class GUIEditorPanelController {
             padding: '6px 10px 6px 12px',
             paddingLeft: `${12 + depth * 18}px`,
             cursor: 'pointer',
-            background: this.isWidgetSelected(widget.id) ? 'var(--editor-surface-active)' : 'transparent'
+            background: this.isWidgetSelected(interfaceId, widget.id) ? 'var(--editor-surface-active)' : 'transparent'
         });
         item.draggable = true;
         item.addEventListener('click', (event) => {
             const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
             if (additiveSelection) {
                 this.toggleWidgetSelection(interfaceId, widget.id);
-                this.syncTabsForSelectedWidget(interfaceId, this.editor.selectedWidgetId);
+                this.syncTabsForSelectedWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
             } else {
                 this.selectWidgetAndSyncTabs(interfaceId, widget.id);
             }
@@ -5720,8 +5812,11 @@ class GUIEditorPanelController {
         const interactionOwner = this.getStageInteractionOwner(interfaceId, widget) || widget;
         const interactionOwnerId = interactionOwner?.id || widget.id;
         const interactionOwnerManaged = this.isWidgetManagedByManagedParent(interfaceId, interactionOwner);
-        const isSelected = this.isWidgetSelected(widget.id);
-        const isPrimarySelected = this.editor.selectedWidgetId === widget.id;
+        const isSelected = this.isWidgetSelected(interfaceId, widget.id);
+        const isPrimarySelected = (
+            this.editor.selectedInterfaceId === interfaceId
+            && this.editor.selectedWidgetId === widget.id
+        );
         if (isSelected) {
             wrapper.style.overflow = 'visible';
             wrapper.style.zIndex = isPrimarySelected ? '1000' : '995';
@@ -5774,7 +5869,7 @@ class GUIEditorPanelController {
             const additiveSelection = !!(event.ctrlKey || event.metaKey || event.shiftKey);
             if (additiveSelection) {
                 this.toggleWidgetSelection(interfaceId, interactionOwnerId);
-                this.syncTabsForSelectedWidget(interfaceId, this.editor.selectedWidgetId);
+                this.syncTabsForSelectedWidget(this.editor.selectedInterfaceId, this.editor.selectedWidgetId);
             } else {
                 this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
             }
@@ -5795,7 +5890,7 @@ class GUIEditorPanelController {
                 return;
             }
 
-            if (!this.isWidgetSelected(interactionOwnerId)) {
+            if (!this.isWidgetSelected(interfaceId, interactionOwnerId)) {
                 this.selectWidgetAndSyncTabs(interfaceId, interactionOwnerId);
                 this.renderOutliner();
                 this.renderInspector();
@@ -5823,7 +5918,7 @@ class GUIEditorPanelController {
         const dropdownExpanded = isDropdown && this.isDropdownPreviewExpanded(interfaceId, widget);
         if (dropdownExpanded) {
             wrapper.style.overflow = 'visible';
-            wrapper.style.zIndex = this.isWidgetSelected(widget.id) ? '1000' : '950';
+            wrapper.style.zIndex = this.isWidgetSelected(interfaceId, widget.id) ? '1000' : '950';
         }
         let orderedChildren = [];
         if (widget.type === 'tabs') {
@@ -11925,12 +12020,14 @@ def update():
     showWidgetContextMenu(clientX, clientY, interfaceId, widgetId) {
         const widget = this.editor.getWidgetById(interfaceId, widgetId);
         if (!widget) return;
-        const selectedWidgetIds = this.getSelectedWidgetIds();
-        const isSourceSelected = selectedWidgetIds.includes(widgetId);
-        const appearanceTargetIds = isSourceSelected
-            ? selectedWidgetIds.filter((selectedWidgetId) => {
-                if (selectedWidgetId === widgetId) return false;
-                return this.editor.getWidgetById(interfaceId, selectedWidgetId)?.type === widget.type;
+        const selectedWidgetRefs = this.getSelectedWidgetRefs();
+        const isSourceSelected = selectedWidgetRefs.some((ref) => (
+            ref.interfaceId === interfaceId && ref.widgetId === widgetId
+        ));
+        const appearanceTargetRefs = isSourceSelected
+            ? selectedWidgetRefs.filter((ref) => {
+                if (ref.interfaceId === interfaceId && ref.widgetId === widgetId) return false;
+                return this.editor.getWidgetById(ref.interfaceId, ref.widgetId)?.type === widget.type;
             })
             : [];
         const siblings = this.editor.getWidgets(interfaceId)
@@ -11947,12 +12044,12 @@ def update():
                     this.copyWidgetToClipboard(interfaceId, widgetId);
                 }
             },
-            ...(isSourceSelected && selectedWidgetIds.length > 1 ? [{
+            ...(isSourceSelected && selectedWidgetRefs.length > 1 ? [{
                 label: 'Copy Appearance',
-                disabled: appearanceTargetIds.length === 0,
+                disabled: appearanceTargetRefs.length === 0,
                 action: () => {
                     const updatedWidgets = this.recordEditorMutation('GUI: Copy Widget Appearance', () => (
-                        this.editor.copyWidgetAppearance(interfaceId, widgetId, appearanceTargetIds)
+                        this.editor.copyWidgetAppearanceAcrossInterfaces(interfaceId, widgetId, appearanceTargetRefs)
                     ));
                     if (updatedWidgets.length > 0) this.renderAll();
                 }
@@ -12498,6 +12595,7 @@ def update():
         if (!this.activeScope) return;
         if (isTextEditingTarget(event.target)) return;
         const selectedIds = this.getSelectedWidgetIds();
+        const selectedRefs = this.getSelectedWidgetRefs();
         const modKey = event.ctrlKey || event.metaKey;
         const key = String(event.key || '').toLowerCase();
         if (modKey) {
@@ -12547,12 +12645,12 @@ def update():
                 return;
             }
         }
-        if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length > 0) {
+        if ((event.key === 'Delete' || event.key === 'Backspace') && selectedRefs.length > 0) {
             event.preventDefault();
             event.stopPropagation();
             const deleted = this.recordEditorMutation(
-                selectedIds.length > 1 ? 'GUI: Delete Widgets' : 'GUI: Delete Widget',
-                () => this.deleteSelectedWidgets(selectedIds)
+                selectedRefs.length > 1 ? 'GUI: Delete Widgets' : 'GUI: Delete Widget',
+                () => this.deleteSelectedWidgets(selectedRefs)
             );
             if (deleted) this.renderAll();
             return;
@@ -12564,37 +12662,45 @@ def update():
         }
     }
 
-    deleteSelectedWidgets(selectedIdsOverride = null) {
-        const interfaceId = this.editor.selectedInterfaceId;
-        if (!interfaceId) return false;
-        const selectedIds = Array.isArray(selectedIdsOverride) && selectedIdsOverride.length > 0
-            ? selectedIdsOverride.slice()
-            : this.getSelectedWidgetIds();
-        if (selectedIds.length === 0) return false;
+    deleteSelectedWidgets(selectedRefsOverride = null) {
+        const selectedRefs = Array.isArray(selectedRefsOverride) && selectedRefsOverride.length > 0
+            ? selectedRefsOverride.map((ref) => ({ ...ref }))
+            : this.getSelectedWidgetRefs();
+        if (selectedRefs.length === 0) return false;
 
-        const uniqueIds = [];
+        const uniqueRefs = [];
         const seen = new Set();
-        selectedIds.forEach((id) => {
-            if (!id || seen.has(id)) return;
-            if (!this.editor.getWidgetById(interfaceId, id)) return;
-            seen.add(id);
-            uniqueIds.push(id);
+        selectedRefs.forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return;
+            if (!this.editor.getWidgetById(interfaceId, widgetId)) return;
+            seen.add(key);
+            uniqueRefs.push({ interfaceId, widgetId });
         });
-        if (uniqueIds.length === 0) return false;
-
-        const rootIds = uniqueIds.filter((id) => (
-            !uniqueIds.some((otherId) => otherId !== id && this.editor.isDescendantWidget(interfaceId, otherId, id))
-        ));
+        if (uniqueRefs.length === 0) return false;
 
         let deletedAny = false;
-        rootIds.forEach((id) => {
-            if (this.editor.deleteWidget(interfaceId, id)) {
-                deletedAny = true;
-            }
+        const refsByInterface = new Map();
+        uniqueRefs.forEach((ref) => {
+            if (!refsByInterface.has(ref.interfaceId)) refsByInterface.set(ref.interfaceId, []);
+            refsByInterface.get(ref.interfaceId).push(ref.widgetId);
+        });
+        refsByInterface.forEach((widgetIds, interfaceId) => {
+            const rootIds = widgetIds.filter((widgetId) => (
+                !widgetIds.some((otherId) => (
+                    otherId !== widgetId
+                    && this.editor.isDescendantWidget(interfaceId, otherId, widgetId)
+                ))
+            ));
+            rootIds.forEach((widgetId) => {
+                if (this.editor.deleteWidget(interfaceId, widgetId)) deletedAny = true;
+            });
         });
         if (!deletedAny) return false;
 
-        this.setWidgetSelection(interfaceId, [], null);
+        this.setWidgetSelectionRefs([], null);
         return true;
     }
 
@@ -12668,7 +12774,7 @@ def update():
             lastClientY: event.clientY,
             additiveSelection,
             active: false,
-            baseSelectionIds: additiveSelection ? this.getSelectedWidgetIds() : []
+            baseSelectionRefs: additiveSelection ? this.getSelectedWidgetRefs() : []
         };
         this.setSelectionMarqueeRect(null);
         window.addEventListener('pointermove', this.boundStagePointerMove);
@@ -12696,11 +12802,23 @@ def update():
         event.preventDefault();
         this.setSelectionMarqueeRect(selectionRect);
         const hitIds = this.collectWidgetIdsInClientRect(selectionRect, drag.interfaceId);
+        const baseSelectionIds = (drag.baseSelectionRefs || [])
+            .filter((ref) => ref.interfaceId === drag.interfaceId)
+            .map((ref) => ref.widgetId);
         const nextIds = drag.additiveSelection
-            ? Array.from(new Set([...(drag.baseSelectionIds || []), ...hitIds]))
+            ? Array.from(new Set([...baseSelectionIds, ...hitIds]))
             : hitIds;
         const preferred = nextIds[nextIds.length - 1] || null;
-        this.setWidgetSelection(drag.interfaceId, nextIds, preferred);
+        const retainedRefs = drag.additiveSelection
+            ? (drag.baseSelectionRefs || []).filter((ref) => ref.interfaceId !== drag.interfaceId)
+            : [];
+        this.setWidgetSelectionRefs(
+            [
+                ...retainedRefs,
+                ...nextIds.map((widgetId) => ({ interfaceId: drag.interfaceId, widgetId }))
+            ],
+            preferred ? { interfaceId: drag.interfaceId, widgetId: preferred } : (retainedRefs[0] || null)
+        );
         this.renderStageHeader();
         this.renderOutliner();
         this.renderStage();

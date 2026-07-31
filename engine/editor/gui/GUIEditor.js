@@ -46,6 +46,7 @@ export class ProjectGUIEditor {
         this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
+        this.selectedWidgetRefs = [];
     }
 
     getAssetPath(projectRoot = this.projectRoot) {
@@ -66,6 +67,7 @@ export class ProjectGUIEditor {
             this.selectedInterfaceId = this.asset.interfaces[0]?.id || null;
             this.selectedWidgetId = null;
             this.selectedWidgetIds = [];
+            this.selectedWidgetRefs = [];
             return this.asset;
         }
 
@@ -83,6 +85,7 @@ export class ProjectGUIEditor {
         this.selectedInterfaceId = null;
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
+        this.selectedWidgetRefs = [];
         this.projectRoot = normalizedRoot;
         this.assetPath = nextAssetPath;
         this.fileExists = false;
@@ -121,19 +124,48 @@ export class ProjectGUIEditor {
         if (!this.selectedInterfaceId || !this.getInterfaceById(this.selectedInterfaceId)) {
             this.selectedInterfaceId = this.asset.interfaces[0].id;
         }
-        const validSelectionIds = Array.isArray(this.selectedWidgetIds)
-            ? this.selectedWidgetIds.filter((id) => !!this.getWidgetById(this.selectedInterfaceId, id))
-            : [];
-        this.selectedWidgetIds = validSelectionIds;
-        if (this.selectedWidgetId && !this.getWidgetById(this.selectedInterfaceId, this.selectedWidgetId)) {
-            this.selectedWidgetId = null;
+        const legacySelectionIds = Array.isArray(this.selectedWidgetIds) ? this.selectedWidgetIds : [];
+        const selectionRefs = Array.isArray(this.selectedWidgetRefs) ? this.selectedWidgetRefs.slice() : [];
+        if (selectionRefs.length === 0 && this.selectedInterfaceId) {
+            legacySelectionIds.forEach((widgetId) => {
+                selectionRefs.push({ interfaceId: this.selectedInterfaceId, widgetId });
+            });
         }
-        if (!this.selectedWidgetId && this.selectedWidgetIds.length > 0) {
-            this.selectedWidgetId = this.selectedWidgetIds[0];
+        if (
+            this.selectedInterfaceId
+            && this.selectedWidgetId
+            && !selectionRefs.some((ref) => (
+                ref?.interfaceId === this.selectedInterfaceId
+                && ref?.widgetId === this.selectedWidgetId
+            ))
+        ) {
+            selectionRefs.unshift({
+                interfaceId: this.selectedInterfaceId,
+                widgetId: this.selectedWidgetId
+            });
         }
-        if (this.selectedWidgetId && !this.selectedWidgetIds.includes(this.selectedWidgetId)) {
-            this.selectedWidgetIds.unshift(this.selectedWidgetId);
-        }
+
+        const seen = new Set();
+        this.selectedWidgetRefs = selectionRefs.filter((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return false;
+            if (!this.getWidgetById(interfaceId, widgetId)) return false;
+            seen.add(key);
+            ref.interfaceId = interfaceId;
+            ref.widgetId = widgetId;
+            return true;
+        });
+
+        const primaryRef = this.selectedWidgetRefs.find((ref) => (
+            ref.interfaceId === this.selectedInterfaceId
+            && ref.widgetId === this.selectedWidgetId
+        )) || this.selectedWidgetRefs.find((ref) => ref.interfaceId === this.selectedInterfaceId) || null;
+        this.selectedWidgetId = primaryRef?.widgetId || null;
+        this.selectedWidgetIds = this.selectedWidgetRefs
+            .filter((ref) => ref.interfaceId === this.selectedInterfaceId)
+            .map((ref) => ref.widgetId);
     }
 
     async save() {
@@ -230,43 +262,71 @@ export class ProjectGUIEditor {
     clearSelection() {
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
+        this.selectedWidgetRefs = [];
     }
 
     selectWidget(interfaceId, widgetId) {
         const widget = this.getWidgetById(interfaceId, widgetId);
         if (!widget) return null;
-        this.selectedInterfaceId = interfaceId;
-        this.selectedWidgetId = widgetId;
-        this.selectedWidgetIds = [widgetId];
+        this.setSelectedWidgetRefs([{ interfaceId, widgetId }], { interfaceId, widgetId });
         return widget;
     }
 
     setSelectedWidgetIds(interfaceId, widgetIds = [], preferredWidgetId = null) {
         const safeInterfaceId = interfaceId || this.selectedInterfaceId;
+        const refs = (Array.isArray(widgetIds) ? widgetIds : [])
+            .map((widgetId) => ({ interfaceId: safeInterfaceId, widgetId }));
+        const preferredRef = preferredWidgetId
+            ? { interfaceId: safeInterfaceId, widgetId: preferredWidgetId }
+            : null;
+        this.setSelectedWidgetRefs(refs, preferredRef);
+        return this.getSelectedWidgetIds();
+    }
+
+    setSelectedWidgetRefs(widgetRefs = [], preferredRef = null) {
         const unique = [];
         const seen = new Set();
-        (Array.isArray(widgetIds) ? widgetIds : []).forEach((id) => {
-            if (!id || seen.has(id)) return;
-            const widget = this.getWidgetById(safeInterfaceId, id);
-            if (!widget) return;
-            seen.add(id);
-            unique.push(id);
+        (Array.isArray(widgetRefs) ? widgetRefs : []).forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return;
+            if (!this.getWidgetById(interfaceId, widgetId)) return;
+            seen.add(key);
+            unique.push({ interfaceId, widgetId });
         });
 
-        this.selectedInterfaceId = safeInterfaceId;
-        this.selectedWidgetIds = unique;
+        const primaryRef = unique.find((ref) => (
+            ref.interfaceId === preferredRef?.interfaceId
+            && ref.widgetId === preferredRef?.widgetId
+        )) || unique[0] || null;
+        this.selectedWidgetRefs = unique;
+        if (primaryRef) {
+            this.selectedInterfaceId = primaryRef.interfaceId;
+            this.selectedWidgetId = primaryRef.widgetId;
+        } else {
+            this.selectedWidgetId = null;
+        }
+        this.selectedWidgetIds = unique
+            .filter((ref) => ref.interfaceId === this.selectedInterfaceId)
+            .map((ref) => ref.widgetId);
+        return this.getSelectedWidgetRefs();
+    }
 
-        const preferredValid = preferredWidgetId && unique.includes(preferredWidgetId)
-            ? preferredWidgetId
-            : null;
-        this.selectedWidgetId = preferredValid || unique[0] || null;
-
-        return this.getSelectedWidgetIds();
+    getSelectedWidgetRefs() {
+        if (!Array.isArray(this.selectedWidgetRefs)) return [];
+        return this.selectedWidgetRefs.map((ref) => ({ ...ref }));
     }
 
     getSelectedWidgetIds() {
         if (!Array.isArray(this.selectedWidgetIds)) return [];
         return this.selectedWidgetIds.slice();
+    }
+
+    isWidgetSelected(interfaceId, widgetId) {
+        return this.getSelectedWidgetRefs().some((ref) => (
+            ref.interfaceId === interfaceId && ref.widgetId === widgetId
+        ));
     }
 
     getSelectedWidget() {
@@ -331,6 +391,7 @@ export class ProjectGUIEditor {
         this.selectedInterfaceId = guiInterface.id;
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
+        this.selectedWidgetRefs = [];
         this.markDirty();
         return guiInterface;
     }
@@ -345,6 +406,7 @@ export class ProjectGUIEditor {
         this.selectedInterfaceId = this.asset.interfaces[0].id;
         this.selectedWidgetId = null;
         this.selectedWidgetIds = [];
+        this.selectedWidgetRefs = [];
         this.markDirty();
         return true;
     }
@@ -642,9 +704,10 @@ export class ProjectGUIEditor {
             ...baseOverrides
         });
         guiInterface.widgets.push(widget);
-        this.selectedInterfaceId = interfaceId;
-        this.selectedWidgetId = widget.id;
-        this.selectedWidgetIds = [widget.id];
+        this.setSelectedWidgetRefs(
+            [{ interfaceId, widgetId: widget.id }],
+            { interfaceId, widgetId: widget.id }
+        );
         this.markDirty();
         return widget;
     }
@@ -678,6 +741,28 @@ export class ProjectGUIEditor {
         return updatedWidgets;
     }
 
+    copyWidgetAppearanceAcrossInterfaces(sourceInterfaceId, sourceWidgetId, targetWidgetRefs = []) {
+        const sourceWidget = this.getWidgetById(sourceInterfaceId, sourceWidgetId);
+        if (!sourceWidget) return [];
+
+        const appearancePatch = createWidgetAppearancePatch(sourceWidget);
+        const updatedWidgets = [];
+        const seen = new Set();
+        (Array.isArray(targetWidgetRefs) ? targetWidgetRefs : []).forEach((ref) => {
+            const interfaceId = String(ref?.interfaceId || '').trim();
+            const widgetId = String(ref?.widgetId || '').trim();
+            const key = `${interfaceId}\u0000${widgetId}`;
+            if (!interfaceId || !widgetId || seen.has(key)) return;
+            seen.add(key);
+            if (interfaceId === sourceInterfaceId && widgetId === sourceWidgetId) return;
+            const targetWidget = this.getWidgetById(interfaceId, widgetId);
+            if (!targetWidget || targetWidget.type !== sourceWidget.type) return;
+            const updatedWidget = this.updateWidget(interfaceId, widgetId, cloneValue(appearancePatch));
+            if (updatedWidget) updatedWidgets.push(updatedWidget);
+        });
+        return updatedWidgets;
+    }
+
     getWidgetChildren(interfaceId, widgetId) {
         return this.getWidgets(interfaceId).filter((widget) => widget.parentId === widgetId);
     }
@@ -702,13 +787,10 @@ export class ProjectGUIEditor {
         if (!guiInterface) return false;
         const idsToDelete = this.collectWidgetDescendants(interfaceId, widgetId, new Set([widgetId]));
         guiInterface.widgets = guiInterface.widgets.filter((widget) => !idsToDelete.has(widget.id));
-        if (this.selectedWidgetId && idsToDelete.has(this.selectedWidgetId)) {
-            this.selectedWidgetId = null;
-        }
-        this.selectedWidgetIds = this.getSelectedWidgetIds().filter((id) => !idsToDelete.has(id));
-        if (!this.selectedWidgetId && this.selectedWidgetIds.length > 0) {
-            this.selectedWidgetId = this.selectedWidgetIds[0];
-        }
+        const remainingRefs = this.getSelectedWidgetRefs().filter((ref) => (
+            ref.interfaceId !== interfaceId || !idsToDelete.has(ref.widgetId)
+        ));
+        this.setSelectedWidgetRefs(remainingRefs, remainingRefs[0] || null);
         this.markDirty();
         return true;
     }
@@ -766,9 +848,18 @@ export class ProjectGUIEditor {
             width: absoluteRect.width,
             height: absoluteRect.height
         });
-        if (this.selectedWidgetId === widgetId) {
-            this.selectedInterfaceId = targetInterfaceId;
-        }
+        const selectedRefs = this.getSelectedWidgetRefs().map((ref) => (
+            ref.interfaceId === sourceInterfaceId && idsToMove.has(ref.widgetId)
+                ? { interfaceId: targetInterfaceId, widgetId: ref.widgetId }
+                : ref
+        ));
+        const preferredRef = this.selectedWidgetId === widgetId
+            ? { interfaceId: targetInterfaceId, widgetId }
+            : selectedRefs.find((ref) => (
+                ref.interfaceId === this.selectedInterfaceId
+                && ref.widgetId === this.selectedWidgetId
+            )) || null;
+        this.setSelectedWidgetRefs(selectedRefs, preferredRef);
         return true;
     }
 
@@ -806,11 +897,12 @@ export class ProjectGUIEditor {
             ? adjustedTargetIndex + 1
             : adjustedTargetIndex;
         guiInterface.widgets.splice(Math.max(0, Math.min(guiInterface.widgets.length, insertIndex)), 0, movingWidget);
-        this.selectedInterfaceId = interfaceId;
-        this.selectedWidgetId = widgetId;
-        this.selectedWidgetIds = this.getSelectedWidgetIds().includes(widgetId)
-            ? this.getSelectedWidgetIds()
-            : [widgetId];
+        const selectedRefs = this.getSelectedWidgetRefs();
+        if (this.isWidgetSelected(interfaceId, widgetId)) {
+            this.setSelectedWidgetRefs(selectedRefs, { interfaceId, widgetId });
+        } else {
+            this.setSelectedWidgetRefs([{ interfaceId, widgetId }], { interfaceId, widgetId });
+        }
         this.markDirty();
         return true;
     }
