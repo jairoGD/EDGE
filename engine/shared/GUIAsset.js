@@ -973,6 +973,10 @@ function normalizeColorTextureBlendMode(value, fallback = 'normal') {
 
 function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
     const source = rawLayer && typeof rawLayer === 'object' ? rawLayer : {};
+    const sourceTypeToken = String(source.sourceType ?? source.layerType ?? '').trim().toLowerCase();
+    const sourceType = sourceTypeToken === 'rgb' || sourceTypeToken === 'color' || sourceTypeToken === 'solid'
+        ? 'rgb'
+        : 'texture';
     const parsedScaleX = Number(source.scaleX);
     const parsedScaleY = Number(source.scaleY);
     const parsedOpacity = Number(source.opacity);
@@ -1008,6 +1012,8 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
     );
     return {
         id: normalizeString(source.id, createId(`colorlayer${index}`)),
+        sourceType,
+        rgbColor: normalizeColor(source.rgbColor ?? source.solidColor ?? source.color, '#ffffff'),
         texturePath: normalizeAssetRelativePath(source.texturePath ?? source.path ?? source.texture, ''),
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
         scaleX: Number.isFinite(parsedScaleX) ? clampNumber(parsedScaleX, 1, -64, 64) : 1,
@@ -1066,6 +1072,217 @@ export function getWidgetColorTextureLayers(widget = {}, bindingKey = '') {
     return Array.isArray(layers) ? layers : [];
 }
 
+const WIDGET_PROPERTY_BINDING_SCOPES = new Set(['global', 'widget', 'object']);
+const WIDGET_PROPERTY_BINDING_TARGET_KINDS = new Set(['property', 'texture-layer']);
+
+export function normalizeWidgetPropertyBindings(rawBindings = []) {
+    const source = Array.isArray(rawBindings) ? rawBindings : [];
+    const normalized = [];
+    const targetKeys = new Set();
+
+    source.forEach((rawBinding) => {
+        if (!rawBinding || typeof rawBinding !== 'object' || normalized.length >= 256) return;
+        const sourceScope = String(rawBinding.sourceScope || rawBinding.scope || 'global').trim().toLowerCase();
+        const targetKind = String(rawBinding.targetKind || 'property').trim().toLowerCase();
+        const targetPath = String(rawBinding.targetPath || rawBinding.propertyPath || '').trim();
+        const variableName = String(rawBinding.variableName || rawBinding.varName || '').trim();
+        const textureBindingKey = String(rawBinding.textureBindingKey || rawBinding.bindingKey || '').trim();
+        const textureLayerIndex = Math.max(
+            0,
+            clampInteger(rawBinding.textureLayerIndex ?? rawBinding.layerIndex, 0, 0, 255)
+        );
+        if (
+            !WIDGET_PROPERTY_BINDING_SCOPES.has(sourceScope)
+            || !WIDGET_PROPERTY_BINDING_TARGET_KINDS.has(targetKind)
+            || !targetPath
+            || !variableName
+            || (targetKind === 'texture-layer' && !textureBindingKey)
+        ) {
+            return;
+        }
+
+        const targetKey = targetKind === 'texture-layer'
+            ? `${targetKind}:${textureBindingKey}:${textureLayerIndex}:${targetPath}`
+            : `${targetKind}:${targetPath}`;
+        if (targetKeys.has(targetKey)) return;
+        targetKeys.add(targetKey);
+
+        normalized.push({
+            id: normalizeString(rawBinding.id, createId('binding')),
+            targetKind,
+            targetPath,
+            textureBindingKey: targetKind === 'texture-layer' ? textureBindingKey : '',
+            textureLayerIndex: targetKind === 'texture-layer' ? textureLayerIndex : 0,
+            sourceScope,
+            sourceWidgetId: sourceScope === 'widget'
+                ? normalizeString(rawBinding.sourceWidgetId || rawBinding.widgetId, '')
+                : '',
+            sourceObjectId: sourceScope === 'object'
+                ? normalizeString(rawBinding.sourceObjectId || rawBinding.objectId || rawBinding.objectUuid, '')
+                : '',
+            sourceObjectName: sourceScope === 'object'
+                ? normalizeString(rawBinding.sourceObjectName || rawBinding.objectName, '')
+                : '',
+            variableName
+        });
+    });
+
+    return normalized;
+}
+
+const WIDGET_BINDING_NUMBER_TYPES = new Set(['float', 'int', 'integer', 'number', 'double']);
+const WIDGET_BINDING_BOOLEAN_TYPES = new Set(['boolean', 'bool']);
+const WIDGET_BINDING_COLOR_TYPES = new Set(['color', 'colour']);
+const WIDGET_BINDING_STRING_TYPES = new Set([
+    'string',
+    'str',
+    'text',
+    'texture',
+    'sound',
+    'prefab',
+    'model',
+    'material',
+    'scene',
+    'logic',
+    'action',
+    'script',
+    'url',
+    'date',
+    'time',
+    'datetime',
+    'database',
+    'font',
+    'video',
+    'file'
+]);
+const WIDGET_BINDING_BOOLEAN_PATHS = new Set([
+    'visible',
+    'enabled',
+    'interactive',
+    'xray',
+    'checked',
+    'animatetexture',
+    'loopplayback',
+    'movetexture',
+    'ninesliceenabled'
+]);
+const WIDGET_BINDING_NUMBER_PATHS = new Set([
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'scalex',
+    'scaley',
+    'opacity',
+    'value',
+    'minvalue',
+    'maxvalue',
+    'step',
+    'activetabindex',
+    'activeoptionindex',
+    'spritecolumns',
+    'spriterows',
+    'spritefps',
+    'spriteframe',
+    'spritestartframe',
+    'spriteendframe',
+    'movespeedx',
+    'movespeedy',
+    'moverotation',
+    'texturewidth',
+    'textureheight'
+]);
+
+function getNestedWidgetBindingValue(source, path) {
+    const parts = String(path || '').split('.').filter(Boolean);
+    let value = source;
+    for (let index = 0; index < parts.length; index += 1) {
+        if (!value || typeof value !== 'object') return undefined;
+        const key = parts[index];
+        if (key === '__proto__' || key === 'prototype' || key === 'constructor') return undefined;
+        value = value[key];
+    }
+    return value;
+}
+
+export function getWidgetPropertyBindingTargetValue(widget = {}, binding = {}) {
+    const targetPath = String(binding.targetPath || '').trim();
+    if (!targetPath) return undefined;
+    if (String(binding.targetKind || 'property').trim().toLowerCase() !== 'texture-layer') {
+        return getNestedWidgetBindingValue(widget, targetPath);
+    }
+
+    const layers = getWidgetColorTextureLayers(widget, binding.textureBindingKey);
+    const layerIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+    const layer = layers[layerIndex];
+    if (!layer) return undefined;
+    const borderComponent = /^nineSliceBorders\.([0-3])$/.exec(targetPath);
+    if (borderComponent) {
+        return Array.isArray(layer.nineSliceBorders)
+            ? layer.nineSliceBorders[Number(borderComponent[1])]
+            : undefined;
+    }
+    if (targetPath.toLowerCase().replace(/[\s_-]+/g, '') === 'loopplayback') {
+        return layer.spritePlayback !== 'fixed';
+    }
+    return getNestedWidgetBindingValue(layer, targetPath);
+}
+
+function inferWidgetBindingValueKind(value) {
+    if (typeof value === 'number') return 'number';
+    if (typeof value === 'boolean') return 'boolean';
+    if (typeof value === 'string') return 'string';
+    if (value == null) return 'unknown';
+    return 'structured';
+}
+
+export function getWidgetPropertyBindingTargetKind(widget = {}, binding = {}) {
+    const targetPath = String(binding.targetPath || '').trim();
+    const normalizedPath = targetPath.toLowerCase().replace(/[\s_-]+/g, '');
+    const normalizedFinalPath = targetPath.split('.').pop().toLowerCase().replace(/[\s_-]+/g, '');
+    if (!normalizedPath) return 'unknown';
+    if (WIDGET_BINDING_BOOLEAN_PATHS.has(normalizedFinalPath)) return 'boolean';
+    if (WIDGET_BINDING_NUMBER_PATHS.has(normalizedFinalPath) || /^nineSliceBorders\.[0-3]$/.test(targetPath)) {
+        return 'number';
+    }
+    if (
+        normalizedFinalPath.includes('color')
+        || normalizedFinalPath.includes('colour')
+        || normalizedFinalPath.includes('tint')
+    ) {
+        return 'color';
+    }
+    if (normalizedFinalPath.endsWith('path') || normalizedFinalPath === 'texture') return 'asset';
+    return inferWidgetBindingValueKind(getWidgetPropertyBindingTargetValue(widget, binding));
+}
+
+export function getWidgetPropertyBindingVariableKind(variable = {}) {
+    const type = String(variable?.type || '').trim().toLowerCase();
+    if (WIDGET_BINDING_NUMBER_TYPES.has(type)) return 'number';
+    if (WIDGET_BINDING_BOOLEAN_TYPES.has(type)) return 'boolean';
+    if (WIDGET_BINDING_COLOR_TYPES.has(type)) return 'color';
+    if (WIDGET_BINDING_STRING_TYPES.has(type)) return 'string';
+    if (type === 'auto' || type === 'any' || !type) return inferWidgetBindingValueKind(variable?.value);
+    return 'structured';
+}
+
+export function isWidgetPropertyBindingVariableCompatible(widget = {}, binding = {}, variable = {}) {
+    const targetKind = getWidgetPropertyBindingTargetKind(widget, binding);
+    const variableKind = getWidgetPropertyBindingVariableKind(variable);
+    if (targetKind === 'number') return variableKind === 'number';
+    if (targetKind === 'boolean') return variableKind === 'boolean';
+    if (targetKind === 'color') return variableKind === 'color' || variableKind === 'string';
+    if (targetKind === 'asset') return variableKind === 'string';
+    if (targetKind === 'string') {
+        return variableKind === 'string'
+            || variableKind === 'color'
+            || variableKind === 'number'
+            || variableKind === 'boolean';
+    }
+    return false;
+}
+
 export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', resolveTexturePath = null, targetMetrics = null) {
     const layers = getWidgetColorTextureLayers(widget, bindingKey);
     if (layers.length === 0) return null;
@@ -1119,6 +1336,21 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
 
     for (let i = 0; i < layers.length; i += 1) {
         const layer = layers[i];
+        const opacity = clampNumber(layer?.opacity, 1, 0, 1);
+        const blendMode = normalizeColorTextureBlendMode(layer?.blendMode, 'normal');
+        if (layer?.sourceType === 'rgb') {
+            if (opacity <= 0.001) continue;
+            const rgbColor = normalizeColor(layer?.rgbColor, '#ffffff');
+            const solidColor = opacity >= 0.999
+                ? rgbColor
+                : `color-mix(in srgb, ${rgbColor} ${(opacity * 100).toFixed(3)}%, transparent)`;
+            imageParts.push(`linear-gradient(${solidColor}, ${solidColor})`);
+            sizeParts.push('100% 100%');
+            positionParts.push('center center');
+            repeatParts.push('no-repeat');
+            blendParts.push(blendMode);
+            continue;
+        }
         const rawPath = normalizeAssetRelativePath(layer?.texturePath, '');
         if (!rawPath) continue;
         const resolvedValue = typeof resolveTexturePath === 'function'
@@ -1136,8 +1368,6 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
 
         const scaleX = Math.max(0.01, Math.abs(clampNumber(layer?.scaleX, 1, -64, 64)));
         const scaleY = Math.max(0.01, Math.abs(clampNumber(layer?.scaleY, 1, -64, 64)));
-        const opacity = clampNumber(layer?.opacity, 1, 0, 1);
-        const blendMode = normalizeColorTextureBlendMode(layer?.blendMode, 'normal');
         const animateTexture = normalizeBoolean(layer?.animateTexture, false);
         const spriteColumns = Math.max(1, clampInteger(layer?.spriteColumns, 1, 1, 1024));
         const spriteRows = Math.max(1, clampInteger(layer?.spriteRows, 1, 1, 1024));
@@ -1963,6 +2193,7 @@ export function sanitizeWidget(raw = {}) {
         logicName: normalizeString(raw.logicName, ''),
         scripts: normalizeWidgetScriptEntries(raw.scripts),
         vars: normalizeWidgetVariables(raw.vars),
+        propertyBindings: normalizeWidgetPropertyBindings(raw.propertyBindings),
         action: normalizeString(raw.action, ''),
         color: normalizeColor(raw.color, defaults.color),
         backgroundColor: normalizeColor(raw.backgroundColor, defaults.backgroundColor),
@@ -2611,6 +2842,7 @@ export function createWidget(type = 'panel', overrides = {}) {
         logicName: overrides.logicName || '',
         scripts: Array.isArray(overrides.scripts) ? overrides.scripts : [],
         vars: Array.isArray(overrides.vars) ? overrides.vars : [],
+        propertyBindings: Array.isArray(overrides.propertyBindings) ? overrides.propertyBindings : [],
         action: overrides.action || '',
         color: overrides.color ?? defaults.color,
         backgroundColor: overrides.backgroundColor ?? defaults.backgroundColor,

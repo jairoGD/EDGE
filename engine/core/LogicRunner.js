@@ -860,6 +860,10 @@ export class LogicRunner {
             key: details.key == null ? '' : String(details.key)
         };
 
+        if (this.engine?.guiManager && typeof this.engine.guiManager.handleVariableChanged === 'function') {
+            this.engine.guiManager.handleVariableChanged(change);
+        }
+
         const recipients = [];
         const addRecipient = (host, script, extraContext = null) => {
             if (!host || !script || !script.enabled || !script.instance) return;

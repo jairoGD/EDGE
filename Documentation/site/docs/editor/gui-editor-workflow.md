@@ -53,6 +53,25 @@ Use this workflow to build a UI screen from layout to gameplay integration.
 4. Enable/disable each attachment with its checkbox.
 5. Test in play mode.
 
+## Visual Variable Bindings
+
+Widget properties can follow variables without requiring a script:
+
+1. Right-click a supported field in the widget Inspector.
+2. Choose `Set Variable...`.
+3. Select `This Widget`, `Global Variable`, or `Game Object`.
+4. Select the source variable and click `Apply`.
+
+This works with common transform/state fields, appearance colors, and Texture Layer properties such as `Frame Index`, animation range, FPS, opacity, scale, and blend mode. A diamond and accent border identify bound fields.
+
+Bindings are one-way: the variable controls the widget property. Applying a binding immediately replaces the field value in the editor, and later variable edits remain visible before play mode starts. The picker only lists compatible variables, preventing values such as dictionaries or vectors from being connected to numeric, Boolean, color, text, or asset-path fields.
+
+During gameplay, bindings update when the variable changes rather than scanning every binding each frame. Existing bindings can be edited or removed from the field context menu or from `Logic > Property Bindings`.
+
+## Texture Layer Preview
+
+The Texture Layers window shows a correctly proportioned composite preview above the layer list. It combines the field's base color with every configured layer, including texture or solid `RGB` sources, opacity, blend modes, sprite-sheet frames, 9-slice settings, and animated playback. This makes button states such as hover, click, and disabled visible while editing, without starting play mode.
+
 ## Practical Checklist Before Shipping
 
 1. Every runtime-controlled widget has a unique `logicName`.

@@ -106,6 +106,34 @@ test('GUI color texture sprite layers loop inside the configured frame range', a
     assert.equal(style.animated, true);
 });
 
+test('GUI color texture layers render a solid RGB source', async () => {
+    const {
+        getWidgetColorTextureLayers,
+        getWidgetColorTextureLayerStyle
+    } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const widget = {
+        colorTextureLayers: {
+            backgroundColor: [{
+                sourceType: 'rgb',
+                rgbColor: '#ff3366',
+                opacity: 0.5,
+                blendMode: 'multiply'
+            }]
+        }
+    };
+    const layers = getWidgetColorTextureLayers(widget, 'backgroundColor');
+    const style = getWidgetColorTextureLayerStyle(widget, 'backgroundColor');
+
+    assert.equal(layers[0].sourceType, 'rgb');
+    assert.equal(layers[0].rgbColor, '#ff3366');
+    assert.match(style.backgroundImage, /linear-gradient/);
+    assert.match(style.backgroundImage, /#ff3366/);
+    assert.equal(style.backgroundSize, '100% 100%');
+    assert.equal(style.backgroundPosition, 'center center');
+    assert.equal(style.backgroundRepeat, 'no-repeat');
+    assert.equal(style.backgroundBlendMode, 'multiply');
+});
+
 test('GUI texture layer appearance copy includes every frame control', async () => {
     const {
         copyColorTextureLayerAppearance,
@@ -157,6 +185,12 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     assert.match(editorSource, /End Frame/);
     assert.match(editorSource, /Copy Appearance/);
     assert.match(editorSource, /Paste Appearance/);
+    assert.match(editorSource, /Composite Preview/);
+    assert.match(editorSource, /refreshColorLayerEditorCompositePreview\(\)/);
+    assert.match(editorSource, /getWidgetComputedLocalRect/);
+    assert.match(editorSource, /Use a solid RGB color layer/);
+    assert.match(editorSource, /RGB Color/);
+    assert.match(editorSource, /\{ trackAnimation: false \}/);
     assert.match(editorSource, /addEventListener\('contextmenu'/);
     assert.match(editorSource, /spriteColumns/);
     assert.match(editorSource, /spriteRows/);

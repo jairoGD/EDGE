@@ -1,5 +1,5 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=44';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=46';
 import {
     copyColorTextureLayerAppearance,
     pasteColorTextureLayerAppearance
@@ -18,9 +18,13 @@ import {
     normalizeProgressBarDirection,
     normalizeProgressBarFillMode,
     normalizeSwitchAppearance,
+    getWidgetPropertyBindingTargetKind,
+    getWidgetPropertyBindingTargetValue,
+    isWidgetPropertyBindingVariableCompatible,
+    normalizeWidgetPropertyBindings,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=46';
+} from '../../shared/GUIAsset.js?v=49';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -471,6 +475,11 @@ function createColorTextureLayerId() {
 
 function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
     const source = rawLayer && typeof rawLayer === 'object' ? rawLayer : {};
+    const sourceTypeToken = String(source.sourceType ?? source.layerType ?? '').trim().toLowerCase();
+    const sourceType = sourceTypeToken === 'rgb' || sourceTypeToken === 'color' || sourceTypeToken === 'solid'
+        ? 'rgb'
+        : 'texture';
+    const parsedRgbColor = parseColorWithAlpha(source.rgbColor ?? source.solidColor ?? source.color, '#ffffff');
     const parsedScaleX = Number(source.scaleX);
     const parsedScaleY = Number(source.scaleY);
     const parsedOpacity = Number(source.opacity);
@@ -501,6 +510,8 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
     );
     return {
         id: (typeof source.id === 'string' && source.id.trim()) ? source.id.trim() : `${createColorTextureLayerId()}-${index}`,
+        sourceType,
+        rgbColor: `#${toHexByte(parsedRgbColor.r)}${toHexByte(parsedRgbColor.g)}${toHexByte(parsedRgbColor.b)}`,
         texturePath: normalizeColorTextureLayerPath(source.texturePath ?? source.path ?? source.texture),
         blendMode: normalizeColorTextureBlendMode(source.blendMode, 'normal'),
         scaleX: Number.isFinite(parsedScaleX) ? clamp(parsedScaleX, -64, 64) : 1,
@@ -541,6 +552,7 @@ function sanitizeColorTextureLayerListForEditor(rawLayers) {
 }
 
 function getColorTextureLayerDisplayName(layer, index = 0) {
+    if (layer?.sourceType === 'rgb') return 'RGB';
     const texturePath = normalizeColorTextureLayerPath(layer?.texturePath);
     if (!texturePath) return `Layer ${index + 1}`;
     const normalized = texturePath.replace(/\/+$/, '');
@@ -778,6 +790,9 @@ class GUIEditorPanelController {
         this.colorLayerEditorContext = null;
         this.colorLayerEditorDrag = null;
         this.colorLayerAppearanceClipboard = null;
+        this.variableBindingPanel = null;
+        this.variableBindingPreviewTimer = null;
+        this.variableBindingPreviewSignatures = new Map();
         this.snapMenu = null;
         this.snapMenuAnchor = null;
         this.widgetElementMap = new Map();
@@ -834,6 +849,7 @@ class GUIEditorPanelController {
         this.boundColorLayerPreviewTick = this.onColorLayerPreviewTick.bind(this);
         this.boundColorLayerEditorDragMove = this.onColorLayerEditorDragMove.bind(this);
         this.boundColorLayerEditorDragEnd = this.onColorLayerEditorDragEnd.bind(this);
+        this.boundInspectorPropertyContextMenu = this.onInspectorPropertyContextMenu.bind(this);
         this.ensureEditorSelectionState();
         this.panel.state.guiSidePaneLayout = normalizeGUISidePaneLayout(this.panel.state.guiSidePaneLayout);
         this.sidePaneLayout = this.panel.state.guiSidePaneLayout;
@@ -850,10 +866,17 @@ class GUIEditorPanelController {
         bindViewportInputsOnce();
         document.addEventListener('pointerdown', this.boundOutsidePointerDown, true);
         this.root.addEventListener('keydown', this.boundKeyDown);
+        this.inspectorContent.addEventListener('contextmenu', this.boundInspectorPropertyContextMenu);
         this.resizeObserver = new ResizeObserver(this.boundResize);
         this.resizeObserver.observe(this.stageViewport);
         this.applySidePaneLayout();
         this.loadCurrentProject();
+        if (typeof window !== 'undefined' && typeof window.setInterval === 'function') {
+            this.variableBindingPreviewTimer = window.setInterval(
+                () => this.refreshEditorPropertyBindingPreview(),
+                250
+            );
+        }
     }
 
     getHistory() {
@@ -1343,6 +1366,7 @@ class GUIEditorPanelController {
         this.hideContextMenu();
         this.hideButtonTexturePicker();
         this.hideColorLayerEditor();
+        this.hideVariableBindingPanel();
         this.hideSnapMenu();
         this.stopColorLayerPreviewLoop();
         this.stopColorLayerEditorDrag();
@@ -1350,10 +1374,16 @@ class GUIEditorPanelController {
             clearTimeout(this.stageBackgroundClickSuppressTimer);
             this.stageBackgroundClickSuppressTimer = null;
         }
+        if (this.variableBindingPreviewTimer !== null) {
+            window.clearInterval(this.variableBindingPreviewTimer);
+            this.variableBindingPreviewTimer = null;
+        }
+        this.variableBindingPreviewSignatures.clear();
         document.removeEventListener('pointerdown', this.boundOutsidePointerDown, true);
         window.removeEventListener('pointermove', this.boundStagePointerMove);
         window.removeEventListener('pointerup', this.boundStagePointerUp);
         this.root.removeEventListener('keydown', this.boundKeyDown);
+        this.inspectorContent.removeEventListener('contextmenu', this.boundInspectorPropertyContextMenu);
         this.resizeObserver?.disconnect();
         if (this.viewportResizeFrame !== null && typeof cancelAnimationFrame === 'function') {
             cancelAnimationFrame(this.viewportResizeFrame);
@@ -1378,17 +1408,79 @@ class GUIEditorPanelController {
         this.colorLayerPreviewRaf = null;
     }
 
-    onColorLayerPreviewTick(_timestamp) {
+    colorLayerEditorHasAnimatedPreview() {
+        const state = this.colorLayerEditorContext;
+        if (!state?.previewTarget?.isConnected || !Array.isArray(state.layers)) return false;
+        return state.layers.some((layer) => (
+            !!layer?.moveTexture
+            || (!!layer?.animateTexture && layer.spritePlayback !== 'fixed')
+        ));
+    }
+
+    refreshColorLayerEditorCompositePreview() {
+        const state = this.colorLayerEditorContext;
+        const target = state?.previewTarget;
+        if (!target?.isConnected || !state.widgetId || !state.bindingKey) return false;
+        const interfaceId = state.interfaceId || this.editor.selectedInterfaceId;
+        const widget = this.editor.getWidgetById(interfaceId, state.widgetId);
+        if (!widget) return false;
+        const layers = sanitizeColorTextureLayerListForEditor(state.layers);
+        const previewWidget = {
+            ...widget,
+            colorTextureLayers: {
+                ...(widget.colorTextureLayers || {}),
+                [state.bindingKey]: layers
+            }
+        };
+        const computedRect = this.editor.getWidgetComputedLocalRect(interfaceId, widget.id);
+        const sourceWidth = Math.max(1, Number(computedRect?.width) || Number(widget.width) || 160);
+        const sourceHeight = Math.max(1, Number(computedRect?.height) || Number(widget.height) || 90);
+        const viewportWidth = Math.max(1, Number(state.previewViewport?.clientWidth) || 480);
+        const viewportHeight = Math.max(1, Number(state.previewViewport?.clientHeight) || 76);
+        const scale = Math.min(viewportWidth / sourceWidth, viewportHeight / sourceHeight);
+        target.style.width = `${Math.max(1, Math.round(sourceWidth * scale))}px`;
+        target.style.height = `${Math.max(1, Math.round(sourceHeight * scale))}px`;
+        const fallbackColor = getWidgetPropertyBindingTargetValue(widget, {
+            targetKind: 'property',
+            targetPath: state.bindingKey
+        });
+        this.applyColorLayerBackground(
+            target,
+            previewWidget,
+            state.bindingKey,
+            typeof fallbackColor === 'string' ? fallbackColor : 'transparent',
+            { trackAnimation: false }
+        );
+        if (state.previewEmptyLabel) {
+            state.previewEmptyLabel.style.display = layers.length > 0 ? 'none' : 'flex';
+        }
+        return true;
+    }
+
+    onColorLayerPreviewTick(timestamp) {
         this.colorLayerPreviewRaf = null;
-        if (!this.root?.isConnected || (!this.stageHasAnimatedColorLayers && !this.stageHasAnimatedSprites)) {
+        const editorPreviewAnimated = this.colorLayerEditorHasAnimatedPreview();
+        if (
+            !this.root?.isConnected
+            || (!this.stageHasAnimatedColorLayers && !this.stageHasAnimatedSprites && !editorPreviewAnimated)
+        ) {
             this.stopColorLayerPreviewLoop();
             return;
         }
-        this.renderStage();
+        this.stageColorLayerAnimationTime = Number(timestamp) * 0.001;
+        if (this.stageHasAnimatedColorLayers || this.stageHasAnimatedSprites) {
+            this.renderStage();
+        }
+        this.refreshColorLayerEditorCompositePreview();
+        this.syncColorLayerPreviewLoop();
     }
 
     syncColorLayerPreviewLoop() {
-        if (this.stageHasAnimatedColorLayers || this.stageHasAnimatedSprites) {
+        if (
+            this.stageHasAnimatedColorLayers
+            || this.stageHasAnimatedSprites
+            || this.colorLayerEditorHasAnimatedPreview()
+        ) {
             this.startColorLayerPreviewLoop();
             return;
         }
@@ -1854,6 +1946,7 @@ class GUIEditorPanelController {
         const projectChanged = normalizedRoot !== this.loadedProjectRoot;
         if (projectChanged || options.resetView === true) {
             this.resetProjectViewState();
+            this.variableBindingPreviewSignatures.clear();
         }
         this.loadedProjectRoot = normalizedRoot;
 
@@ -1870,6 +1963,7 @@ class GUIEditorPanelController {
             }
         }
         this.renderAll();
+        this.refreshEditorPropertyBindingPreview();
         requestAnimationFrame(() => this.fitZoom());
     }
 
@@ -3251,7 +3345,7 @@ class GUIEditorPanelController {
         return this.buildAssetUrl(normalizedPath);
     }
 
-    applyColorLayerBackground(target, widget, bindingKey, fallbackColor = 'transparent') {
+    applyColorLayerBackground(target, widget, bindingKey, fallbackColor = 'transparent', options = {}) {
         if (!target?.style || !widget) return;
         const safeFallback = typeof fallbackColor === 'string' ? fallbackColor : 'transparent';
         const targetMetrics = resolveColorLayerTargetMetrics(target, widget);
@@ -3323,7 +3417,7 @@ class GUIEditorPanelController {
             this.clearColorLayerBackground(target, safeFallback);
             return;
         }
-        if (layerStyle.animated) {
+        if (layerStyle.animated && options.trackAnimation !== false) {
             this.stageHasAnimatedColorLayers = true;
         }
         target.style.backgroundColor = safeFallback;
@@ -6050,12 +6144,14 @@ class GUIEditorPanelController {
             this.renderAll();
         }));
         if (widget.type === 'switch' || widget.type === 'text-input' || widget.type === 'dropdown') {
-            identityBlock.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+            const textField = this.createTextField('Text', widget.text, (value) => {
                 this.recordEditorMutation('GUI: Update Widget Text', () => {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
                 });
                 this.renderStage();
-            }));
+            });
+            this.attachWidgetPropertyBinding(textField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
+            identityBlock.body.appendChild(textField);
         }
         if (widget.type === 'text-input') {
             identityBlock.body.appendChild(this.createTextField('Placeholder', widget.placeholder || '', (value) => {
@@ -6145,6 +6241,8 @@ class GUIEditorPanelController {
             this.renderOutliner();
             this.renderInspector();
         });
+        this.attachWidgetPropertyBinding(xField, { widgetId: widget.id, targetPath: 'x', label: 'X' });
+        this.attachWidgetPropertyBinding(yField, { widgetId: widget.id, targetPath: 'y', label: 'Y' });
         positionGroup.appendChild(xField.wrapper);
         positionGroup.appendChild(yField.wrapper);
         anchorBlock.body.appendChild(positionGroup);
@@ -6168,6 +6266,8 @@ class GUIEditorPanelController {
             this.renderOutliner();
             this.renderInspector();
         });
+        this.attachWidgetPropertyBinding(wField, { widgetId: widget.id, targetPath: 'width', label: 'Width' });
+        this.attachWidgetPropertyBinding(hField, { widgetId: widget.id, targetPath: 'height', label: 'Height' });
         sizeGroup.appendChild(wField.wrapper);
         sizeGroup.appendChild(hField.wrapper);
         transformBlock.body.appendChild(sizeGroup);
@@ -6183,6 +6283,7 @@ class GUIEditorPanelController {
             this.renderStage();
             this.renderOutliner();
         });
+        this.attachWidgetPropertyBinding(scaleXField, { widgetId: widget.id, targetPath: 'scaleX', label: 'Scale X' });
         transformGroup.appendChild(scaleXField.wrapper);
         const scaleYField = this.createNumberField('Scale Y', transformState.scaleY, (value) => {
             this.recordEditorMutation('GUI: Change Widget Scale Y', () => {
@@ -6191,6 +6292,7 @@ class GUIEditorPanelController {
             this.renderStage();
             this.renderOutliner();
         });
+        this.attachWidgetPropertyBinding(scaleYField, { widgetId: widget.id, targetPath: 'scaleY', label: 'Scale Y' });
         transformGroup.appendChild(scaleYField.wrapper);
         transformBlock.body.appendChild(transformGroup);
         this.inspectorLiveFields.scaleX = scaleXField.input;
@@ -6203,6 +6305,7 @@ class GUIEditorPanelController {
             this.renderStage();
             this.renderOutliner();
         });
+        this.attachWidgetPropertyBinding(rotationField, { widgetId: widget.id, targetPath: 'rotation', label: 'Rotation' });
         transformBlock.body.appendChild(rotationField.wrapper);
         this.inspectorLiveFields.rotation = rotationField.input;
 
@@ -6279,51 +6382,62 @@ class GUIEditorPanelController {
             });
             this.renderStage();
         });
+        this.attachWidgetPropertyBinding(opacityField, { widgetId: widget.id, targetPath: 'opacity', label: 'Opacity' });
         stateBlock.body.appendChild(opacityField.wrapper);
         this.inspectorLiveFields.opacity = opacityField.input;
 
-        stateBlock.body.appendChild(this.createCheckboxField('Visible', widget.visible, (checked) => {
+        const visibleField = this.createCheckboxField('Visible', widget.visible, (checked) => {
             this.recordEditorMutation('GUI: Toggle Widget Visible', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { visible: checked });
             });
             this.renderAll();
-        }));
-        stateBlock.body.appendChild(this.createCheckboxField('Enabled', widget.enabled, (checked) => {
+        });
+        this.attachWidgetPropertyBinding(visibleField, { widgetId: widget.id, targetPath: 'visible', label: 'Visible' });
+        stateBlock.body.appendChild(visibleField);
+        const enabledField = this.createCheckboxField('Enabled', widget.enabled, (checked) => {
             this.recordEditorMutation('GUI: Toggle Widget Enabled', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { enabled: checked });
             });
             this.renderStage();
-        }));
-        stateBlock.body.appendChild(this.createCheckboxField('Xray', !!widget.xray, (checked) => {
+        });
+        this.attachWidgetPropertyBinding(enabledField, { widgetId: widget.id, targetPath: 'enabled', label: 'Enabled' });
+        stateBlock.body.appendChild(enabledField);
+        const xrayField = this.createCheckboxField('Xray', !!widget.xray, (checked) => {
             this.recordEditorMutation('GUI: Toggle Widget Xray', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { xray: checked });
             });
             this.renderStage();
         }, {
             title: 'When enabled, this widget ignores mouse hits and lets clicks reach widgets underneath.'
-        }));
+        });
+        this.attachWidgetPropertyBinding(xrayField, { widgetId: widget.id, targetPath: 'xray', label: 'Xray' });
+        stateBlock.body.appendChild(xrayField);
         genericBody.appendChild(stateBlock.container);
 
         if (widget.type === 'label') {
             const labelTypeSection = this.createInspectorSectionCard('Label', `widget-${widget.type}-type-label`);
             typeTab.appendChild(labelTypeSection.section);
-            labelTypeSection.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+            const labelTextField = this.createTextField('Text', widget.text, (value) => {
                 this.recordEditorMutation('GUI: Update Widget Text', () => {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
                 });
                 this.renderStage();
-            }));
+            });
+            this.attachWidgetPropertyBinding(labelTextField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
+            labelTypeSection.body.appendChild(labelTextField);
         }
 
         if (widget.type === 'button') {
             const buttonTypeSection = this.createInspectorSectionCard('Button', `widget-${widget.type}-type-button`);
             typeTab.appendChild(buttonTypeSection.section);
-            buttonTypeSection.body.appendChild(this.createTextField('Text', widget.text, (value) => {
+            const buttonTextField = this.createTextField('Text', widget.text, (value) => {
                 this.recordEditorMutation('GUI: Update Widget Text', () => {
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { text: value });
                 });
                 this.renderStage();
-            }));
+            });
+            this.attachWidgetPropertyBinding(buttonTextField, { widgetId: widget.id, targetPath: 'text', label: 'Text' });
+            buttonTypeSection.body.appendChild(buttonTextField);
         }
 
         if (supportsFontControls) {
@@ -7258,9 +7372,11 @@ class GUIEditorPanelController {
         rangeBlock.body.appendChild(rowA);
 
         const rowB = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
-        rowB.appendChild(this.compactifyField(this.createNumberField('Value', range.value, (value) => {
+        const sliderValueField = this.createNumberField('Value', range.value, (value) => {
             commitRangePatch('GUI: Slider Value', { value });
-        }).wrapper, { marginBottom: '0px' }));
+        });
+        this.attachWidgetPropertyBinding(sliderValueField, { widgetId: widget.id, targetPath: 'value', label: 'Value' });
+        rowB.appendChild(this.compactifyField(sliderValueField.wrapper, { marginBottom: '0px' }));
         rowB.appendChild(this.compactifyField(this.createNumberField('Step', range.step, (value) => {
             commitRangePatch('GUI: Slider Step', { step: Math.max(0, value) });
         }).wrapper, { marginBottom: '0px' }));
@@ -7309,9 +7425,11 @@ class GUIEditorPanelController {
         }).wrapper, { marginBottom: '0px' }));
         rangeBlock.body.appendChild(rowA);
 
-        rangeBlock.body.appendChild(this.compactifyField(this.createNumberField('Value', range.value, (value) => {
+        const progressValueField = this.createNumberField('Value', range.value, (value) => {
             commitRangePatch('GUI: Progress Value', { value });
-        }).wrapper, { marginBottom: '0px' }));
+        });
+        this.attachWidgetPropertyBinding(progressValueField, { widgetId: widget.id, targetPath: 'value', label: 'Value' });
+        rangeBlock.body.appendChild(this.compactifyField(progressValueField.wrapper, { marginBottom: '0px' }));
         body.appendChild(rangeBlock.container);
 
         const visualBlock = this.createInspectorSubgroup('Visual', { marginBottom: '0' });
@@ -7371,12 +7489,14 @@ class GUIEditorPanelController {
                 this.renderInspector();
             }
         ), { marginBottom: '6px' }));
-        stateBlock.body.appendChild(this.compactifyCheckboxField(this.createCheckboxField('Checked', !!widget.checked, (checked) => {
+        const checkedField = this.createCheckboxField('Checked', !!widget.checked, (checked) => {
             this.recordEditorMutation('GUI: Switch Checked', () => {
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { checked });
             });
             this.renderStage();
-        }), { marginBottom: '0px' }));
+        });
+        this.attachWidgetPropertyBinding(checkedField, { widgetId: widget.id, targetPath: 'checked', label: 'Checked' });
+        stateBlock.body.appendChild(this.compactifyCheckboxField(checkedField, { marginBottom: '0px' }));
         body.appendChild(stateBlock.container);
 
         const commitSwitchPatch = (label, patch = {}, rerenderInspector = false) => {
@@ -7585,14 +7705,20 @@ class GUIEditorPanelController {
                 value: String(index),
                 label: `${index}: ${label}`
             }));
-            pagesBlock.body.appendChild(this.compactifyField(this.createSelectField('Active Tab', String(activeIndex), tabOptions, (value) => {
+            const activeTabField = this.createSelectField('Active Tab', String(activeIndex), tabOptions, (value) => {
                 this.recordEditorMutation('GUI: Tabs Active Index', () => {
                     const clamped = clampInt(Number(value), 0, Math.max(0, tabs.length - 1), 0);
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { activeTabIndex: clamped });
                 });
                 this.renderStage();
                 this.renderInspector();
-            }), { marginBottom: '0px' }));
+            });
+            this.attachWidgetPropertyBinding(activeTabField, {
+                widgetId: widget.id,
+                targetPath: 'activeTabIndex',
+                label: 'Active Tab'
+            });
+            pagesBlock.body.appendChild(this.compactifyField(activeTabField, { marginBottom: '0px' }));
         }
         body.appendChild(pagesBlock.container);
 
@@ -7631,14 +7757,20 @@ class GUIEditorPanelController {
                     value: String(index),
                     label: `${index}: ${label}`
                 })));
-            optionsBlock.body.appendChild(this.compactifyField(this.createSelectField('Active Option', String(activeIndex), optionSelect, (value) => {
+            const activeOptionField = this.createSelectField('Active Option', String(activeIndex), optionSelect, (value) => {
                 this.recordEditorMutation('GUI: Dropdown Active Option', () => {
                     const clamped = clampInt(Number(value), -1, Math.max(-1, options.length - 1), -1);
                     this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, { activeOptionIndex: clamped });
                 });
                 this.renderStage();
                 this.renderInspector();
-            }), { marginBottom: '0px' }));
+            });
+            this.attachWidgetPropertyBinding(activeOptionField, {
+                widgetId: widget.id,
+                targetPath: 'activeOptionIndex',
+                label: 'Active Option'
+            });
+            optionsBlock.body.appendChild(this.compactifyField(activeOptionField, { marginBottom: '0px' }));
         }
 
         body.appendChild(optionsBlock.container);
@@ -8228,7 +8360,7 @@ class GUIEditorPanelController {
             fontSize: '11px'
         });
         searchInput.type = 'text';
-        searchInput.placeholder = 'Search textures...';
+        searchInput.placeholder = options.allowRGB === true ? 'Search textures or RGB...' : 'Search textures...';
         menu.appendChild(searchInput);
 
         const list = createElement('div', {
@@ -8249,17 +8381,18 @@ class GUIEditorPanelController {
 
         const renderList = (filterText = '') => {
             const selectedPath = normalizeColorTextureLayerPath(options.selectedPath || '');
+            const selectedType = String(options.selectedType || 'texture').trim().toLowerCase();
             const filter = String(filterText || '').trim().toLowerCase();
             list.innerHTML = '';
 
-            const addRow = (label, path, options = {}) => {
-                const rowIsSelected = !!options.isSelected;
+            const addRow = (label, path, rowOptions = {}) => {
+                const rowIsSelected = !!rowOptions.isSelected;
                 const row = createElement('button', {
                     width: '100%',
                     border: 'none',
                     borderBottom: '1px solid #2b3240',
                     background: rowIsSelected ? 'color-mix(in srgb, var(--editor-accent) 18%, transparent)' : 'transparent',
-                    color: options.color || '#dce5f4',
+                    color: rowOptions.color || '#dce5f4',
                     textAlign: 'left',
                     cursor: 'pointer',
                     padding: '6px 7px',
@@ -8269,7 +8402,7 @@ class GUIEditorPanelController {
                     gap: '7px'
                 });
                 row.type = 'button';
-                row.title = options.title || path || label;
+                row.title = rowOptions.title || path || label;
                 row.addEventListener('mouseenter', () => {
                     row.style.background = '#223049';
                 });
@@ -8281,7 +8414,7 @@ class GUIEditorPanelController {
                 row.addEventListener('click', (event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    onSelect(path || '');
+                    onSelect(path || '', rowOptions.selectionType || 'texture');
                     this.hideButtonTexturePicker();
                 });
 
@@ -8297,7 +8430,14 @@ class GUIEditorPanelController {
                     alignItems: 'center',
                     justifyContent: 'center'
                 });
-                if (path) {
+                if (rowOptions.swatchColor) {
+                    thumb.style.background = rowOptions.swatchColor;
+                    thumb.textContent = 'RGB';
+                    thumb.style.color = '#ffffff';
+                    thumb.style.fontSize = '8px';
+                    thumb.style.fontWeight = '800';
+                    thumb.style.textShadow = '0 1px 2px rgba(0,0,0,0.85)';
+                } else if (path) {
                     const img = document.createElement('img');
                     img.src = this.buildAssetUrl(path);
                     img.alt = label || 'Texture';
@@ -8330,8 +8470,18 @@ class GUIEditorPanelController {
             addRow('None (clear texture)', '', {
                 color: '#f0b5b5',
                 title: 'Clear texture',
-                isSelected: !selectedPath
+                isSelected: selectedType !== 'rgb' && !selectedPath
             });
+
+            const rgbMatchesFilter = !filter || 'rgb solid color'.includes(filter);
+            if (options.allowRGB === true && rgbMatchesFilter) {
+                addRow('RGB', '', {
+                    selectionType: 'rgb',
+                    swatchColor: options.selectedRgbColor || '#ffffff',
+                    isSelected: selectedType === 'rgb',
+                    title: 'Use a solid RGB color layer'
+                });
+            }
 
             const filtered = textureItems.filter((item) => {
                 if (!filter) return true;
@@ -8349,7 +8499,7 @@ class GUIEditorPanelController {
                 });
             });
 
-            if (filtered.length === 0) {
+            if (filtered.length === 0 && !(options.allowRGB === true && rgbMatchesFilter)) {
                 list.appendChild(createElement('div', {
                     padding: '10px',
                     color: '#8f9db7',
@@ -8381,6 +8531,7 @@ class GUIEditorPanelController {
         this.colorLayerEditorMenu = null;
         this.colorLayerEditorAnchor = null;
         this.colorLayerEditorContext = null;
+        this.syncColorLayerPreviewLoop();
     }
 
     getWidgetColorTextureLayerMap(widget) {
@@ -8427,6 +8578,9 @@ class GUIEditorPanelController {
         const safeLabel = (typeof label === 'string' && label.trim()) ? label.trim() : 'Color';
         return {
             title: `${safeLabel} Texture Layers`,
+            interfaceId: String(this.editor.selectedInterfaceId || '').trim(),
+            widgetId: safeWidgetId,
+            bindingKey: safeBindingKey,
             getLayers: () => {
                 const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, safeWidgetId);
                 return this.getWidgetColorTextureLayers(liveWidget, safeBindingKey);
@@ -8444,7 +8598,13 @@ class GUIEditorPanelController {
 
     createWidgetColorField(widgetId, bindingKey, label, value, onCommit) {
         const layerEditor = this.createWidgetColorLayerEditorConfig(widgetId, bindingKey, label);
-        return this.createColorField(label, value, onCommit, layerEditor ? { layerEditor } : {});
+        const field = this.createColorField(label, value, onCommit, layerEditor ? { layerEditor } : {});
+        return this.attachWidgetPropertyBinding(field, {
+            widgetId,
+            targetKind: 'property',
+            targetPath: bindingKey,
+            label
+        });
     }
 
     showColorLayerAppearanceContextMenu(event, layerButton, layerEditorConfig) {
@@ -8503,6 +8663,9 @@ class GUIEditorPanelController {
                 : 'Texture Layers',
             selectedLayerIndex: initialLayers.length > 0 ? 0 : -1,
             layers: initialLayers,
+            interfaceId: String(layerEditorConfig.interfaceId || this.editor.selectedInterfaceId || '').trim(),
+            widgetId: String(layerEditorConfig.widgetId || '').trim(),
+            bindingKey: String(layerEditorConfig.bindingKey || '').trim(),
             textureItems: [],
             setLayers,
             manualPosition: null
@@ -8515,7 +8678,7 @@ class GUIEditorPanelController {
             zIndex: '30030',
             width: '520px',
             maxWidth: 'calc(100vw - 16px)',
-            maxHeight: '400px',
+            maxHeight: 'min(520px, calc(100vh - 16px))',
             padding: '8px',
             borderRadius: '8px',
             border: '1px solid #364055',
@@ -8568,10 +8731,68 @@ class GUIEditorPanelController {
         header.appendChild(closeButton);
         menu.appendChild(header);
 
+        const previewCard = createElement('div', {
+            border: '1px solid var(--editor-border)',
+            borderRadius: '6px',
+            background: 'color-mix(in srgb, var(--editor-input-bg) 92%, transparent)',
+            padding: '6px'
+        });
+        previewCard.appendChild(createElement('div', {
+            color: 'var(--editor-text-muted)',
+            fontSize: '10px',
+            fontWeight: '700',
+            letterSpacing: '0.05em',
+            textTransform: 'uppercase',
+            marginBottom: '5px'
+        }, 'Composite Preview'));
+        const previewViewport = createElement('div', {
+            position: 'relative',
+            height: '76px',
+            borderRadius: '4px',
+            border: '1px solid var(--editor-border-strong)',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#171b23',
+            backgroundImage: [
+                'linear-gradient(45deg, rgba(255,255,255,0.07) 25%, transparent 25%)',
+                'linear-gradient(-45deg, rgba(255,255,255,0.07) 25%, transparent 25%)',
+                'linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.07) 75%)',
+                'linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.07) 75%)'
+            ].join(','),
+            backgroundSize: '12px 12px',
+            backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0'
+        });
+        const previewTarget = createElement('div', {
+            position: 'relative',
+            overflow: 'hidden',
+            flex: '0 0 auto',
+            boxShadow: '0 0 0 1px rgba(255,255,255,0.12)'
+        });
+        const previewEmptyLabel = createElement('div', {
+            position: 'absolute',
+            inset: '0',
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            pointerEvents: 'none'
+        }, 'No texture layers');
+        previewViewport.appendChild(previewTarget);
+        previewViewport.appendChild(previewEmptyLabel);
+        previewCard.appendChild(previewViewport);
+        menu.appendChild(previewCard);
+        state.previewViewport = previewViewport;
+        state.previewTarget = previewTarget;
+        state.previewEmptyLabel = previewEmptyLabel;
+
         const body = createElement('div', {
             display: 'grid',
             gridTemplateColumns: '180px minmax(0,1fr)',
             gap: '8px',
+            flex: '1 1 auto',
             minHeight: '260px',
             maxHeight: '320px'
         });
@@ -8671,6 +8892,8 @@ class GUIEditorPanelController {
         const applyLayersToWidget = () => {
             state.setLayers(sanitizeColorTextureLayerListForEditor(state.layers));
             this.applyColorLayerButtonIndicator(anchorElement, layerEditorConfig);
+            this.refreshColorLayerEditorCompositePreview();
+            this.syncColorLayerPreviewLoop();
         };
 
         const mutateLayer = (index, patch = {}, options = {}) => {
@@ -8761,7 +8984,7 @@ class GUIEditorPanelController {
             downLayerButton.style.opacity = downLayerButton.disabled ? '0.45' : '1';
         };
 
-        const createDetailsField = (labelText, control) => {
+        const createDetailsField = (labelText, control, targetPath = '') => {
             const field = createElement('div', { marginBottom: '8px' });
             field.appendChild(createElement('div', {
                 color: 'var(--editor-text-muted)',
@@ -8769,6 +8992,16 @@ class GUIEditorPanelController {
                 marginBottom: '4px'
             }, labelText));
             field.appendChild(control);
+            if (targetPath && state.widgetId && state.bindingKey && state.selectedLayerIndex >= 0) {
+                this.attachWidgetPropertyBinding(field, {
+                    widgetId: state.widgetId,
+                    targetKind: 'texture-layer',
+                    targetPath,
+                    textureBindingKey: state.bindingKey,
+                    textureLayerIndex: state.selectedLayerIndex,
+                    label: labelText
+                });
+            }
             return field;
         };
 
@@ -8786,6 +9019,7 @@ class GUIEditorPanelController {
 
             const selectedIndex = state.selectedLayerIndex;
             const selected = state.layers[selectedIndex];
+            const isRgbLayer = selected.sourceType === 'rgb';
             detailsPane.appendChild(createElement('div', {
                 color: 'var(--editor-text)',
                 fontSize: '11px',
@@ -8794,7 +9028,7 @@ class GUIEditorPanelController {
             }, `Layer ${selectedIndex + 1}`));
 
             const selectedTexturePath = normalizeColorTextureLayerPath(selected.texturePath);
-            if (selectedTexturePath && (!(Number(selected.textureWidth) > 0) || !(Number(selected.textureHeight) > 0))) {
+            if (!isRgbLayer && selectedTexturePath && (!(Number(selected.textureWidth) > 0) || !(Number(selected.textureHeight) > 0))) {
                 this.probeTextureDimensions(selectedTexturePath).then((dimensions) => {
                     if (!this.colorLayerEditorContext || this.colorLayerEditorContext !== state) return;
                     const liveLayer = state.layers[selectedIndex];
@@ -8862,10 +9096,19 @@ class GUIEditorPanelController {
             textureTrigger.appendChild(textureLabel);
             textureTrigger.appendChild(textureCaret);
 
-            const setTextureTriggerPreview = (nextPath) => {
+            const setTextureTriggerPreview = (nextPath, sourceType = 'texture', rgbColor = '#ffffff') => {
                 const normalizedPath = normalizeColorTextureLayerPath(nextPath);
                 textureThumb.innerHTML = '';
-                if (normalizedPath) {
+                if (sourceType === 'rgb') {
+                    textureThumb.style.background = rgbColor;
+                    textureThumb.textContent = 'RGB';
+                    textureThumb.style.color = '#ffffff';
+                    textureThumb.style.textShadow = '0 1px 2px rgba(0,0,0,0.85)';
+                    textureLabel.textContent = 'RGB';
+                    textureLabel.style.color = '#dce5f4';
+                } else if (normalizedPath) {
+                    textureThumb.style.background = '#101623';
+                    textureThumb.style.textShadow = 'none';
                     const img = document.createElement('img');
                     img.src = this.buildAssetUrl(normalizedPath);
                     img.alt = normalizedPath;
@@ -8878,30 +9121,50 @@ class GUIEditorPanelController {
                     textureLabel.textContent = normalizedPath;
                     textureLabel.style.color = '#dce5f4';
                 } else {
+                    textureThumb.style.background = '#101623';
+                    textureThumb.style.textShadow = 'none';
                     textureThumb.textContent = 'None';
                     textureLabel.textContent = 'None';
                     textureLabel.style.color = '#90a0ba';
                 }
-                textureTrigger.title = normalizedPath || 'No texture selected';
+                textureTrigger.title = sourceType === 'rgb'
+                    ? 'Solid RGB color layer'
+                    : (normalizedPath || 'No texture selected');
             };
-            setTextureTriggerPreview(selectedTexturePath);
+            setTextureTriggerPreview(selectedTexturePath, selected.sourceType, selected.rgbColor);
 
             textureTrigger.addEventListener('click', (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                this.showButtonTexturePicker(textureTrigger, async (pickedPath) => {
+                this.showButtonTexturePicker(textureTrigger, async (pickedPath, selectionType) => {
+                    if (selectionType === 'rgb') {
+                        mutateLayer(selectedIndex, {
+                            sourceType: 'rgb',
+                            texturePath: '',
+                            textureWidth: 0,
+                            textureHeight: 0,
+                            animateTexture: false,
+                            moveTexture: false,
+                            nineSliceEnabled: false
+                        });
+                        return;
+                    }
                     const normalizedPath = normalizeColorTextureLayerPath(pickedPath);
                     const dimensions = normalizedPath
                         ? await this.probeTextureDimensions(normalizedPath)
                         : { width: 0, height: 0 };
                     mutateLayer(selectedIndex, {
+                        sourceType: 'texture',
                         texturePath: normalizedPath,
                         textureWidth: dimensions.width,
                         textureHeight: dimensions.height
                     });
                 }, {
                     keepColorLayerEditorOpen: true,
-                    selectedPath: selectedTexturePath
+                    allowRGB: true,
+                    selectedPath: selectedTexturePath,
+                    selectedType: selected.sourceType,
+                    selectedRgbColor: selected.rgbColor
                 });
             });
 
@@ -8920,6 +9183,7 @@ class GUIEditorPanelController {
                 event.preventDefault();
                 event.stopPropagation();
                 mutateLayer(selectedIndex, {
+                    sourceType: 'texture',
                     texturePath: '',
                     textureWidth: 0,
                     textureHeight: 0
@@ -8928,7 +9192,21 @@ class GUIEditorPanelController {
 
             textureControl.appendChild(textureTrigger);
             textureControl.appendChild(textureClear);
-            detailsPane.appendChild(createDetailsField('Texture', textureControl));
+            detailsPane.appendChild(createDetailsField('Texture', textureControl, 'texturePath'));
+
+            if (isRgbLayer) {
+                const rgbColorInput = createElement('input');
+                this.applyInspectorInputChrome(rgbColorInput);
+                rgbColorInput.type = 'color';
+                rgbColorInput.value = selected.rgbColor || '#ffffff';
+                rgbColorInput.addEventListener('input', () => {
+                    mutateLayer(selectedIndex, { rgbColor: rgbColorInput.value }, { rerender: false });
+                });
+                rgbColorInput.addEventListener('change', () => {
+                    mutateLayer(selectedIndex, { rgbColor: rgbColorInput.value });
+                });
+                detailsPane.appendChild(createDetailsField('RGB Color', rgbColorInput, 'rgbColor'));
+            }
 
             const blendSelect = createElement('select');
             this.applyInspectorInputChrome(blendSelect);
@@ -8942,7 +9220,7 @@ class GUIEditorPanelController {
             blendSelect.addEventListener('change', () => {
                 mutateLayer(selectedIndex, { blendMode: normalizeColorTextureBlendMode(blendSelect.value, 'normal') });
             });
-            detailsPane.appendChild(createDetailsField('Blend Mode', blendSelect));
+            detailsPane.appendChild(createDetailsField('Blend Mode', blendSelect, 'blendMode'));
 
             const opacityField = createElement('div', { marginBottom: '8px' });
             opacityField.appendChild(createElement('div', {
@@ -8991,7 +9269,17 @@ class GUIEditorPanelController {
             opacityRow.appendChild(opacityInput);
             opacityRow.appendChild(opacityValue);
             opacityField.appendChild(opacityRow);
+            this.attachWidgetPropertyBinding(opacityField, {
+                widgetId: state.widgetId,
+                targetKind: 'texture-layer',
+                targetPath: 'opacity',
+                textureBindingKey: state.bindingKey,
+                textureLayerIndex: selectedIndex,
+                label: 'Opacity'
+            });
             detailsPane.appendChild(opacityField);
+
+            if (isRgbLayer) return;
 
             const scaleRow = createElement('div', {
                 display: 'grid',
@@ -9017,8 +9305,8 @@ class GUIEditorPanelController {
                 mutateLayer(selectedIndex, { scaleY: Number(scaleYInput.value) || 1 });
             });
 
-            scaleRow.appendChild(createDetailsField('Scale X', scaleXInput));
-            scaleRow.appendChild(createDetailsField('Scale Y', scaleYInput));
+            scaleRow.appendChild(createDetailsField('Scale X', scaleXInput, 'scaleX'));
+            scaleRow.appendChild(createDetailsField('Scale Y', scaleYInput, 'scaleY'));
             detailsPane.appendChild(scaleRow);
 
             const animateTextureToggleWrap = createElement('label', {
@@ -9039,6 +9327,14 @@ class GUIEditorPanelController {
             });
             animateTextureToggleWrap.appendChild(animateTextureToggleInput);
             animateTextureToggleWrap.appendChild(document.createTextNode('Animate texture'));
+            this.attachWidgetPropertyBinding(animateTextureToggleWrap, {
+                widgetId: state.widgetId,
+                targetKind: 'texture-layer',
+                targetPath: 'animateTexture',
+                textureBindingKey: state.bindingKey,
+                textureLayerIndex: selectedIndex,
+                label: 'Animate Texture'
+            });
             detailsPane.appendChild(animateTextureToggleWrap);
 
             if (selected.animateTexture) {
@@ -9077,8 +9373,8 @@ class GUIEditorPanelController {
                     });
                 });
 
-                spriteGrid.appendChild(createDetailsField('Columns', spriteColumnsInput));
-                spriteGrid.appendChild(createDetailsField('Rows', spriteRowsInput));
+                spriteGrid.appendChild(createDetailsField('Columns', spriteColumnsInput, 'spriteColumns'));
+                spriteGrid.appendChild(createDetailsField('Rows', spriteRowsInput, 'spriteRows'));
                 detailsPane.appendChild(spriteGrid);
 
                 const loopPlaybackWrap = createElement('label', {
@@ -9100,6 +9396,14 @@ class GUIEditorPanelController {
                 });
                 loopPlaybackWrap.appendChild(loopPlaybackInput);
                 loopPlaybackWrap.appendChild(document.createTextNode('Loop playback'));
+                this.attachWidgetPropertyBinding(loopPlaybackWrap, {
+                    widgetId: state.widgetId,
+                    targetKind: 'texture-layer',
+                    targetPath: 'loopPlayback',
+                    textureBindingKey: state.bindingKey,
+                    textureLayerIndex: selectedIndex,
+                    label: 'Loop Playback'
+                });
                 detailsPane.appendChild(loopPlaybackWrap);
 
                 if (selected.spritePlayback !== 'fixed') {
@@ -9115,7 +9419,7 @@ class GUIEditorPanelController {
                             spriteFps: clamp(Number(spriteFpsInput.value) || 8, 0.1, 240)
                         });
                     });
-                    detailsPane.appendChild(createDetailsField('Animation FPS', spriteFpsInput));
+                    detailsPane.appendChild(createDetailsField('Animation FPS', spriteFpsInput, 'spriteFps'));
 
                     const spriteRangeGrid = createElement('div', {
                         display: 'grid',
@@ -9173,8 +9477,8 @@ class GUIEditorPanelController {
                         });
                     });
 
-                    spriteRangeGrid.appendChild(createDetailsField('Start Frame', spriteStartFrameInput));
-                    spriteRangeGrid.appendChild(createDetailsField('End Frame', spriteEndFrameInput));
+                    spriteRangeGrid.appendChild(createDetailsField('Start Frame', spriteStartFrameInput, 'spriteStartFrame'));
+                    spriteRangeGrid.appendChild(createDetailsField('End Frame', spriteEndFrameInput, 'spriteEndFrame'));
                     detailsPane.appendChild(spriteRangeGrid);
                 } else {
                     const spriteFrameInput = createElement('input');
@@ -9199,7 +9503,7 @@ class GUIEditorPanelController {
                             )
                         });
                     });
-                    detailsPane.appendChild(createDetailsField('Frame Index', spriteFrameInput));
+                    detailsPane.appendChild(createDetailsField('Frame Index', spriteFrameInput, 'spriteFrame'));
                 }
 
             }
@@ -9225,6 +9529,14 @@ class GUIEditorPanelController {
             });
             nineSliceToggleWrap.appendChild(nineSliceToggleInput);
             nineSliceToggleWrap.appendChild(document.createTextNode('9-Slice / Border'));
+            this.attachWidgetPropertyBinding(nineSliceToggleWrap, {
+                widgetId: state.widgetId,
+                targetKind: 'texture-layer',
+                targetPath: 'nineSliceEnabled',
+                textureBindingKey: state.bindingKey,
+                textureLayerIndex: selectedIndex,
+                label: '9-Slice / Border'
+            });
             detailsPane.appendChild(nineSliceToggleWrap);
 
             if (selected.nineSliceEnabled && !selected.animateTexture) {
@@ -9262,7 +9574,11 @@ class GUIEditorPanelController {
                         nextBorders[borderIndex] = Math.max(0, Math.floor(Number(input.value) || 0));
                         mutateLayer(selectedIndex, { nineSliceBorders: nextBorders });
                     });
-                    borderGrid.appendChild(createDetailsField(shortLabel, input));
+                    borderGrid.appendChild(createDetailsField(
+                        shortLabel,
+                        input,
+                        `nineSliceBorders.${borderIndex}`
+                    ));
                 });
                 detailsPane.appendChild(borderGrid);
 
@@ -9295,6 +9611,14 @@ class GUIEditorPanelController {
             });
             moveToggleWrap.appendChild(moveToggleInput);
             moveToggleWrap.appendChild(document.createTextNode('Move texture'));
+            this.attachWidgetPropertyBinding(moveToggleWrap, {
+                widgetId: state.widgetId,
+                targetKind: 'texture-layer',
+                targetPath: 'moveTexture',
+                textureBindingKey: state.bindingKey,
+                textureLayerIndex: selectedIndex,
+                label: 'Move Texture'
+            });
             detailsPane.appendChild(moveToggleWrap);
 
             if (selected.moveTexture && !selected.animateTexture) {
@@ -9331,9 +9655,9 @@ class GUIEditorPanelController {
                     mutateLayer(selectedIndex, { moveRotation: Number(rotationInput.value) || 0 });
                 });
 
-                moveGrid.appendChild(createDetailsField('Speed X', speedXInput));
-                moveGrid.appendChild(createDetailsField('Speed Y', speedYInput));
-                const rotationField = createDetailsField('Rotation', rotationInput);
+                moveGrid.appendChild(createDetailsField('Speed X', speedXInput, 'moveSpeedX'));
+                moveGrid.appendChild(createDetailsField('Speed Y', speedYInput, 'moveSpeedY'));
+                const rotationField = createDetailsField('Rotation', rotationInput, 'moveRotation');
                 rotationField.style.gridColumn = '1 / -1';
                 moveGrid.appendChild(rotationField);
                 detailsPane.appendChild(moveGrid);
@@ -9346,6 +9670,8 @@ class GUIEditorPanelController {
             if (state.layers.length >= MAX_COLOR_TEXTURE_LAYERS) return;
             const nextLayer = sanitizeColorTextureLayerForEditor({
                 id: createColorTextureLayerId(),
+                sourceType: 'texture',
+                rgbColor: '#ffffff',
                 texturePath: '',
                 blendMode: 'normal',
                 scaleX: 1,
@@ -9412,11 +9738,14 @@ class GUIEditorPanelController {
 
         renderList();
         renderDetails();
+        this.refreshColorLayerEditorCompositePreview();
+        this.syncColorLayerPreviewLoop();
 
         const textureItems = await this.fetchTextureItemsForButtonPicker();
         if (!this.colorLayerEditorMenu || this.colorLayerEditorMenu !== menu) return;
         state.textureItems = Array.isArray(textureItems) ? textureItems : [];
         renderDetails();
+        this.refreshColorLayerEditorCompositePreview();
         this.applyColorLayerEditorPlacement(menu, anchorElement, state);
     }
 
@@ -10136,6 +10465,7 @@ class GUIEditorPanelController {
             });
 
             const panel = createElement('div', { minHeight: '0' });
+            panel.dataset.widgetInspectorTab = entry.key;
             buttons.set(entry.key, button);
             panels[entry.key] = panel;
             tabRow.appendChild(button);
@@ -11169,11 +11499,103 @@ def update():
         targetContainer.appendChild(block.container);
     }
 
+    renderWidgetPropertyBindingsInspector(widget, targetContainer) {
+        const bindings = normalizeWidgetPropertyBindings(widget?.propertyBindings);
+        if (bindings.length === 0) return;
+        const block = this.createInspectorSubgroup('Property Bindings', { marginBottom: '12px' });
+        bindings.forEach((binding) => {
+            const descriptor = {
+                interfaceId: this.editor.selectedInterfaceId,
+                widgetId: widget.id,
+                targetKind: binding.targetKind,
+                targetPath: binding.targetPath,
+                textureBindingKey: binding.textureBindingKey,
+                textureLayerIndex: binding.textureLayerIndex,
+                label: binding.targetKind === 'texture-layer'
+                    ? `${binding.textureBindingKey} [${binding.textureLayerIndex}] ${binding.targetPath}`
+                    : binding.targetPath
+            };
+            const sourceLabel = binding.sourceScope === 'object'
+                ? `${binding.sourceObjectName || binding.sourceObjectId}.${binding.variableName}`
+                : (binding.sourceScope === 'widget'
+                    ? `This Widget.${binding.variableName}`
+                    : `Global.${binding.variableName}`);
+            const row = createElement('div', {
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0,1fr) auto auto',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px',
+                marginBottom: '5px',
+                border: '1px solid var(--editor-border)',
+                borderRadius: '5px',
+                background: 'var(--editor-input-bg)'
+            });
+            const summary = createElement('button', {
+                minWidth: '0',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--editor-text)',
+                padding: '0',
+                textAlign: 'left',
+                cursor: 'pointer',
+                overflow: 'hidden'
+            });
+            summary.type = 'button';
+            summary.appendChild(createElement('div', {
+                fontSize: '10px',
+                fontWeight: '700',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+            }, descriptor.label));
+            summary.appendChild(createElement('div', {
+                fontSize: '9px',
+                color: 'var(--editor-text-soft)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis'
+            }, sourceLabel));
+            summary.addEventListener('click', () => this.showVariableBindingPanel(descriptor));
+
+            const editButton = createElement('button', {
+                border: '1px solid var(--editor-border)',
+                borderRadius: '4px',
+                background: 'transparent',
+                color: 'var(--editor-text-soft)',
+                cursor: 'pointer',
+                padding: '3px 6px',
+                fontSize: '9px'
+            }, 'Edit');
+            editButton.type = 'button';
+            editButton.addEventListener('click', () => this.showVariableBindingPanel(descriptor));
+            const removeButton = createElement('button', {
+                border: '1px solid #5a3340',
+                borderRadius: '4px',
+                background: 'transparent',
+                color: '#ef9eaa',
+                cursor: 'pointer',
+                padding: '3px 6px',
+                fontSize: '11px'
+            }, '\u00D7');
+            removeButton.type = 'button';
+            removeButton.title = 'Remove binding';
+            removeButton.addEventListener('click', () => this.removeWidgetPropertyBinding(descriptor));
+
+            row.appendChild(summary);
+            row.appendChild(editButton);
+            row.appendChild(removeButton);
+            block.body.appendChild(row);
+        });
+        targetContainer.appendChild(block.container);
+    }
+
     renderWidgetLogicInspector(widget, targetContainer = this.inspectorContent) {
         const section = this.createInspectorSectionCard('Logic', `widget-${widget.type}-logic`);
         const body = section.body;
         targetContainer.appendChild(section.section);
         this.renderWidgetVariablesInspector(widget, body);
+        this.renderWidgetPropertyBindingsInspector(widget, body);
 
         const createAttachmentBlock = (title, extensions, addActions) => {
             const extensionList = Array.isArray(extensions) ? extensions : [extensions];
@@ -11483,6 +11905,628 @@ def update():
         section.appendChild(body);
         applyState();
         return { section, body };
+    }
+
+    getBindableWidgetPropertyOptions(widget) {
+        if (!widget || typeof widget !== 'object') return [];
+        const skipped = new Set([
+            'id',
+            'type',
+            'parentId',
+            'name',
+            'logicName',
+            'scripts',
+            'vars',
+            'propertyBindings',
+            'colorTextureLayers'
+        ]);
+        const options = [];
+        const visit = (value, prefix = '', depth = 0) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value) || depth > 3) return;
+            Object.entries(value).forEach(([key, entry]) => {
+                if (!prefix && skipped.has(key)) return;
+                const path = prefix ? `${prefix}.${key}` : key;
+                if (entry == null || ['string', 'number', 'boolean'].includes(typeof entry)) {
+                    options.push({
+                        value: path,
+                        label: path
+                            .replace(/\./g, ' \u203A ')
+                            .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+                    });
+                    return;
+                }
+                if (!Array.isArray(entry)) visit(entry, path, depth + 1);
+            });
+        };
+        visit(widget);
+        return options.sort((a, b) => a.label.localeCompare(b.label));
+    }
+
+    onInspectorPropertyContextMenu(event) {
+        if (event.defaultPrevented) return;
+        const control = event.target?.closest?.('input, select, textarea');
+        const tabPanel = control?.closest?.('[data-widget-inspector-tab]');
+        if (!control || !tabPanel || tabPanel.dataset.widgetInspectorTab === 'logic') return;
+        const widget = this.editor.getSelectedWidget();
+        if (!widget) return;
+
+        const options = this.getBindableWidgetPropertyOptions(widget);
+        if (options.length === 0) return;
+        const wrapper = control.closest('[data-widget-variable-binding]');
+        if (wrapper) return;
+        const fieldContainer = control.closest('label') || control.parentElement?.parentElement || control.parentElement;
+        const rawLabel = String(
+            fieldContainer?.querySelector?.('div')?.textContent
+            || fieldContainer?.textContent
+            || control.getAttribute('aria-label')
+            || control.name
+            || 'Property'
+        ).trim();
+        const normalizedLabel = rawLabel.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const suggested = options.find((entry) => {
+            const finalSegment = entry.value.split('.').pop() || '';
+            return finalSegment.toLowerCase().replace(/[^a-z0-9]/g, '') === normalizedLabel;
+        }) || null;
+
+        event.preventDefault();
+        event.stopPropagation();
+        const descriptor = {
+            interfaceId: this.editor.selectedInterfaceId,
+            widgetId: widget.id,
+            targetKind: 'property',
+            targetPath: suggested?.value || options[0].value,
+            label: rawLabel || 'Property',
+            allowTargetSelection: true,
+            targetOptions: options
+        };
+        this.showContextMenu(event.clientX, event.clientY, [{
+            label: 'Set Variable...',
+            action: () => this.showVariableBindingPanel(descriptor)
+        }]);
+    }
+
+    getWidgetPropertyBindingTargetKey(binding = {}) {
+        const targetKind = String(binding.targetKind || 'property').trim().toLowerCase();
+        const targetPath = String(binding.targetPath || '').trim();
+        if (targetKind === 'texture-layer') {
+            return [
+                targetKind,
+                String(binding.textureBindingKey || '').trim(),
+                Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0)),
+                targetPath
+            ].join(':');
+        }
+        return `${targetKind}:${targetPath}`;
+    }
+
+    getWidgetPropertyBinding(descriptor = {}) {
+        const widget = this.editor.getWidgetById(descriptor.interfaceId, descriptor.widgetId);
+        if (!widget) return null;
+        const targetKey = this.getWidgetPropertyBindingTargetKey(descriptor);
+        return normalizeWidgetPropertyBindings(widget.propertyBindings)
+            .find((binding) => this.getWidgetPropertyBindingTargetKey(binding) === targetKey) || null;
+    }
+
+    getVariableBindingExpectedTypeLabel(widget, binding = {}) {
+        const kind = getWidgetPropertyBindingTargetKind(widget, binding);
+        const labels = {
+            number: 'Number',
+            boolean: 'Boolean',
+            color: 'Color or CSS color string',
+            asset: 'Asset path or String',
+            string: 'Text-compatible value'
+        };
+        return labels[kind] || 'a compatible primitive value';
+    }
+
+    getVariableBindingSourceVariable(binding = {}, targetWidget = null) {
+        if (binding.sourceScope === 'global') {
+            return this.getVariableBindingGlobalVariables()
+                .find((variable) => String(variable?.name || '').trim() === binding.variableName) || null;
+        }
+        if (binding.sourceScope === 'widget') {
+            const sourceWidget = binding.sourceWidgetId
+                ? this.editor.asset?.interfaces
+                    ?.flatMap((guiInterface) => guiInterface.widgets || [])
+                    .find((entry) => entry?.id === binding.sourceWidgetId)
+                : targetWidget;
+            return Array.isArray(sourceWidget?.vars)
+                ? sourceWidget.vars.find((variable) => String(variable?.name || '').trim() === binding.variableName) || null
+                : null;
+        }
+        const sourceObject = this.getVariableBindingGameObjects().find((entry) => (
+            entry.id === binding.sourceObjectId
+            || entry.name === binding.sourceObjectName
+        ));
+        return sourceObject?.variables
+            ?.find((variable) => String(variable?.name || '').trim() === binding.variableName) || null;
+    }
+
+    getVariableBindingPreviewKey(interfaceId, widgetId, binding = {}) {
+        return `${interfaceId}\u0000${widgetId}\u0000${this.getWidgetPropertyBindingTargetKey(binding)}`;
+    }
+
+    getVariableBindingValueSignature(value) {
+        if (value === undefined) return 'undefined';
+        try {
+            return JSON.stringify(value, (_key, entry) => (
+                typeof entry === 'bigint' ? `${entry.toString()}n` : entry
+            ));
+        } catch (_error) {
+            return `${typeof value}:${String(value)}`;
+        }
+    }
+
+    setEditorPropertyBindingNestedValue(source, targetPath, value) {
+        const parts = String(targetPath || '').split('.').filter(Boolean);
+        if (parts.length === 0) return null;
+        if (parts.some((key) => key === '__proto__' || key === 'prototype' || key === 'constructor')) return null;
+        const rootKey = parts.shift();
+        if (parts.length === 0) return { [rootKey]: this.cloneSnapshotValue(value) };
+        const rootValue = source?.[rootKey];
+        const nextRoot = rootValue && typeof rootValue === 'object' && !Array.isArray(rootValue)
+            ? this.cloneSnapshotValue(rootValue)
+            : {};
+        let cursor = nextRoot;
+        parts.forEach((key, index) => {
+            if (index === parts.length - 1) {
+                cursor[key] = this.cloneSnapshotValue(value);
+                return;
+            }
+            const current = cursor[key];
+            cursor[key] = current && typeof current === 'object' && !Array.isArray(current)
+                ? this.cloneSnapshotValue(current)
+                : {};
+            cursor = cursor[key];
+        });
+        return { [rootKey]: nextRoot };
+    }
+
+    applyEditorPropertyBindingValue(interfaceId, widgetId, binding = {}, value) {
+        const widget = this.editor.getWidgetById(interfaceId, widgetId);
+        if (!widget) return null;
+        if (binding.targetKind !== 'texture-layer') {
+            const patch = this.setEditorPropertyBindingNestedValue(widget, binding.targetPath, value);
+            return patch ? this.editor.updateWidget(interfaceId, widgetId, patch) : null;
+        }
+
+        const bindingKey = String(binding.textureBindingKey || '').trim();
+        const layerIndex = Math.max(0, Math.floor(Number(binding.textureLayerIndex) || 0));
+        const layers = getWidgetColorTextureLayers(widget, bindingKey).map((layer) => this.cloneSnapshotValue(layer));
+        const layer = layers[layerIndex];
+        if (!bindingKey || !layer) return null;
+        const targetPath = String(binding.targetPath || '').trim();
+        const borderComponent = /^nineSliceBorders\.([0-3])$/.exec(targetPath);
+        if (borderComponent) {
+            const borders = Array.isArray(layer.nineSliceBorders)
+                ? layer.nineSliceBorders.slice(0, 4)
+                : [0, 0, 0, 0];
+            while (borders.length < 4) borders.push(0);
+            borders[Number(borderComponent[1])] = value;
+            layer.nineSliceBorders = borders;
+        } else if (targetPath.toLowerCase().replace(/[\s_-]+/g, '') === 'loopplayback') {
+            layer.spritePlayback = value ? 'loop' : 'fixed';
+        } else {
+            const layerPatch = this.setEditorPropertyBindingNestedValue(layer, targetPath, value);
+            if (!layerPatch) return null;
+            Object.assign(layer, layerPatch);
+        }
+        const colorTextureLayers = this.cloneSnapshotValue(widget.colorTextureLayers || {});
+        colorTextureLayers[bindingKey] = layers;
+        return this.editor.updateWidget(interfaceId, widgetId, { colorTextureLayers });
+    }
+
+    refreshEditorPropertyBindingPreview() {
+        if (!this.root?.isConnected || window.engineRef?.isPlaying) return 0;
+        const interfaces = Array.isArray(this.editor.asset?.interfaces) ? this.editor.asset.interfaces : [];
+        const activeKeys = new Set();
+        let changed = 0;
+        interfaces.forEach((guiInterface) => {
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widgetEntry) => {
+                normalizeWidgetPropertyBindings(widgetEntry?.propertyBindings).forEach((binding) => {
+                    const widget = this.editor.getWidgetById(guiInterface.id, widgetEntry.id);
+                    if (!widget) return;
+                    const cacheKey = this.getVariableBindingPreviewKey(guiInterface.id, widget.id, binding);
+                    activeKeys.add(cacheKey);
+                    const variable = this.getVariableBindingSourceVariable(binding, widget);
+                    if (!variable || !isWidgetPropertyBindingVariableCompatible(widget, binding, variable)) {
+                        this.variableBindingPreviewSignatures.delete(cacheKey);
+                        return;
+                    }
+                    const sourceSignature = this.getVariableBindingValueSignature(variable.value);
+                    const targetSignature = this.getVariableBindingValueSignature(
+                        getWidgetPropertyBindingTargetValue(widget, binding)
+                    );
+                    const previous = this.variableBindingPreviewSignatures.get(cacheKey);
+                    if (previous?.source === sourceSignature && previous?.target === targetSignature) return;
+                    const updated = this.applyEditorPropertyBindingValue(
+                        guiInterface.id,
+                        widget.id,
+                        binding,
+                        variable.value
+                    );
+                    if (!updated) return;
+                    changed += 1;
+                    this.variableBindingPreviewSignatures.set(cacheKey, {
+                        source: sourceSignature,
+                        target: this.getVariableBindingValueSignature(
+                            getWidgetPropertyBindingTargetValue(updated, binding)
+                        )
+                    });
+                });
+            });
+        });
+        Array.from(this.variableBindingPreviewSignatures.keys()).forEach((key) => {
+            if (!activeKeys.has(key)) this.variableBindingPreviewSignatures.delete(key);
+        });
+        if (changed > 0) this.renderAll();
+        return changed;
+    }
+
+    attachWidgetPropertyBinding(fieldOrWrapper, descriptor = {}) {
+        const wrapper = fieldOrWrapper?.wrapper || fieldOrWrapper;
+        if (!wrapper || typeof wrapper.addEventListener !== 'function') return fieldOrWrapper;
+        const normalizedDescriptor = {
+            interfaceId: String(descriptor.interfaceId || this.editor.selectedInterfaceId || '').trim(),
+            widgetId: String(descriptor.widgetId || this.editor.selectedWidgetId || '').trim(),
+            targetKind: String(descriptor.targetKind || 'property').trim().toLowerCase(),
+            targetPath: String(descriptor.targetPath || '').trim(),
+            textureBindingKey: String(descriptor.textureBindingKey || '').trim(),
+            textureLayerIndex: Math.max(0, Math.floor(Number(descriptor.textureLayerIndex) || 0)),
+            label: String(descriptor.label || descriptor.targetPath || 'Property').trim()
+        };
+        if (!normalizedDescriptor.interfaceId || !normalizedDescriptor.widgetId || !normalizedDescriptor.targetPath) {
+            return fieldOrWrapper;
+        }
+
+        const binding = this.getWidgetPropertyBinding(normalizedDescriptor);
+        wrapper.dataset.widgetVariableBinding = this.getWidgetPropertyBindingTargetKey(normalizedDescriptor);
+        if (binding) {
+            wrapper.style.borderLeft = '2px solid var(--editor-accent)';
+            wrapper.style.paddingLeft = '6px';
+            const firstElement = wrapper.firstElementChild;
+            const labelElement = firstElement && !['INPUT', 'SELECT', 'TEXTAREA'].includes(firstElement.tagName)
+                ? firstElement
+                : wrapper;
+            if (labelElement && !labelElement.querySelector?.('[data-variable-binding-indicator]')) {
+                const indicator = createElement('span', {
+                    color: 'var(--editor-accent)',
+                    marginLeft: '5px',
+                    fontSize: '9px',
+                    fontWeight: '700'
+                }, '\u25C6');
+                indicator.dataset.variableBindingIndicator = '1';
+                indicator.title = `${binding.sourceScope}: ${binding.variableName}`;
+                labelElement.appendChild(indicator);
+            }
+        }
+
+        wrapper.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const currentBinding = this.getWidgetPropertyBinding(normalizedDescriptor);
+            const items = [{
+                label: currentBinding ? 'Edit Variable Binding...' : 'Set Variable...',
+                action: () => this.showVariableBindingPanel(normalizedDescriptor)
+            }];
+            if (currentBinding) {
+                items.push({
+                    label: 'Remove Variable Binding',
+                    action: () => this.removeWidgetPropertyBinding(normalizedDescriptor)
+                });
+            }
+            this.showContextMenu(event.clientX, event.clientY, items);
+        });
+        return fieldOrWrapper;
+    }
+
+    getVariableBindingGlobalVariables() {
+        const runtimeVariables = typeof window.engineRef?._getCurrentGlobalLogicVariables === 'function'
+            ? window.engineRef._getCurrentGlobalLogicVariables()
+            : null;
+        const variables = Array.isArray(runtimeVariables)
+            ? runtimeVariables
+            : (Array.isArray(window.gcData?.globalVars) ? window.gcData.globalVars : []);
+        return variables.filter((entry) => entry && String(entry.name || '').trim());
+    }
+
+    getVariableBindingGameObjects() {
+        const objects = Array.isArray(window.engineRef?.gameObjects) ? window.engineRef.gameObjects : [];
+        return objects
+            .filter((object) => object && Array.isArray(object.vars) && object.vars.length > 0)
+            .map((object) => ({
+                id: String(object.uuid || object.id || object.name || '').trim(),
+                name: String(object.name || object.uuid || object.id || 'Game Object').trim(),
+                variables: object.vars.filter((entry) => entry && String(entry.name || '').trim())
+            }))
+            .filter((entry) => entry.id);
+    }
+
+    removeWidgetPropertyBinding(descriptor = {}) {
+        const widget = this.editor.getWidgetById(descriptor.interfaceId, descriptor.widgetId);
+        if (!widget) return false;
+        const targetKey = this.getWidgetPropertyBindingTargetKey(descriptor);
+        const nextBindings = normalizeWidgetPropertyBindings(widget.propertyBindings)
+            .filter((binding) => this.getWidgetPropertyBindingTargetKey(binding) !== targetKey);
+        this.recordEditorMutation('GUI: Remove Variable Binding', () => {
+            this.editor.updateWidget(descriptor.interfaceId, descriptor.widgetId, {
+                propertyBindings: nextBindings
+            });
+        });
+        this.variableBindingPreviewSignatures.delete(
+            this.getVariableBindingPreviewKey(descriptor.interfaceId, descriptor.widgetId, descriptor)
+        );
+        this.hideVariableBindingPanel();
+        this.renderInspector();
+        return true;
+    }
+
+    hideVariableBindingPanel() {
+        if (this.variableBindingPanel?.parentNode) {
+            this.variableBindingPanel.parentNode.removeChild(this.variableBindingPanel);
+        }
+        this.variableBindingPanel = null;
+    }
+
+    showVariableBindingPanel(descriptor = {}) {
+        this.hideVariableBindingPanel();
+        const widget = this.editor.getWidgetById(descriptor.interfaceId, descriptor.widgetId);
+        if (!widget) return;
+        const targetOptions = Array.isArray(descriptor.targetOptions) ? descriptor.targetOptions : [];
+        const initialTargetPath = String(
+            descriptor.targetPath || targetOptions[0]?.value || ''
+        ).trim();
+        const initialDescriptor = { ...descriptor, targetPath: initialTargetPath };
+        const existing = this.getWidgetPropertyBinding(initialDescriptor);
+        const panel = createElement('div', {
+            position: 'fixed',
+            left: '50%',
+            top: '50%',
+            transform: 'translate(-50%, -50%)',
+            width: '340px',
+            maxWidth: 'calc(100vw - 24px)',
+            background: 'var(--editor-surface-1)',
+            border: '1px solid var(--editor-border-strong)',
+            borderRadius: '8px',
+            boxShadow: '0 20px 56px rgba(0, 0, 0, 0.55)',
+            padding: '12px',
+            zIndex: '40000'
+        });
+
+        const header = createElement('div', {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '10px'
+        });
+        header.appendChild(createElement('strong', {
+            color: 'var(--editor-text)',
+            fontSize: '12px'
+        }, 'Variable Binding'));
+        const closeButton = createElement('button', {
+            border: 'none',
+            background: 'transparent',
+            color: 'var(--editor-text-soft)',
+            cursor: 'pointer',
+            fontSize: '16px'
+        }, '\u00D7');
+        closeButton.type = 'button';
+        closeButton.addEventListener('click', () => this.hideVariableBindingPanel());
+        header.appendChild(closeButton);
+        panel.appendChild(header);
+
+        panel.appendChild(createElement('div', {
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            marginBottom: '10px',
+            wordBreak: 'break-word'
+        }, `${widget.name || widget.logicName || widget.id} \u2192 ${descriptor.label || descriptor.targetPath}`));
+
+        const scopeSelect = createElement('select');
+        this.applyInspectorInputChrome(scopeSelect);
+        [
+            { value: 'widget', label: 'This Widget' },
+            { value: 'global', label: 'Global Variable' },
+            { value: 'object', label: 'Game Object' }
+        ].forEach((entry) => {
+            const option = document.createElement('option');
+            option.value = entry.value;
+            option.textContent = entry.label;
+            scopeSelect.appendChild(option);
+        });
+        scopeSelect.value = existing?.sourceScope || 'widget';
+
+        const objectSelect = createElement('select');
+        this.applyInspectorInputChrome(objectSelect);
+        const gameObjects = this.getVariableBindingGameObjects();
+        gameObjects.forEach((entry) => {
+            const option = document.createElement('option');
+            option.value = entry.id;
+            option.textContent = entry.name;
+            objectSelect.appendChild(option);
+        });
+        if (existing?.sourceObjectId) objectSelect.value = existing.sourceObjectId;
+
+        const variableSelect = createElement('select');
+        this.applyInspectorInputChrome(variableSelect);
+        const targetSelect = descriptor.allowTargetSelection ? createElement('select') : null;
+        if (targetSelect) {
+            this.applyInspectorInputChrome(targetSelect);
+            targetOptions.forEach((entry) => {
+                const option = document.createElement('option');
+                option.value = entry.value;
+                option.textContent = entry.label;
+                targetSelect.appendChild(option);
+            });
+            targetSelect.value = initialTargetPath;
+        }
+
+        const createPanelField = (label, control) => {
+            const field = this.createFieldShell(label);
+            field.appendChild(control);
+            panel.appendChild(field);
+            return field;
+        };
+        if (targetSelect) createPanelField('Target Property', targetSelect);
+        createPanelField('Source', scopeSelect);
+        const objectField = createPanelField('Object', objectSelect);
+        createPanelField('Variable', variableSelect);
+        const compatibilityMessage = createElement('div', {
+            color: 'var(--editor-text-soft)',
+            fontSize: '10px',
+            lineHeight: '1.35',
+            marginTop: '-3px',
+            marginBottom: '8px'
+        });
+        panel.appendChild(compatibilityMessage);
+
+        const getSelectedDescriptor = () => ({
+            ...descriptor,
+            targetPath: String(targetSelect?.value || initialTargetPath).trim()
+        });
+        const getSourceVariables = () => {
+            if (scopeSelect.value === 'global') return this.getVariableBindingGlobalVariables();
+            if (scopeSelect.value === 'object') {
+                return gameObjects.find((entry) => entry.id === objectSelect.value)?.variables || [];
+            }
+            return Array.isArray(widget.vars) ? widget.vars : [];
+        };
+        const getVariables = () => {
+            const selectedDescriptor = getSelectedDescriptor();
+            return getSourceVariables().filter((variable) => (
+                isWidgetPropertyBindingVariableCompatible(widget, selectedDescriptor, variable)
+            ));
+        };
+        const refreshVariables = () => {
+            const previous = variableSelect.value || existing?.variableName || '';
+            variableSelect.innerHTML = '';
+            const compatibleVariables = getVariables();
+            compatibleVariables.forEach((variable) => {
+                const option = document.createElement('option');
+                option.value = String(variable.name || '').trim();
+                option.textContent = `${option.value} (${variable.type || 'Auto'})`;
+                variableSelect.appendChild(option);
+            });
+            if (Array.from(variableSelect.options).some((option) => option.value === previous)) {
+                variableSelect.value = previous;
+            }
+            variableSelect.disabled = compatibleVariables.length === 0;
+            const selectedDescriptor = getSelectedDescriptor();
+            const expectedType = this.getVariableBindingExpectedTypeLabel(widget, selectedDescriptor);
+            compatibilityMessage.textContent = compatibleVariables.length > 0
+                ? `Compatible type: ${expectedType}.`
+                : `No compatible variables. This property expects ${expectedType}.`;
+            compatibilityMessage.style.color = compatibleVariables.length > 0
+                ? 'var(--editor-text-soft)'
+                : 'var(--editor-warning, #f0ad4e)';
+            objectField.style.display = scopeSelect.value === 'object' ? 'block' : 'none';
+        };
+        scopeSelect.addEventListener('change', refreshVariables);
+        objectSelect.addEventListener('change', refreshVariables);
+        targetSelect?.addEventListener('change', refreshVariables);
+        refreshVariables();
+
+        const actions = createElement('div', {
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            marginTop: '12px'
+        });
+        const cancelButton = createElement('button', {
+            padding: '6px 12px',
+            border: '1px solid var(--editor-border)',
+            borderRadius: '5px',
+            background: 'var(--editor-input-bg)',
+            color: 'var(--editor-text)',
+            cursor: 'pointer'
+        }, 'Cancel');
+        cancelButton.type = 'button';
+        cancelButton.addEventListener('click', () => this.hideVariableBindingPanel());
+        const applyButton = createElement('button', {
+            padding: '6px 12px',
+            border: '1px solid var(--editor-accent)',
+            borderRadius: '5px',
+            background: 'color-mix(in srgb, var(--editor-accent) 25%, var(--editor-input-bg))',
+            color: 'var(--editor-text)',
+            cursor: 'pointer'
+        }, 'Apply');
+        applyButton.type = 'button';
+        applyButton.addEventListener('click', () => {
+            const variableName = String(variableSelect.value || '').trim();
+            if (!variableName) {
+                if (window.showToast) window.showToast('No variable available for this source.', 'warning');
+                return;
+            }
+            const sourceScope = scopeSelect.value;
+            const selectedObject = gameObjects.find((entry) => entry.id === objectSelect.value) || null;
+            const selectedDescriptor = getSelectedDescriptor();
+            if (!selectedDescriptor.targetPath) return;
+            const selectedVariable = getVariables()
+                .find((variable) => String(variable?.name || '').trim() === variableName) || null;
+            if (!selectedVariable || !isWidgetPropertyBindingVariableCompatible(widget, selectedDescriptor, selectedVariable)) {
+                const expectedType = this.getVariableBindingExpectedTypeLabel(widget, selectedDescriptor);
+                if (window.showToast) {
+                    window.showToast(`Incompatible variable type. Expected ${expectedType}.`, 'warning');
+                }
+                return;
+            }
+            const currentExisting = this.getWidgetPropertyBinding(selectedDescriptor);
+            const nextBinding = {
+                ...(currentExisting || {}),
+                targetKind: selectedDescriptor.targetKind || 'property',
+                targetPath: selectedDescriptor.targetPath,
+                textureBindingKey: selectedDescriptor.textureBindingKey || '',
+                textureLayerIndex: Math.max(0, Math.floor(Number(selectedDescriptor.textureLayerIndex) || 0)),
+                sourceScope,
+                sourceWidgetId: '',
+                sourceObjectId: sourceScope === 'object' ? (selectedObject?.id || '') : '',
+                sourceObjectName: sourceScope === 'object' ? (selectedObject?.name || '') : '',
+                variableName
+            };
+            const targetKey = this.getWidgetPropertyBindingTargetKey(selectedDescriptor);
+            this.recordEditorMutation('GUI: Set Variable Binding', () => {
+                const currentWidget = this.editor.getWidgetById(descriptor.interfaceId, descriptor.widgetId);
+                if (!currentWidget) return;
+                const nextBindings = normalizeWidgetPropertyBindings(currentWidget.propertyBindings)
+                    .filter((binding) => this.getWidgetPropertyBindingTargetKey(binding) !== targetKey);
+                nextBindings.push(nextBinding);
+                const boundWidget = this.editor.updateWidget(descriptor.interfaceId, descriptor.widgetId, {
+                    propertyBindings: nextBindings
+                });
+                const normalizedBinding = normalizeWidgetPropertyBindings(boundWidget?.propertyBindings)
+                    .find((binding) => this.getWidgetPropertyBindingTargetKey(binding) === targetKey);
+                if (!normalizedBinding) return;
+                const updatedWidget = this.applyEditorPropertyBindingValue(
+                    descriptor.interfaceId,
+                    descriptor.widgetId,
+                    normalizedBinding,
+                    selectedVariable.value
+                );
+                if (!updatedWidget) return;
+                this.variableBindingPreviewSignatures.set(
+                    this.getVariableBindingPreviewKey(
+                        descriptor.interfaceId,
+                        descriptor.widgetId,
+                        normalizedBinding
+                    ),
+                    {
+                        source: this.getVariableBindingValueSignature(selectedVariable.value),
+                        target: this.getVariableBindingValueSignature(
+                            getWidgetPropertyBindingTargetValue(updatedWidget, normalizedBinding)
+                        )
+                    }
+                );
+            });
+            this.hideVariableBindingPanel();
+            this.renderAll();
+        });
+        actions.appendChild(cancelButton);
+        actions.appendChild(applyButton);
+        panel.appendChild(actions);
+        document.body.appendChild(panel);
+        this.variableBindingPanel = panel;
     }
 
     createFieldShell(label) {
@@ -12556,7 +13600,7 @@ def update():
             borderRadius: '8px',
             boxShadow: '0 16px 36px rgba(0, 0, 0, 0.42)',
             padding: '6px',
-            zIndex: '30000'
+            zIndex: '50000'
         });
         items.forEach((item) => {
             if (item.type === 'separator') {
@@ -12695,6 +13739,9 @@ def update():
             && !(this.colorLayerEditorAnchor && this.colorLayerEditorAnchor.contains(event.target))
         ) {
             this.hideColorLayerEditor();
+        }
+        if (this.variableBindingPanel && !this.variableBindingPanel.contains(event.target)) {
+            this.hideVariableBindingPanel();
         }
         if (!this.root.contains(event.target)) {
             this.activeScope = false;

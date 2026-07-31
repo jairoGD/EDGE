@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=46';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=49';
 
 import {
     createWidget,
@@ -21,8 +21,10 @@ import {
     normalizeProgressBarFillMode,
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
-    normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=46';
+    normalizeWidgetVariables,
+    isWidgetPropertyBindingVariableCompatible,
+    normalizeWidgetPropertyBindings
+} from '../shared/GUIAsset.js?v=49';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -342,7 +344,10 @@ const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
     fps: 'spriteFps',
     playback: 'spritePlayback',
     loopplayback: 'spritePlayback',
-    path: 'texturePath'
+    path: 'texturePath',
+    layertype: 'sourceType',
+    solidcolor: 'rgbColor',
+    color: 'rgbColor'
 });
 
 const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', 'dropdown']);
@@ -439,6 +444,7 @@ export class GUIManager {
         this.lastWidgetEventById = new Map();
         this.lastWidgetEvent = null;
         this.widgetAnimations = new Map();
+        this.propertyBindingsBySourceKey = new Map();
 
         this.windowActive = typeof document !== 'undefined' ? document.hasFocus() : true;
         this.pageVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
@@ -549,6 +555,7 @@ export class GUIManager {
         this.pendingWidgetTextByRef.clear();
         this.pendingWidgetValueByRefType.clear();
         this.pendingWidgetBooleanFlagByRefField.clear();
+        this.propertyBindingsBySourceKey.clear();
         if (this.holdTickHandle !== null) {
             window.cancelAnimationFrame(this.holdTickHandle);
             this.holdTickHandle = null;
@@ -5535,6 +5542,7 @@ export class GUIManager {
 
         if (!normalizedRoot) {
             this.asset = createDefaultGUIAssetV9();
+            this.rebuildPropertyBindingIndex();
             this.render();
             return this.asset;
         }
@@ -5552,8 +5560,176 @@ export class GUIManager {
             this.asset = createDefaultGUIAssetV9();
         }
 
+        this.rebuildPropertyBindingIndex();
         this.render();
         return this.asset;
+    }
+
+    getPropertyBindingSourceKey(scope, sourceIdentity, variableName) {
+        const safeScope = String(scope || '').trim().toLowerCase();
+        const safeIdentity = String(sourceIdentity || '').trim().toLowerCase();
+        const safeVariableName = String(variableName || '').trim();
+        if (!safeVariableName) return '';
+        if (safeScope === 'global') return `global\u0000${safeVariableName}`;
+        if (!safeIdentity || (safeScope !== 'widget' && safeScope !== 'object')) return '';
+        return `${safeScope}\u0000${safeIdentity}\u0000${safeVariableName}`;
+    }
+
+    getPropertyBindingTargetIdentities(target) {
+        if (!target || typeof target !== 'object') return [];
+        return Array.from(new Set([
+            target.uuid,
+            target.id,
+            target.logicName,
+            target.name
+        ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)));
+    }
+
+    rebuildPropertyBindingIndex() {
+        this.propertyBindingsBySourceKey.clear();
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        interfaces.forEach((guiInterface) => {
+            const widgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            widgets.forEach((widget) => {
+                if (!widget?.id) return;
+                const bindings = normalizeWidgetPropertyBindings(widget.propertyBindings);
+                widget.propertyBindings = bindings;
+                bindings.forEach((binding) => {
+                    const sourceIdentity = binding.sourceScope === 'widget'
+                        ? (binding.sourceWidgetId || widget.id)
+                        : (binding.sourceObjectId || binding.sourceObjectName);
+                    const sourceKey = this.getPropertyBindingSourceKey(
+                        binding.sourceScope,
+                        sourceIdentity,
+                        binding.variableName
+                    );
+                    if (!sourceKey) return;
+                    const entries = this.propertyBindingsBySourceKey.get(sourceKey) || [];
+                    entries.push({ ...binding, widgetId: widget.id });
+                    this.propertyBindingsBySourceKey.set(sourceKey, entries);
+                });
+            });
+        });
+        return this.propertyBindingsBySourceKey.size;
+    }
+
+    resolvePropertyBindingSourceValue(binding, targetWidget = null) {
+        if (!binding) return { found: false, value: undefined };
+        if (binding.sourceScope === 'global') {
+            const variables = typeof this.engine?._getCurrentGlobalLogicVariables === 'function'
+                ? this.engine._getCurrentGlobalLogicVariables()
+                : [];
+            const variable = Array.isArray(variables)
+                ? variables.find((entry) => String(entry?.name || '').trim() === binding.variableName)
+                : null;
+            return variable
+                ? { found: true, value: variable.value, variable }
+                : { found: false, value: undefined, variable: null };
+        }
+
+        if (binding.sourceScope === 'widget') {
+            const sourceWidget = this.resolveWidgetInAsset(binding.sourceWidgetId || targetWidget?.id);
+            const variable = Array.isArray(sourceWidget?.vars)
+                ? sourceWidget.vars.find((entry) => String(entry?.name || '').trim() === binding.variableName)
+                : null;
+            return variable
+                ? { found: true, value: variable.value, variable }
+                : { found: false, value: undefined, variable: null };
+        }
+
+        const sourceReference = binding.sourceObjectId || binding.sourceObjectName;
+        const objectApi = this.engine?.logic?._objects;
+        const sourceObject = objectApi && typeof objectApi._resolveGameObject === 'function'
+            ? objectApi._resolveGameObject(sourceReference)
+            : null;
+        const variable = Array.isArray(sourceObject?.vars)
+            ? sourceObject.vars.find((entry) => String(entry?.name || '').trim() === binding.variableName)
+            : null;
+        return variable
+            ? { found: true, value: variable.value, variable }
+            : { found: false, value: undefined, variable: null };
+    }
+
+    applyWidgetPropertyBinding(binding, value) {
+        const widgetId = String(binding?.widgetId || '').trim();
+        if (!widgetId) return false;
+        if (binding.targetKind === 'texture-layer') {
+            return this.setWidgetTextureLayerProperty(
+                widgetId,
+                binding.textureBindingKey,
+                binding.textureLayerIndex,
+                binding.targetPath,
+                value
+            );
+        }
+
+        const path = String(binding.targetPath || '').trim();
+        const widgetValueTypes = {
+            x: GUI_WIDGET_VALUE_TYPES.POSITION_X,
+            y: GUI_WIDGET_VALUE_TYPES.POSITION_Y,
+            width: GUI_WIDGET_VALUE_TYPES.WIDTH,
+            height: GUI_WIDGET_VALUE_TYPES.HEIGHT,
+            rotation: GUI_WIDGET_VALUE_TYPES.ROTATION,
+            scaleX: GUI_WIDGET_VALUE_TYPES.SCALE_X,
+            scaleY: GUI_WIDGET_VALUE_TYPES.SCALE_Y,
+            opacity: GUI_WIDGET_VALUE_TYPES.OPACITY,
+            text: GUI_WIDGET_VALUE_TYPES.TEXT,
+            value: GUI_WIDGET_VALUE_TYPES.VALUE,
+            checked: GUI_WIDGET_VALUE_TYPES.CHECKED,
+            activeTabIndex: GUI_WIDGET_VALUE_TYPES.ACTIVE_TAB,
+            activeOptionIndex: GUI_WIDGET_VALUE_TYPES.ACTIVE_OPTION
+        };
+        if (widgetValueTypes[path]) return this.setWidgetValue(widgetId, widgetValueTypes[path], value);
+        if (path === 'visible') return this.setWidgetVisible(widgetId, value);
+        if (path === 'enabled') return this.setWidgetEnabled(widgetId, value);
+        if (path === 'interactive') return this.setWidgetInteractive(widgetId, value);
+        return this.setWidgetAppearance(widgetId, path, value);
+    }
+
+    applyAllPropertyBindings() {
+        if (this.propertyBindingsBySourceKey.size === 0) this.rebuildPropertyBindingIndex();
+        let applied = 0;
+        this.propertyBindingsBySourceKey.forEach((bindings) => {
+            bindings.forEach((binding) => {
+                const targetWidget = this.resolveWidgetInAsset(binding.widgetId);
+                const source = this.resolvePropertyBindingSourceValue(binding, targetWidget);
+                if (
+                    !source.found
+                    || !isWidgetPropertyBindingVariableCompatible(targetWidget, binding, source.variable)
+                ) {
+                    return;
+                }
+                if (this.applyWidgetPropertyBinding(binding, source.value)) applied += 1;
+            });
+        });
+        return applied;
+    }
+
+    handleVariableChanged(change = {}) {
+        const variableName = String(change.varName || '').trim();
+        if (!variableName || this.propertyBindingsBySourceKey.size === 0) return 0;
+        const keys = [];
+        if (String(change.scope || '').trim().toLowerCase() === 'global') {
+            keys.push(this.getPropertyBindingSourceKey('global', '', variableName));
+        } else {
+            this.getPropertyBindingTargetIdentities(change.target).forEach((identity) => {
+                keys.push(this.getPropertyBindingSourceKey('widget', identity, variableName));
+                keys.push(this.getPropertyBindingSourceKey('object', identity, variableName));
+            });
+        }
+
+        let applied = 0;
+        new Set(keys).forEach((key) => {
+            const bindings = this.propertyBindingsBySourceKey.get(key) || [];
+            bindings.forEach((binding) => {
+                const targetWidget = this.resolveWidgetInAsset(binding.widgetId);
+                const source = this.resolvePropertyBindingSourceValue(binding, targetWidget);
+                const variable = change.variable || source.variable;
+                if (!variable || !isWidgetPropertyBindingVariableCompatible(targetWidget, binding, variable)) return;
+                if (this.applyWidgetPropertyBinding(binding, change.value)) applied += 1;
+            });
+        });
+        return applied;
     }
 
     render() {
@@ -6548,6 +6724,14 @@ export class GUIManager {
         if (!layer) return fallback;
         const normalizedProperty = this.normalizeWidgetTextureLayerProperty(propertyName);
         if (!normalizedProperty) return fallback;
+        const borderComponent = /^nineSliceBorders\.([0-3])$/.exec(normalizedProperty);
+        if (borderComponent) {
+            const borders = Array.isArray(layer.nineSliceBorders) ? layer.nineSliceBorders : [];
+            const borderIndex = Number(borderComponent[1]);
+            return borderIndex < borders.length
+                ? this.cloneWidgetRuntimeValue(borders[borderIndex])
+                : fallback;
+        }
         if (normalizedProperty === 'spritePlayback' && String(propertyName).toLowerCase().replace(/[\s_-]+/g, '') === 'loopplayback') {
             return layer.spritePlayback !== 'fixed';
         }
@@ -6563,9 +6747,20 @@ export class GUIManager {
         const normalizedProperty = this.normalizeWidgetTextureLayerProperty(propertyName);
         if (!normalizedProperty) return false;
         const alias = String(propertyName || '').toLowerCase().replace(/[\s_-]+/g, '');
-        layers[safeIndex][normalizedProperty] = normalizedProperty === 'spritePlayback' && alias === 'loopplayback'
-            ? (value ? 'loop' : 'fixed')
-            : this.cloneWidgetRuntimeValue(value);
+        const borderComponent = /^nineSliceBorders\.([0-3])$/.exec(normalizedProperty);
+        if (borderComponent) {
+            const borderIndex = Number(borderComponent[1]);
+            const borders = Array.isArray(layers[safeIndex].nineSliceBorders)
+                ? layers[safeIndex].nineSliceBorders.slice(0, 4)
+                : [0, 0, 0, 0];
+            while (borders.length < 4) borders.push(0);
+            borders[borderIndex] = Math.max(0, Number(value) || 0);
+            layers[safeIndex].nineSliceBorders = borders;
+        } else {
+            layers[safeIndex][normalizedProperty] = normalizedProperty === 'spritePlayback' && alias === 'loopplayback'
+                ? (value ? 'loop' : 'fixed')
+                : this.cloneWidgetRuntimeValue(value);
+        }
         return this.setWidgetTextureLayers(ref, propertyPath, layers);
     }
 

@@ -27,9 +27,9 @@ import { PrefabActor } from './PrefabActor.js?v=103';
 import { Empty } from './Empty.js?v=103';
 import { Speaker } from './Speaker.js?v=1';
 import { Text3D } from './Text3D.js?v=7';
-import { LogicRunner } from './LogicRunner.js?v=235';
+import { LogicRunner } from './LogicRunner.js?v=236';
 import { AssetPreloader } from './AssetPreloader.js?v=4';
-import { GUIManager } from './GUIManager.js?v=110';
+import { GUIManager } from './GUIManager.js?v=113';
 import { getRuntimeConsoleBridge } from './services/RuntimeConsoleBridge.js?v=2';
 import {
     normalizeScriptExecutionMode,
@@ -1180,6 +1180,9 @@ export class Engine {
             await this._prepareGlobalLogicForPlay(true);
             await this._prepareGlobalScriptsForPlay(true);
             await this.preloadRuntimeScriptsBeforeLoop();
+            if (this.guiManager && typeof this.guiManager.applyAllPropertyBindings === 'function') {
+                this.guiManager.applyAllPropertyBindings();
+            }
             await this._warmupSpawnPrefabPoolBeforePlay();
             this._syncRuntimePhysicsStateBeforePlay();
 
