@@ -8,6 +8,7 @@ import {
     getWidgetColorTextureLayerStyle,
     getWidgetLocalRect as computeWidgetLocalRect,
     getWidgetOffsetXY,
+    normalizeGridLayoutSettings,
     normalizeVirtualGridLayoutSettings,
     normalizeWidgetVariables,
     normalizeProgressBarDirection,
@@ -6882,8 +6883,12 @@ class GUIEditorPanelController {
         const containWidth = Math.max(0, Number(widget.gridContainWidth) || 0);
         const containHeight = Math.max(0, Number(widget.gridContainHeight) || 0);
 
-        const updateGridLayout = (label, patch, rerenderInspector = false) => {
+        const updateGridLayout = (label, patchOrFactory, rerenderInspector = false) => {
             this.recordEditorMutation(label, () => {
+                const liveWidget = this.editor.getWidgetById(this.editor.selectedInterfaceId, widget.id) || widget;
+                const patch = typeof patchOrFactory === 'function'
+                    ? patchOrFactory(liveWidget)
+                    : patchOrFactory;
                 this.editor.updateWidget(this.editor.selectedInterfaceId, widget.id, patch);
             });
             this.renderStage();
@@ -6975,9 +6980,12 @@ class GUIEditorPanelController {
             });
             virtualRowA.appendChild(this.compactifyField(this.createNumberField('Item Count', virtualSettings.virtualItemCount, (value) => {
                 const itemCount = Math.max(0, Math.floor(Number(value) || 0));
-                updateGridLayout('GUI: Update Virtual Item Count', {
-                    virtualItemCount: itemCount,
-                    virtualStartIndex: Math.min(Math.max(0, Number(widget.virtualStartIndex) || 0), Math.max(0, itemCount - Math.max(1, Number(widget.virtualSlotCount) || 1)))
+                updateGridLayout('GUI: Update Virtual Item Count', (liveWidget) => {
+                    const current = normalizeVirtualGridLayoutSettings(liveWidget, liveWidget);
+                    return {
+                        virtualItemCount: itemCount,
+                        virtualStartIndex: Math.min(current.virtualStartIndex, Math.max(0, itemCount - current.virtualSlotCount))
+                    };
                 });
             }).wrapper, { marginBottom: '0px' }));
             virtualRowA.appendChild(this.compactifyField(this.createNumberField('Start Index', virtualSettings.virtualStartIndex, (value) => {
@@ -7020,25 +7028,43 @@ class GUIEditorPanelController {
         const spacingBlock = this.createInspectorSubgroup('Spacing And Padding', { marginBottom: '7px' });
         const spacingGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' });
         spacingGroup.appendChild(this.compactifyField(this.createNumberField('Spacing X', gridSpacing[0], (value) => {
-            updateGridLayout('GUI: Update Grid Spacing X', { gridSpacing: [Math.max(0, value), gridSpacing[1]] });
+            updateGridLayout('GUI: Update Grid Spacing X', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridSpacing;
+                return { gridSpacing: [Math.max(0, value), current[1]] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         spacingGroup.appendChild(this.compactifyField(this.createNumberField('Spacing Y', gridSpacing[1], (value) => {
-            updateGridLayout('GUI: Update Grid Spacing Y', { gridSpacing: [gridSpacing[0], Math.max(0, value)] });
+            updateGridLayout('GUI: Update Grid Spacing Y', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridSpacing;
+                return { gridSpacing: [current[0], Math.max(0, value)] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         spacingBlock.body.appendChild(spacingGroup);
 
         const paddingGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
         paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding L', gridPadding[0], (value) => {
-            updateGridLayout('GUI: Update Grid Padding Left', { gridPadding: [Math.max(0, value), gridPadding[1], gridPadding[2], gridPadding[3]] });
+            updateGridLayout('GUI: Update Grid Padding Left', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridPadding;
+                return { gridPadding: [Math.max(0, value), current[1], current[2], current[3]] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding T', gridPadding[1], (value) => {
-            updateGridLayout('GUI: Update Grid Padding Top', { gridPadding: [gridPadding[0], Math.max(0, value), gridPadding[2], gridPadding[3]] });
+            updateGridLayout('GUI: Update Grid Padding Top', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridPadding;
+                return { gridPadding: [current[0], Math.max(0, value), current[2], current[3]] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding R', gridPadding[2], (value) => {
-            updateGridLayout('GUI: Update Grid Padding Right', { gridPadding: [gridPadding[0], gridPadding[1], Math.max(0, value), gridPadding[3]] });
+            updateGridLayout('GUI: Update Grid Padding Right', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridPadding;
+                return { gridPadding: [current[0], current[1], Math.max(0, value), current[3]] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         paddingGroup.appendChild(this.compactifyField(this.createNumberField('Padding B', gridPadding[3], (value) => {
-            updateGridLayout('GUI: Update Grid Padding Bottom', { gridPadding: [gridPadding[0], gridPadding[1], gridPadding[2], Math.max(0, value)] });
+            updateGridLayout('GUI: Update Grid Padding Bottom', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridPadding;
+                return { gridPadding: [current[0], current[1], current[2], Math.max(0, value)] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         spacingBlock.body.appendChild(paddingGroup);
         target.appendChild(spacingBlock.container);
@@ -7046,10 +7072,16 @@ class GUIEditorPanelController {
         const alignmentBlock = this.createInspectorSubgroup('Child Alignment', { marginBottom: '0' });
         const alignGroup = createElement('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '0' });
         alignGroup.appendChild(this.compactifyField(this.createNumberField('Child Align X', childAlignment[0], (value) => {
-            updateGridLayout('GUI: Update Grid Child Align X', { gridChildAlignment: [clamp(value, 0, 1), childAlignment[1]] });
+            updateGridLayout('GUI: Update Grid Child Align X', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridChildAlignment;
+                return { gridChildAlignment: [clamp(value, 0, 1), current[1]] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         alignGroup.appendChild(this.compactifyField(this.createNumberField('Child Align Y', childAlignment[1], (value) => {
-            updateGridLayout('GUI: Update Grid Child Align Y', { gridChildAlignment: [childAlignment[0], clamp(value, 0, 1)] });
+            updateGridLayout('GUI: Update Grid Child Align Y', (liveWidget) => {
+                const current = normalizeGridLayoutSettings(liveWidget, liveWidget).gridChildAlignment;
+                return { gridChildAlignment: [current[0], clamp(value, 0, 1)] };
+            });
         }).wrapper, { marginBottom: '0px' }));
         alignmentBlock.body.appendChild(alignGroup);
         target.appendChild(alignmentBlock.container);

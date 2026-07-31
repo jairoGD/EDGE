@@ -3,6 +3,22 @@ import { createMaterialShaderGraphFromTexturePaths } from '../../shared/Material
 import { captureNodeLocalTransformState, restoreNodeLocalTransformState } from './ImportTransformState.js?v=1';
 import { ensureImportedGeometryNormals } from './ImportedGeometryNormals.js?v=1';
 
+export function normalizeImportAssetPrefix(value) {
+    return String(value || '')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '');
+}
+
+export function applyImportAssetPrefix(prefix, assetName) {
+    const normalizedPrefix = normalizeImportAssetPrefix(prefix);
+    const normalizedAssetName = String(assetName || '').trim();
+    return normalizedPrefix
+        ? `${normalizedPrefix}_${normalizedAssetName}`
+        : normalizedAssetName;
+}
+
 export function createProjectImportController(options = {}) {
     const windowRef = options.windowRef || globalThis.window;
     const documentRef = options.documentRef || (windowRef ? windowRef.document : globalThis.document);
@@ -522,11 +538,8 @@ export function createProjectImportController(options = {}) {
                     const rawTextureName = String(texture.name || (texture.source && texture.source.name) || `Texture_${generatedIndex}`);
                     const safeTextureName = sanitizeAssetName(rawTextureName, `Texture_${generatedIndex}`);
                     const extension = getExtensionFromMimeType(getDataUrlMimeType(dataUrl));
-                    const relativeTexturePath = getImportAssetPath(
-                        'textures',
-                        `${baseName}_${safeTextureName}_${generatedIndex}.${extension}`,
-                        assetSubfolder
-                    );
+                    const textureStem = applyImportAssetPrefix(baseName, `${safeTextureName}_${generatedIndex}`);
+                    const relativeTexturePath = getImportAssetPath('textures', `${textureStem}.${extension}`, assetSubfolder);
                     const saved = await saveBase64Asset(projectRoot, relativeTexturePath, dataUrl);
                     if (!saved) continue;
 
@@ -592,11 +605,7 @@ export function createProjectImportController(options = {}) {
     }
 
     function sanitizeAssetName(value, fallback = 'Asset') {
-        const safe = String(value || '')
-            .trim()
-            .replace(/[^a-zA-Z0-9_-]/g, '_')
-            .replace(/_+/g, '_')
-            .replace(/^_+|_+$/g, '');
+        const safe = normalizeImportAssetPrefix(value);
         return safe || fallback;
     }
 
@@ -768,7 +777,7 @@ export function createProjectImportController(options = {}) {
         materials.forEach((mat) => {
             entries.push({
                 material: mat,
-                assetPath: getImportAssetPath('materials', `${baseName}_${mat.name}.mat`, assetSubfolder)
+                assetPath: getImportAssetPath('materials', `${applyImportAssetPrefix(baseName, mat.name)}.mat`, assetSubfolder)
             });
         });
         return entries;
@@ -1550,11 +1559,12 @@ export function createProjectImportController(options = {}) {
             && !roots.some((root) => objectTreeHasExternalSkeletonDependency(root));
     }
 
-    function createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder = '') {
+    function createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder = '', fallbackModelName = 'ImportedModel') {
         const scene = gltf && gltf.scene ? gltf.scene : gltf;
         const roots = collectGltfModelObjectRoots(gltf);
         if (!splitObjects || !canSafelySplitGltfModelObjects(roots)) {
-            return [{ root: scene, assetPath: getImportAssetPath('models', `${assetPrefix}.model`, assetSubfolder) }];
+            const modelName = assetPrefix || sanitizeAssetName(fallbackModelName, 'ImportedModel');
+            return [{ root: scene, assetPath: getImportAssetPath('models', `${modelName}.model`, assetSubfolder) }];
         }
 
         const usedNames = new Set();
@@ -1563,7 +1573,7 @@ export function createProjectImportController(options = {}) {
             const uniqueName = createUniqueStem(rootName, usedNames);
             return {
                 root,
-                assetPath: getImportAssetPath('models', `${assetPrefix}_${uniqueName}.model`, assetSubfolder)
+                assetPath: getImportAssetPath('models', `${applyImportAssetPrefix(assetPrefix, uniqueName)}.model`, assetSubfolder)
             };
         });
     }
@@ -2258,7 +2268,8 @@ export function createProjectImportController(options = {}) {
             scale = 1
         } = importOptions;
 
-        const assetPrefix = sanitizeAssetName(requestedAssetPrefix, sanitizeAssetName(baseName, 'ImportedAsset'));
+        const assetPrefix = normalizeImportAssetPrefix(requestedAssetPrefix);
+        const modelAssetName = assetPrefix || sanitizeAssetName(baseName, 'ImportedAsset');
         const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
         materialEntries = getMaterialExportEntries(fbx, assetPrefix, assetSubfolder);
 
@@ -2304,7 +2315,7 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(getImportAssetPath('actions', `${assetPrefix}_${safeActionName}.action`, assetSubfolder), clip.toJSON());
+                await saveAsset(getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder), clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
@@ -2349,7 +2360,7 @@ export function createProjectImportController(options = {}) {
                 fbx,
                 includeMaterials ? materialEntries : []
             );
-            await saveAsset(getImportAssetPath('models', `${assetPrefix}.model`, assetSubfolder), modelData);
+            await saveAsset(getImportAssetPath('models', `${modelAssetName}.model`, assetSubfolder), modelData);
             completedWorkUnits += 1;
             advanceProgress('Saving model...');
         }
@@ -2403,7 +2414,7 @@ export function createProjectImportController(options = {}) {
             scale = 1
         } = importOptions;
 
-        const assetPrefix = sanitizeAssetName(requestedAssetPrefix, sanitizeAssetName(baseName, 'ImportedAsset'));
+        const assetPrefix = normalizeImportAssetPrefix(requestedAssetPrefix);
         const assetSubfolder = getImportAssetSubfolder(baseName, organizeAssets);
         materialEntries = getMaterialExportEntries(gltf.scene, assetPrefix, assetSubfolder);
 
@@ -2432,7 +2443,7 @@ export function createProjectImportController(options = {}) {
         }
 
         const modelExportEntries = includeModel
-            ? createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder)
+            ? createGltfModelExportEntries(gltf, assetPrefix, splitObjects, assetSubfolder, baseName)
             : [];
 
         const totalWorkUnits =
@@ -2454,7 +2465,7 @@ export function createProjectImportController(options = {}) {
             for (const clip of clipsToSave) {
                 const actionName = clip.name || 'Unnamed_Animation';
                 const safeActionName = sanitizeAssetName(actionName, 'Animation');
-                await saveAsset(getImportAssetPath('actions', `${assetPrefix}_${safeActionName}.action`, assetSubfolder), clip.toJSON());
+                await saveAsset(getImportAssetPath('actions', `${applyImportAssetPrefix(assetPrefix, safeActionName)}.action`, assetSubfolder), clip.toJSON());
                 completedWorkUnits += 1;
                 advanceProgress('Saving animations...');
             }
