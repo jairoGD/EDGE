@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=6';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=2';
+import { GuiAPI } from './GuiAPI.js?v=3';
 
 export class LogicAPI {
     constructor(engine) {
@@ -432,6 +432,54 @@ export class LogicAPI {
 
     getWidget(ref) {
         return this.engine.guiManager ? this.engine.guiManager.getWidget(ref) : null;
+    }
+
+    getInterface(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getInterface(ref) : null;
+    }
+
+    getInterfaceList(options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getInterfaceList(options) : [];
+    }
+
+    getInterfaceCount(options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getInterfaceCount(options) : 0;
+    }
+
+    isInterfaceVisible(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.isInterfaceVisible(ref) : false;
+    }
+
+    setInterfaceVisible(ref, visible) {
+        return this.engine.guiManager ? this.engine.guiManager.setInterfaceVisible(ref, visible) : false;
+    }
+
+    getWidgetList(interfaceRef = null, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetList(interfaceRef, options) : [];
+    }
+
+    getWidgetCount(interfaceRef = null, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetCount(interfaceRef, options) : 0;
+    }
+
+    getWidgetByIndex(interfaceRef, index = 0, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetByIndex(interfaceRef, index, options) : null;
+    }
+
+    getWidgetByName(interfaceRef, name = '', options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetByName(interfaceRef, name, options) : null;
+    }
+
+    getWidgetsByType(type, interfaceRef = null, options = {}) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetsByType(type, interfaceRef, options) : [];
+    }
+
+    getWidgetType(ref) {
+        return this.engine.guiManager ? this.engine.guiManager.getWidgetType(ref) : '';
+    }
+
+    isWidgetType(ref, type) {
+        return this.engine.guiManager ? this.engine.guiManager.isWidgetType(ref, type) : false;
     }
 
     _findWidgetVariable(ref, variableName = '') {

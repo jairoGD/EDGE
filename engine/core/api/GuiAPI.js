@@ -1,5 +1,7 @@
 const GUI_LOGIC_METHODS = Object.freeze([
-    'getWidget', 'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
+    'getInterface', 'getInterfaceList', 'getInterfaceCount', 'isInterfaceVisible', 'setInterfaceVisible',
+    'getWidget', 'getWidgetList', 'getWidgetCount', 'getWidgetByIndex', 'getWidgetByName', 'getWidgetsByType', 'getWidgetType', 'isWidgetType',
+    'getWidgetParent', 'getWidgetChildCount', 'getWidgetChildByIndex', 'getWidgetChildByName', 'getWidgetChildList',
     'getWidgetVariable', 'setWidgetVariable', 'hasWidgetVariable', 'getWidgetVariableNames',
     'getWidgetRect', 'getWidgetScreenRect', 'getWidgetChildRect', 'getWidgetChildRects', 'getPanelChildRect', 'getGridLayoutChildRect',
     'getTabsPageRect', 'getDropdownOptionRect', 'guiScreenToLocalPoint', 'guiLocalToScreenPoint',

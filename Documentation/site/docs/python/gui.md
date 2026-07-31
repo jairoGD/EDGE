@@ -235,6 +235,48 @@ if gui.hasWidgetVariable("Button 1", "newVar"):
 
 ## Interfaces and Cursor
 
+List interfaces and activate or deactivate them in loops:
+
+```python
+from edge import gui
+
+
+def hide_every_interface():
+    for gui_interface in gui.getInterfaceList():
+        print(gui_interface.name, gui_interface.visible)
+        gui.setInterfaceVisible(gui_interface, False)
+
+
+def show_hud_only():
+    hud = gui.getInterface("HUD")
+    if hud:
+        gui.setInterfaceVisible(hud, True)
+```
+
+List widgets from one interface and inspect their exact GUI Editor type:
+
+```python
+def disable_inventory_buttons():
+    for widget in gui.getWidgetList("Inventory"):
+        print(widget.name, widget.type)
+
+        if widget.type == "button":
+            gui.setWidgetEnabled(widget, False)
+```
+
+Filters can be used without manually checking every item:
+
+```python
+buttons = gui.getWidgetList("Inventory", {
+    "type": "button",
+    "visibleOnly": True,
+})
+
+labels = gui.getWidgetsByType("label", "Inventory")
+```
+
+Available filters are `type`, `visibleOnly`, `enabledOnly`, `interactiveOnly`, and `rootOnly`. Omitting the interface in `getWidgetList()` returns widgets from every interface.
+
 ```python
 def open_pause_menu():
     gui.addInterface("PauseMenu")

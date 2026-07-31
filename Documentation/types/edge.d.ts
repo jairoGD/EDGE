@@ -19,6 +19,12 @@ type EdgeGUIEventState =
 /** Standard visual state names accepted by `gui.setWidgetStyleState()`. */
 type EdgeWidgetStyleState = 'normal' | 'over' | 'click' | 'idle' | 'on' | 'off';
 
+/** Widget kinds created by the GUI Editor and returned by GUI enumeration methods. */
+type EdgeWidgetType =
+  | 'button' | 'label' | 'panel' | 'sprite' | 'mask'
+  | 'grid-layout' | 'virtual-grid-layout'
+  | 'slider' | 'progress-bar' | 'switch' | 'tabs' | 'text-input' | 'dropdown';
+
 /**
  * Numeric channels accepted by `gui.getWidgetValue()` and `gui.setWidgetValue()`.
  *
@@ -671,8 +677,32 @@ interface LogicAPI {
 
   // GUI widgets and interfaces
 
+  /** Gets one GUI interface by id, name, or interface reference. */
+  getInterface(ref: EdgeInterfaceRef): EdgeGUIInterface | null;
+  /** Lists GUI interfaces. Returned references can be passed directly to interface methods. */
+  getInterfaceList(options?: EdgeInterfaceListOptions): EdgeGUIInterface[];
+  /** Counts GUI interfaces, optionally filtering by visibility. */
+  getInterfaceCount(options?: EdgeInterfaceListOptions): number;
+  /** Returns whether an interface currently participates in rendering. */
+  isInterfaceVisible(ref: EdgeInterfaceRef): boolean;
+  /** Shows or hides one interface without changing the visibility of the others. */
+  setInterfaceVisible(ref: EdgeInterfaceRef, visible: boolean): boolean;
   /** Gets a GUI widget by id, name, or widget reference. */
   getWidget(ref: EdgeWidgetRef): EdgeWidget | null;
+  /** Lists widgets in one interface, or every interface when interfaceRef is omitted. */
+  getWidgetList(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
+  /** Counts widgets using the same filters as getWidgetList(). */
+  getWidgetCount(interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): number;
+  /** Gets a zero-based widget from one interface. */
+  getWidgetByIndex(interfaceRef: EdgeInterfaceRef, index: number, options?: EdgeWidgetListOptions): EdgeWidget | null;
+  /** Gets a widget by id, logicName, or name within one interface. */
+  getWidgetByName(interfaceRef: EdgeInterfaceRef, name: string, options?: EdgeWidgetListOptions): EdgeWidget | null;
+  /** Lists widgets of an exact GUI Editor type. */
+  getWidgetsByType(type: EdgeWidgetType, interfaceRef?: EdgeInterfaceRef | null, options?: EdgeWidgetListOptions): EdgeWidget[];
+  /** Returns the exact GUI Editor widget type, or an empty string when missing. */
+  getWidgetType(ref: EdgeWidgetRef): EdgeWidgetType | '';
+  /** Tests the exact GUI Editor widget type. */
+  isWidgetType(ref: EdgeWidgetRef, type: EdgeWidgetType): boolean;
   /** Returns an Inspector variable from a widget, or fallback when it does not exist. */
   getWidgetVariable(ref: EdgeWidgetRef, variableName: string, fallback?: any): any;
   /** Updates an existing widget Inspector variable while preserving its configured type. */
@@ -836,13 +866,13 @@ interface LogicAPI {
   setProgressBarWidgetMax(ref: EdgeWidgetRef, maxValue: number): boolean;
 
   /** Replaces the active GUI interface. */
-  setInterface(ref: string): any;
+  setInterface(ref: EdgeInterfaceRef): any;
 
   /** Adds an interface on top of the current GUI stack. */
-  addInterface(ref: string): any;
+  addInterface(ref: EdgeInterfaceRef): any;
 
   /** Removes an interface from the GUI stack. */
-  removeInterface(ref: string): any;
+  removeInterface(ref: EdgeInterfaceRef): any;
 
   /** Shows or hides the mouse cursor. */
   setCursorVisible(visible: boolean): any;
@@ -863,7 +893,9 @@ interface LogicAPI {
  * object APIs from `logic`.
  */
 type GuiAPI = Pick<LogicAPI,
-  | 'getWidget' | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
+  | 'getInterface' | 'getInterfaceList' | 'getInterfaceCount' | 'isInterfaceVisible' | 'setInterfaceVisible'
+  | 'getWidget' | 'getWidgetList' | 'getWidgetCount' | 'getWidgetByIndex' | 'getWidgetByName' | 'getWidgetsByType' | 'getWidgetType' | 'isWidgetType'
+  | 'getWidgetVariable' | 'setWidgetVariable' | 'hasWidgetVariable' | 'getWidgetVariableNames'
   | 'getWidgetParent' | 'getWidgetChildCount' | 'getWidgetChildByIndex' | 'getWidgetChildByName' | 'getWidgetChildList'
   | 'getWidgetRect' | 'getWidgetScreenRect' | 'getWidgetChildRect' | 'getWidgetChildRects' | 'getPanelChildRect' | 'getGridLayoutChildRect' | 'getTabsPageRect' | 'getDropdownOptionRect'
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
@@ -1307,10 +1339,43 @@ interface EdgeBone {
   [key: string]: any;
 }
 
+interface EdgeGUIInterface {
+  readonly id: string;
+  readonly name: string;
+  readonly layer: number;
+  readonly visible: boolean;
+  readonly interactive: boolean;
+  readonly widgetCount: number;
+  readonly rootWidgetCount: number;
+}
+
+interface EdgeInterfaceListOptions {
+  /** Includes only currently visible interfaces. */
+  visibleOnly?: boolean;
+  /** Includes only currently hidden interfaces. */
+  hiddenOnly?: boolean;
+}
+
+interface EdgeWidgetListOptions {
+  /** Includes only this exact GUI Editor widget type. */
+  type?: EdgeWidgetType;
+  visibleOnly?: boolean;
+  enabledOnly?: boolean;
+  interactiveOnly?: boolean;
+  /** Includes only widgets without a parent. */
+  rootOnly?: boolean;
+}
+
 interface EdgeWidget {
   id?: string;
+  logicName?: string;
   name?: string;
-  type?: string;
+  type?: EdgeWidgetType;
+  interfaceId?: string;
+  interfaceName?: string;
+  parentId?: string;
+  interactive?: boolean;
+  childCount?: number;
   text?: string;
   visible?: boolean;
   enabled?: boolean;
@@ -1403,6 +1468,7 @@ type EdgeColor = string | number | EdgeColorObject | [number, number, number] | 
 type EdgeTargetRef = string | EdgeGameObject | EdgeBone;
 /** Object/name reference or explicit world-space position accepted as a look-at focus. */
 type EdgeLookAtTarget = EdgeTargetRef | EdgeVector3;
+type EdgeInterfaceRef = string | EdgeGUIInterface;
 type EdgeWidgetRef = string | EdgeWidget;
 type EdgeFocusDirection = 'up' | 'down' | 'left' | 'right' | 'next' | 'previous' | string;
 

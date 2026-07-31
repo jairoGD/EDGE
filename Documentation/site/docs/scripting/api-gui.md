@@ -58,6 +58,46 @@ Returns the latest event in the current script frame, including `state`, `logicN
 
 For immediate callback handling, an entire JavaScript script can implement `onGUIClick(guiEvent)`. A widget attachment can also select one isolated function with execution mode `On Click`. Polling with `gui.widgetClicked()` is preferable when the decision belongs in `update()`.
 
+## Listing Interfaces and Widgets
+
+`gui.getInterfaceList()` returns every GUI Editor interface. Each result exposes `id`, `name`, `layer`, `visible`, `interactive`, `widgetCount`, and `rootWidgetCount`, and can be passed directly to interface methods.
+
+```js
+for (const guiInterface of gui.getInterfaceList()) {
+  gui.setInterfaceVisible(guiInterface, false);
+}
+
+const pauseMenu = gui.getInterface('PauseMenu');
+if (pauseMenu) {
+  gui.setInterfaceVisible(pauseMenu, true);
+}
+```
+
+`gui.getWidgetList(interfaceRef)` returns the widgets belonging to one interface. Omitting the interface returns widgets from every interface.
+
+```js
+for (const widget of gui.getWidgetList('PauseMenu')) {
+  console.log(widget.name, widget.type, widget.visible);
+
+  if (widget.type === 'button') {
+    gui.setWidgetEnabled(widget, false);
+  }
+}
+```
+
+Widget filters support `type`, `visibleOnly`, `enabledOnly`, `interactiveOnly`, and `rootOnly`:
+
+```js
+const buttons = gui.getWidgetList('Inventory', {
+  type: 'button',
+  visibleOnly: true
+});
+
+const labels = gui.getWidgetsByType('label', 'Inventory');
+```
+
+Related helpers are `getInterfaceCount()`, `isInterfaceVisible()`, `getWidgetCount()`, `getWidgetByIndex()`, `getWidgetByName()`, `getWidgetType()`, and `isWidgetType()`.
+
 ## Core Widget Methods
 
 - `gui.getWidget(ref)`, `gui.getWidgetParent(ref)`, `gui.getWidgetChildList(ref)` and the child/index helpers inspect the hierarchy.
@@ -194,7 +234,7 @@ gui.animateWidget('pause_panel', {
 ## Interfaces and Cursor
 
 - `gui.setInterface(ref)` shows only one interface.
-- `gui.addInterface(ref)` and `gui.removeInterface(ref)` manage overlays.
+- `gui.addInterface(ref)`, `gui.removeInterface(ref)`, and `gui.setInterfaceVisible(ref, visible)` manage overlays.
 - `gui.setCursorVisible(visible)`, `gui.setCursor(texturePath)`, `gui.setMousePosition(x, y)`, and `gui.getMousePosition()` control the runtime cursor.
 - `gui.sendWidgetMessage(widget, messageName, content?, options?)` sends a message only to scripts attached to a widget.
 

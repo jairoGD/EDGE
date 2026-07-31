@@ -380,7 +380,7 @@ function normalizeButtonAppearanceMode(value) {
 export class GUIManager {
     constructor(engine) {
         this.engine = engine;
-        this.runtimeVersion = '44';
+        this.runtimeVersion = '45';
         this.projectRoot = null;
         this.asset = createDefaultGUIAssetV9();
         this.widgetRecordsById = new Map();
@@ -6429,6 +6429,7 @@ export class GUIManager {
     createWidgetRef(recordOrWidget) {
         const widget = recordOrWidget?.widget || recordOrWidget;
         if (!widget) return null;
+        const guiInterface = this.getInterfaceContainingWidget(widget);
 
         return {
             __EDGEGUIWidgetRef: true,
@@ -6437,6 +6438,13 @@ export class GUIManager {
             type: widget.type,
             action: widget.action || '',
             name: widget.name || '',
+            interfaceId: guiInterface?.id || '',
+            interfaceName: guiInterface?.name || '',
+            parentId: widget.parentId || '',
+            visible: widget.visible !== false,
+            enabled: widget.enabled !== false,
+            interactive: widget.interactive !== false,
+            childCount: this.getDirectWidgetChildrenFromAsset(widget).length,
             text: widget.text == null ? '' : String(widget.text),
             placeholder: widget.placeholder == null ? '' : String(widget.placeholder),
             textValue: widget.text == null ? '' : String(widget.text),
@@ -6922,6 +6930,53 @@ export class GUIManager {
         return match || null;
     }
 
+    createInterfaceRef(guiInterface) {
+        if (!guiInterface) return null;
+        const widgets = Array.isArray(guiInterface.widgets) ? guiInterface.widgets : [];
+        return {
+            __EDGEGUIInterfaceRef: true,
+            id: guiInterface.id || '',
+            name: guiInterface.name || '',
+            layer: Number.isFinite(Number(guiInterface.layer)) ? Number(guiInterface.layer) : 0,
+            visible: guiInterface.visible !== false,
+            interactive: guiInterface.interactive !== false,
+            widgetCount: widgets.length,
+            rootWidgetCount: widgets.filter((widget) => !String(widget?.parentId || '').trim()).length
+        };
+    }
+
+    getInterface(ref) {
+        return this.createInterfaceRef(this.resolveInterface(ref));
+    }
+
+    getInterfaceList(options = {}) {
+        const visibleOnly = options?.visibleOnly === true;
+        const hiddenOnly = options?.hiddenOnly === true;
+        const interfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        return interfaces
+            .filter((guiInterface) => {
+                const visible = guiInterface?.visible !== false;
+                if (visibleOnly && !visible) return false;
+                if (hiddenOnly && visible) return false;
+                return true;
+            })
+            .map((guiInterface) => this.createInterfaceRef(guiInterface))
+            .filter(Boolean);
+    }
+
+    getInterfaceCount(options = {}) {
+        return this.getInterfaceList(options).length;
+    }
+
+    isInterfaceVisible(ref) {
+        const guiInterface = this.resolveInterface(ref);
+        return !!guiInterface && guiInterface.visible !== false;
+    }
+
+    setInterfaceVisible(ref, visible) {
+        return this._setInterfaceVisible(ref, visible);
+    }
+
     _setInterfaceVisible(ref, visible) {
         const guiInterface = this.resolveInterface(ref);
         if (!guiInterface) return false;
@@ -6962,6 +7017,70 @@ export class GUIManager {
         if (record) return this.createWidgetRef(record);
         const widget = this.resolveWidgetInAsset(ref);
         return widget ? this.createWidgetRef(widget) : null;
+    }
+
+    getWidgetList(interfaceRef = null, options = {}) {
+        const allInterfaces = Array.isArray(this.asset?.interfaces) ? this.asset.interfaces : [];
+        const interfaces = interfaceRef == null
+            ? allInterfaces
+            : [this.resolveInterface(interfaceRef)].filter(Boolean);
+        const requestedType = String(options?.type || '').trim().toLowerCase();
+        const visibleOnly = options?.visibleOnly === true;
+        const enabledOnly = options?.enabledOnly === true;
+        const interactiveOnly = options?.interactiveOnly === true;
+        const rootOnly = options?.rootOnly === true;
+        const widgets = [];
+
+        interfaces.forEach((guiInterface) => {
+            const interfaceWidgets = Array.isArray(guiInterface?.widgets) ? guiInterface.widgets : [];
+            interfaceWidgets.forEach((widget) => {
+                if (!widget) return;
+                if (requestedType && String(widget.type || '').trim().toLowerCase() !== requestedType) return;
+                if (visibleOnly && widget.visible === false) return;
+                if (enabledOnly && widget.enabled === false) return;
+                if (interactiveOnly && widget.interactive === false) return;
+                if (rootOnly && String(widget.parentId || '').trim()) return;
+                const ref = this.createWidgetRef(widget);
+                if (ref) widgets.push(ref);
+            });
+        });
+
+        return widgets;
+    }
+
+    getWidgetCount(interfaceRef = null, options = {}) {
+        return this.getWidgetList(interfaceRef, options).length;
+    }
+
+    getWidgetByIndex(interfaceRef, index = 0, options = {}) {
+        const widgets = this.getWidgetList(interfaceRef, options);
+        const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+        return widgets[safeIndex] || null;
+    }
+
+    getWidgetByName(interfaceRef, name = '', options = {}) {
+        const query = String(name || '').trim().toLowerCase();
+        if (!query) return null;
+        return this.getWidgetList(interfaceRef, options).find((widget) => (
+            [widget.id, widget.logicName, widget.name]
+                .map((value) => String(value || '').trim().toLowerCase())
+                .includes(query)
+        )) || null;
+    }
+
+    getWidgetsByType(type, interfaceRef = null, options = {}) {
+        return this.getWidgetList(interfaceRef, { ...options, type });
+    }
+
+    getWidgetType(ref) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        return target?.widget?.type == null ? '' : String(target.widget.type);
+    }
+
+    isWidgetType(ref, type) {
+        const expected = String(type || '').trim().toLowerCase();
+        if (!expected) return false;
+        return this.getWidgetType(ref).trim().toLowerCase() === expected;
     }
 
     cloneWidgetRuntimeValue(value) {
