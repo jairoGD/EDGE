@@ -90,3 +90,67 @@ test('Project asset hot reload ignores shader-editor internal material saves', a
     assert.equal(directoryRefreshCount, 1);
     controller.dispose();
 });
+
+test('Project asset hot reload invalidates GUI textures inside subfolders', async () => {
+    const { createProjectAssetHotReloadController } = await loadEsmModuleFromRepo('engine/editor/project/ProjectAssetHotReloadController.js');
+    let lastEventSource = null;
+    const versionUpdates = [];
+    const guiInvalidations = [];
+    const guiPreviewInvalidations = [];
+    const texturePath = 'C:/project/GUI/icons.png';
+    const engine = {
+        absolutizePath(pathValue) {
+            const normalized = String(pathValue || '').replace(/\\/g, '/');
+            return /^[A-Za-z]:\//.test(normalized) ? normalized : `C:/project/${normalized}`;
+        },
+        setManagedTextureAssetVersion(pathValue, version) {
+            versionUpdates.push({ path: pathValue, version });
+        },
+        guiManager: {
+            invalidateTextureAsset(pathValue) {
+                guiInvalidations.push(pathValue);
+            }
+        }
+    };
+    class MockEventSource {
+        constructor(url) {
+            this.url = url;
+            this.listeners = {};
+            lastEventSource = this;
+        }
+        addEventListener(type, callback) {
+            this.listeners[type] = callback;
+        }
+        emit(type, payload) {
+            if (this.listeners[type]) this.listeners[type]({ data: JSON.stringify(payload) });
+        }
+        close() {}
+    }
+    const windowRef = {
+        engineRef: engine,
+        EventSource: MockEventSource,
+        setTimeout,
+        clearTimeout,
+        document: {
+            getElementById() {
+                return { dataset: { currentPath: 'C:/project/GUI' } };
+            }
+        },
+        uiInvalidateProjectGUITexture(pathValue) {
+            guiPreviewInvalidations.push(pathValue);
+        }
+    };
+    const controller = createProjectAssetHotReloadController({ windowRef });
+
+    controller.startWatching('C:/project');
+    lastEventSource.emit('asset-change-batch', {
+        changes: [{ path: texturePath, type: 'modified' }]
+    });
+    await wait(180);
+
+    assert.equal(versionUpdates.length, 1);
+    assert.equal(versionUpdates[0].path, texturePath);
+    assert.deepEqual(guiInvalidations, [texturePath]);
+    assert.deepEqual(guiPreviewInvalidations, [texturePath]);
+    controller.dispose();
+});

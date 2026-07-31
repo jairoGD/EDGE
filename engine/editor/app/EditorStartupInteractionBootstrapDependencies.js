@@ -1,5 +1,5 @@
 ﻿import { createEditorStartupBootstrapController } from './EditorStartupBootstrapController.js?v=1';
-import { createEditorRuntimeHooksController } from '../ui/EditorRuntimeHooksController.js?v=1';
+import { createEditorRuntimeHooksController } from '../ui/EditorRuntimeHooksController.js?v=2';
 import { createPrefabEditModeController } from '../prefabs/PrefabEditModeController.js?v=8';
 import { createAssetPanelsBootstrapController } from '../assets/AssetPanelsBootstrapController.js?v=3';
 import { createAssetDirectoryController } from '../assets/AssetDirectoryController.js?v=29';

@@ -18,11 +18,16 @@ export function createEditorRuntimeHooksController(options = {}) {
         : 100;
 
     let previewIntervalId = null;
+    let errorHandlersInstalled = false;
 
-    function appendErrorLine(text) {
-        const errorDiv = documentRef.getElementById('error-log');
-        if (!errorDiv || !text) return;
-        errorDiv.innerHTML += `<div> ${text}</div>`;
+    function isResizeObserverLoopError(message) {
+        return /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/i.test(String(message || ''));
+    }
+
+    function handleWindowError(event) {
+        if (!isResizeObserverLoopError(event?.message)) return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
     }
 
     function startCameraPreviewLoop() {
@@ -40,13 +45,9 @@ export function createEditorRuntimeHooksController(options = {}) {
     }
 
     function installErrorHandlers() {
-        windowRef.onerror = function (message, source, lineno, colno) {
-            appendErrorLine(`Error: ${message} at ${source}:${lineno}:${colno}`);
-        };
-
-        windowRef.addEventListener('unhandledrejection', function (event) {
-            appendErrorLine(`Promise Error: ${event.reason}`);
-        });
+        if (errorHandlersInstalled || typeof windowRef.addEventListener !== 'function') return;
+        windowRef.addEventListener('error', handleWindowError, true);
+        errorHandlersInstalled = true;
     }
 
     function install() {
@@ -57,6 +58,10 @@ export function createEditorRuntimeHooksController(options = {}) {
 
     function dispose() {
         stopCameraPreviewLoop();
+        if (errorHandlersInstalled && typeof windowRef.removeEventListener === 'function') {
+            windowRef.removeEventListener('error', handleWindowError, true);
+        }
+        errorHandlersInstalled = false;
     }
 
     const controller = {

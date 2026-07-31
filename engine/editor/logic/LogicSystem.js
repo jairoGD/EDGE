@@ -7710,9 +7710,19 @@ const LogicUI = {
         });
 
         if (typeof ResizeObserver !== 'undefined') {
+            let resizeFrame = null;
             const observer = new ResizeObserver(() => {
-                draw();
-                syncInputs();
+                if (resizeFrame !== null) return;
+                const callback = () => {
+                    resizeFrame = null;
+                    draw();
+                    syncInputs();
+                };
+                if (typeof requestAnimationFrame === 'function') {
+                    resizeFrame = requestAnimationFrame(callback);
+                } else {
+                    callback();
+                }
             });
             observer.observe(viewport);
         } else {

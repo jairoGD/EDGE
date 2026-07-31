@@ -2074,20 +2074,48 @@ export class GUIManager {
         return this.isAnimatedGifTexturePath(texturePath);
     }
 
+    getTextureAssetVersion(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath || /^(?:data:|https?:)/i.test(absolutePath)) return 0;
+        if (this.engine && typeof this.engine._getManagedTextureVersionByAbsolutePath === 'function') {
+            return this.engine._getManagedTextureVersionByAbsolutePath(absolutePath);
+        }
+        const normalizedPath = String(absolutePath).replace(/\\/g, '/');
+        const version = Number(this.engine?.managedTextureVersionByPath?.get?.(normalizedPath));
+        return Number.isFinite(version) ? version : 0;
+    }
+
+    getTextureResourceCacheKey(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath) return '';
+        const version = this.getTextureAssetVersion(absolutePath);
+        return `${absolutePath}|v=${version}`;
+    }
+
+    appendTextureAssetVersion(url, texturePath) {
+        const rawUrl = String(url || '').trim();
+        if (!rawUrl || /^(?:data:)/i.test(rawUrl)) return rawUrl;
+        const version = this.getTextureAssetVersion(texturePath);
+        if (version <= 0) return rawUrl;
+        return `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
+    }
+
     getButtonSpriteTextureUrl(texturePath) {
         const absolutePath = this.resolveAssetPath(texturePath);
         if (!absolutePath) return '';
         if (/^(?:data:|https?:)/i.test(absolutePath)) return absolutePath;
 
-        if (this.buttonSpriteUrlCache.has(absolutePath)) {
-            return this.buttonSpriteUrlCache.get(absolutePath);
+        const cacheKey = this.getTextureResourceCacheKey(absolutePath);
+        if (this.buttonSpriteUrlCache.has(cacheKey)) {
+            return this.buttonSpriteUrlCache.get(cacheKey);
         }
 
-        const url = resolveStaticBuildAssetUrl(
+        const baseUrl = resolveStaticBuildAssetUrl(
             absolutePath,
             this.projectRoot || this.engine?.projectRoot || (typeof window !== 'undefined' ? window.projectRoot : '')
         ) || `/fs/read?path=${encodeURIComponent(absolutePath)}`;
-        this.buttonSpriteUrlCache.set(absolutePath, url);
+        const url = this.appendTextureAssetVersion(baseUrl, absolutePath);
+        this.buttonSpriteUrlCache.set(cacheKey, url);
         return url;
     }
 
@@ -2095,18 +2123,20 @@ export class GUIManager {
         const absolutePath = this.resolveAssetPath(texturePath);
         if (!absolutePath) return '';
         if (/^(?:data:)/i.test(absolutePath)) return absolutePath;
-        return this.textureDataUrlsByPath.get(absolutePath) || '';
+        const cacheKey = this.getTextureResourceCacheKey(absolutePath);
+        return this.textureDataUrlsByPath.get(cacheKey) || '';
     }
 
     async ensureTextureDataUrl(texturePath) {
         const absolutePath = this.resolveAssetPath(texturePath);
         if (!absolutePath) return '';
         if (/^(?:data:)/i.test(absolutePath)) return absolutePath;
-        if (this.textureDataUrlsByPath.has(absolutePath)) {
-            return this.textureDataUrlsByPath.get(absolutePath) || '';
+        const cacheKey = this.getTextureResourceCacheKey(absolutePath);
+        if (this.textureDataUrlsByPath.has(cacheKey)) {
+            return this.textureDataUrlsByPath.get(cacheKey) || '';
         }
-        if (this.textureDataUrlPromises.has(absolutePath)) {
-            return this.textureDataUrlPromises.get(absolutePath);
+        if (this.textureDataUrlPromises.has(cacheKey)) {
+            return this.textureDataUrlPromises.get(cacheKey);
         }
 
         const assetUrl = this.getButtonSpriteTextureUrl(absolutePath);
@@ -2126,27 +2156,27 @@ export class GUIManager {
                     reader.readAsDataURL(blob);
                 });
                 const safeDataUrl = typeof dataUrl === 'string' ? dataUrl : '';
-                this.textureDataUrlsByPath.set(absolutePath, safeDataUrl);
-                this.textureDataUrlPromises.delete(absolutePath);
+                this.textureDataUrlsByPath.set(cacheKey, safeDataUrl);
+                this.textureDataUrlPromises.delete(cacheKey);
                 this.render();
                 return safeDataUrl;
             } catch (_error) {
-                this.textureDataUrlPromises.delete(absolutePath);
+                this.textureDataUrlPromises.delete(cacheKey);
                 return '';
             }
         })();
 
-        this.textureDataUrlPromises.set(absolutePath, promise);
+        this.textureDataUrlPromises.set(cacheKey, promise);
         return promise;
     }
 
     getNineSliceTextureCacheKey(texturePath, layer, targetMetrics) {
-        const absolutePath = this.resolveAssetPath(texturePath);
+        const textureCacheKey = this.getTextureResourceCacheKey(texturePath);
         const borders = Array.isArray(layer?.nineSliceBorders) ? layer.nineSliceBorders : [0, 0, 0, 0];
         const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
         const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
         return [
-            String(absolutePath || '').toLowerCase(),
+            String(textureCacheKey || '').toLowerCase(),
             width,
             height,
             this.useInterfaceMipmaps ? 'smooth' : 'pixelated',
@@ -2165,11 +2195,11 @@ export class GUIManager {
     }
 
     getPixelatedTextureCacheKey(texturePath, targetMetrics) {
-        const absolutePath = this.resolveAssetPath(texturePath);
+        const textureCacheKey = this.getTextureResourceCacheKey(texturePath);
         const width = Math.max(0, Math.floor(Number(targetMetrics?.width) || 0));
         const height = Math.max(0, Math.floor(Number(targetMetrics?.height) || 0));
         return [
-            String(absolutePath || '').toLowerCase(),
+            String(textureCacheKey || '').toLowerCase(),
             width,
             height
         ].join('|');
@@ -2181,9 +2211,9 @@ export class GUIManager {
     }
 
     getPixelatedSpriteSheetCacheKey(texturePath, columns, rows, frameWidth, frameHeight) {
-        const absolutePath = this.resolveAssetPath(texturePath);
+        const textureCacheKey = this.getTextureResourceCacheKey(texturePath);
         return [
-            String(absolutePath || '').toLowerCase(),
+            String(textureCacheKey || '').toLowerCase(),
             Math.max(1, Math.floor(Number(columns) || 1)),
             Math.max(1, Math.floor(Number(rows) || 1)),
             Math.max(1, Math.floor(Number(frameWidth) || 1)),
@@ -2199,11 +2229,12 @@ export class GUIManager {
     async ensureTextureImage(texturePath) {
         const absolutePath = this.resolveAssetPath(texturePath);
         if (!absolutePath) return null;
-        if (this.textureImagesByPath.has(absolutePath)) {
-            return this.textureImagesByPath.get(absolutePath) || null;
+        const cacheKey = this.getTextureResourceCacheKey(absolutePath);
+        if (this.textureImagesByPath.has(cacheKey)) {
+            return this.textureImagesByPath.get(cacheKey) || null;
         }
-        if (this.textureImagePromises.has(absolutePath)) {
-            return this.textureImagePromises.get(absolutePath);
+        if (this.textureImagePromises.has(cacheKey)) {
+            return this.textureImagePromises.get(cacheKey);
         }
 
         const assetUrl = this.getButtonSpriteTextureUrl(absolutePath);
@@ -2212,19 +2243,60 @@ export class GUIManager {
         const promise = new Promise((resolve) => {
             const image = new Image();
             image.onload = () => {
-                this.textureImagesByPath.set(absolutePath, image);
-                this.textureImagePromises.delete(absolutePath);
+                this.textureImagesByPath.set(cacheKey, image);
+                this.textureImagePromises.delete(cacheKey);
                 resolve(image);
             };
             image.onerror = () => {
-                this.textureImagePromises.delete(absolutePath);
+                this.textureImagePromises.delete(cacheKey);
                 resolve(null);
             };
             image.src = assetUrl;
         });
 
-        this.textureImagePromises.set(absolutePath, promise);
+        this.textureImagePromises.set(cacheKey, promise);
         return promise;
+    }
+
+    invalidateTextureAsset(texturePath) {
+        const absolutePath = this.resolveAssetPath(texturePath);
+        if (!absolutePath || /^(?:data:|https?:)/i.test(absolutePath)) return false;
+        const normalizedPath = String(absolutePath).replace(/\\/g, '/').toLowerCase();
+        const cachePrefix = `${normalizedPath}|v=`;
+        const caches = [
+            this.buttonSpriteUrlCache,
+            this.textureDataUrlsByPath,
+            this.textureDataUrlPromises,
+            this.textureImagesByPath,
+            this.textureImagePromises,
+            this.nineSliceTextureUrlsByKey,
+            this.nineSliceTextureUrlPromises,
+            this.pixelatedTextureUrlsByKey,
+            this.pixelatedTextureUrlPromises,
+            this.pixelatedSpriteSheetUrlsByKey,
+            this.pixelatedSpriteSheetUrlPromises
+        ];
+
+        caches.forEach((cache) => {
+            if (!cache || typeof cache.keys !== 'function' || typeof cache.delete !== 'function') return;
+            Array.from(cache.keys()).forEach((key) => {
+                const normalizedKey = String(key || '').replace(/\\/g, '/').toLowerCase();
+                if (normalizedKey === normalizedPath || normalizedKey.startsWith(cachePrefix)) {
+                    cache.delete(key);
+                }
+            });
+        });
+
+        const cursorTexturePath = String(this.cursorState?.texturePath || '').trim();
+        if (cursorTexturePath) {
+            const cursorAbsolutePath = this.resolveAssetPath(cursorTexturePath);
+            if (String(cursorAbsolutePath || '').replace(/\\/g, '/').toLowerCase() === normalizedPath) {
+                this.setCursor(cursorTexturePath);
+            }
+        }
+
+        this.render();
+        return true;
     }
 
     async ensureNineSliceTextureUrl(texturePath, layer, targetMetrics) {
@@ -2949,7 +3021,7 @@ export class GUIManager {
 
         if (typeof ResizeObserver === 'function') {
             const observer = new ResizeObserver(() => {
-                this.applyPanelScrollbarVisualStyle(record);
+                this.schedulePanelScrollbarSync(1);
             });
             observer.observe(viewport);
             if (content) observer.observe(content);

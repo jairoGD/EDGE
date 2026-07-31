@@ -55,6 +55,7 @@ export class ActionTimelineView {
         this.channelSearch = '';
         this.rows = [];
         this.drag = null;
+        this.resizeRenderFrame = null;
         this.graphRange = { minimum: -1, maximum: 1, scale: 1 };
         this.onSelectionChange = options.onSelectionChange || (() => {});
         this.onChange = options.onChange || (() => {});
@@ -130,7 +131,18 @@ export class ActionTimelineView {
         }, { passive: false });
 
         if (typeof ResizeObserver === 'function') {
-            this.resizeObserver = new ResizeObserver(() => this.renderCanvas());
+            this.resizeObserver = new ResizeObserver(() => {
+                if (this.resizeRenderFrame !== null) return;
+                const callback = () => {
+                    this.resizeRenderFrame = null;
+                    this.renderCanvas();
+                };
+                if (typeof requestAnimationFrame === 'function') {
+                    this.resizeRenderFrame = requestAnimationFrame(callback);
+                } else {
+                    callback();
+                }
+            });
             this.resizeObserver.observe(this.timelinePane);
         }
     }
@@ -729,6 +741,10 @@ export class ActionTimelineView {
     destroy() {
         this._cancelDrag();
         if (this.resizeObserver) this.resizeObserver.disconnect();
+        if (this.resizeRenderFrame !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(this.resizeRenderFrame);
+            this.resizeRenderFrame = null;
+        }
         this.container.replaceChildren();
     }
 }

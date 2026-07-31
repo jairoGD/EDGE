@@ -810,11 +810,12 @@ class GUIEditorPanelController {
         this.colorLayerPreviewRaf = null;
         this.stageScrollbarStates = [];
         this.stageScrollbarSyncHandle = null;
+        this.viewportResizeFrame = null;
         this.boundStagePointerMove = this.onGlobalPointerMove.bind(this);
         this.boundStagePointerUp = this.onGlobalPointerUp.bind(this);
         this.boundOutsidePointerDown = this.onDocumentPointerDown.bind(this);
         this.boundKeyDown = this.onRootKeyDown.bind(this);
-        this.boundResize = this.onViewportResized.bind(this);
+        this.boundResize = this.scheduleViewportResize.bind(this);
         this.boundColorLayerPreviewTick = this.onColorLayerPreviewTick.bind(this);
         this.boundColorLayerEditorDragMove = this.onColorLayerEditorDragMove.bind(this);
         this.boundColorLayerEditorDragEnd = this.onColorLayerEditorDragEnd.bind(this);
@@ -1247,6 +1248,10 @@ class GUIEditorPanelController {
         window.removeEventListener('pointerup', this.boundStagePointerUp);
         this.root.removeEventListener('keydown', this.boundKeyDown);
         this.resizeObserver?.disconnect();
+        if (this.viewportResizeFrame !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(this.viewportResizeFrame);
+            this.viewportResizeFrame = null;
+        }
         if (this.panel?.state?.guiEditorController === this) {
             delete this.panel.state.guiEditorController;
         }
@@ -2558,7 +2563,46 @@ class GUIEditorPanelController {
         const resolvedPath = this.resolveAssetPath(path);
         if (!resolvedPath) return '';
         if (/^(?:data:|https?:)/i.test(resolvedPath)) return resolvedPath;
-        return `/fs/read?path=${encodeURIComponent(resolvedPath)}`;
+        const baseUrl = `/fs/read?path=${encodeURIComponent(resolvedPath)}`;
+        const engine = window.engineRef;
+        const version = engine && typeof engine._getManagedTextureVersionByAbsolutePath === 'function'
+            ? Number(engine._getManagedTextureVersionByAbsolutePath(resolvedPath)) || 0
+            : 0;
+        return version > 0 ? `${baseUrl}&v=${encodeURIComponent(version)}` : baseUrl;
+    }
+
+    invalidateTextureAsset(path) {
+        const resolvedPath = this.resolveAssetPath(path);
+        if (!resolvedPath || /^(?:data:|https?:)/i.test(resolvedPath)) return false;
+        const targetPath = String(resolvedPath).replace(/\\/g, '/').toLowerCase();
+        const caches = [
+            this.textureDimensionsByPath,
+            this.textureDimensionPromises,
+            this.textureDataUrlsByPath,
+            this.textureDataUrlPromises,
+            this.textureImagesByPath,
+            this.textureImagePromises,
+            this.nineSliceTextureUrlsByKey,
+            this.nineSliceTextureUrlPromises,
+            this.pixelatedTextureUrlsByKey,
+            this.pixelatedTextureUrlPromises,
+            this.pixelatedSpriteSheetUrlsByKey,
+            this.pixelatedSpriteSheetUrlPromises
+        ];
+
+        caches.forEach((cache) => {
+            if (!cache || typeof cache.keys !== 'function' || typeof cache.delete !== 'function') return;
+            Array.from(cache.keys()).forEach((key) => {
+                const cachedPath = String(key || '').split('|')[0];
+                const cachedAbsolutePath = this.resolveAssetPath(cachedPath);
+                if (String(cachedAbsolutePath || '').replace(/\\/g, '/').toLowerCase() === targetPath) {
+                    cache.delete(key);
+                }
+            });
+        });
+
+        this.renderStage();
+        return true;
     }
 
     isAnimatedGifTexturePath(texturePath) {
@@ -12649,6 +12693,19 @@ def update():
         return wasActive;
     }
 
+    scheduleViewportResize() {
+        if (this.viewportResizeFrame !== null) return;
+        const callback = () => {
+            this.viewportResizeFrame = null;
+            this.onViewportResized();
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            this.viewportResizeFrame = requestAnimationFrame(callback);
+        } else {
+            callback();
+        }
+    }
+
     onViewportResized() {
         this.updateStageCamera();
         this.scheduleStageScrollbarSync();
@@ -13002,6 +13059,16 @@ window.uiSaveProjectGUI = async function () {
 window.uiReloadProjectGUIEditors = async function (options = {}) {
     const controllers = getOpenGUIControllers();
     await Promise.all(controllers.map((controller) => controller.loadCurrentProject(options)));
+};
+
+window.uiInvalidateProjectGUITexture = function (texturePath) {
+    let invalidated = false;
+    getOpenGUIControllers().forEach((controller) => {
+        if (controller && typeof controller.invalidateTextureAsset === 'function') {
+            invalidated = controller.invalidateTextureAsset(texturePath) || invalidated;
+        }
+    });
+    return invalidated;
 };
 
 window.uiRefreshProjectGUIViewport = function (markDirty = false) {

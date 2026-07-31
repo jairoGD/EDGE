@@ -117,6 +117,12 @@ export function formatRuntimeConsoleArguments(rawArgs) {
     return args.map((value) => formatRuntimeConsoleValue(value)).join(' ');
 }
 
+export function isBenignResizeObserverLoopError(value) {
+    return /ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/i.test(
+        String(value || '')
+    );
+}
+
 function normalizeCapturedConsoleCall(method, rawArgs) {
     const args = Array.isArray(rawArgs) ? rawArgs : [];
     if (method === 'assert') {
@@ -282,6 +288,10 @@ export class RuntimeConsoleBridge {
 
     _handleWindowError(event) {
         if (!this.active || !event) return;
+        if (isBenignResizeObserverLoopError(event.message)) {
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            return;
+        }
         const target = event.target || null;
         const resourcePath = target && target !== this.windowRef
             ? String(target.currentSrc || target.src || target.href || '')

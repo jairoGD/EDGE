@@ -396,6 +396,26 @@ export function createProjectAssetHotReloadController(options = {}) {
             });
         }
 
+        if (texturePaths.size > 0 && engine.guiManager && typeof engine.guiManager.invalidateTextureAsset === 'function') {
+            texturePaths.forEach((texturePath) => {
+                try {
+                    engine.guiManager.invalidateTextureAsset(texturePath);
+                } catch (_error) {
+                    // A GUI texture refresh must not block other asset reloads.
+                }
+            });
+        }
+
+        if (texturePaths.size > 0 && typeof windowRef.uiInvalidateProjectGUITexture === 'function') {
+            texturePaths.forEach((texturePath) => {
+                try {
+                    windowRef.uiInvalidateProjectGUITexture(texturePath);
+                } catch (_error) {
+                    // Keep the visual GUI editor independent from runtime GUI refreshes.
+                }
+            });
+        }
+
         if (texturePaths.size > 0 && engine.materialCache && typeof engine.materialCache.forEach === 'function') {
             const affectedMaterials = new Set();
             const textureArray = Array.from(texturePaths);

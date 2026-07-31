@@ -4,7 +4,7 @@ import {
     getTrackInterpolation,
     getSupportedTrackInterpolations
 } from './ActionClipModel.js?v=3';
-import { ActionTimelineView } from './ActionTimelineView.js?v=6';
+import { ActionTimelineView } from './ActionTimelineView.js?v=7';
 
 const STYLE_ID = 'edge-action-editor-styles';
 

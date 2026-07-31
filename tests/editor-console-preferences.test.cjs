@@ -79,3 +79,70 @@ test('Standalone runtime omits routine path and startup console logs', async () 
     assert.doesNotMatch(guiManagerSource, /Runtime anchor build/);
     assert.doesNotMatch(engineSource, /Physics World Initialized \(Rapier\)/);
 });
+
+test('ResizeObserver loop warnings are suppressed without rendering an error overlay', async () => {
+    const [
+        runtimeConsole,
+        runtimeHooks,
+        indexSource,
+        hooksSource
+    ] = await Promise.all([
+        loadEsmModuleFromRepo('engine/core/services/RuntimeConsoleBridge.js'),
+        loadEsmModuleFromRepo('engine/editor/ui/EditorRuntimeHooksController.js'),
+        fs.readFile(path.join(__dirname, '..', 'index.html'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/editor/ui/EditorRuntimeHooksController.js'), 'utf8')
+    ]);
+
+    assert.equal(
+        runtimeConsole.isBenignResizeObserverLoopError('ResizeObserver loop completed with undelivered notifications.'),
+        true
+    );
+    assert.equal(runtimeConsole.isBenignResizeObserverLoopError('ReferenceError: object is not defined'), false);
+
+    const listeners = new Map();
+    const removedListeners = [];
+    const windowRef = {
+        setInterval() { return 1; },
+        clearInterval() {},
+        addEventListener(type, callback) {
+            listeners.set(type, callback);
+        },
+        removeEventListener(type, callback) {
+            removedListeners.push({ type, callback });
+        }
+    };
+    const controller = runtimeHooks.createEditorRuntimeHooksController({
+        windowRef,
+        documentRef: {}
+    });
+    const errorHandler = listeners.get('error');
+    let prevented = false;
+    let stopped = false;
+    errorHandler({
+        message: 'ResizeObserver loop completed with undelivered notifications.',
+        preventDefault() { prevented = true; },
+        stopImmediatePropagation() { stopped = true; }
+    });
+
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(windowRef.onerror, undefined);
+    controller.dispose();
+    assert.equal(removedListeners.some((entry) => entry.type === 'error' && entry.callback === errorHandler), true);
+    assert.doesNotMatch(indexSource, /id=["']error-log["']/);
+    assert.doesNotMatch(hooksSource, /innerHTML\s*\+=/);
+});
+
+test('ResizeObserver layout work is deferred to animation frames', async () => {
+    const [guiManagerSource, guiEditorSource, actionTimelineSource, logicSystemSource] = await Promise.all([
+        fs.readFile(path.join(__dirname, '..', 'engine/core/GUIManager.js'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/editor/ui/GUIEditorPanel.js'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/editor/animation/ActionTimelineView.js'), 'utf8'),
+        fs.readFile(path.join(__dirname, '..', 'engine/editor/logic/LogicSystem.js'), 'utf8')
+    ]);
+
+    assert.match(guiManagerSource, /new ResizeObserver\(\(\) => \{\s*this\.schedulePanelScrollbarSync\(1\)/);
+    assert.match(guiEditorSource, /this\.boundResize = this\.scheduleViewportResize\.bind\(this\)/);
+    assert.match(actionTimelineSource, /resizeRenderFrame = requestAnimationFrame\(callback\)/);
+    assert.match(logicSystemSource, /resizeFrame = requestAnimationFrame\(callback\)/);
+});
