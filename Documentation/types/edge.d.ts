@@ -770,6 +770,17 @@ interface LogicAPI {
    * This is intended for content/state data; use `setWidgetValue()` for position and size.
    */
   applyDataToWidget(ref: EdgeWidgetRef, data: EdgeWidgetDataPatch): boolean;
+  /** Reads any appearance value. Dotted paths such as `buttonStates.over.backgroundColor` are supported. */
+  getWidgetAppearance(ref: EdgeWidgetRef, propertyPath: string, fallback?: any): any;
+  /** Updates any appearance value and refreshes the rendered widget immediately. */
+  setWidgetAppearance(ref: EdgeWidgetRef, propertyPath: string, value: any): boolean;
+  /** Returns a live, indexable Texture Layer collection for one color/appearance field. */
+  getWidgetTextureLayers(ref: EdgeWidgetRef, propertyPath?: string): EdgeWidgetTextureLayerCollection;
+  setWidgetTextureLayers(ref: EdgeWidgetRef, propertyPath: string, layers: Record<string, any>[]): boolean;
+  getWidgetTextureLayerProperty(ref: EdgeWidgetRef, propertyPath: string, layerIndex: number, propertyName: string, fallback?: any): any;
+  setWidgetTextureLayerProperty(ref: EdgeWidgetRef, propertyPath: string, layerIndex: number, propertyName: string, value: any): boolean;
+  addWidgetTextureLayer(ref: EdgeWidgetRef, propertyPath: string, layer?: Record<string, any>): EdgeWidgetTextureLayer | null;
+  removeWidgetTextureLayer(ref: EdgeWidgetRef, propertyPath: string, layerIndex?: number): boolean;
   /** Selects a runtime visual state: `normal`, `over`, `click`, `idle`, `on`, or `off`. */
   setWidgetStyleState(ref: EdgeWidgetRef, state: EdgeWidgetStyleState): boolean;
   /** Changes a supported color field using a CSS color string. */
@@ -901,7 +912,9 @@ type GuiAPI = Pick<LogicAPI,
   | 'guiScreenToLocalPoint' | 'guiLocalToScreenPoint' | 'scrollWidgetToChild' | 'scrollWidgetBy' | 'getWidgetScroll' | 'setWidgetScroll' | 'getVisibleChildRange'
   | 'createWidget' | 'createWidgetFromTemplate' | 'cloneWidget' | 'destroyWidget' | 'clearWidgetChildren' | 'setWidgetParent' | 'getWidgetSiblingIndex' | 'setWidgetSiblingIndex' | 'setGridLayoutSettings'
   | 'setVirtualGridItemCount' | 'setVirtualGridStartIndex' | 'setVirtualGridInteractive' | 'scrollVirtualGrid' | 'getVirtualGridVisibleRange' | 'getVirtualGridSlotRect' | 'getVirtualGridItemRect' | 'refreshWidgetLayout'
-  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget' | 'setWidgetStyleState' | 'setWidgetColor' | 'setWidgetOpacity' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
+  | 'setWidgetData' | 'getWidgetData' | 'clearWidgetData' | 'bindWidgetField' | 'applyDataToWidget'
+  | 'getWidgetAppearance' | 'setWidgetAppearance' | 'getWidgetTextureLayers' | 'setWidgetTextureLayers' | 'getWidgetTextureLayerProperty' | 'setWidgetTextureLayerProperty' | 'addWidgetTextureLayer' | 'removeWidgetTextureLayer'
+  | 'setWidgetStyleState' | 'setWidgetColor' | 'setWidgetOpacity' | 'setSpriteWidgetTint' | 'setWidgetClass' | 'animateWidget'
   | 'setFocusedWidget' | 'getFocusedWidget' | 'clearGuiFocus' | 'setDefaultFocus' | 'setFocusNavigation' | 'setFocusScope' | 'getFocusScope' | 'isWidgetFocused' | 'getFocusNeighbor' | 'moveGuiFocus' | 'activateFocusedWidget'
   | 'setInputContext' | 'getInputContext' | 'pushUiContext' | 'popUiContext' | 'getActiveUiContext' | 'lockWidgetGroup'
   | 'widgetEvent' | 'widgetClicked' | 'widgetReleased' | 'widgetHeld' | 'isWidgetPressed' | 'isWidgetHovered' | 'getLastWidgetEvent'
@@ -1366,6 +1379,107 @@ interface EdgeWidgetListOptions {
   rootOnly?: boolean;
 }
 
+type EdgeWidgetTextureBlendMode =
+  | 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten'
+  | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light'
+  | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+
+interface EdgeWidgetTextureLayer {
+  readonly index: number;
+  readonly propertyPath: string;
+  id: string;
+  texturePath: string;
+  path: string;
+  blendMode: EdgeWidgetTextureBlendMode;
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  animateTexture: boolean;
+  spriteColumns: number;
+  spriteRows: number;
+  columns: number;
+  rows: number;
+  spritePlayback: 'loop' | 'fixed';
+  loopPlayback: boolean;
+  spriteFps: number;
+  fps: number;
+  spriteFrame: number;
+  frameIndex: number;
+  spriteStartFrame: number;
+  startFrame: number;
+  spriteEndFrame: number;
+  endFrame: number;
+  moveTexture: boolean;
+  moveSpeedX: number;
+  moveSpeedY: number;
+  moveRotation: number;
+  nineSliceEnabled: boolean;
+  nineSliceBorders: number[];
+  textureWidth: number;
+  textureHeight: number;
+  get(propertyName: string, fallback?: any): any;
+  set(propertyName: string, value: any): boolean;
+  toJSON(): Record<string, any> | null;
+  [propertyName: string]: any;
+}
+
+interface EdgeWidgetTextureLayerCollection extends Iterable<EdgeWidgetTextureLayer> {
+  readonly propertyPath: string;
+  readonly length: number;
+  readonly [index: number]: EdgeWidgetTextureLayer | null;
+  /** All properties below are first-layer shortcuts, equivalent to `[0].property`. */
+  id: string;
+  texturePath: string;
+  path: string;
+  blendMode: EdgeWidgetTextureBlendMode;
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  animateTexture: boolean;
+  spriteColumns: number;
+  spriteRows: number;
+  columns: number;
+  rows: number;
+  spritePlayback: 'loop' | 'fixed';
+  loopPlayback: boolean;
+  spriteFps: number;
+  fps: number;
+  spriteFrame: number;
+  frameIndex: number;
+  spriteStartFrame: number;
+  startFrame: number;
+  spriteEndFrame: number;
+  endFrame: number;
+  moveTexture: boolean;
+  moveSpeedX: number;
+  moveSpeedY: number;
+  moveRotation: number;
+  nineSliceEnabled: boolean;
+  nineSliceBorders: number[];
+  textureWidth: number;
+  textureHeight: number;
+  get(index?: number): EdgeWidgetTextureLayer | null;
+  set(index: number, layer: Record<string, any>): boolean;
+  add(layer?: Record<string, any>): EdgeWidgetTextureLayer | null;
+  remove(index?: number): boolean;
+  clear(): boolean;
+  toArray(): EdgeWidgetTextureLayer[];
+  toJSON(): Record<string, any>[];
+}
+
+interface EdgeWidgetAppearanceField {
+  readonly propertyPath: string;
+  value: any;
+  readonly textureLayers: EdgeWidgetTextureLayerCollection;
+}
+
+interface EdgeWidgetAppearance {
+  get(propertyPath: string, fallback?: any): any;
+  set(propertyPath: string, value: any): boolean;
+  field(propertyPath: string): EdgeWidgetAppearanceField;
+  textureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
+}
+
 interface EdgeWidget {
   id?: string;
   logicName?: string;
@@ -1388,6 +1502,18 @@ interface EdgeWidget {
   virtualItemCount?: number;
   virtualStartIndex?: number;
   virtualSlotCount?: number;
+  /** Generic access to any Inspector appearance property, including dotted button-state paths. */
+  readonly appearance: EdgeWidgetAppearance;
+  /** Normal/background field. Buttons resolve this to `buttonStates.normal.backgroundColor`. */
+  readonly background: EdgeWidgetAppearanceField;
+  readonly hoverColor: EdgeWidgetAppearanceField;
+  readonly clickColor: EdgeWidgetAppearanceField;
+  readonly textColor: EdgeWidgetAppearanceField;
+  readonly border: EdgeWidgetAppearanceField;
+  getAppearance(propertyPath: string, fallback?: any): any;
+  setAppearance(propertyPath: string, value: any): boolean;
+  getTextureLayers(propertyPath?: string): EdgeWidgetTextureLayerCollection;
+  getTextureLayer(propertyPath?: string, layerIndex?: number): EdgeWidgetTextureLayer | null;
   [key: string]: any;
 }
 

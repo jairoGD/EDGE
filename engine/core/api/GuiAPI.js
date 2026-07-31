@@ -11,6 +11,8 @@ const GUI_LOGIC_METHODS = Object.freeze([
     'setVirtualGridItemCount', 'setVirtualGridStartIndex', 'setVirtualGridInteractive', 'scrollVirtualGrid',
     'getVirtualGridVisibleRange', 'getVirtualGridSlotRect', 'getVirtualGridItemRect', 'refreshWidgetLayout',
     'setWidgetData', 'getWidgetData', 'clearWidgetData', 'bindWidgetField', 'applyDataToWidget',
+    'getWidgetAppearance', 'setWidgetAppearance', 'getWidgetTextureLayers', 'setWidgetTextureLayers',
+    'getWidgetTextureLayerProperty', 'setWidgetTextureLayerProperty', 'addWidgetTextureLayer', 'removeWidgetTextureLayer',
     'setWidgetStyleState', 'setWidgetColor', 'setWidgetOpacity', 'setSpriteWidgetTint', 'setWidgetClass', 'animateWidget',
     'setFocusedWidget', 'getFocusedWidget', 'clearGuiFocus', 'setDefaultFocus', 'setFocusNavigation', 'setFocusScope',
     'getFocusScope', 'isWidgetFocused', 'getFocusNeighbor', 'moveGuiFocus', 'activateFocusedWidget',

@@ -994,6 +994,18 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         ? 'fixed'
         : 'loop';
     const parsedSpriteFps = Number(source.spriteFps ?? source.fps);
+    const spriteStartFrame = clampInteger(
+        source.spriteStartFrame,
+        0,
+        0,
+        Math.max(0, spriteFrameCount - 1)
+    );
+    const spriteEndFrame = clampInteger(
+        source.spriteEndFrame,
+        Math.max(0, spriteFrameCount - 1),
+        spriteStartFrame,
+        Math.max(0, spriteFrameCount - 1)
+    );
     return {
         id: normalizeString(source.id, createId(`colorlayer${index}`)),
         texturePath: normalizeAssetRelativePath(source.texturePath ?? source.path ?? source.texture, ''),
@@ -1007,6 +1019,8 @@ function normalizeColorTextureLayer(rawLayer = {}, index = 0) {
         spritePlayback,
         spriteFps: Number.isFinite(parsedSpriteFps) ? clampNumber(parsedSpriteFps, 8, 0.1, 240) : 8,
         spriteFrame: clampInteger(source.spriteFrame ?? source.frameIndex, 0, 0, Math.max(0, spriteFrameCount - 1)),
+        spriteStartFrame,
+        spriteEndFrame,
         moveTexture: normalizeBoolean(source.moveTexture ?? source.animate, false),
         moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clampNumber(parsedMoveSpeedX, 0, -4096, 4096) : 0,
         moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clampNumber(parsedMoveSpeedY, 0, -4096, 4096) : 0,
@@ -1132,8 +1146,21 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
             ? 'fixed'
             : 'loop';
         const spriteFps = clampNumber(layer?.spriteFps, 8, 0.1, 240);
+        const spriteStartFrame = clampInteger(
+            layer?.spriteStartFrame,
+            0,
+            0,
+            Math.max(0, spriteFrameCount - 1)
+        );
+        const spriteEndFrame = clampInteger(
+            layer?.spriteEndFrame,
+            Math.max(0, spriteFrameCount - 1),
+            spriteStartFrame,
+            Math.max(0, spriteFrameCount - 1)
+        );
+        const spriteFrameSpan = Math.max(1, spriteEndFrame - spriteStartFrame + 1);
         const spriteFrame = spritePlayback === 'loop'
-            ? Math.floor(safeTimeSeconds * spriteFps) % spriteFrameCount
+            ? spriteStartFrame + (Math.floor(safeTimeSeconds * spriteFps) % spriteFrameSpan)
             : clampInteger(layer?.spriteFrame, 0, 0, Math.max(0, spriteFrameCount - 1));
         const moveTexture = normalizeBoolean(layer?.moveTexture, false);
         const speedX = clampNumber(layer?.moveSpeedX, 0, -4096, 4096);
@@ -1181,7 +1208,7 @@ export function getWidgetColorTextureLayerStyle(widget = {}, bindingKey = '', re
             repeatParts.push(useTargetFillImage ? 'no-repeat' : 'repeat');
         }
         blendParts.push(blendMode);
-        if (animateTexture && spritePlayback === 'loop' && spriteFrameCount > 1) {
+        if (animateTexture && spritePlayback === 'loop' && spriteFrameSpan > 1) {
             hasAnimatedLayer = true;
         } else if (!useTargetFillImage && moveTexture && (Math.abs(rotatedSpeedX) > 0.0001 || Math.abs(rotatedSpeedY) > 0.0001)) {
             hasAnimatedLayer = true;

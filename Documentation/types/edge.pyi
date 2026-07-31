@@ -553,6 +553,110 @@ class EdgeGUIInterface(Protocol):
     rootWidgetCount: int
 
 
+EdgeWidgetTextureBlendMode = Literal[
+    'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten',
+    'color-dodge', 'color-burn', 'hard-light', 'soft-light',
+    'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'
+]
+
+
+class EdgeWidgetTextureLayer(Protocol):
+    """Live mutable reference to one Texture Layer."""
+    index: int
+    propertyPath: str
+    id: str
+    texturePath: str
+    path: str
+    blendMode: EdgeWidgetTextureBlendMode
+    scaleX: float
+    scaleY: float
+    opacity: float
+    animateTexture: bool
+    spriteColumns: int
+    spriteRows: int
+    columns: int
+    rows: int
+    spritePlayback: Literal['loop', 'fixed']
+    loopPlayback: bool
+    spriteFps: float
+    fps: float
+    spriteFrame: int
+    frameIndex: int
+    spriteStartFrame: int
+    startFrame: int
+    spriteEndFrame: int
+    endFrame: int
+    moveTexture: bool
+    moveSpeedX: float
+    moveSpeedY: float
+    moveRotation: float
+    nineSliceEnabled: bool
+    nineSliceBorders: List[float]
+    textureWidth: int
+    textureHeight: int
+    def get(self, propertyName: str, fallback: Any = ...) -> Any: ...
+    def set(self, propertyName: str, value: Any) -> bool: ...
+    def toJSON(self) -> Optional[Dict[str, Any]]: ...
+
+
+class EdgeWidgetTextureLayerCollection(Protocol):
+    """Live Texture Layer collection. Direct properties target the first layer."""
+    propertyPath: str
+    length: int
+    id: str
+    texturePath: str
+    path: str
+    blendMode: EdgeWidgetTextureBlendMode
+    scaleX: float
+    scaleY: float
+    opacity: float
+    animateTexture: bool
+    spriteColumns: int
+    spriteRows: int
+    columns: int
+    rows: int
+    spritePlayback: Literal['loop', 'fixed']
+    loopPlayback: bool
+    spriteFps: float
+    fps: float
+    spriteFrame: int
+    frameIndex: int
+    spriteStartFrame: int
+    startFrame: int
+    spriteEndFrame: int
+    endFrame: int
+    moveTexture: bool
+    moveSpeedX: float
+    moveSpeedY: float
+    moveRotation: float
+    nineSliceEnabled: bool
+    nineSliceBorders: List[float]
+    textureWidth: int
+    textureHeight: int
+    def __getitem__(self, index: int) -> Optional[EdgeWidgetTextureLayer]: ...
+    def __iter__(self) -> Any: ...
+    def get(self, index: int = ...) -> Optional[EdgeWidgetTextureLayer]: ...
+    def set(self, index: int, layer: Dict[str, Any]) -> bool: ...
+    def add(self, layer: Optional[Dict[str, Any]] = ...) -> Optional[EdgeWidgetTextureLayer]: ...
+    def remove(self, index: int = ...) -> bool: ...
+    def clear(self) -> bool: ...
+    def toArray(self) -> List[EdgeWidgetTextureLayer]: ...
+    def toJSON(self) -> List[Dict[str, Any]]: ...
+
+
+class EdgeWidgetAppearanceField(Protocol):
+    propertyPath: str
+    value: Any
+    textureLayers: EdgeWidgetTextureLayerCollection
+
+
+class EdgeWidgetAppearance(Protocol):
+    def get(self, propertyPath: str, fallback: Any = ...) -> Any: ...
+    def set(self, propertyPath: str, value: Any) -> bool: ...
+    def field(self, propertyPath: str) -> EdgeWidgetAppearanceField: ...
+    def textureLayers(self, propertyPath: str = ...) -> EdgeWidgetTextureLayerCollection: ...
+
+
 class EdgeWidget(Protocol):
     id: Optional[str]
     logicName: Optional[str]
@@ -575,6 +679,16 @@ class EdgeWidget(Protocol):
     virtualItemCount: Optional[int]
     virtualStartIndex: Optional[int]
     virtualSlotCount: Optional[int]
+    appearance: EdgeWidgetAppearance
+    background: EdgeWidgetAppearanceField
+    hoverColor: EdgeWidgetAppearanceField
+    clickColor: EdgeWidgetAppearanceField
+    textColor: EdgeWidgetAppearanceField
+    border: EdgeWidgetAppearanceField
+    def getAppearance(self, propertyPath: str, fallback: Any = ...) -> Any: ...
+    def setAppearance(self, propertyPath: str, value: Any) -> bool: ...
+    def getTextureLayers(self, propertyPath: str = ...) -> EdgeWidgetTextureLayerCollection: ...
+    def getTextureLayer(self, propertyPath: str = ..., layerIndex: int = ...) -> Optional[EdgeWidgetTextureLayer]: ...
 
 
 EdgeTargetRef = Union[str, EdgeGameObject, EdgeBone]
@@ -1179,6 +1293,18 @@ class LogicAPI(Protocol):
     def applyDataToWidget(self, ref: EdgeWidgetRef, data: EdgeWidgetDataPatch) -> bool:
         """Apply content/state fields. Use setWidgetValue() for position and size."""
         ...
+    def getWidgetAppearance(self, ref: EdgeWidgetRef, propertyPath: str, fallback: Any = ...) -> Any:
+        """Read any appearance property; dotted button-state paths are supported."""
+        ...
+    def setWidgetAppearance(self, ref: EdgeWidgetRef, propertyPath: str, value: Any) -> bool:
+        """Update an appearance property and refresh the widget immediately."""
+        ...
+    def getWidgetTextureLayers(self, ref: EdgeWidgetRef, propertyPath: str = ...) -> EdgeWidgetTextureLayerCollection: ...
+    def setWidgetTextureLayers(self, ref: EdgeWidgetRef, propertyPath: str, layers: List[Dict[str, Any]]) -> bool: ...
+    def getWidgetTextureLayerProperty(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int, propertyName: str, fallback: Any = ...) -> Any: ...
+    def setWidgetTextureLayerProperty(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int, propertyName: str, value: Any) -> bool: ...
+    def addWidgetTextureLayer(self, ref: EdgeWidgetRef, propertyPath: str, layer: Optional[Dict[str, Any]] = ...) -> Optional[EdgeWidgetTextureLayer]: ...
+    def removeWidgetTextureLayer(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int = ...) -> bool: ...
     def setWidgetStyleState(self, ref: EdgeWidgetRef, state: EdgeWidgetStyleState) -> bool: ...
     def setWidgetColor(self, ref: EdgeWidgetRef, field: EdgeWidgetColorField, color: str) -> bool: ...
     def setWidgetOpacity(self, ref: EdgeWidgetRef, opacity: float) -> bool:
@@ -1346,6 +1472,14 @@ class GuiAPI(Protocol):
     def applyDataToWidget(self, ref: EdgeWidgetRef, data: EdgeWidgetDataPatch) -> bool:
         """Apply content/state fields. Use setWidgetValue() for position and size."""
         ...
+    def getWidgetAppearance(self, ref: EdgeWidgetRef, propertyPath: str, fallback: Any = ...) -> Any: ...
+    def setWidgetAppearance(self, ref: EdgeWidgetRef, propertyPath: str, value: Any) -> bool: ...
+    def getWidgetTextureLayers(self, ref: EdgeWidgetRef, propertyPath: str = ...) -> EdgeWidgetTextureLayerCollection: ...
+    def setWidgetTextureLayers(self, ref: EdgeWidgetRef, propertyPath: str, layers: List[Dict[str, Any]]) -> bool: ...
+    def getWidgetTextureLayerProperty(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int, propertyName: str, fallback: Any = ...) -> Any: ...
+    def setWidgetTextureLayerProperty(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int, propertyName: str, value: Any) -> bool: ...
+    def addWidgetTextureLayer(self, ref: EdgeWidgetRef, propertyPath: str, layer: Optional[Dict[str, Any]] = ...) -> Optional[EdgeWidgetTextureLayer]: ...
+    def removeWidgetTextureLayer(self, ref: EdgeWidgetRef, propertyPath: str, layerIndex: int = ...) -> bool: ...
     def setWidgetStyleState(self, ref: EdgeWidgetRef, state: EdgeWidgetStyleState) -> bool: ...
     def setWidgetColor(self, ref: EdgeWidgetRef, field: EdgeWidgetColorField, color: str) -> bool: ...
     def setWidgetOpacity(self, ref: EdgeWidgetRef, opacity: float) -> bool: ...

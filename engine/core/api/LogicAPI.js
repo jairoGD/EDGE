@@ -5,7 +5,7 @@ import { CameraAPI } from './CameraAPI.js?v=5';
 import { SystemAPI } from './SystemAPI.js?v=1';
 import { CharacterAPI } from './CharacterAPI.js?v=6';
 import { AnimationAPI } from './AnimationAPI.js?v=1';
-import { GuiAPI } from './GuiAPI.js?v=3';
+import { GuiAPI } from './GuiAPI.js?v=4';
 
 export class LogicAPI {
     constructor(engine) {
@@ -715,6 +715,54 @@ export class LogicAPI {
 
     applyDataToWidget(ref, data) {
         return this.engine.guiManager ? this.engine.guiManager.applyDataToWidget(ref, data || {}) : false;
+    }
+
+    getWidgetAppearance(ref, propertyPath, fallback = null) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetAppearance(ref, propertyPath, fallback)
+            : fallback;
+    }
+
+    setWidgetAppearance(ref, propertyPath, value) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.setWidgetAppearance(ref, propertyPath, value)
+            : false;
+    }
+
+    getWidgetTextureLayers(ref, propertyPath = 'backgroundColor') {
+        return this.engine.guiManager
+            ? this.engine.guiManager.createWidgetTextureLayerCollectionRef(ref, propertyPath)
+            : null;
+    }
+
+    setWidgetTextureLayers(ref, propertyPath, layers) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.setWidgetTextureLayers(ref, propertyPath, layers)
+            : false;
+    }
+
+    getWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, fallback = null) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.getWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, fallback)
+            : fallback;
+    }
+
+    setWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, value) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.setWidgetTextureLayerProperty(ref, propertyPath, layerIndex, propertyName, value)
+            : false;
+    }
+
+    addWidgetTextureLayer(ref, propertyPath, layer = {}) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.addWidgetTextureLayer(ref, propertyPath, layer)
+            : null;
+    }
+
+    removeWidgetTextureLayer(ref, propertyPath, layerIndex = 0) {
+        return this.engine.guiManager
+            ? this.engine.guiManager.removeWidgetTextureLayer(ref, propertyPath, layerIndex)
+            : false;
     }
 
     setWidgetStyleState(ref, state) {

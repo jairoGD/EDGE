@@ -1,4 +1,4 @@
-import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=45';
+import { createDefaultGUIAsset, sanitizeGUIAsset, PROJECT_GUI_FILENAME } from '../shared/GUIAsset.js?v=46';
 
 import {
     createWidget,
@@ -22,7 +22,7 @@ import {
     normalizeProgressBarDirection,
     normalizeSwitchAppearance,
     normalizeWidgetVariables
-} from '../shared/GUIAsset.js?v=45';
+} from '../shared/GUIAsset.js?v=46';
 
 const DEFAULT_CURSOR_SVG = [
     "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'>",
@@ -331,6 +331,18 @@ const GUI_WIDGET_VALUE_TYPES = Object.freeze({
     CHECKED: 'checked',
     ACTIVE_TAB: 'active tab',
     ACTIVE_OPTION: 'active option'
+});
+
+const GUI_TEXTURE_LAYER_PROPERTY_ALIASES = Object.freeze({
+    frameindex: 'spriteFrame',
+    startframe: 'spriteStartFrame',
+    endframe: 'spriteEndFrame',
+    columns: 'spriteColumns',
+    rows: 'spriteRows',
+    fps: 'spriteFps',
+    playback: 'spritePlayback',
+    loopplayback: 'spritePlayback',
+    path: 'texturePath'
 });
 
 const INTERACTIVE_WIDGET_TYPES = new Set(['button', 'slider', 'switch', 'tabs', 'text-input', 'dropdown']);
@@ -6426,12 +6438,285 @@ export class GUIManager {
         }
     }
 
+    normalizeWidgetAppearancePath(widget, propertyPath = 'backgroundColor') {
+        const rawPath = String(propertyPath || 'backgroundColor').trim();
+        if (!rawPath) return 'backgroundColor';
+        const alias = rawPath.toLowerCase().replace(/[\s_-]+/g, '');
+        const isButton = widget?.type === 'button';
+        const aliases = {
+            background: isButton ? 'buttonStates.normal.backgroundColor' : 'backgroundColor',
+            backgroundcolor: isButton ? 'buttonStates.normal.backgroundColor' : 'backgroundColor',
+            hover: 'buttonStates.over.backgroundColor',
+            hovercolor: 'buttonStates.over.backgroundColor',
+            click: 'buttonStates.click.backgroundColor',
+            clickcolor: 'buttonStates.click.backgroundColor',
+            text: isButton ? 'buttonStates.normal.color' : 'color',
+            textcolor: isButton ? 'buttonStates.normal.color' : 'color',
+            border: isButton ? 'buttonStates.normal.borderColor' : 'borderColor',
+            bordercolor: isButton ? 'buttonStates.normal.borderColor' : 'borderColor'
+        };
+        return aliases[alias] || rawPath;
+    }
+
+    getWidgetAppearance(ref, propertyPath = 'backgroundColor', fallback = null) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return fallback;
+        const safePath = this.normalizeWidgetAppearancePath(target.widget, propertyPath);
+        const parts = safePath.split('.').map((part) => part.trim()).filter(Boolean);
+        let cursor = target.widget;
+        for (const part of parts) {
+            if (
+                part === '__proto__'
+                || part === 'prototype'
+                || part === 'constructor'
+                || cursor == null
+                || typeof cursor !== 'object'
+                || !Object.prototype.hasOwnProperty.call(cursor, part)
+            ) {
+                return fallback;
+            }
+            cursor = cursor[part];
+        }
+        return this.cloneWidgetRuntimeValue(cursor);
+    }
+
+    setWidgetAppearance(ref, propertyPath, value) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return false;
+        const safePath = this.normalizeWidgetAppearancePath(target.widget, propertyPath);
+        const parts = safePath.split('.').map((part) => part.trim()).filter(Boolean);
+        if (
+            parts.length === 0
+            || parts.some((part) => part === '__proto__' || part === 'prototype' || part === 'constructor')
+        ) {
+            return false;
+        }
+
+        let cursor = target.widget;
+        for (let index = 0; index < parts.length - 1; index += 1) {
+            const part = parts[index];
+            if (!cursor[part] || typeof cursor[part] !== 'object' || Array.isArray(cursor[part])) {
+                cursor[part] = {};
+            }
+            cursor = cursor[part];
+        }
+        cursor[parts[parts.length - 1]] = this.cloneWidgetRuntimeValue(value);
+        if (target.record) this.applyWidgetStyles(target.record);
+        else if (typeof this.render === 'function') this.render();
+        return true;
+    }
+
+    normalizeWidgetTextureLayerProperty(propertyName = '') {
+        const rawName = String(propertyName || '').trim();
+        if (!rawName) return '';
+        const alias = rawName.toLowerCase().replace(/[\s_-]+/g, '');
+        return GUI_TEXTURE_LAYER_PROPERTY_ALIASES[alias] || rawName;
+    }
+
+    getWidgetTextureLayers(ref, propertyPath = 'backgroundColor') {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget) return [];
+        const bindingKey = this.normalizeWidgetAppearancePath(target.widget, propertyPath);
+        return getWidgetColorTextureLayers(target.widget, bindingKey);
+    }
+
+    setWidgetTextureLayers(ref, propertyPath = 'backgroundColor', layers = []) {
+        const target = this.resolveWidgetHierarchyTarget(ref);
+        if (!target?.widget || !Array.isArray(layers)) return false;
+        const bindingKey = this.normalizeWidgetAppearancePath(target.widget, propertyPath);
+        const currentMap = target.widget.colorTextureLayers;
+        const nextMap = currentMap && typeof currentMap === 'object' && !Array.isArray(currentMap)
+            ? { ...currentMap }
+            : {};
+        if (layers.length > 0) {
+            nextMap[bindingKey] = this.cloneWidgetRuntimeValue(layers);
+        } else {
+            delete nextMap[bindingKey];
+        }
+        target.widget.colorTextureLayers = nextMap;
+        const normalizedLayers = getWidgetColorTextureLayers(target.widget, bindingKey);
+        if (normalizedLayers.length > 0) target.widget.colorTextureLayers[bindingKey] = normalizedLayers;
+        else delete target.widget.colorTextureLayers[bindingKey];
+        if (target.record) this.applyWidgetStyles(target.record);
+        else if (typeof this.render === 'function') this.render();
+        return true;
+    }
+
+    getWidgetTextureLayerProperty(ref, propertyPath, layerIndex = 0, propertyName = '', fallback = null) {
+        const safeIndex = Math.max(0, Math.floor(Number(layerIndex) || 0));
+        const layer = this.getWidgetTextureLayers(ref, propertyPath)[safeIndex];
+        if (!layer) return fallback;
+        const normalizedProperty = this.normalizeWidgetTextureLayerProperty(propertyName);
+        if (!normalizedProperty) return fallback;
+        if (normalizedProperty === 'spritePlayback' && String(propertyName).toLowerCase().replace(/[\s_-]+/g, '') === 'loopplayback') {
+            return layer.spritePlayback !== 'fixed';
+        }
+        return Object.prototype.hasOwnProperty.call(layer, normalizedProperty)
+            ? this.cloneWidgetRuntimeValue(layer[normalizedProperty])
+            : fallback;
+    }
+
+    setWidgetTextureLayerProperty(ref, propertyPath, layerIndex = 0, propertyName = '', value = null) {
+        const safeIndex = Math.max(0, Math.floor(Number(layerIndex) || 0));
+        const layers = this.getWidgetTextureLayers(ref, propertyPath);
+        if (!layers[safeIndex]) return false;
+        const normalizedProperty = this.normalizeWidgetTextureLayerProperty(propertyName);
+        if (!normalizedProperty) return false;
+        const alias = String(propertyName || '').toLowerCase().replace(/[\s_-]+/g, '');
+        layers[safeIndex][normalizedProperty] = normalizedProperty === 'spritePlayback' && alias === 'loopplayback'
+            ? (value ? 'loop' : 'fixed')
+            : this.cloneWidgetRuntimeValue(value);
+        return this.setWidgetTextureLayers(ref, propertyPath, layers);
+    }
+
+    addWidgetTextureLayer(ref, propertyPath = 'backgroundColor', layer = {}) {
+        const layers = this.getWidgetTextureLayers(ref, propertyPath);
+        layers.push(this.cloneWidgetRuntimeValue(layer && typeof layer === 'object' ? layer : {}));
+        if (!this.setWidgetTextureLayers(ref, propertyPath, layers)) return null;
+        return this.createWidgetTextureLayerRef(ref, propertyPath, layers.length - 1);
+    }
+
+    removeWidgetTextureLayer(ref, propertyPath = 'backgroundColor', layerIndex = 0) {
+        const layers = this.getWidgetTextureLayers(ref, propertyPath);
+        const safeIndex = Math.max(0, Math.floor(Number(layerIndex) || 0));
+        if (!layers[safeIndex]) return false;
+        layers.splice(safeIndex, 1);
+        return this.setWidgetTextureLayers(ref, propertyPath, layers);
+    }
+
+    createWidgetTextureLayerRef(ref, propertyPath = 'backgroundColor', layerIndex = 0) {
+        const manager = this;
+        const safeIndex = Math.max(0, Math.floor(Number(layerIndex) || 0));
+        const base = {
+            __EDGEGUITextureLayerRef: true,
+            index: safeIndex,
+            propertyPath,
+            get(propertyName, fallback = null) {
+                return manager.getWidgetTextureLayerProperty(ref, propertyPath, safeIndex, propertyName, fallback);
+            },
+            set(propertyName, value) {
+                return manager.setWidgetTextureLayerProperty(ref, propertyPath, safeIndex, propertyName, value);
+            },
+            toJSON() {
+                return manager.getWidgetTextureLayers(ref, propertyPath)[safeIndex] || null;
+            }
+        };
+        return new Proxy(base, {
+            get(target, property, receiver) {
+                if (typeof property === 'symbol' || Reflect.has(target, property)) {
+                    return Reflect.get(target, property, receiver);
+                }
+                return manager.getWidgetTextureLayerProperty(ref, propertyPath, safeIndex, property, undefined);
+            },
+            set(target, property, value) {
+                if (typeof property === 'symbol' || Reflect.has(target, property)) {
+                    return Reflect.set(target, property, value);
+                }
+                return manager.setWidgetTextureLayerProperty(ref, propertyPath, safeIndex, property, value);
+            }
+        });
+    }
+
+    createWidgetTextureLayerCollectionRef(ref, propertyPath = 'backgroundColor') {
+        const manager = this;
+        const base = {
+            __EDGEGUITextureLayerCollectionRef: true,
+            propertyPath,
+            get length() {
+                return manager.getWidgetTextureLayers(ref, propertyPath).length;
+            },
+            get(index = 0) {
+                const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+                return manager.getWidgetTextureLayers(ref, propertyPath)[safeIndex]
+                    ? manager.createWidgetTextureLayerRef(ref, propertyPath, safeIndex)
+                    : null;
+            },
+            set(index, layer) {
+                const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+                const layers = manager.getWidgetTextureLayers(ref, propertyPath);
+                if (!layers[safeIndex] || !layer || typeof layer !== 'object') return false;
+                layers[safeIndex] = manager.cloneWidgetRuntimeValue(layer);
+                return manager.setWidgetTextureLayers(ref, propertyPath, layers);
+            },
+            add(layer = {}) {
+                return manager.addWidgetTextureLayer(ref, propertyPath, layer);
+            },
+            remove(index = 0) {
+                return manager.removeWidgetTextureLayer(ref, propertyPath, index);
+            },
+            clear() {
+                return manager.setWidgetTextureLayers(ref, propertyPath, []);
+            },
+            toArray() {
+                return manager.getWidgetTextureLayers(ref, propertyPath).map((_layer, index) => (
+                    manager.createWidgetTextureLayerRef(ref, propertyPath, index)
+                ));
+            },
+            toJSON() {
+                return manager.getWidgetTextureLayers(ref, propertyPath);
+            },
+            [Symbol.iterator]() {
+                return this.toArray()[Symbol.iterator]();
+            }
+        };
+        return new Proxy(base, {
+            get(target, property, receiver) {
+                if (typeof property === 'symbol' || Reflect.has(target, property)) {
+                    return Reflect.get(target, property, receiver);
+                }
+                if (/^\d+$/.test(String(property))) return target.get(Number(property));
+                return manager.getWidgetTextureLayerProperty(ref, propertyPath, 0, property, undefined);
+            },
+            set(target, property, value) {
+                if (typeof property === 'symbol' || Reflect.has(target, property)) {
+                    return Reflect.set(target, property, value);
+                }
+                if (/^\d+$/.test(String(property))) return target.set(Number(property), value);
+                return manager.setWidgetTextureLayerProperty(ref, propertyPath, 0, property, value);
+            }
+        });
+    }
+
+    createWidgetAppearanceFieldRef(ref, propertyPath = 'backgroundColor') {
+        const manager = this;
+        return {
+            __EDGEGUIAppearanceFieldRef: true,
+            propertyPath,
+            get value() {
+                return manager.getWidgetAppearance(ref, propertyPath, null);
+            },
+            set value(nextValue) {
+                manager.setWidgetAppearance(ref, propertyPath, nextValue);
+            },
+            textureLayers: manager.createWidgetTextureLayerCollectionRef(ref, propertyPath)
+        };
+    }
+
+    createWidgetAppearanceRef(ref) {
+        const manager = this;
+        return {
+            __EDGEGUIAppearanceRef: true,
+            get(propertyPath, fallback = null) {
+                return manager.getWidgetAppearance(ref, propertyPath, fallback);
+            },
+            set(propertyPath, value) {
+                return manager.setWidgetAppearance(ref, propertyPath, value);
+            },
+            field(propertyPath) {
+                return manager.createWidgetAppearanceFieldRef(ref, propertyPath);
+            },
+            textureLayers(propertyPath = 'backgroundColor') {
+                return manager.createWidgetTextureLayerCollectionRef(ref, propertyPath);
+            }
+        };
+    }
+
     createWidgetRef(recordOrWidget) {
         const widget = recordOrWidget?.widget || recordOrWidget;
         if (!widget) return null;
         const guiInterface = this.getInterfaceContainingWidget(widget);
 
-        return {
+        const widgetRef = {
             __EDGEGUIWidgetRef: true,
             id: widget.id,
             logicName: widget.logicName || '',
@@ -6471,6 +6756,39 @@ export class GUIManager {
             virtualStartIndex: Number.isFinite(Number(widget.virtualStartIndex)) ? Math.max(0, Math.floor(Number(widget.virtualStartIndex))) : 0,
             virtualSlotCount: Number.isFinite(Number(widget.virtualSlotCount)) ? Math.max(1, Math.floor(Number(widget.virtualSlotCount))) : 1
         };
+        Object.defineProperties(widgetRef, {
+            appearance: {
+                enumerable: true,
+                value: this.createWidgetAppearanceRef(widgetRef)
+            },
+            background: {
+                enumerable: true,
+                value: this.createWidgetAppearanceFieldRef(widgetRef, 'background')
+            },
+            hoverColor: {
+                enumerable: true,
+                value: this.createWidgetAppearanceFieldRef(widgetRef, 'hoverColor')
+            },
+            clickColor: {
+                enumerable: true,
+                value: this.createWidgetAppearanceFieldRef(widgetRef, 'clickColor')
+            },
+            textColor: {
+                enumerable: true,
+                value: this.createWidgetAppearanceFieldRef(widgetRef, 'textColor')
+            },
+            border: {
+                enumerable: true,
+                value: this.createWidgetAppearanceFieldRef(widgetRef, 'border')
+            }
+        });
+        widgetRef.getAppearance = (propertyPath, fallback = null) => this.getWidgetAppearance(widgetRef, propertyPath, fallback);
+        widgetRef.setAppearance = (propertyPath, value) => this.setWidgetAppearance(widgetRef, propertyPath, value);
+        widgetRef.getTextureLayers = (propertyPath = 'backgroundColor') => this.createWidgetTextureLayerCollectionRef(widgetRef, propertyPath);
+        widgetRef.getTextureLayer = (propertyPath = 'backgroundColor', layerIndex = 0) => (
+            this.createWidgetTextureLayerCollectionRef(widgetRef, propertyPath).get(layerIndex)
+        );
+        return widgetRef;
     }
 
     getWidgetRefCandidates(ref) {

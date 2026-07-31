@@ -17,6 +17,8 @@ function createSpriteLayer(overrides = {}) {
         spritePlayback: 'fixed',
         spriteFps: 8,
         spriteFrame: 5,
+        spriteStartFrame: 0,
+        spriteEndFrame: 7,
         ...overrides
     };
 }
@@ -31,7 +33,9 @@ test('GUI color texture layers normalize sprite sheet playback settings', async 
                     spriteRows: 3.8,
                     spritePlayback: 'invalid',
                     spriteFps: 999,
-                    spriteFrame: 999
+                    spriteFrame: 999,
+                    spriteStartFrame: 999,
+                    spriteEndFrame: -1
                 })
             ]
         }
@@ -44,6 +48,8 @@ test('GUI color texture layers normalize sprite sheet playback settings', async 
     assert.equal(layers[0].spritePlayback, 'loop');
     assert.equal(layers[0].spriteFps, 240);
     assert.equal(layers[0].spriteFrame, 2);
+    assert.equal(layers[0].spriteStartFrame, 2);
+    assert.equal(layers[0].spriteEndFrame, 2);
 });
 
 test('GUI color texture sprite layers crop a fixed zero-based frame', async () => {
@@ -80,6 +86,59 @@ test('GUI color texture sprite layers advance loop playback by FPS', async () =>
     assert.equal(style.animated, true);
 });
 
+test('GUI color texture sprite layers loop inside the configured frame range', async () => {
+    const { getWidgetColorTextureLayerStyle } = await loadEsmModuleFromRepo('engine/shared/GUIAsset.js');
+    const style = getWidgetColorTextureLayerStyle({
+        colorTextureLayers: {
+            backgroundColor: [
+                createSpriteLayer({
+                    spritePlayback: 'loop',
+                    spriteFps: 2,
+                    spriteStartFrame: 3,
+                    spriteEndFrame: 5
+                })
+            ]
+        },
+        __colorLayerTimeSeconds: 1.25
+    }, 'backgroundColor', (texturePath) => texturePath, { width: 100, height: 50 });
+
+    assert.equal(style.backgroundPosition, '-100.000px -50.000px');
+    assert.equal(style.animated, true);
+});
+
+test('GUI texture layer appearance copy includes every frame control', async () => {
+    const {
+        copyColorTextureLayerAppearance,
+        pasteColorTextureLayerAppearance
+    } = await loadEsmModuleFromRepo('engine/editor/gui/ColorTextureLayerAppearance.js');
+    const copied = copyColorTextureLayerAppearance([
+        createSpriteLayer({
+            id: 'source-layer',
+            texturePath: 'textures/gui/source.png',
+            spriteFrame: 6,
+            spriteStartFrame: 2,
+            spriteEndFrame: 7
+        })
+    ]);
+
+    assert.equal(copied[0].id, 'source-layer');
+    assert.equal(copied[0].spriteFrame, 6);
+    assert.equal(copied[0].spriteStartFrame, 2);
+    assert.equal(copied[0].spriteEndFrame, 7);
+
+    const pasted = pasteColorTextureLayerAppearance(copied, [{
+        id: 'target-layer',
+        spriteFrame: 1,
+        spriteStartFrame: 3,
+        spriteEndFrame: 4
+    }]);
+    assert.equal(pasted[0].id, 'source-layer');
+    assert.equal(pasted[0].texturePath, 'textures/gui/source.png');
+    assert.equal(pasted[0].spriteFrame, 6);
+    assert.equal(pasted[0].spriteStartFrame, 2);
+    assert.equal(pasted[0].spriteEndFrame, 7);
+});
+
 test('GUI color texture layer editor exposes sprite sheet controls', () => {
     const editorSource = fs.readFileSync(
         path.join(root, 'engine', 'editor', 'ui', 'GUIEditorPanel.js'),
@@ -94,6 +153,11 @@ test('GUI color texture layer editor exposes sprite sheet controls', () => {
     assert.match(editorSource, /Loop playback/);
     assert.match(editorSource, /Animation FPS/);
     assert.match(editorSource, /Frame Index/);
+    assert.match(editorSource, /Start Frame/);
+    assert.match(editorSource, /End Frame/);
+    assert.match(editorSource, /Copy Appearance/);
+    assert.match(editorSource, /Paste Appearance/);
+    assert.match(editorSource, /addEventListener\('contextmenu'/);
     assert.match(editorSource, /spriteColumns/);
     assert.match(editorSource, /spriteRows/);
     assert.match(runtimeSource, /resolveInterfaceSpriteTextureUrl/);

@@ -1,5 +1,9 @@
 
-import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=43';
+import { getProjectGUIEditorSingleton } from '../gui/GUIEditor.js?v=44';
+import {
+    copyColorTextureLayerAppearance,
+    pasteColorTextureLayerAppearance
+} from '../gui/ColorTextureLayerAppearance.js?v=2';
 import {
     getGridLayoutChildLocalRects,
     PROJECT_GUI_LABEL,
@@ -16,7 +20,7 @@ import {
     normalizeSwitchAppearance,
     resolvePanelScrollbarBehavior,
     resolveWidgetAnchorPreset
-} from '../../shared/GUIAsset.js?v=45';
+} from '../../shared/GUIAsset.js?v=46';
 import { SnapshotCommand } from '../history/Commands.js?v=13';
 import {
     extractScriptFunctionNames,
@@ -25,7 +29,7 @@ import {
     SCRIPT_EXECUTION_MODES
 } from '../../shared/ScriptAttachment.js?v=1';
 
-const GUI_EDITOR_VERSION = 'v73';
+const GUI_EDITOR_VERSION = 'v75';
 const WIDGET_TYPES = ['button', 'label', 'panel', 'sprite', 'mask', 'grid-layout', 'virtual-grid-layout', 'slider', 'progress-bar', 'switch', 'tabs', 'text-input', 'dropdown'];
 const WIDGET_TYPE_ICON_PATHS = Object.freeze({
     button: 'engine/editor/ui/icons/button.svg',
@@ -488,6 +492,13 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
         ? 'fixed'
         : 'loop';
     const parsedSpriteFps = Number(source.spriteFps ?? source.fps);
+    const spriteStartFrame = clampInt(source.spriteStartFrame, 0, Math.max(0, spriteFrameCount - 1), 0);
+    const spriteEndFrame = clampInt(
+        source.spriteEndFrame,
+        spriteStartFrame,
+        Math.max(0, spriteFrameCount - 1),
+        Math.max(0, spriteFrameCount - 1)
+    );
     return {
         id: (typeof source.id === 'string' && source.id.trim()) ? source.id.trim() : `${createColorTextureLayerId()}-${index}`,
         texturePath: normalizeColorTextureLayerPath(source.texturePath ?? source.path ?? source.texture),
@@ -501,6 +512,8 @@ function sanitizeColorTextureLayerForEditor(rawLayer = {}, index = 0) {
         spritePlayback,
         spriteFps: Number.isFinite(parsedSpriteFps) ? clamp(parsedSpriteFps, 0.1, 240) : 8,
         spriteFrame: clampInt(source.spriteFrame ?? source.frameIndex, 0, Math.max(0, spriteFrameCount - 1), 0),
+        spriteStartFrame,
+        spriteEndFrame,
         moveTexture: source.moveTexture === true,
         moveSpeedX: Number.isFinite(parsedMoveSpeedX) ? clamp(parsedMoveSpeedX, -4096, 4096) : 0,
         moveSpeedY: Number.isFinite(parsedMoveSpeedY) ? clamp(parsedMoveSpeedY, -4096, 4096) : 0,
@@ -764,6 +777,7 @@ class GUIEditorPanelController {
         this.colorLayerEditorAnchor = null;
         this.colorLayerEditorContext = null;
         this.colorLayerEditorDrag = null;
+        this.colorLayerAppearanceClipboard = null;
         this.snapMenu = null;
         this.snapMenuAnchor = null;
         this.widgetElementMap = new Map();
@@ -8433,6 +8447,39 @@ class GUIEditorPanelController {
         return this.createColorField(label, value, onCommit, layerEditor ? { layerEditor } : {});
     }
 
+    showColorLayerAppearanceContextMenu(event, layerButton, layerEditorConfig) {
+        if (!event || !layerButton || !layerEditorConfig) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const getLayers = typeof layerEditorConfig.getLayers === 'function'
+            ? layerEditorConfig.getLayers
+            : null;
+        const setLayers = typeof layerEditorConfig.setLayers === 'function'
+            ? layerEditorConfig.setLayers
+            : null;
+        if (!getLayers || !setLayers) return;
+
+        const items = [{
+            label: 'Copy Appearance',
+            action: () => {
+                this.colorLayerAppearanceClipboard = copyColorTextureLayerAppearance(getLayers());
+                if (window.showToast) window.showToast('Texture layer appearance copied', 'success');
+            }
+        }];
+        if (Array.isArray(this.colorLayerAppearanceClipboard)) {
+            items.push({
+                label: 'Paste Appearance',
+                action: () => {
+                    const pastedLayers = pasteColorTextureLayerAppearance(this.colorLayerAppearanceClipboard);
+                    setLayers(pastedLayers);
+                    this.applyColorLayerButtonIndicator(layerButton, layerEditorConfig);
+                    if (window.showToast) window.showToast('Texture layer appearance pasted', 'success');
+                }
+            });
+        }
+        this.showContextMenu(event.clientX, event.clientY, items);
+    }
+
     async showColorLayerEditor(anchorElement, layerEditorConfig = {}) {
         if (!anchorElement || !layerEditorConfig || typeof layerEditorConfig !== 'object') return;
         const getLayers = typeof layerEditorConfig.getLayers === 'function' ? layerEditorConfig.getLayers : null;
@@ -9069,6 +9116,66 @@ class GUIEditorPanelController {
                         });
                     });
                     detailsPane.appendChild(createDetailsField('Animation FPS', spriteFpsInput));
+
+                    const spriteRangeGrid = createElement('div', {
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: '8px'
+                    });
+                    const spriteStartFrame = clampInt(
+                        selected.spriteStartFrame,
+                        0,
+                        Math.max(0, spriteFrameCount - 1),
+                        0
+                    );
+                    const spriteEndFrame = clampInt(
+                        selected.spriteEndFrame,
+                        spriteStartFrame,
+                        Math.max(0, spriteFrameCount - 1),
+                        Math.max(0, spriteFrameCount - 1)
+                    );
+
+                    const spriteStartFrameInput = createElement('input');
+                    this.applyInspectorInputChrome(spriteStartFrameInput);
+                    spriteStartFrameInput.type = 'number';
+                    spriteStartFrameInput.min = '0';
+                    spriteStartFrameInput.max = String(Math.max(0, spriteFrameCount - 1));
+                    spriteStartFrameInput.step = '1';
+                    spriteStartFrameInput.value = String(spriteStartFrame);
+                    spriteStartFrameInput.addEventListener('change', () => {
+                        const nextStartFrame = clampInt(
+                            spriteStartFrameInput.value,
+                            0,
+                            Math.max(0, spriteFrameCount - 1),
+                            0
+                        );
+                        mutateLayer(selectedIndex, {
+                            spriteStartFrame: nextStartFrame,
+                            spriteEndFrame: Math.max(nextStartFrame, spriteEndFrame)
+                        });
+                    });
+
+                    const spriteEndFrameInput = createElement('input');
+                    this.applyInspectorInputChrome(spriteEndFrameInput);
+                    spriteEndFrameInput.type = 'number';
+                    spriteEndFrameInput.min = String(spriteStartFrame);
+                    spriteEndFrameInput.max = String(Math.max(0, spriteFrameCount - 1));
+                    spriteEndFrameInput.step = '1';
+                    spriteEndFrameInput.value = String(spriteEndFrame);
+                    spriteEndFrameInput.addEventListener('change', () => {
+                        mutateLayer(selectedIndex, {
+                            spriteEndFrame: clampInt(
+                                spriteEndFrameInput.value,
+                                spriteStartFrame,
+                                Math.max(0, spriteFrameCount - 1),
+                                Math.max(0, spriteFrameCount - 1)
+                            )
+                        });
+                    });
+
+                    spriteRangeGrid.appendChild(createDetailsField('Start Frame', spriteStartFrameInput));
+                    spriteRangeGrid.appendChild(createDetailsField('End Frame', spriteEndFrameInput));
+                    detailsPane.appendChild(spriteRangeGrid);
                 } else {
                     const spriteFrameInput = createElement('input');
                     this.applyInspectorInputChrome(spriteFrameInput);
@@ -11656,6 +11763,9 @@ def update():
                 event.preventDefault();
                 event.stopPropagation();
                 this.showColorLayerEditor(layerButton, layerEditorConfig);
+            });
+            layerButton.addEventListener('contextmenu', (event) => {
+                this.showColorLayerAppearanceContextMenu(event, layerButton, layerEditorConfig);
             });
             colorControls.appendChild(layerButton);
         }

@@ -137,6 +137,49 @@ def start():
 
 `setWidgetValue()` does not accept arbitrary names such as `"backgroundColor"`, `"minValue"`, or `"maxValue"`. Use `setWidgetColor()`, specific range methods, or `applyDataToWidget()`.
 
+## Appearance and Texture Layers
+
+`getWidget()` returns a live widget reference. Appearance and Texture Layer properties can be changed directly:
+
+```python
+from edge import gui
+
+
+def start():
+    button = gui.getWidget("btn_inventory")
+
+    # First Texture Layer shortcuts. Frame values are zero-based.
+    button.background.textureLayers.frameIndex = 20
+    button.background.textureLayers.startFrame = 8
+    button.background.textureLayers.endFrame = 23
+    button.background.textureLayers.fps = 12
+
+    # Access another layer or another color-picker field.
+    button.hoverColor.textureLayers[0].frameIndex = 3
+    button.clickColor.textureLayers[0].texturePath = "textures/gui/click.png"
+
+    # Change the picker color itself.
+    button.background.value = "#263449"
+    button.hoverColor.value = "#38577c"
+```
+
+`textureLayers.frameIndex` targets the first layer. For multiple layers, use `[index]`, `get(index)`, `add(layer)`, `remove(index)`, `clear()`, and `toArray()`.
+
+Generic appearance paths are also supported:
+
+```python
+button.appearance.set("buttonStates.over.backgroundColor", "#4d93ff")
+hover = button.appearance.get("buttonStates.over.backgroundColor")
+hover_layers = button.appearance.textureLayers("buttonStates.over.backgroundColor")
+
+gui.setWidgetAppearance("btn_inventory", "hoverColor", "#4d93ff")
+gui.setWidgetTextureLayerProperty(
+    "btn_inventory", "hoverColor", 0, "frameIndex", 5
+)
+```
+
+Common aliases are `"background"`, `"hoverColor"`, `"clickColor"`, `"textColor"`, and `"border"`. Exact dotted paths can access the remaining Inspector appearance fields.
+
 ## Runtime Data Is Not Appearance
 
 `setWidgetData()` stores widget-local runtime metadata. It does not alter position, text, colors, size, or any other visible property.

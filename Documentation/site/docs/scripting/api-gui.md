@@ -144,6 +144,55 @@ const rect = gui.getWidgetRect('inventory_panel');
 
 `setWidgetValue()` does not accept arbitrary property names such as `backgroundColor`, `minValue`, or `maxValue`. Use the dedicated color/range methods or `applyDataToWidget()` for those fields.
 
+## Appearance and Texture Layers
+
+`gui.getWidget()` returns a live widget reference with appearance accessors. Changes refresh the widget immediately:
+
+```js
+const button = gui.getWidget('btn_inventory');
+
+// First Texture Layer shortcuts. Frame values are zero-based.
+button.background.textureLayers.frameIndex = 20;
+button.background.textureLayers.startFrame = 8;
+button.background.textureLayers.endFrame = 23;
+button.background.textureLayers.fps = 12;
+
+// Hover and click color fields have independent Texture Layer lists.
+button.hoverColor.textureLayers[0].frameIndex = 3;
+button.clickColor.textureLayers[0].texturePath = 'textures/gui/click.png';
+
+// Change the actual color-picker value.
+button.background.value = '#263449';
+button.hoverColor.value = '#38577c';
+```
+
+`textureLayers.frameIndex` is shorthand for `textureLayers[0].frameIndex`. Use `get(index)`, `[index]`, `add(layer)`, `remove(index)`, `clear()`, or `toArray()` when a field has multiple layers.
+
+Any Inspector appearance field can be addressed by name or dotted path:
+
+```js
+button.appearance.set('buttonStates.over.backgroundColor', '#4d93ff');
+const hover = button.appearance.get('buttonStates.over.backgroundColor');
+const hoverLayers = button.appearance.textureLayers('buttonStates.over.backgroundColor');
+```
+
+The same operations are available without retaining a widget object:
+
+```js
+gui.setWidgetAppearance('btn_inventory', 'hoverColor', '#4d93ff');
+gui.setWidgetTextureLayerProperty('btn_inventory', 'hoverColor', 0, 'frameIndex', 5);
+
+const frame = gui.getWidgetTextureLayerProperty(
+  'btn_inventory',
+  'hoverColor',
+  0,
+  'frameIndex',
+  0
+);
+```
+
+Common aliases are `background`, `hoverColor`, `clickColor`, `textColor`, and `border`. Exact paths remain available for every other color picker.
+
 ## Runtime Data vs. Visible Properties
 
 `gui.setWidgetData(ref, key, value)` stores cloned, widget-local runtime metadata. It does **not** change position, size, text, colors, or appearance.
